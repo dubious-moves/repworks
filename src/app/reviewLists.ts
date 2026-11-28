@@ -3,22 +3,28 @@
 // from the log and whether the chapter has moved on from it. Read when the study opens and when
 // the data changes (a sync brought a list, or took one away); the open chapter is the editor's,
 // edits included, so an item whose move was just changed says so at once. Items at one move are a
-// position (§5.218): shown under one head, counted once, answered once.
+// position (§5.218): shown under one head, counted once, answered once, and opened by a summary of
+// what changed there as the chapter stands (§5.222).
 import { computed, effect, signal } from '@preact/signals';
 import { chapterPath, classifyPath, reviewDir } from '../core/data/layout.ts';
 import { parseChapterFile } from '../core/pgn/parse.ts';
 import type { Chapter } from '../core/study/model.ts';
 import { answerOf, itemState, newestFirst, parseReviewList, positionsOf, reviewCard, type Placed, type ReviewPosition, type ReviewList } from '../core/study/reviewList.ts';
+import { positionSummary, type PositionSummary } from '../core/study/reviewSummary.ts';
 import { chapter, SCRATCH, study } from './editor.ts';
 import { localStore, recordEvents } from './state.ts';
 import { dataVersion } from './sync.ts';
 import { trainData } from './train.ts';
 
+/** A position with its summary (§5.222): what changed there as the chapter stands, or the session's own sentence. */
+export interface ShownPosition extends ReviewPosition {
+  summary: PositionSummary;
+}
 export interface ShownChapter {
   cid: string;
   /** The chapter's name now, or as the list has it when the chapter is gone. */
   name: string;
-  positions: ReviewPosition[];
+  positions: ShownPosition[];
 }
 export interface ShownList {
   list: ReviewList;
@@ -83,16 +89,18 @@ export const reviewLists = computed<ShownList[]>(() => {
   const data = trainData.value;
   const open = chapter.value;
   const names = new Map(s.chapters.map((c) => [c.id, c.name] as const));
+  // The open chapter as the editor has it, edits included; the others as read.
+  const chapterOf = (cid: string) => (cid === s.cid && open ? open : r.chapters.get(cid));
   const shown = positionsOf(r.lists, (list, item) => {
     const answer = data ? answerOf(data.eventsOf(reviewCard(list.sid, list.name, item.id))) : undefined;
-    return { state: itemState(item, answer, item.cid === s.cid && open ? open : r.chapters.get(item.cid)), ...(answer ? { answer } : {}) };
+    return { state: itemState(item, answer, chapterOf(item.cid)), ...(answer ? { answer } : {}) };
   });
   return shown.map(({ list, positions, open: waiting, firstOpen }) => {
     const chapters: ShownChapter[] = [];
     for (const p of positions) {
       let of = chapters.find((c) => c.cid === p.cid);
       if (!of) chapters.push((of = { cid: p.cid, name: names.get(p.cid) ?? p.items.map((i) => i.list.chapters[p.cid]).find(Boolean) ?? p.cid, positions: [] }));
-      of.positions.push(p);
+      of.positions.push({ ...p, summary: positionSummary(p.items, chapterOf(p.cid), r.lists) });
     }
     return { list, chapters, open: waiting, total: positions.length, firstOpen };
   });

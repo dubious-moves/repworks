@@ -102,6 +102,34 @@ later change replaced are folded into the later item; items already reported wor
 
 ## 2. Studies and the study page
 
+### A summary first on each review position, the details in one fold (PLAN.md §5.222, 2026-11-28)
+
+- After the app updates, open the Jobava study's Review panel. Does every position open with a
+  sentence or two on what changed, with "Details" closed under it and OK, No and Note below?
+- Your example, 8. b4 after 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 c5 5. dxc5 Nc6 6. a3 e5 7. Bg5
+  Be6: it should read "8... h6 9. Bxf6 and 8... d4 9. exd4 are drilled again (an earlier list had
+  made them clickable lines). New comment, with the clickable line 8... a5 9. Nf3." Is that the
+  sentence you wanted, and is it true to the chapter?
+- Is the wording right for you: "now a clickable line in the comment, no longer drilled",
+  "drilled again (an earlier list had made it a clickable line)", "Added, drilled: …", "New
+  comment", "The comment changed."? Too long anywhere? A position where the summary says less
+  than you needed, so that you had to open Details?
+- 10. g5 after 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 Bf5 5. Nf3 e6 6. Ne5 Nbd7 7. g4 Bg6 8. h4 h5
+  9. Nxg6 fxg6 says "10... Ne4 11. Qd3 (the drilled line was 10... Ne4 11. Nxe4)": is it useful
+  to be told that the comment's line plays another move than the drilled one did?
+- Open "Details" on a position of several items: the comment's was and now, each item with the
+  session's note and its badges, "One by one" at the bottom. Anything you want back outside the
+  fold (the session's note, most likely)?
+- Put a removed reply back on the board with the panel open: does the summary change to "drilled
+  again" at once?
+- The two positions you answered one by one: their Details start open. Right, or closed there too?
+- On the phone: does the summary wrap, and do OK, No and Note stay in their row?
+- From the next batch on the session writes the summary itself (what changed and why). When the
+  first such list comes: is its sentence better than the computed one?
+- **Checked**: unit tests, Playwright (desktop and emulated phone), and your four lists with your
+  chapters seen in the panel from a fake repo at desktop and phone size (55 positions, each with
+  a summary, none wider than its entry); **not** on a device.
+
 ### What the replay of batch 3 changed in the audit (PLAN.md §5.221, 2026-11-28)
 
 Nothing here touches the app: these are for your answers in the next list, not for a device.

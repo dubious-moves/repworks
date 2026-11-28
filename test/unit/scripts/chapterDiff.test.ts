@@ -17,6 +17,8 @@
 // "Look first" (§5.220), controls run 2026-11-28:
 // - a note's `first` not carried to its item → "look first";
 // - `corrected` counting an OK → the same test.
+// A session's summary (§5.222), control run 2026-11-28:
+// - a note's `summary` not carried to its item → "a note's summary".
 // (A link written by hand, the SANs joined unencoded, reads back the same: the links are the
 // router's own `modeHash` so that they stay its addresses, not because a test would catch it.)
 import { test } from 'node:test';
@@ -316,6 +318,35 @@ const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT
 const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
 const git = (dir: string, ...args: string[]) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env }).stdout.trim();
 
+test('a note\'s summary (§5.222) goes to its item: with its text, alone on a changed move, on a question; alone at a move that did not change it is refused', () => {
+  const [old, now] = reviewSides();
+  const r = report(old, now);
+  const made = reviewList(r, now, {
+    name: 'batch-6',
+    created: '2026-11-28T12:00:00.000Z',
+    notes: [
+      { moves: '1. Nc3 d5 2. d4 Bf5 3. f3', text: 'Found by 81% of 2000 players.', summary: ' 3. f3 is my move now, in place of 3. e3: it takes e4 from the bishop. ' },
+      { moves: '1.Nc3 d5 2.d4 g6 3.Bf4 a6', text: '', summary: '3... a6 4. e3 is removed: you play e4 there.' },
+      { moves: '1. Nc3 d5 2. d4 Bf5 3. f3 e6 4. e4 Bg6 5. h4', text: 'Drill 5... h5 too?', summary: 'A question on 5. h4.', first: true },
+    ],
+  });
+  assert.ok(made.ok, made.ok ? '' : made.error);
+  assert.deepEqual(
+    made.list.items.filter((i) => i.summary).map((i) => [i.kind, i.part, i.text ?? '', i.summary]),
+    [
+      ['move', '3. f3', 'Found by 81% of 2000 players.', '3. f3 is my move now, in place of 3. e3: it takes e4 from the bishop.'],
+      ['removed', 'a6 4. e3', '', '3... a6 4. e3 is removed: you play e4 there.'],
+      ['question', '5. h4', 'Drill 5... h5 too?', 'A question on 5. h4.'],
+    ],
+  );
+  const again = parseReviewList(writeReviewList(made.list));
+  assert.ok(again.ok);
+  assert.deepEqual(again.list, made.list);
+  // A summary with no text is no question: it must be at a change.
+  const refused = reviewList(r, now, { name: 'b', created: 't', notes: [{ moves: '1. Nc3 d5 2. d4 Bf5 3. f3 e6 4. e4 Bg6 5. h4', text: '', summary: 'Nothing changed here.' }] });
+  assert.ok(!refused.ok && /a note with a summary and no text must be at a changed move: 1\. Nc3 d5 2\. d4 Bf5 3\. f3 e6 4\. e4 Bg6 5\. h4 is none/.test(refused.error), refused.ok ? 'made' : refused.error);
+});
+
 test('the script: a commit against the checkout, a PGN file against a study, JSON, and what it refuses', () => {
   const dir = mkdtempSync(join(tmpdir(), 'repworks-diff-'));
   try {
@@ -399,16 +430,20 @@ test('the scripts: --review writes the list into the checkout, which validates; 
     git(repo, 'add', '.');
     git(repo, 'commit', '-q', '-m', 'session: Jobava batch 4');
     const notes = join(dir, 'notes.json');
-    writeFileSync(notes, JSON.stringify([{ moves: '1. Nc3 d5 2. d4 Bf5 3. f3', text: 'The system move.', first: true }]));
+    writeFileSync(notes, JSON.stringify([{ moves: '1. Nc3 d5 2. d4 Bf5 3. f3', text: 'The system move.', first: true }, { moves: '1. Nc3 d5 2. d4 g6 3. Bf4 a6', text: '', summary: '3... a6 4. e3 is removed: you play e4 there.' }]));
 
     const made = run(`${repo}@HEAD~1`, `${repo}@HEAD`, '--study', 'Nc3Jobav', '--review', 'batch-4', '--title', 'Jobava batch 4', '--notes', notes);
     assert.equal(made.status, 0, made.stderr);
-    assert.match(made.stderr, /wrote .*review\/Nc3Jobav\/batch-4\.json: 3 item\(s\) at 2 position\(s\), 1 with your words, 1 position\(s\) marked "look first"\. Commit it with the study\./);
+    assert.match(made.stderr, /wrote .*review\/Nc3Jobav\/batch-4\.json: 3 item\(s\) at 2 position\(s\), 1 with your words, 1 position\(s\) marked "look first", 1 position\(s\) with your summary\. Commit it with the study\./);
     assert.match(made.stdout, /^# What changed/, 'the list for the chat is still printed');
     const file = join(repo, 'review', 'Nc3Jobav', 'batch-4.json');
     const read = parseReviewList(readFileSync(file, 'utf8'));
     assert.ok(read.ok);
     assert.deepEqual(read.list.items.map((i) => [i.kind, i.text ?? '', i.first ?? false]), [['move', 'The system move.', true], ['added', '', false], ['removed', '', false]]);
+    assert.deepEqual(read.list.items.map((i) => i.summary ?? ''), ['', '', '3... a6 4. e3 is removed: you play e4 there.']);
+    const noWords = join(dir, 'no-words.json');
+    writeFileSync(noWords, JSON.stringify([{ moves: '1. Nc3 d5 2. d4 Bf5 3. f3', text: '' }]));
+    assert.match(run(`${repo}@HEAD~1`, `${repo}@HEAD`, '--study', 'Nc3Jobav', '--review', 'batch-4', '--notes', noWords).stderr, /"summary"\?: "\.\.\."/, 'a note with neither text nor summary');
     const badNotes = join(dir, 'bad-notes.json');
     writeFileSync(badNotes, JSON.stringify([{ moves: '1. Nc3 d5 2. d4 Bf5 3. f3', text: 'x', first: 'yes' }]));
     assert.match(run(`${repo}@HEAD~1`, `${repo}@HEAD`, '--study', 'Nc3Jobav', '--review', 'batch-4', '--notes', badNotes).stderr, /"first"\?: true/);

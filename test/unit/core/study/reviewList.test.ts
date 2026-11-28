@@ -17,6 +17,8 @@
 // - `writeReviewList` leaving the mark out → "the mark is written and read back";
 // - `positionsOf` not sorting → "marked positions come first in their list";
 // - `okAllTargets` taking every waiting item → "OK all open leaves the marked positions waiting".
+// A session's summary (§5.222), control run 2026-11-28:
+// - `writeReviewList` leaving the summary out → "a session's summary is written and read back".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyPath, reviewDir, reviewListPath } from '../../../../src/core/data/layout.ts';
@@ -267,4 +269,26 @@ test('"OK all open" leaves the marked positions waiting, their unmarked items to
   assert.deepEqual([all.positions, all.kept], [2, 1]);
   const none = okAllTargets(positionsOf([{ ...LIST, items: [{ ...MOVE, first: true }] }], () => ({ state: 'open' }))[0]!.positions);
   assert.deepEqual([none.items.length, none.positions, none.kept], [0, 0, 1]);
+});
+
+test('a session\'s summary is written and read back, and a file without it reads as before; anything but text is refused', () => {
+  const said = '3. f3 is my move now, in place of 3. e3: it takes e4 from the bishop.';
+  const summed: ReviewList = { ...LIST, items: [{ ...MOVE, summary: said }, ADDED, REMOVED, QUESTION] };
+  const text = writeReviewList(summed);
+  assert.ok(text.includes(`"summary":${JSON.stringify(said)}`));
+  const read = parseReviewList(text);
+  assert.ok(read.ok);
+  assert.deepEqual(read.list, summed);
+  assert.equal(writeReviewList(read.list), text);
+  // No summary, no field: a list made before it existed is the same text.
+  assert.ok(!writeReviewList(LIST).includes('summary'));
+  const with_ = (value: unknown) => {
+    const o = JSON.parse(writeReviewList(LIST)) as { items: Record<string, unknown>[] };
+    o.items[0]!['summary'] = value;
+    return parseReviewList(JSON.stringify(o));
+  };
+  const empty = with_('  ');
+  assert.ok(empty.ok && empty.list.items[0]!.summary === undefined, 'blank is no summary');
+  const bad = with_(true);
+  assert.ok(!bad.ok && /item 1: summary must be a string/.test(bad.error));
 });

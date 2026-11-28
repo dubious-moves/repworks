@@ -41,7 +41,7 @@ import { closeCalls, decisionFlags } from '../../../scripts/audit/closecalls.ts'
 import { inventory, inventoryText, oneIn, positionsNeeded } from '../../../scripts/audit/inventory.ts';
 import { behindRows, changed, chessdbFloor, depthRow, depthText, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, fullLine, leftOf, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, type ExploreState, type Target } from '../../../scripts/audit/explore.ts';
 import { batchesTable, correctedOf, ledgerRows, listsTable, regionsIn, subtreeTable, suggestedOrder, todoOrder, writeRegions } from '../../../scripts/audit/ledger.ts';
-import { lintComment, lintMarks, lintWords, linesIn } from '../../../scripts/audit/lint.ts';
+import { lintComment, lintMarks, lintSummaries, lintWords, linesIn } from '../../../scripts/audit/lint.ts';
 import { lockStand, lockText, lockWords, parseLock } from '../../../scripts/audit/lock.ts';
 import { createLookups } from '../../../scripts/audit/lookups.ts';
 import { applyOps, behind, isSessionCommit, merge3 } from '../../../scripts/audit/ops.ts';
@@ -495,6 +495,15 @@ test("a list's look-first marks: none, most of them, a question without one", ()
   assert.deepEqual(lintMarks([]), []);
 });
 
+test("a list's summaries (§5.222): one warning where a position with a change has none; a question alone needs none", () => {
+  const item = (at: string, kind = 'comment', summary?: string) => ({ cid: 'chMain01', at: at.split(' '), kind, lead: '1. d4', part: at.split(' ').at(-1)!, ...(summary ? { summary } : {}) });
+  assert.deepEqual(lintSummaries([item('d4 d5'), item('d4 d5', 'removed'), item('d4 Nf6', 'added'), item('d4 f5', 'question')]).map((l) => [l.kind, l.text]), [['summary', '2 of 2 position(s) with a change have no summary ("summary" on a note: one sentence, what changed and why); the first is at 1. d4 d5']]);
+  // One item of a position carries it for the position.
+  assert.deepEqual(lintSummaries([item('d4 d5'), item('d4 d5', 'removed', '1... d5 is a clickable line now.'), item('d4 Nf6', 'added')]).map((l) => l.text), ['1 of 2 position(s) with a change have no summary ("summary" on a note: one sentence, what changed and why); the first is at 1. d4 Nf6']);
+  assert.deepEqual(lintSummaries([item('d4 d5', 'comment', 'New comment on 1... d5.'), item('d4 f5', 'question')]), []);
+  assert.deepEqual(lintSummaries([]), []);
+});
+
 test("a batch's tally: the share he corrected, a number that is not known, audit.json read strictly", () => {
   const counted = { name: 'batch-6', title: 'Jobava: batch 6', date: '2026-11-29', positions: 25, ok: 19, no: 2, notes: 1, edited: 2, open: 1, first: 5, firstCorrected: 3 };
   const old = { name: 'batch 3', date: '2026-11-27', positions: 11, ok: 11, source: 'journal' as const, note: 'Counted in items: all 11 OK.' };
@@ -915,7 +924,8 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.equal(applied.status, 0, applied.stdout + applied.stderr);
     const batch = commit(a, 'session: Test, batch-2');
     const notes = join(dir, 'notes.json');
-    writeFileSync(notes, JSON.stringify([{ moves: '1. d4 d5 2. c4 e6 3. Nc3', text: 'Your line 1. d4 d5 2. c4 dxc4 is a clickable now.', first: true }]));
+    const summaries = [{ moves: '1. d4 d5 2. c4 e6 3. Nc3', text: 'Your line 1. d4 d5 2. c4 dxc4 is a clickable now.', first: true, summary: 'New comment on 3. Nc3: what to play against ...dxc4.' }, { moves: '1. d4 d5 2. c4 dxc4', text: '', summary: '2... dxc4 is a clickable line now: you never met it.' }];
+    writeFileSync(notes, JSON.stringify(summaries.slice(0, 1).map(({ summary: _, ...n }) => n)));
     const diff = new URL('../../../scripts/chapter-diff.ts', import.meta.url).pathname;
     const listed = spawnSync(process.execPath, [diff, `${a}@${batch}~1`, a, '--study', sid, '--review', 'batch-2', '--title', 'Test: batch 2', '--notes', notes], { encoding: 'utf8', env });
     assert.equal(listed.status, 0, listed.stderr);
@@ -928,7 +938,13 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.ok(foreignList.stderr.includes("REFUSED: the lock is not this checkout's"), foreignList.stderr);
     assert.ok(!existsSync(join(b, `review/${sid}/batch-9.json`)));
     spawnSync(process.execPath, [diff, `${a}@${batch}~1`, a, '--study', sid, '--review', 'batch-2', '--title', 'Test: batch 2', '--notes', notes], { encoding: 'utf8', env });
-    assert.equal(run('lint', a, '--study', sid, '--list', 'batch-2').status, 0, 'one of the two positions marked');
+    // A list whose positions have no summary of the session's is said so (§5.222); with one each, nothing is found.
+    const bare = run('lint', a, '--study', sid, '--list', 'batch-2');
+    assert.equal(bare.status, 1);
+    assert.ok(bare.stdout.includes('summary: 2 of 2 position(s) with a change have no summary'), bare.stdout);
+    writeFileSync(notes, JSON.stringify(summaries));
+    spawnSync(process.execPath, [diff, `${a}@${batch}~1`, a, '--study', sid, '--review', 'batch-2', '--title', 'Test: batch 2', '--notes', notes], { encoding: 'utf8', env });
+    assert.equal(run('lint', a, '--study', sid, '--list', 'batch-2').status, 0, 'one of the two positions marked, each with a summary');
     commit(a, 'session: Test, batch-2, review list');
     const released = run('unlock', a, '--study', sid);
     assert.equal(released.status, 0, released.stdout + released.stderr);

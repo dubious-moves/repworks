@@ -11,6 +11,12 @@
 // "Look first" (§5.220): a marked position says so and comes first in its list; the heads count
 // those still waiting; "Next open" goes to them first; "OK all open" leaves them waiting and says
 // how many stay; answered, the mark stays on the row and leaves the counts.
+// A summary first (§5.222): each position opens with what changed there as the chapter stands (a
+// reply an older list took out and a newer one drilled again says so), or with the session's own
+// sentence; a question's words under it; everything else under "Details", closed until opened; OK
+// without opening it; the summary following an edit on the board; an entry with nothing to fold has
+// no fold; and on the phone the summary wraps and the buttons stay in the row. Control (2026-11-28):
+// with the fold open from the start, three of these tests fail.
 import { test, expect, type Page } from '@playwright/test';
 import { writeReviewList, type ReviewList } from '../../src/core/study/reviewList.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
@@ -71,10 +77,12 @@ const LOW: ReviewList = {
   ],
 };
 
-async function setUp(page: Page, lists: boolean | ReviewList[], long = false) {
+async function setUp(page: Page, lists: boolean | ReviewList[], long: boolean | Record<string, string> = false) {
   const w = world();
   const files = (lists === true ? [LIST] : lists || []).map((l) => [`review/Rep0Najd/${l.name}.json`, writeReviewList(l)] as [string, string]);
-  if (files.length) w.git.commitIfHead(w.git.head, 'session: a Sicilian batch', new Map([...files, ...(long ? [['studies/Rep0Najd/Ch1Najdf.pgn', LONG] as [string, string]] : [])]), []);
+  // The session's chapters with its lists: a long one, or each chapter's file by its id.
+  const chapters = long === true ? { Ch1Najdf: LONG } : long || {};
+  if (files.length) w.git.commitIfHead(w.git.head, 'session: a Sicilian batch', new Map([...files, ...Object.entries(chapters).map(([cid, text]) => [`studies/Rep0Najd/${cid}.pgn`, text] as [string, string])]), []);
   await serveGithub(page, w.github);
   await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
   await expect(page.locator('.chip')).toHaveText(/^synced/);
@@ -124,7 +132,16 @@ test('a session’s list: folded at first; an item goes to its move; answered in
   await expect(panel(page).locator('.review-chapter')).toHaveText(['Main line', 'Alapin']);
   await expect(item(page, 0)).toContainText('My move');
   await expect(item(page, 0).locator('.review-part')).toHaveText('d6');
-  await expect(item(page, 1)).toContainText('Kept as a side line for the move order.');
+  // Each opens with what changed; the session's note and the lines are under "Details".
+  await expect(sum(page, 0)).toHaveText('My move is now 2... d6, in place of 2... Nc6.');
+  await expect(sum(page, 1)).toHaveText('Added, drilled: 2... Nc6 3. d4.');
+  await expect(item(page, 1).getByText('Kept as a side line for the move order.')).toBeHidden();
+  await details(page, 1).locator('> summary').click();
+  await expect(item(page, 1).getByText('Kept as a side line for the move order.')).toBeVisible();
+  // A question is its own words, outside any fold.
+  await expect(sum(page, 2)).toHaveCount(0);
+  await expect(item(page, 2).getByText('Drill 3. e5 Nd5 here, or leave it to the comment?')).toBeVisible();
+  await expect(details(page, 2)).toHaveCount(0);
 
   // "Next open" starts at the first; an item clicked goes to its move and is marked as the place.
   await panel(page).getByRole('button', { name: 'Next open' }).click();
@@ -162,6 +179,7 @@ test('a session’s list: folded at first; an item goes to its move; answered in
   await openMoveMenu(page, 'e4 c5 Nf3 Nc6');
   await page.getByRole('menuitem', { name: 'Delete from here' }).click();
   await expect(item(page, 1).locator('.review-state')).toHaveText('Changed since');
+  await expect(sum(page, 1)).toHaveText('2... Nc6 3. d4 is no longer in the chapter.');
   await expect(count(page)).toHaveText('all answered');
   await expect(panel(page).getByRole('button', { name: 'Next open' })).toHaveCount(0);
 
@@ -192,6 +210,9 @@ test('a session’s list: folded at first; an item goes to its move; answered in
 });
 
 const list = (page: Page, n: number) => panel(page).locator('.review-list').nth(n);
+/** A position's summary, and the fold that holds everything else it has. */
+const sum = (page: Page, n: number) => item(page, n).locator('> .review-sum');
+const details = (page: Page, n: number) => item(page, n).locator('> details.review-details');
 const change = (page: Page, n: number, m: number) => item(page, n).locator('.review-change').nth(m);
 /** A position's own row of buttons (each of its items has one too, once asked for). */
 const answer = (page: Page, n: number) => item(page, n).getByRole('group', { name: 'Your answer', exact: true });
@@ -210,8 +231,11 @@ test('items at one move are one position: counted and answered once, one of them
   await expect(panel(page).locator('.review-item')).toHaveCount(5);
   await expect(list(page, 0).locator('.review-item')).toHaveCount(3);
 
-  // The position: the move as its head, the comment's change read without a click, the line taken out, the session's words.
+  // The position: the move as its head, and under "Details" the comment's change, the line taken out, the session's words.
   await expect(item(page, 0).locator('> .review-go .review-part')).toHaveText('2. Nf3');
+  await expect(details(page, 0)).not.toHaveAttribute('open', '');
+  await expect(change(page, 0, 0)).toBeHidden();
+  await details(page, 0).locator('> summary').click();
   await expect(item(page, 0).locator('.review-change')).toHaveCount(2);
   await expect(change(page, 0, 0)).toContainText('Comment');
   await expect(change(page, 0, 0).getByText('added after the old text: (2... e6 3. d4)')).toBeVisible();
@@ -232,7 +256,7 @@ test('items at one move are one position: counted and answered once, one of them
   await expect(item(page, 0).locator('> .review-state')).toHaveCount(0);
 
   // One item on its own: No to the removed line leaves the comment waiting; OK to the comment, and nothing waits there.
-  await answer(page, 0).getByRole('button', { name: 'One by one' }).click();
+  await details(page, 0).getByRole('button', { name: 'One by one' }).click();
   await item(page, 0).getByRole('group', { name: 'Your answer to Removed' }).getByRole('button', { name: 'No', exact: true }).click();
   await expect(change(page, 0, 1).locator('.review-state')).toHaveText('No');
   await expect(change(page, 0, 0).locator('.review-state')).toHaveCount(0);
@@ -244,7 +268,7 @@ test('items at one move are one position: counted and answered once, one of them
   await expect(item(page, 0).locator('> .review-state')).toHaveCount(0);
 
   // A note on the position goes to both, each keeping its answer, and is said once.
-  await answer(page, 0).getByRole('button', { name: 'One by one' }).click();
+  await details(page, 0).getByRole('button', { name: 'One by one' }).click();
   await answer(page, 0).getByRole('button', { name: 'Note' }).click();
   await item(page, 0).getByLabel('Your note').pressSequentially('see h6 too');
   await item(page, 0).getByLabel('Your note').press('Enter');
@@ -253,6 +277,7 @@ test('items at one move are one position: counted and answered once, one of them
 
   // The position whose items are in two lists: the comment of this list, the removed line of the other, named.
   await expect(item(page, 2).locator('> .review-go .review-part')).toHaveText('2. c3');
+  await details(page, 2).locator('> summary').click();
   await expect(change(page, 2, 0).getByText('now: Solid. (2... d5 3. exd5)')).toBeVisible();
   await expect(change(page, 2, 1).locator('.review-part')).toHaveText('d5 3. exd5');
   await expect(change(page, 2, 1).locator('.review-from')).toHaveText('from Sicilian batch 2, low priority');
@@ -268,6 +293,7 @@ test('items at one move are one position: counted and answered once, one of them
   await expect(page.locator('.notation .move.current')).toHaveAttribute('data-path', 'e4 c5 c3 d5');
   await expect(change(page, 2, 1).locator('.review-state')).toHaveText('Changed since');
   await expect(change(page, 2, 0).locator('.review-state')).toHaveCount(0);
+  await expect(sum(page, 2)).toContainText('2... d5 is drilled again (an earlier list had made it a clickable line).');
   await expect(count(page)).toHaveText('4 positions open');
   await answer(page, 2).getByRole('button', { name: 'OK', exact: true }).click();
   await expect(count(page)).toHaveText('3 positions open');
@@ -394,3 +420,118 @@ test('"look first": marked positions say so and come first; the heads count them
   expect(log(w)).toContain('"card":"v|Rep0Najd|batch-6|Ch1Najdf.removed.e4,c5,Nf3,e6","a":"no"');
   expect(log(w)).toContain('"card":"v|Rep0Najd|batch-6|Ch1Najdf.glyphs.e4,c5,Nf3,d6","a":"ok"');
 });
+
+// Two lists stacked on 2. Nf3, as the owner's four were on 2026-11-28: the older one took two
+// replies out of the drilled lines and wrote them into a new comment; the newer one drilled
+// 2... Nc6 again and took its line out of the comment. In the Alapin the session wrote its own
+// summary, and asks a question.
+const STACK = {
+  Ch1Najdf: `[Event "Test repertoire: Main line"]\n[Result "*"]\n[StudyName "Test repertoire"]\n[ChapterName "Main line"]\n[Orientation "black"]\n\n1. e4 c5 2. Nf3 { Develops. (2... e6 3. d4) } 2... d6 (2... Nc6 3. d4) 3. d4 cxd4 *\n`,
+  Ch2Alapn: `[Event "Test repertoire: Alapin"]\n[Result "*"]\n[StudyName "Test repertoire"]\n[ChapterName "Alapin"]\n[Orientation "black"]\n\n1. e4 c5 2. c3 { Solid. (2... d5 3. exd5) } 2... Nf6 *\n`,
+};
+const OWN = '2... d5 3. exd5 is a clickable line now: it is reached about 1 in 14,000 games and easy to answer.';
+const OLDER: ReviewList = {
+  v: 1,
+  sid: 'Rep0Najd',
+  name: 'batch-7-low',
+  title: 'Sicilian batch 7, low priority',
+  created: '2026-11-28T13:00:00.000Z',
+  chapters: { Ch1Najdf: 'Main line' },
+  items: [
+    { id: 'Ch1Najdf.comment.e4,c5,Nf3', cid: 'Ch1Najdf', kind: 'comment', at: ['e4', 'c5', 'Nf3'], lead: '1. e4 c5', part: '2. Nf3', detail: ['now: Develops. (2... e6 3. d4) (2... Nc6 3. d4)'] },
+    { id: 'Ch1Najdf.removed.e4,c5,Nf3,e6', cid: 'Ch1Najdf', kind: 'removed', at: ['e4', 'c5', 'Nf3'], lead: '1. e4 c5 2. Nf3', part: 'e6 3. d4', san: 'e6', text: 'About 1 in 14,276 games over all move orders: under the guide, and not sharp or hard to find. Now a clickable on 2.Nf3.' },
+    { id: 'Ch1Najdf.removed.e4,c5,Nf3,Nc6', cid: 'Ch1Najdf', kind: 'removed', at: ['e4', 'c5', 'Nf3'], lead: '1. e4 c5 2. Nf3', part: 'Nc6 3. d4', san: 'Nc6', text: 'About 1 in 14,588 games. Now a clickable on 2.Nf3.' },
+  ],
+};
+const NEWER: ReviewList = {
+  v: 1,
+  sid: 'Rep0Najd',
+  name: 'batch-7',
+  title: 'Sicilian batch 7',
+  created: '2026-11-28T14:00:00.000Z',
+  chapters: { Ch1Najdf: 'Main line', Ch2Alapn: 'Alapin' },
+  items: [
+    { id: 'Ch1Najdf.comment.e4,c5,Nf3', cid: 'Ch1Najdf', kind: 'comment', at: ['e4', 'c5', 'Nf3'], lead: '1. e4 c5', part: '2. Nf3', detail: ['was: Develops. (2... e6 3. d4) (2... Nc6 3. d4)', 'now: Develops. (2... e6 3. d4)'] },
+    { id: 'Ch1Najdf.added.e4,c5,Nf3,Nc6', cid: 'Ch1Najdf', kind: 'added', at: ['e4', 'c5', 'Nf3', 'Nc6'], lead: '1. e4 c5 2. Nf3', part: 'Nc6 3. d4', text: 'Back as drilled. 3. d4 is hard: found by 38% of 2000 players.' },
+    { id: 'Ch2Alapn.comment.e4,c5,c3', cid: 'Ch2Alapn', kind: 'comment', at: ['e4', 'c5', 'c3'], lead: '1. e4 c5', part: '2. c3', detail: ['was: Solid.', 'now: Solid. (2... d5 3. exd5)'] },
+    { id: 'Ch2Alapn.removed.e4,c5,c3,d5', cid: 'Ch2Alapn', kind: 'removed', at: ['e4', 'c5', 'c3'], lead: '1. e4 c5 2. c3', part: 'd5 3. exd5', san: 'd5', text: 'Found by 81% of 2000 players.', summary: OWN },
+    { id: 'Ch2Alapn.question.e4,c5,c3,Nf6', cid: 'Ch2Alapn', kind: 'question', at: ['e4', 'c5', 'c3', 'Nf6'], lead: '1. e4 c5 2. c3', part: 'Nf6', text: 'Drill 3. e5 Nd5 here?' },
+  ],
+};
+
+test('a summary first: what changed as the chapter stands, across two lists; the session’s own; the rest under "Details"; answered without opening it', async ({ page }) => {
+  const w = await setUp(page, [NEWER, OLDER], STACK);
+  await page.goto(`${site.url}#/study/Rep0Najd/Ch1Najdf`);
+  await expect(page.locator('.notation .move').first()).toBeVisible();
+  await panel(page).locator('> summary').click();
+  // Main line: 2. Nf3, then 2... Nc6; Alapin: 2. c3, then the question.
+  await expect(panel(page).locator('.review-item > .review-go .review-part')).toHaveText(['2. Nf3', 'Nc6 3. d4', '2. c3', 'Nf6']);
+
+  // 2. Nf3, four items of two lists: 2... e6 is a line of the comment, 2... Nc6 is drilled again, not "removed".
+  await expect(sum(page, 0)).toHaveText('2... e6 3. d4 is now a clickable line in the comment, no longer drilled. 2... Nc6 3. d4 is drilled again (an earlier list had made it a clickable line). New comment.');
+  await expect(sum(page, 0)).toHaveAttribute('data-own', 'computed');
+  // The reply added again, a position of its own: the same word for it.
+  await expect(sum(page, 1)).toHaveText('2... Nc6 3. d4 is drilled again (an earlier list had made it a clickable line).');
+  await expect(item(page, 1).locator('> .review-go .review-kind')).toHaveCount(0);
+  // The session's own sentence in place of the computed one; a question as its words, with no fold.
+  await expect(sum(page, 2)).toHaveText(OWN);
+  await expect(sum(page, 2)).toHaveAttribute('data-own', 'session');
+  await expect(sum(page, 3)).toHaveCount(0);
+  await expect(item(page, 3).locator('> .review-question')).toHaveText('Drill 3. e5 Nd5 here?');
+  await expect(details(page, 3)).toHaveCount(0);
+
+  // Everything else is folded: closed, nothing of it shows; the buttons are outside it.
+  await expect(panel(page).locator('details.review-details')).toHaveCount(3);
+  await expect(panel(page).locator('details.review-details[open]')).toHaveCount(0);
+  await expect(item(page, 0).locator('.review-change').first()).toBeHidden();
+  await expect(item(page, 0).getByRole('button', { name: 'One by one' })).toBeHidden();
+  await expect(item(page, 2).getByText('Found by 81% of 2000 players.')).toBeHidden();
+  for (const name of ['OK', 'No', 'Note']) await expect(answer(page, 0).getByRole('button', { name, exact: true })).toBeVisible();
+
+  // The summary wraps inside its entry, and nothing pushes the buttons off the row (the phone's width most of all).
+  const box = async (l: ReturnType<typeof sum>) => (await l.boundingBox())!;
+  const [entry, text, buttons] = [await box(item(page, 0)), await box(sum(page, 0)), await box(answer(page, 0))];
+  expect(text.x).toBeGreaterThanOrEqual(entry.x);
+  expect(text.x + text.width).toBeLessThanOrEqual(entry.x + entry.width + 0.5);
+  expect(buttons.x + buttons.width).toBeLessThanOrEqual(entry.x + entry.width + 0.5);
+  expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await answer(page, 0).getByRole('button', { name: 'Note' }).scrollIntoViewIfNeeded();
+  for (const name of ['OK', 'No', 'Note']) await expect(answer(page, 0).getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+
+  // Opened: the comment's was and now, each item with its note and its badges, "One by one".
+  await details(page, 0).locator('> summary').click();
+  await expect(item(page, 0).locator('.review-change')).toHaveCount(4);
+  await expect(change(page, 0, 0).getByText('now: Develops. (2... e6 3. d4)', { exact: true })).toBeVisible();
+  await expect(change(page, 0, 1).locator('.review-from')).toHaveText('from Sicilian batch 7, low priority');
+  await expect(change(page, 0, 2).getByText('About 1 in 14,276 games over all move orders')).toBeVisible();
+  await expect(change(page, 0, 3).locator('.review-state')).toHaveText('Changed since');
+  await expect(item(page, 0).getByRole('button', { name: 'One by one' })).toBeVisible();
+  await expect(expectedOrder(page)).resolves.toBe(true);
+  await details(page, 0).locator('> summary').click();
+  await expect(item(page, 0).locator('.review-change').first()).toBeHidden();
+
+  // The summary follows the chapter: 2... e6 played on the board is drilled again too.
+  await item(page, 0).locator('> .review-go').click();
+  await expect(page.locator('.notation .move.current')).toHaveAttribute('data-path', 'e4 c5 Nf3');
+  await clickSquare(page, 'e7', 'black');
+  await clickSquare(page, 'e6', 'black');
+  await expect(page.locator('.notation .move.current')).toHaveAttribute('data-path', 'e4 c5 Nf3 e6');
+  await expect(sum(page, 0)).toHaveText('2... e6 and 2... Nc6 3. d4 are drilled again (an earlier list had made them clickable lines). New comment.');
+
+  // OK with the fold closed: the two comments' items; the two removals keep the edits as their answers.
+  await answer(page, 0).getByRole('button', { name: 'OK', exact: true }).click();
+  await expect(count(page)).toHaveText('3 positions open');
+  await page.locator('.chip').click();
+  await expect.poll(() => (log(w).match(/"k":"answer"/g) ?? []).length, { timeout: 15_000 }).toBe(2);
+  expect(log(w)).toContain('"card":"v|Rep0Najd|batch-7|Ch1Najdf.comment.e4,c5,Nf3","a":"ok"');
+  expect(log(w)).toContain('"card":"v|Rep0Najd|batch-7-low|Ch1Najdf.comment.e4,c5,Nf3","a":"ok"');
+  // The lists are the session's: the device wrote neither.
+  expect(w.git.textsOf().get('review/Rep0Najd/batch-7.json')).toBe(writeReviewList(NEWER));
+});
+
+/** In an entry: the line, then the summary, then the fold, then the buttons. */
+const expectedOrder = (page: Page) =>
+  item(page, 0).evaluate((el) => {
+    const top = (sel: string) => el.querySelector(`:scope > ${sel}`)!.getBoundingClientRect().top;
+    return top('.review-go') < top('.review-sum') && top('.review-sum') < top('.review-details') && top('.review-details') < top('.review-answer');
+  });

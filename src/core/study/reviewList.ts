@@ -40,6 +40,12 @@ export interface ReviewItem {
    * left waiting by "OK all open". Only ever `true`; a version before this one reads past it.
    */
   first?: true;
+  /**
+   * The session's own summary of what changed at the item's position (§5.222): one sentence, what
+   * and why, every move with its number. The panel shows it first, in place of the one it would
+   * compute. A version before this one reads past it.
+   */
+  summary?: string;
 }
 
 export interface ReviewList {
@@ -105,6 +111,10 @@ export function parseReviewList(text: string): ReadList {
       if (!isText(it['text'])) return { ok: false, error: `${where}: text must be a string` };
       item.text = it['text'];
     }
+    if (it['summary'] !== undefined) {
+      if (!isText(it['summary'])) return { ok: false, error: `${where}: summary must be a string` };
+      if (it['summary'].trim()) item.summary = it['summary'].trim();
+    }
     if (it['san'] !== undefined) {
       if (!isText(it['san']) || !SAN.test(it['san'])) return { ok: false, error: `${where}: san must be a move` };
       item.san = it['san'];
@@ -124,7 +134,7 @@ export function parseReviewList(text: string): ReadList {
 /** The file's text: one stable form, an item a line, so a list made again differs only where it changed. */
 export function writeReviewList(list: ReviewList): string {
   const head = { v: list.v, sid: list.sid, name: list.name, title: list.title, created: list.created, ...(list.from !== undefined ? { from: list.from } : {}), ...(list.to !== undefined ? { to: list.to } : {}), chapters: list.chapters };
-  const items = list.items.map((i) => `  ${JSON.stringify({ id: i.id, cid: i.cid, kind: i.kind, at: i.at, lead: i.lead, part: i.part, ...(i.detail?.length ? { detail: i.detail } : {}), ...(i.text ? { text: i.text } : {}), ...(i.san ? { san: i.san } : {}), ...(i.first ? { first: true } : {}) })}`);
+  const items = list.items.map((i) => `  ${JSON.stringify({ id: i.id, cid: i.cid, kind: i.kind, at: i.at, lead: i.lead, part: i.part, ...(i.detail?.length ? { detail: i.detail } : {}), ...(i.text ? { text: i.text } : {}), ...(i.summary ? { summary: i.summary } : {}), ...(i.san ? { san: i.san } : {}), ...(i.first ? { first: true } : {}) })}`);
   return `${JSON.stringify(head).slice(0, -1)},"items":[\n${items.join(',\n')}${items.length ? '\n' : ''}]}\n`;
 }
 

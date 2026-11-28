@@ -12,7 +12,11 @@
 // "Look first" (§5.220): a position the session marked says so, comes first in its list and is
 // where "Next open" goes first; the list's head counts those still waiting, and "OK all open"
 // leaves them waiting, saying how many stay.
-import type { ComponentChildren } from 'preact';
+//
+// A summary first (§5.222): each position opens with a sentence or two on what changed there, as
+// the chapter stands (the session's own when it wrote one), with a question's words under it. The
+// rest (the comment's was and now, every item with its note and badges, "One by one") is in one
+// fold, "Details", closed until asked for; the line, the summary and OK, No and Note stay outside.
 import { useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { modeHash } from '../core/app/fsm.ts';
@@ -20,12 +24,13 @@ import { answerTargets, okAllTargets, sharedAnswer, type ItemKind, type ItemStat
 import { samePath } from '../core/study/tree.ts';
 import { afterEdits, at, study } from '../app/editor.ts';
 import { open } from '../app/mode.ts';
-import { answerItems, reviewLists, type ShownList } from '../app/reviewLists.ts';
+import { answerItems, reviewLists, type ShownList, type ShownPosition } from '../app/reviewLists.ts';
 
 const LABEL: Record<ItemKind, string> = { move: 'My move', reply: 'Main reply', added: 'New', removed: 'Removed', comment: 'Comment', arrows: 'Arrows', glyphs: 'Glyph', order: 'Order', question: 'Question' };
 const STATE: Record<ItemState, string> = { open: '', ok: 'OK', no: 'No', noted: 'Noted', moved: 'Changed since' };
-/** In a position, the kinds whose change is what `detail` says (the head already shows their move): read without a click. */
-const SAYS: readonly ItemKind[] = ['comment', 'arrows', 'glyphs', 'order'];
+
+/** The kinds a one-item entry names before its line; for the others the summary says what stands ("New" over "drilled again" would not). */
+const HEADED: readonly ItemKind[] = ['move', 'reply', 'question'];
 
 const positions = (n: number) => `${n} position${n === 1 ? '' : 's'}`;
 
@@ -133,14 +138,19 @@ function List(props: { shown: ShownList; sid: string; cid: string; go: (p: Revie
   );
 }
 
-/** A position: one item as itself, several under the move they share. */
-function PositionRow(props: { position: ReviewPosition; list: string; sid: string; here: boolean; go: (p: ReviewPosition) => void }) {
+/** A position: its line, what changed there in a sentence or two, the buttons; everything else under "Details". */
+function PositionRow(props: { position: ShownPosition; list: string; sid: string; here: boolean; go: (p: ReviewPosition) => void }) {
   const p = props.position;
   const one = p.items.length === 1 ? p.items[0]! : undefined;
   const targets = answerTargets(p.items);
   const shared = sharedAnswer(targets);
   // Each item's own buttons: asked for, or there from the start when the items already have different answers.
   const [each, setEach] = useState(() => !one && new Set(targets.map((i) => i.answer?.a ?? 'open')).size > 1);
+  // The fold: closed until asked for; open from the start where the items have different answers, which only its rows show.
+  const [unfolded, setUnfolded] = useState(each);
+  // A question's words are what he answers: outside the fold, under the summary.
+  const questions = p.items.filter((i) => i.item.kind === 'question' && i.item.text);
+  const folds = one ? one.item.kind !== 'question' && (!!one.item.text || !!one.item.detail?.length) : true;
   return (
     <li class={`review-item is-${p.common ?? 'mixed'}${p.waiting ? ' is-waiting' : ''}${p.first ? ' is-first' : ''}${props.here ? ' here' : ''}`} data-kind={one ? one.item.kind : 'position'}>
       <a
@@ -153,63 +163,71 @@ function PositionRow(props: { position: ReviewPosition; list: string; sid: strin
         }}
       >
         {p.first && <span class="review-first">Look first</span>}
-        {one && <span class="review-kind">{LABEL[one.item.kind]}</span>}
+        {one && HEADED.includes(one.item.kind) && <span class="review-kind">{LABEL[one.item.kind]}</span>}
         {(one ? one.item.lead : p.lead) && <span class="review-lead">{one ? one.item.lead : p.lead} </span>}
         <strong class="review-part">{one ? one.item.part : p.part}</strong>
       </a>
       {p.common && STATE[p.common] && <span class={`review-state state-${p.common}`}>{STATE[p.common]}</span>}
-      {one ? (
-        <Words item={one} />
-      ) : (
-        <ul class="review-changes">
-          {p.items.map((i) => (
-            <li key={`${i.list.name}/${i.item.id}`} class={`review-change is-${i.state}`} data-kind={i.item.kind}>
-              <span class="review-kind">{LABEL[i.item.kind]}</span>
-              {(i.item.kind === 'removed' || i.item.kind === 'added') && <strong class="review-part">{i.item.part}</strong>}
-              {!p.common && STATE[i.state] && <span class={`review-state state-${i.state}`}>{STATE[i.state]}</span>}
-              {i.list.name !== props.list && <span class="review-from muted"> from {i.list.title}</span>}
-              <Words item={i} said={SAYS.includes(i.item.kind)} />
-              {each ? <Answering of={[i]} label={`Your answer to ${LABEL[i.item.kind]}`} note /> : !shared.note && i.answer?.note && <p class="review-note">You: {i.answer.note}</p>}
-            </li>
-          ))}
-        </ul>
+      {p.summary.text && (
+        <p class="review-sum" data-own={p.summary.own ? 'session' : 'computed'}>
+          {p.summary.text}
+        </p>
       )}
-      <Answering of={targets} label="Your answer" note={!each}>
-        {!one && (
-          <button type="button" aria-expanded={each} onClick={() => setEach(!each)}>
-            One by one
-          </button>
-        )}
-      </Answering>
+      {questions.map((q) => (
+        <p key={`${q.list.name}/${q.item.id}`} class="review-text review-question">
+          {q.item.text}
+        </p>
+      ))}
+      {folds && (
+        <details class="review-details" open={unfolded} onToggle={(e) => setUnfolded(e.currentTarget.open)}>
+          <summary>Details</summary>
+          {one ? (
+            <Words item={one} />
+          ) : (
+            <>
+              <ul class="review-changes">
+                {p.items.map((i) => (
+                  <li key={`${i.list.name}/${i.item.id}`} class={`review-change is-${i.state}`} data-kind={i.item.kind}>
+                    <span class="review-kind">{LABEL[i.item.kind]}</span>
+                    {(i.item.kind === 'removed' || i.item.kind === 'added') && <strong class="review-part">{i.item.part}</strong>}
+                    {!p.common && STATE[i.state] && <span class={`review-state state-${i.state}`}>{STATE[i.state]}</span>}
+                    {i.list.name !== props.list && <span class="review-from muted"> from {i.list.title}</span>}
+                    {i.item.kind !== 'question' && <Words item={i} />}
+                    {each ? <Answering of={[i]} label={`Your answer to ${LABEL[i.item.kind]}`} note /> : !shared.note && i.answer?.note && <p class="review-note">You: {i.answer.note}</p>}
+                  </li>
+                ))}
+              </ul>
+              <p class="review-each">
+                <button type="button" aria-expanded={each} onClick={() => setEach(!each)}>
+                  One by one
+                </button>
+              </p>
+            </>
+          )}
+        </details>
+      )}
+      <Answering of={targets} label="Your answer" note={!each} />
     </li>
   );
 }
 
-/** An item's words: the session's, and what more there is to read (shown outright when it is the change itself). */
-function Words(props: { item: Placed; said?: boolean }) {
+/** An item's words inside the fold: what its change is (a comment's was and now, a part's other lines), then the session's note. */
+function Words(props: { item: Placed }) {
   const { item } = props.item;
   return (
     <>
-      {props.said && item.detail?.map((d, n) => (
+      {item.detail?.map((d, n) => (
         <p key={n} class="review-said">
           {d}
         </p>
       ))}
       {item.text && <p class="review-text">{item.text}</p>}
-      {!props.said && !!item.detail?.length && (
-        <details class="review-detail">
-          <summary>More</summary>
-          {item.detail.map((d, n) => (
-            <p key={n}>{d}</p>
-          ))}
-        </details>
-      )}
     </>
   );
 }
 
 /** OK, No and Note for one item or a position's: the same button again takes the answer back; a note stays with whatever is chosen. */
-function Answering(props: { of: readonly Placed[]; label: string; note: boolean; children?: ComponentChildren }) {
+function Answering(props: { of: readonly Placed[]; label: string; note: boolean }) {
   const { a, note: said } = sharedAnswer(props.of);
   const [noting, setNoting] = useState(false);
   const [note, setNote] = useState('');
@@ -238,7 +256,6 @@ function Answering(props: { of: readonly Placed[]; label: string; note: boolean;
         >
           Note
         </button>
-        {props.children}
       </div>
       {noting && (
         <form

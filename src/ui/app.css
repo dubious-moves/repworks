@@ -7302,6 +7302,42 @@ button.course-group.on {
   font-size: 0.92rem;
 }
 
+/* A position's summary (§5.222): what changed there, read first; a question's words under it. */
+.review-sum {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.review-item:not(.is-waiting) > .review-sum {
+  color: var(--text-soft);
+}
+
+/* Everything else an entry holds, in one fold. */
+.review-details {
+  margin-top: 4px;
+  color: var(--text-soft);
+  font-size: 0.92rem;
+}
+
+.review-details > summary {
+  display: inline-block;
+  padding: 4px 8px 4px 0;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.review-details > summary::before {
+  content: '▸ ';
+}
+
+.review-details[open] > summary::before {
+  content: '▾ ';
+}
+
+.review-each {
+  margin: 4px 0 0 12px;
+}
+
 /* A position's changes (§5.218): the items at one move, under it. */
 .review-changes {
   list-style: none;
@@ -7383,8 +7419,7 @@ button.course-group.on {
 
 .review-text,
 .review-note,
-.review-said,
-.review-detail p {
+.review-said {
   margin: 4px 0 0;
   font-size: 0.92rem;
   white-space: pre-wrap;
@@ -7397,16 +7432,6 @@ button.course-group.on {
 
 .review-said {
   color: var(--text-soft);
-}
-
-.review-detail {
-  margin-top: 2px;
-  color: var(--text-soft);
-  font-size: 0.9rem;
-}
-
-.review-detail > summary {
-  cursor: pointer;
 }
 
 .review-answer {

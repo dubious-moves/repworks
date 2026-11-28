@@ -323,6 +323,15 @@ Write `$B/notes.json` now: the words the owner will read on each change, `[{ "mo
 line>", "text": "…", "first": true }]` (step 9 says what each attaches to and what gets the mark).
 The second reader reads it in step 8, and the list is made from it in step 9.
 
+**Give every position a summary** (PLAN.md §5.222): `"summary": "…"` on one note of the position
+(a note may hold a summary alone, `"text": ""`, when it is on a changed move). The panel shows it
+first, in place of the one it computes, with everything else folded under "Details". One sentence:
+what changed and why, every move with its number (the position's full line stands right above it,
+so the moves need no line from move 1 here), for example "8... h6 9. Bxf6 and 8... d4 9. exd4 are
+clickable lines now: each is reached about 1 in 14,000 games and easy to answer." Say what stands
+in the chapter after this batch, not what an earlier list did. `lint --list` (step 9) warns on a
+list where a position has none.
+
 ```sh
 $A lines $D --study <sid> --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $B/lines.txt   # every new comment's lines, with Stockfish
 $A lint  $D --study <sid> --since $(cat $B/base.txt)                       # moves outside parentheses, prose inside

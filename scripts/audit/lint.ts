@@ -21,7 +21,7 @@ export function linesIn(text: string): LineSeen[] {
 }
 
 export interface Lint {
-  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first';
+  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first' | 'summary';
   text: string;
 }
 
@@ -103,6 +103,24 @@ export function lintMarks(items: readonly { cid: string; at: readonly string[]; 
   if (positions.size >= 4 && marked > Math.ceil(positions.size / 3)) out.push({ kind: 'look first', text: `${marked} of ${positions.size} positions are marked "look first", more than about a third: a mark on most of them points to none` });
   for (const i of items) if (i.kind === 'question' && !i.first) out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not marked: every question is` });
   return out;
+}
+
+/**
+ * A review list's summaries (PLAN.md §5.222): the panel opens each position with a summary, the
+ * session's own when a note carried one ("summary"), else one the app computes from the items,
+ * which can say what changed but not why. One warning for a list where a position that holds a
+ * change has none; a position of questions alone needs none (the question is its words).
+ */
+export function lintSummaries(items: readonly { cid: string; at: readonly string[]; kind: string; lead: string; part: string; summary?: string }[]): Lint[] {
+  const positions = new Map<string, { summed: boolean; change: boolean; line: string }>();
+  for (const i of items) {
+    const key = `${i.cid}|${i.at.join(',')}`;
+    const p = positions.get(key) ?? { summed: false, change: false, line: `${i.lead} ${i.part}`.trim() };
+    positions.set(key, { summed: p.summed || !!i.summary, change: p.change || i.kind !== 'question', line: p.line });
+  }
+  const bare = [...positions.values()].filter((p) => p.change && !p.summed);
+  const changed = [...positions.values()].filter((p) => p.change).length;
+  return bare.length ? [{ kind: 'summary', text: `${bare.length} of ${changed} position(s) with a change have no summary ("summary" on a note: one sentence, what changed and why); the first is at ${bare[0]!.line}` }] : [];
 }
 
 /**

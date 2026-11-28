@@ -12864,6 +12864,7 @@ session's push (TESTING.md). The app can't read the data repo from a cloud conta
 **Since 2026-11-28 the panel shows, counts and answers positions, not items** (§5.218): the items
 at one move are one entry with one row of buttons, and a list has "OK all open". An item may carry
 the session's "look first" mark (§5.220): its position comes first and "OK all open" leaves it.
+Each entry opens with a summary of what changed there, and the rest is under "Details" (§5.222).
 
 **The owner's first look (2026-11-27, the desktop, the session's three lists pushed and synced):
 no panel.** It was there, a few pixels high. On the stage the panel column has a fixed height and
@@ -13568,3 +13569,105 @@ over another chapter's order, the batch's words; `put-chapter` with and without 
 commit and a file, a file refused), `ideas.test.ts` (an answer the same whatever was searched
 before), `audit.test.ts` (the lint and the inventory's line as they are now). Controls are named
 in the test files.
+
+#### 5.222 Review lists: a summary first on each position, the details in one fold (the owner's request, 2026-11-28, built)
+
+The owner, reviewing his four open lists: "For the review list items - let's have a summary of the
+changes shown first on each item, then have all the details expandable." His example was 8. b4 in
+1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 c5 5. dxc5 Nc6 6. a3 e5 7. Bg5 Be6 8. b4: two comments (one
+with was and now), two "Removed … Changed since" rows with the session's numbers, and no way to
+see at a glance what had happened. Two lists were stacked there and cancelled out: the older one
+had made 8... h6 9. Bxf6 and 8... d4 9. exd4 clickable lines, the newer one had drilled both
+again. "Removed" for a reply the chapter has is what confused him.
+
+- **A summary first.** Every position opens with one or two sentences on what changed there,
+  every move with its number (`positionSummary` in `core/study/reviewSummary.ts`, pure; given to
+  the panel by `app/reviewLists.ts` as `ShownPosition.summary`). It is computed, so it is there
+  for the lists already in his repo.
+- **It tells the state as it stands**, read against the chapter the page has (the open chapter
+  as the editor has it, so it follows an edit on the board), across every list with items at the
+  position. In a fixed order:
+  - my move, then the main reply: "My move is now 3. f3, in place of 3. e3, which stays as a side
+    line."; when the chapter has since put another move first, "My move was changed to 3. f3 from
+    3. e3; the chapter now plays 3. e3 first.";
+  - a reply taken out of the drilled lines, by where it is now: "… is now a clickable line in the
+    comment, no longer drilled" when the comment at the move holds a line that starts with it
+    (the line as the comment has it, and "(the drilled line was …)" when it plays another move
+    than the drilled lines did); "… was removed" when it is in neither; "… is drilled again (an
+    earlier list had made it a clickable line)" when the chapter has it ("this list" when no
+    newer list has items there; "had taken it out" when no comment item wrote a line for it);
+  - a part added: "Added, drilled: 8... h6 9. Bxf6 (and 1 more line)."; "… is drilled again (an
+    earlier list had made it a clickable line)" when another list's `removed` item took that
+    move out (the one look outside the position: the reply's own entry then says the same as
+    its parent's);
+  - the comment, from what it was before the oldest list at the position to what the chapter
+    has: "New comment" (with the clickable lines no removed reply accounts for), "The comment was
+    removed.", "The comment an earlier list added is gone again."; a line that left because its
+    reply is drilled ("… is drilled now, no longer a clickable line in the comment"), one that
+    left for nowhere, one that came with no reply taken out; and **"The comment changed." only
+    when no line came or went** (its words, or a line's own moves): the words around a line
+    change with it, and saying so on every such position is the noise he asked to lose;
+  - arrows, the glyph, the side lines' order;
+  - a move the chapter no longer has: "8. b4 is no longer in the chapter."
+  His example reads: "8... h6 9. Bxf6 and 8... d4 9. exd4 are drilled again (an earlier list had
+  made them clickable lines). New comment, with the clickable line 8... a5 9. Nf3." (new, since
+  before the older list the move had no comment).
+- **A summary the session wrote wins.** A note may carry `"summary": "…"`
+  (`scripts/chapter-diff.ts --review --notes`); the item the note goes to carries it as the
+  optional field `summary` (`ReviewItem.summary`, format 1 as `first` was added: a list without
+  it is the same text as before, a version of the app before this one reads past it). A note on
+  a changed move may hold a summary alone (`"text": ""`); at a move that did not change, a note
+  is a question and needs its text. The panel shows it in place of the computed one. `audit.ts
+  lint --list` warns once on a list where a position with a change has none (`lintSummaries`),
+  and the skill's step 7 says what to write: one sentence, what changed and why.
+- **Everything else folds.** Under the summary one fold, "Details", closed until opened, holds
+  what the entry showed before: each item with its kind, the comment's was and now, a part's
+  other lines, the session's note, the badges ("Changed since", "from <list>"), and "One by
+  one". Outside it: the line with its link, "Look first", the summary, a question's words, the
+  owner's note, and OK, No and Note. An entry of one item with no note and nothing more to read
+  has no fold, and neither has a question.
+
+Decisions (Claude's):
+- **Read from the chapter, not from the items.** The items say what each list did; only the
+  chapter says what stands. So the comment's lines, the replies drilled and the line a reply has
+  in the comment are the chapter's, and his own edits since are in the summary at once.
+- **The session's summary counts only from the newest list at the position.** An older list's
+  sentence was written before the newer list changed the position again, and would say
+  "clickable lines now" over replies that are drilled. Then the computed one is shown.
+- **A question's words stay outside the fold**: they are what he answers. A position of
+  questions alone has no computed summary.
+- **The fold starts open where the items already have different answers** (he answered one by
+  one): only its rows show which answer is whose.
+- **No fold inside the fold**: "More" is gone; opened, Details shows all of it.
+- **A one-item entry keeps its kind before the line only for my move, the main reply and a
+  question.** "New" before a line whose summary says "drilled again" would be the old confusion.
+- **A summary's moves are numbered, not written from move 1**: the position's full line stands
+  right above it. `lint --notes` checks a note's text as before, not its summary.
+- **Kept out**: a summary in `scripts/review-answers.ts` (its report is for the session, by
+  answer), and any change to the four lists' files (no session writes under `review/` while he
+  reviews).
+
+Tests: `test/unit/core/study/reviewSummary.test.ts` (his example with its two lists and "Changed
+since", the older list alone, his own edits, each kind, the comment's cases, the session's
+summary and when it does not count, the numbering), `reviewList.test.ts` (the field written and
+read), `test/unit/scripts/chapterDiff.test.ts` (a note's summary to its item, alone, refused; the
+script), `audit.test.ts` (the lint), `test/e2e/review.spec.ts` (desktop and emulated phone: the
+summaries of two stacked lists, the session's own, a question with no fold, the fold closed with
+the buttons outside it and inside the entry's width, opened, the summary following a move played
+on the board, OK with the fold closed and its events). Controls are named in the test files.
+
+Seen with the owner's four lists and his chapters served from the fake repo (a cloud container,
+2026-11-28, his data repo read-only, desktop 1440×900 and the emulated phone): 55 positions,
+every one with a summary and a fold, none wider than its entry and no button outside its row; two
+folds open from the start (positions he had answered one by one). 8. b4 reads as above; 7. Bd3
+after 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3 Bg4 5. f3 Bh5 6. h4 h6: "7... Nbd7 8. g4 Bg6 9. Bxg6
+fxg6 10. Qd3 and 7... Bg6 8. Bxg6 are now clickable lines in the comment, no longer drilled.
+7... g5 8. Bxb8 is drilled again (an earlier list had made it a clickable line). New comment.";
+4. e3 after 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6: "4... b5 5. h4, 4... g6 5. h4 and 4... h6 5. Nf3 are
+now clickable lines in the comment, no longer drilled. 4... Bg4 5. f3 Bh5 6. h4 is drilled now,
+no longer a clickable line in the comment."; 10. g5 after 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 Bf5
+5. Nf3 e6 6. Ne5 Nbd7 7. g4 Bg6 8. h4 h5 9. Nxg6 fxg6: "10... Ng8 11. Bh3 and 10... Ne4 11. Qd3
+(the drilled line was 10... Ne4 11. Nxe4) are now clickable lines in the comment, no longer
+drilled. New comment."
+
+**Not checked**: on the owner's devices (TESTING.md).

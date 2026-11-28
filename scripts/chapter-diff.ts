@@ -24,10 +24,14 @@
 //                  answers. Read the answers with scripts/review-answers.ts.
 //   --title TEXT   what the panel calls the list (default: NAME)
 //   --notes FILE   your words for the list: [{ "moves": "1. Nc3 d5 2. d4", "text": "…",
-//                  "chapter"?: "name or id", "first"?: true }]. A note on a changed move is shown
-//                  with that change; any other is a question at its move. "first": true marks
-//                  the item "look first" (PLAN.md §5.220): its position comes first in the
-//                  list and "OK all open" leaves it waiting.
+//                  "chapter"?: "name or id", "first"?: true, "summary"?: "…" }]. A note on a
+//                  changed move is shown with that change; any other is a question at its move.
+//                  "first": true marks the item "look first" (PLAN.md §5.220): its position
+//                  comes first in the list and "OK all open" leaves it waiting. "summary" is
+//                  the position's summary in your words (PLAN.md §5.222): one sentence, what
+//                  changed and why, every move with its number; the panel shows it first, in
+//                  place of the one it computes. A note on a changed move may hold a summary
+//                  alone ("text": "").
 //   --out FILE     write the list there instead of printing it
 //
 // Examples:
@@ -121,7 +125,7 @@ if (flags.has('review')) {
     } catch (e) {
       fail(`--notes ${flags.get('notes')}: ${e instanceof Error ? e.message : String(e)}`);
     }
-    if (!Array.isArray(notes) || !notes.every((n) => n && typeof n.moves === 'string' && typeof n.text === 'string' && n.text.trim() !== '' && (n.first === undefined || typeof n.first === 'boolean'))) fail('--notes takes a list of { "moves": "...", "text": "...", "first"?: true }');
+    if (!Array.isArray(notes) || !notes.every((n) => n && typeof n.moves === 'string' && typeof n.text === 'string' && (n.summary === undefined || typeof n.summary === 'string') && (n.text.trim() !== '' || (n.summary ?? '').trim() !== '') && (n.first === undefined || typeof n.first === 'boolean'))) fail('--notes takes a list of { "moves": "...", "text": "...", "first"?: true, "summary"?: "..." }');
   }
   const made = reviewList(r, now, { name: flags.get('review')!, ...(flags.has('title') ? { title: flags.get('title')! } : {}), created: new Date().toISOString(), notes });
   if (!made.ok) fail(made.error);
@@ -136,7 +140,8 @@ if (flags.has('review')) {
   // The app shows and counts positions (the items at one move, §5.218).
   const places = new Set(made.list.items.map(positionKey)).size;
   const marked = new Set(made.list.items.filter((i) => i.first).map(positionKey)).size;
-  process.stderr.write(`wrote ${path}: ${made.list.items.length} item(s) at ${places} position(s), ${made.list.items.filter((i) => i.text).length} with your words, ${marked} position(s) marked "look first". Commit it with the study.\n`);
+  const summed = new Set(made.list.items.filter((i) => i.summary).map(positionKey)).size;
+  process.stderr.write(`wrote ${path}: ${made.list.items.length} item(s) at ${places} position(s), ${made.list.items.filter((i) => i.text).length} with your words, ${marked} position(s) marked "look first", ${summed} position(s) with your summary. Commit it with the study.\n`);
 }
 const text = flags.has('json') ? `${JSON.stringify(r, null, 1)}\n` : markdown(r, { maxLines });
 if (flags.has('out')) writeFileSync(flags.get('out')!, text);

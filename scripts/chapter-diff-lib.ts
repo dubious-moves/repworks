@@ -365,9 +365,12 @@ export interface Note {
   chapter?: string;
   /** The move, as a line from the start: "1. Nc3 d5 2. d4 Bf5 3. f3". */
   moves: string;
+  /** May be empty when the note carries only a summary of a changed move. */
   text: string;
   /** "Look first" (§5.220): the item the note goes to carries the mark, and its position is shown before the others. */
   first?: boolean;
+  /** The position's summary in your words (§5.222): one sentence, what changed and why. The panel shows it first. */
+  summary?: string;
 }
 
 const plain = (marked: string) => marked.replaceAll('**', '');
@@ -453,10 +456,12 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
     if (about.length) {
       // The change at that move: the note is its text (the first, when a move has several changes).
       const item = about[0]!;
-      item.text = item.text ? `${item.text}\n${note.text}` : note.text;
+      if (note.text.trim()) item.text = item.text ? `${item.text}\n${note.text}` : note.text;
       if (note.first) item.first = true;
+      if (note.summary?.trim()) item.summary = note.summary.trim();
       continue;
     }
+    if (!note.text.trim()) return { ok: false, error: `a note with a summary and no text must be at a changed move: ${asked.line} is none` };
     const inChapters = holding.filter((c) => nodeAt(c.chapter, sans));
     if (inChapters.length !== 1) return { ok: false, error: `${inChapters.length ? 'several chapters play' : 'no chapter plays'} ${asked.line}${note.chapter ? ` (chapter ${note.chapter})` : ''}: ${inChapters.length ? 'name the chapter' : 'a question needs a move of the new version'}` };
     const c = inChapters[0]!;
@@ -464,10 +469,12 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
     const [lead, part] = start ? splitLine(start, sans, sans.length - 1) : ['', sans.join(' ')];
     const id = itemId(c.cid!, 'question', sans);
     const same = items.find((i) => i.id === id);
+    const summary = note.summary?.trim();
     if (same) {
       same.text = `${same.text ?? ''}\n${note.text}`;
       if (note.first) same.first = true;
-    } else items.push({ id, cid: c.cid!, kind: 'question', at: [...sans], lead, part, text: note.text, ...(note.first ? { first: true as const } : {}) });
+      if (summary) same.summary = summary;
+    } else items.push({ id, cid: c.cid!, kind: 'question', at: [...sans], lead, part, text: note.text, ...(summary ? { summary } : {}), ...(note.first ? { first: true as const } : {}) });
     chapters[c.cid!] = c.name;
   }
   return { ok: true, list: { v: REVIEW_FORMAT, sid: now.sid, name: options.name, title: options.title?.trim() || options.name, created: options.created, from: r.old, to: r.now, chapters, items: orderedByPosition(items) } };

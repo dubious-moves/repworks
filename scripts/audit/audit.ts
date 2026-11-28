@@ -95,7 +95,7 @@ import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from
 import { flagAdvice, judgeRows, movesAhead, judgeRowText, rejudgedText, screenMark, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
-import { linesStand, lintComment, lintMarks, lintWords } from './lint.ts';
+import { linesStand, lintComment, lintMarks, lintSummaries, lintWords } from './lint.ts';
 import { createLookups, type Lookups } from './lookups.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, rememberedLock, rememberLock, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
@@ -1037,7 +1037,7 @@ function lint(): number {
       const r = parseReviewList(text);
       if (!r.ok) fail(r.error);
       for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, lintWords(item.text));
-      show(`the list ${r.list.name}`, lintMarks(r.list.items));
+      show(`the list ${r.list.name}`, [...lintMarks(r.list.items), ...lintSummaries(r.list.items)]);
     }
     if (flags.has('since')) {
       for (const c of comments(o)) {

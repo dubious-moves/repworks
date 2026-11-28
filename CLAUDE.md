@@ -159,7 +159,11 @@ move), which writes `review/<study id>/batch-4.json` into the checkout to commit
 (`node scripts/validate-data.ts ../repworks-data` first). The app shows the items at one move as one
 position, answered once (PLAN.md §5.218), and a position whose items are in two lists under the
 newer list: split a batch into lists by position, not by item, and make the list that should hold
-a shared position last. His answers, after his device synced and you pulled, by position:
+a shared position last. Each position opens with a summary of what changed there as the chapter
+stands, the rest folded under "Details" (PLAN.md §5.222): the app computes it, and a note's
+`"summary": "…"` (one sentence, what changed and why, every move with its number) is shown in its
+place; a note on a changed move may hold a summary alone (`"text": ""`). His answers, after his
+device synced and you pulled, by position:
 `node scripts/review-answers.ts ../repworks-data --study "1. Nc3 + Jobava"` (`--list batch-4`,
 `--json`).
 
