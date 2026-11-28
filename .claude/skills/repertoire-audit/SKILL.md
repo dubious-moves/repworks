@@ -263,6 +263,32 @@ A drilled line ends on our move, with the likely replies as clickables in its la
 (Practical `--replies` names them). Lines of his that fall under the guide stay unless he said
 otherwise.
 
+- **Which replies become clickable lines, in what order, with what marks** (the owner's three
+  rules of 2026-11-28, `rules.md` section 4; `audit.ts clickables` checks them, and step 7 holds
+  the batch to them):
+  - **A line shows a likely continuation.** The replies of a comment, the ones at a drilled line's
+    last move too, are chosen by their **likelihood** at the position: what the owner's explorer
+    panel shows there, weighed as Practical weighs a reply (the share of the games from 100 games,
+    the games with Maia from 10 to 99, Maia alone under 10). Practical's `--replies` list gives
+    that share for each reply; `audit.ts clickables` prints it for every line there is. **Never
+    from the engine's list of best moves**: the old session wrote a comment from Stockfish's top
+    three, and its first line was a reply Maia has at 0.1%.
+  - **Under 5% a reply gets a line only when it is critical**, and then the comment says why in
+    words: we have to find an only move (the measure calls our answer hard, or the engine's second
+    move gives up 10 win% or more and not nearly everyone finds ours), or the opponent survives
+    only by an only move. The tool says `CRITICAL` with the reason; it is a judgement, so the
+    position is marked "look first" (step 9). Under 5% and not critical: no line. A sentence may
+    stay when a rule answers the move.
+  - **The lines stand in order of importance**: the line he most needs to know first, by
+    likelihood times what a natural wrong answer of ours costs (the measure's expected loss, never
+    counted below 3, so easy lines go by likelihood alone). The tool prints the lines "as they
+    should stand".
+  - **A bad move of ours carries its mark**, by the win% it gives up against the engine's best on
+    the app's game review's scale: over 5 `?!`, over 10 `?`, over 15 `??`. The trainer never
+    quizzes a line that starts with our own move, and skips a line that holds a marked move of
+    ours: so a move not to play that stands **inside** a line (after the opponent's move, or in a
+    branch) must be marked, or the trainer asks it as the answer. A move shown as bad that gives
+    up 5 or less has no mark to get: then the comment's claim is wrong, and that is what to fix.
 - **A reply you add is judged like any other, before it is written anywhere**, a comment's
   clickable line too: one from Practical's replies, or one `judge` lists as `not in the chapter`.
   Its measure: `$A difficulty --moves "<the full line to our answer>"`; its share and reach: the
@@ -334,7 +360,7 @@ list where a position has none.
 
 ```sh
 $A lines $D --study <sid> --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $B/lines.txt   # every new comment's lines, with Stockfish
-$A lint  $D --study <sid> --since $(cat $B/base.txt)                       # moves outside parentheses, prose inside
+$A lint  $D --study <sid> --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf   # moves outside parentheses, prose inside; the clickable lines' rules
 $A lint  --notes $B/notes.json                                             # partial lines, and moves named without their line
 ```
 
@@ -348,6 +374,22 @@ Read `lines.txt` against each comment: the line shows what the words claim, the 
 the words say, and a `FLAG` on a move of ours is either the point of the line (the natural move
 that loses) or a mistake. `scripts/ideas/cv.ts engine`, `grade` and `look` answer a single position.
 
+**`lint --since` holds every comment the batch wrote or changed to the three rules for clickable
+lines** (step 5; `rules.md` section 4): `UNLIKELY` (a line for a reply under 5% that nothing makes
+critical), `ORDER`, `MARK` (a move shown as what not to play that gives up more than 5 win%, with
+no mark or another one), `CLAIM` (shown as what not to play, and it gives up 5 or less), `WEAK`
+(any other move of ours in a line that gives up more than 5: mark it if the line shows what not to
+play, and look at the answer if it is ours), each with the comment's lines as they should stand. Fix each before the second reader sees the batch. `CRITICAL` is no
+fault: it names a line under 5% that may stay, with the reason to write into the comment, and its
+position gets the "look first" mark. Without `--cache` the rules are `NOT RUN`, which is a finding;
+`NOT KNOWN` (a position's games missing offline) is one too. It takes minutes for a batch (the
+measure runs for every comment with two lines or more); `--sf-cache` makes a second run after a
+fix a matter of seconds. `$A clickables $D --study <sid> --since $(cat $B/base.txt) --cache
+~/cache/a --sf-cache ~/cache/sf` prints the same in full, every line with its likelihood; with
+`--chapter` and `--line` it reads a subtree as it stands before you write (it writes nothing to
+the study). A comment that is the owner's own text (the command says whose each is) is never
+rewritten for a finding: the finding becomes a question in the list.
+
 `lint --notes` flags a numbered move named without its line ("9... Kd7", "10. Qb3 is found by
 3%"): he can't place it. A move may be named alone after its full line in the same sentence ("In
 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. e3 e6 5. Nf3 Nc6, 6. Bb5 scores 62.3 and 6. Nb5 57.4").
@@ -360,12 +402,14 @@ diff:
 
 ```sh
 node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study <sid> --max-lines 0 --no-links > $B/diff.md
+$A clickables $D --study <sid> --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf > $B/clickables.txt
 ```
 
 > You are the second reader of one batch of an opening repertoire audit. Read
 > `<path>/rules.md` in full, then `<path>/diff.md` (what the batch changed, every line in full),
-> `<path>/notes.json` (the words the owner will read on each change) and `<path>/lines.txt`
-> (Stockfish on every new comment's lines). Check, item by item:
+> `<path>/notes.json` (the words the owner will read on each change), `<path>/lines.txt`
+> (Stockfish on every new comment's lines) and `<path>/clickables.txt` (every new comment's
+> lines against the rules for clickable lines). Check, item by item:
 > 1. **Every claim a new or changed comment or note makes** ("loses", "wins a pawn", "the only
 >    move", "traps", "hits", "is forced", a number): is there a line that shows it, and does
 >    Stockfish agree? Check for yourself, from the repworks checkout at `<path>`:
@@ -378,6 +422,13 @@ node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study <sid> --max-lines 
 >    does the note give a reason the rules accept, with its numbers?
 > 4. **Each reply made a clickable or dropped** against section 3: is the reason one the rules
 >    accept (never "the position is equal")?
+> 5. **Every clickable line of a new or changed comment** against the three rules of section 4
+>    ("Which lines a comment shows, in what order, and with what marks"): is the reply the line
+>    starts with likely (5% or more by the likelihood the rules define), or does the comment say
+>    what makes it critical, and is that true? Do the lines stand with the one he most needs
+>    first? Does every move of ours that is shown as bad carry `?!`, `?` or `??`, and the one its
+>    win% gives? `<path>/clickables.txt` is the tool's own check of these lines: read it against
+>    the comments, and say where you disagree with it.
 > Report a list: the item's full line, what is wrong, how you checked (the command and its
 > output), and what you would do. Say plainly which items you checked and found right, and which
 > you could not check. Change no file.
@@ -410,6 +461,8 @@ $A lint $D --study <sid> --list <name>
   - a decision the tools left to judgement: a difficulty number within about 1 of a class limit,
     the guide and the measure disagreeing, Practical within 3 points, a ChessDB eval still shallow;
   - a claim the second reader questioned, whether you changed it or kept it;
+  - a clickable line kept for a reply under 5% because it is critical (`CRITICAL` in step 7): the
+    note gives the likelihood and the tool's reason;
   - a kind of change he has corrected before (`corrections.md`);
   - every question, a proposed rule among them.
 
@@ -628,6 +681,10 @@ is the owner's decision: report them, apply nothing.
 - Practical run without two of the study's flags, in every batch of one audit. `audit.ts practical`
   passes them all.
 - Prose inside a line's parentheses, and moves in a comment outside any: neither is clickable.
+- A comment's lines written from the engine's three best moves, in the engine's order: its first
+  line was a reply Maia has at 0.1%, and the reply 93% play stood last. Lines come from the
+  likelihood, in order of importance (`audit.ts clickables`).
+- A move not to play shown with no mark. By its win%: `?!`, `?` or `??`.
 - A list of 119 items. A batch is about 25 positions.
 - A PC's path, with the owner's user name in it, nearly copied into a file. `scan` before every push.
 - What to look at first said only in the chat, which he does not see in the app. It is a mark on

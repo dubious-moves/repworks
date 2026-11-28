@@ -27,8 +27,14 @@
 //                  --out: the file says NOT COMPLETE until the last comment is in (a cut-off run can't pass for whole)
 //   practical    --positions P.json --cache DIR --out X.json [--depth 7] [--ort-node DIR]
 //                  scripts/practical.ts with the study's own flags (audit.json's "practical"), all of them
+//   clickables   [--chapter C] [--line "<moves>"] [--since REV] --cache DIR [--offline] [--sf-cache DIR] [--nodes N]
+//                  [--out c.json] [--md c.md [--title T]] [--findings]: every comment's clickable lines against the
+//                  owner's three rules: UNLIKELY (under 5% and not critical), CRITICAL (a judgement), ORDER, MARK and CLAIM
+//                  (a move shown as what not to play, by the win% it gives up), WEAK (another move of ours that gives up
+//                  more than 5), the lines as they should stand, whose text each comment is. It reads; nothing of the study is written
 //   apply        --ops ops.json [--base REV] [--dry-run]
-//   lint         --notes notes.json | --list NAME | --since REV
+//   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
+//                  --since with --cache: the clickable lines' rules too, on every comment new or changed since
 //   scan         [--since REV]
 //   rep          --out rep.pgn --cache DIR [--offline]
 //   close-calls  --chapter C --cache DIR [--offline] [--out cc.json] [--practical positions.json]
@@ -73,6 +79,7 @@ import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import { isNormal } from 'chessops/types';
 import { parseUciMove, standardUci } from '../../src/core/chess/uci.ts';
+import { maiaEloFor } from '../../src/core/maia/encode.ts';
 import { chapterPath, classifyPath, reviewDir } from '../../src/core/data/layout.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import type { ChessdbAnswer } from '../../src/core/explorer/search.ts';
@@ -86,8 +93,10 @@ import { writeStudyMeta } from '../../src/core/study/studyMeta.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { answered, type AnsweredList } from '../chapter-diff-lib.ts';
 import { git, openSide, readStudy, revParse, worktree, type Side, type StudyAt } from '../data-repo.ts';
+import { maia as askMaia, useModel } from '../ideas/maia.ts';
 import { readTree } from '../read-tree.ts';
 import { KEEP_DAYS, pull, push, STORES } from './cachestore.ts';
+import { checkComment, checkText, count, countsText, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
 import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
 import { cpOf, createEngines, pawns, type EngineKind } from './engine.ts';
@@ -96,17 +105,17 @@ import { flagAdvice, judgeRows, movesAhead, judgeRowText, rejudgedText, screenMa
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
 import { linesStand, lintComment, lintMarks, lintSummaries, lintWords } from './lint.ts';
-import { createLookups, type Lookups } from './lookups.ts';
+import { createLookups, FILTER, type Lookups } from './lookups.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, rememberedLock, rememberLock, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
 import { rejudgeSubtree, withSubtree } from './rejudge.ts';
 import { scanText, stops } from './scan.ts';
 import { auditStatePath, auditStateText, deckStand, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
-import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
+import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth']);
+const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings']);
 const [command, ...args] = process.argv.slice(2);
 const flags = new Map<string, string>();
 const plain: string[] = [];
@@ -1009,7 +1018,202 @@ async function linesCommand(): Promise<number> {
   return 0;
 }
 
-function lint(): number {
+/* ------------------------------------------------------------------ comments: the clickable lines' rules */
+
+type CommentAt = ReturnType<typeof comments>[number];
+
+/**
+ * Whose text a comment and each of its lines is (rules.md: his lines and words are his): the
+ * owner's when it stands in his original file or his device's commit wrote it last, a session's
+ * when a session's commit did. Read from the history of the chapter's file that the checkout holds.
+ */
+function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; text: string }[]) => { whose: Whose; lines: Record<number, Whose> } {
+  const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
+  const owners = state ? ownerFiles(o, state) : [];
+  const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
+  let history: CommitInfo[] = [];
+  try {
+    history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid);
+  } catch {
+    history = [];
+  }
+  const versions = new Map<string, Chapter | undefined>();
+  const at = (hash: string, cid: string): Chapter | undefined => {
+    const key = `${hash}:${cid}`;
+    if (!versions.has(key)) {
+      let made: Chapter | undefined;
+      try {
+        const parsed = parseChapterFile(git(o.side.dir, 'show', `${hash}:${chapterPath(o.sid, cid)}`), cid);
+        made = parsed.ok ? parsed.chapter : undefined;
+      } catch {
+        made = undefined;
+      }
+      versions.set(key, made);
+    }
+    return versions.get(key);
+  };
+  return (c, lines) => {
+    const cid = c.chapter.id;
+    const file = chapterPath(o.sid, cid);
+    const commits = history.filter((h) => h.files.includes(file));
+    const original = owners.filter((f) => f.cid === cid).flatMap((f) => nodeAtSans(f.chapter, c.v.path)?.node.comments ?? []).map(flat);
+    // The commit that wrote a text: the oldest of the newest run of versions that hold it at this move.
+    const wrote = (holds: (comments: readonly string[]) => boolean): Whose => {
+      let first: CommitInfo | undefined;
+      let whole = true;
+      for (const h of commits) {
+        const was = at(h.hash, cid);
+        const node = was && nodeAtSans(was, c.v.path)?.node;
+        if (!node || !holds(node.comments)) {
+          whole = false;
+          break;
+        }
+        first = h;
+      }
+      if (!first) return { by: 'unknown', how: 'not in any commit of the chapter that the checkout holds: an edit not yet committed' };
+      const short = first.hash.slice(0, 7);
+      // Held by every version at hand: written with, or before, the oldest commit of the chapter's file here.
+      if (whole && !isSessionCommit(first)) return { by: 'unknown', how: `as old as the chapter's file in the history at hand (${short})` };
+      return isSessionCommit(first) ? { by: 'session', how: `${short}, "${first.subject.slice(0, 70)}"` } : { by: 'owner', how: `his device's commit ${short}` };
+    };
+    const text = flat(c.text);
+    const whose: Whose = original.includes(text) ? { by: 'owner', how: 'in his original file' } : wrote((list) => list.includes(c.text));
+    const byLine: Record<number, Whose> = {};
+    for (const l of lines) {
+      const t = flat(l.text);
+      byLine[l.index] = original.some((u) => u.includes(t)) ? { by: 'owner', how: 'in his original file' } : wrote((list) => list.some((u) => flat(u).includes(t)));
+    }
+    return { whose, lines: byLine };
+  };
+}
+
+/** The comments' clickable lines checked against the three rules, side by side; `each` as each is done. */
+async function checkClickables(o: Opened, list: readonly CommentAt[], each?: (done: number) => void): Promise<{ checks: CommentCheck[]; settings: string; missing: number; searches: () => string; close: () => void }> {
+  const nodes = num('nodes', CLICK_NODES);
+  const look = lookups();
+  const cache = flags.has('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {};
+  const size = flags.has('engines') ? { size: num('engines', 4) } : {};
+  const E = createEngines({ engine: 'sf19', ...cache, ...size });
+  const hard = createEngines({ engine: ENGINE, ...cache, ...size });
+  const M = createMeasure(hard);
+  useModel('23m');
+  const elo = maiaEloFor(FILTER.ratings ?? []);
+  // Maia answers one question at a time, and so does the measure (its own searches fill the cores).
+  let tail: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = tail.then(fn, fn);
+    tail = next.catch(() => undefined);
+    return next;
+  };
+  const memo = new Map<string, Promise<unknown>>();
+  const once = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+    let got = memo.get(key) as Promise<T> | undefined;
+    if (!got) memo.set(key, (got = fn()));
+    return got;
+  };
+  const deps: Deps = {
+    nodes,
+    games: (fen) => once(`g|${fen}`, () => look.explorer(fen)),
+    maia: (pos, before) => once(`m|${makeFen(pos.toSetup())}|${before.slice(-8).join('|')}`, () => serial(async () => (await askMaia(pos, elo, before)).moves.map((m) => ({ san: m.san, prob: m.prob })))),
+    search: (a) => once(`s|${JSON.stringify([a.fen, a.nodes, a.lines ?? 1, a.moves ?? []])}`, () => E.search(a)),
+    rate: (pos, before, ours) => once(`r|${makeFen(pos.toSetup())}|${ours}|${before.slice(-8).join('|')}`, () => serial(() => M.rate(pos, before, ours))),
+  };
+  let done = 0;
+  const checks = await Promise.all(
+    list.map(async (c) => {
+      const start = startPosition(c.chapter)!;
+      const trail: string[] = [];
+      const pos = start.clone();
+      for (const san of c.v.path.slice(0, -1)) {
+        trail.push(makeFen(pos.toSetup()));
+        pos.play(parseSan(pos, san)!);
+      }
+      trail.push(makeFen(pos.toSetup()));
+      const check = await checkComment({ text: c.text, after: c.v.after, before: c.v.before, side: sideOf(c.chapter), trail, played: c.v.node.san, next: c.v.node.children.map((n) => n.san) }, deps);
+      each?.(++done);
+      return check;
+    }),
+  );
+  const settings = settingsText({ engine: await E.name(), nodes, measure: await M.engine(), measureNodes: NODES, maiaElo: elo });
+  return {
+    checks,
+    settings,
+    missing: look.missing().explorer.length,
+    searches: () => `Stockfish: ${E.counts().searched + hard.counts().searched} search(es) run, ${E.counts().cached + hard.counts().cached} answered from --sf-cache; explorer requests ${look.stats().explorerRequests ?? 0}`,
+    close: () => {
+      look.close();
+      E.quit();
+      hard.quit();
+    },
+  };
+}
+
+/** A comment's subtree as the ledger names it: the chapter's lines cut at its depth (audit.json). */
+function subtreeNamer(o: Opened): (c: CommentAt) => string {
+  const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
+  const trees = new Map<string, { path: string[]; line: string }[]>();
+  return (c) => {
+    const depth = state?.chapters[c.chapter.id]?.depth ?? 0;
+    if (!depth) return '';
+    if (!trees.has(c.chapter.id)) trees.set(c.chapter.id, subtreeCounts(c.chapter, depth).map((s) => ({ path: s.path, line: s.line })));
+    const hit = trees.get(c.chapter.id)!.find((s) => s.path.every((san, i) => c.v.path[i] === san));
+    return hit ? hit.line : '(above the subtrees)';
+  };
+}
+
+/**
+ * Every clickable line of a chapter, a subtree or the study against the owner's three rules
+ * (rules.md section 4; PLAN.md §5.223). It reads: nothing of the study is written.
+ */
+async function clickablesCommand(): Promise<number> {
+  const o = open();
+  const list = comments(o).filter((c) => playedLines(c.text, c.v.after, c.v.before).some((p) => p.placed && p.sans.length));
+  const since = flags.has('since') ? ` new or changed since ${flags.get('since')}` : '';
+  note(`clickables: ${list.length} comment(s) with clickable lines${since}`);
+  const every = list.length > 40 ? 10 : 1;
+  const run = await checkClickables(o, list, (done) => {
+    if (done % every === 0 || done === list.length) note(`clickables: ${done} of ${list.length} comment(s)`);
+  });
+  run.close();
+  const whose = whoseOf(o);
+  const subtree = subtreeNamer(o);
+  const rows: SweepComment[] = list.map((c, i) => {
+    const check = run.checks[i]!;
+    const w = whose(c, check.lines.map((l) => ({ index: l.index, text: l.text })));
+    return { cid: c.chapter.id, chapter: chapterName(c.chapter), subtree: subtree(c), line: lineOf(c.chapter, c.v.path), path: c.v.path, text: c.text, whose: w.whose, lineWhose: w.lines, check };
+  });
+  const total = noCounts();
+  for (const r of rows) count(total, r.check);
+  say(`The clickable lines of ${list.length} comment(s)${since} against the owner's three rules (rules.md section 4), ${o.side.where}.`);
+  say(run.settings);
+  const shown = flags.has('findings') ? rows.filter((r) => r.check.findings.length) : rows;
+  for (const r of shown) say(`\n${checkText(`${r.line}  (${r.chapter})  [${r.whose.by === 'owner' ? `HIS OWN: ${r.whose.how}` : r.whose.by === 'session' ? `a session's: ${r.whose.how}` : `whose: ${r.whose.how}`}]`, r.text, r.check)}`);
+  say(`\n${countsText(total)}`);
+  const asked = rows.reduce((n, r) => n + r.check.findings.filter((f) => f.asked).length, 0);
+  if (asked) say(`${asked} of the MARK and WEAK findings are on a move the trainer may ask as the answer today (an unmarked move of ours in a line that starts with the opponent's move).`);
+  if (run.missing) say(`NOT COMPLETE: the explorer's answer is missing for ${run.missing} position(s); their lines are NOT KNOWN, not judged (run without --offline).`);
+  note(run.searches());
+  const made = { study: o.sid, at: o.side.where, ...(o.side.rev ? {} : { commit: revParse(o.side.dir, 'HEAD')?.slice(0, 7) }), settings: run.settings.split('\n'), counts: total, asked, missing: run.missing };
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ ...made, comments: rows }, null, 1)}\n`);
+  if (flags.has('md')) {
+    const title = flags.get('title') ?? `The clickable lines against the owner's three rules`;
+    const intro = [
+      `Every clickable line of the study's comments checked against the three rules of \`rules.md\` section 4 (the owner, 2026-11-28): a line shows a likely continuation (under 5% only when critical), the lines stand in order of importance, and a bad move of ours carries its mark. Made by \`node scripts/audit/audit.ts clickables\` (repworks PLAN.md §5.223) on the study as it stood at ${made.commit ?? o.side.where}; **nothing in the study was changed, and no review list was written.**`,
+      '',
+      countsText(total),
+      ...(asked ? ['', `${asked} of the MARK and WEAK findings are on a move the trainer may ask as the answer today: an unmarked move of ours in a line that starts with the opponent's move.`] : []),
+      ...(run.missing ? ['', `**NOT COMPLETE**: the explorer's answer is missing for ${run.missing} position(s); their lines are NOT KNOWN, not judged.`] : []),
+      '',
+      'Each comment below is given with its full line from move 1, whose text it is, its lines as they stand with what was found, and the lines as they should stand. A comment whose text is the owner\'s own (in his original file, or last changed by his device) is changed only as a proposal to him. CRITICAL is a judgement: such a line may stay, marked "look first", when the comment says why it is there.',
+      ...(flags.has('out') ? ['', `The same as data, with every line's numbers: \`${flags.get('out')!.split('/').at(-1)}\` beside this file.`] : []),
+    ];
+    writeFileSync(flags.get('md')!, sweepReport({ title, intro, settings: run.settings, comments: rows }));
+  }
+  if (flags.has('out') || flags.has('md')) say(`wrote ${[flags.get('out'), flags.get('md')].filter(Boolean).join(' and ')}`);
+  return RULE_KINDS.some((k) => total[k] > 0) || total['NOT KNOWN'] > 0 || run.missing ? 1 : 0;
+}
+
+async function lint(): Promise<number> {
   let found = 0;
   const show = (where: string, items: { kind: string; text: string }[]) => {
     for (const i of items) {
@@ -1043,6 +1247,26 @@ function lint(): number {
       for (const c of comments(o)) {
         const prose = [...c.text.matchAll(/\(([^()]*)\)/g)].filter((m) => !/^\s*chapter\b/i.test(m[1]!) && !playedLines(c.text, c.v.after, c.v.before).some((p) => m.index >= p.line.from && m.index < p.line.to));
         show(`the comment at ${lineOf(c.chapter, c.v.path)}`, [...lintComment(c.text), ...prose.map((m) => ({ kind: 'parentheses that are no line', text: m[0] }))]);
+      }
+      // The clickable lines' rules (rules.md section 4, PLAN.md §5.223): every comment the batch wrote or changed is held to them before the second reader sees it.
+      const withLines = comments(o).filter((c) => playedLines(c.text, c.v.after, c.v.before).some((p) => p.placed && p.sans.length));
+      if (withLines.length && !flags.has('cache')) {
+        show(`${withLines.length} comment(s) with clickable lines, new or changed since ${flags.get('since')}`, [{ kind: 'NOT RUN', text: "the clickable lines' rules (likely lines, their order, the marks) were not checked: give --cache DIR [--sf-cache DIR], or run audit.ts clickables --since" }]);
+      } else if (withLines.length) {
+        note(`lint: the clickable lines of ${withLines.length} comment(s)`);
+        const run = await checkClickables(o, withLines, (done) => {
+          if (done % 10 === 0 || done === withLines.length) note(`lint: ${done} of ${withLines.length} comment(s)`);
+        });
+        run.close();
+        withLines.forEach((c, i) => {
+          const check = run.checks[i]!;
+          const mine = check.findings.filter((f) => f.kind !== 'ABSENT' && f.kind !== 'LATER');
+          if (!mine.length) return;
+          const stand = [...check.stand.map((x) => x.text), ...check.out.map((x) => `out: ${x.text}`)].join('  ');
+          show(`the comment at ${lineOf(c.chapter, c.v.path)}`, mine.map((f) => ({ kind: f.kind === 'CRITICAL' ? 'CRITICAL (a judgement: "look first", and the comment says why)' : f.kind, text: f.text })));
+          if (!standsAsIs(check)) say(`     as the lines should stand: ${stand}`);
+        });
+        if (run.missing) show('the clickable lines', [{ kind: 'NOT COMPLETE', text: `the explorer's answer is missing for ${run.missing} position(s): their lines are NOT KNOWN, not judged (run without --offline)` }]);
       }
     }
   }
@@ -1574,7 +1798,7 @@ async function exploreRun(): Promise<number> {
   return 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.

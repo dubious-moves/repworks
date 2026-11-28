@@ -13672,6 +13672,102 @@ drilled. New comment."
 
 **Not checked**: on the owner's devices (TESTING.md).
 
+#### 5.223 The clickable lines of a comment: likely, in order, marked (the owner's three rules, 2026-11-28, built)
+
+Reviewing on 2026-11-28 the owner gave three rules for the clickable lines in his repertoire's
+comments, about two comments of "Jobava simplified":
+
+> I'm not sure when this clickable was created, but in general, the clickable lines should be
+> based on likely continuations. Qb6 in the image example "g4 hits the h5-bishop (Stockfish +3.3):
+> (9... Qb6 10. gxh5)" is estimated as 0.1% likely by Maia. There are cases where a sharp
+> continuation deserves to be included as a clickable, but for a <5% likely it should be because we
+> have to find only-moves or a situation where black can survive (stay equal) but only if they find
+> only-moves. The clickables should also be sorted by importance in terms of likelihood or
+> criticality.
+>
+> When showing a bad continuation for white - it needs to be marked with a question mark to avoid
+> getting quizzed when training. […] "?!" for a inaccuracy / minor mistake, "?" for a mistake, "??"
+> for a blunder. It should be connected to loss of wp, I don't remember the numbers.
+
+The comment of his first example, at 1.Nc3 d5 2.d4 Nf6 3.Bf4 c6 4.e3 Bg4 5.f3 Bh5 6.h4 h6 7.Bd3
+g5 8.Bxb8 Rxb8 9.g4, was written by the old audit session from Stockfish's three best moves in
+Stockfish's order; his panel there has 9...Bg6 in 9 of 9 games and at 93% by Maia, and the two
+lines before it at 0.7% and 0.1%. The rules are written into the repertoire's own `rules.md`
+(section 4, the data repo) with his words; what makes them checkable is decided here and said
+there to be the session's, his to change.
+
+**The check: `audit.ts clickables`** (`scripts/audit/clickables.ts`, pure, with the games, Maia,
+the engine and the measure passed in). It reads every comment of a chapter, a subtree (`--chapter`,
+`--line`) or the study that has a clickable line, or only those new or changed since a commit
+(`--since`), and prints each line with what it found and the comment's lines as they should stand.
+It writes nothing to the study.
+
+- **Likely** is what the owner sees in the explorer panel at the position, weighed as the search
+  weighs a reply (`replyNode` in `core/explorer/search.ts`, Maia on; `replyWeights` mirrors it
+  from the search's own constants, and a test asks the search itself for the same shares): from
+  100 games the move's share of the games; from 10 to 99 the games with Maia as up to 20
+  pseudo-games (20 × (1 − games / 100)); under 10 games Maia alone. Maia is the panel's and
+  Practical's: the 23M model reading the line, at the filter's rating (2150 for 1600 to 2500).
+  With the nine games of his example Maia decides, and the tool prints his panel's numbers:
+  9...Bg6 93%, 9...gxh4 0.7%, 9...Qb6 0.1%. The games are the audit's cache (`--cache`), asked
+  from the explorer when missing; `--offline`, a position the cache lacks makes its lines
+  `NOT KNOWN` and the run `NOT COMPLETE`, never a guess.
+- **`UNLIKELY`**: a line whose first move (the opponent's) is under 5% and that nothing makes
+  critical. **`CRITICAL`**, with the reason, when something does, in his two senses: a move of
+  ours in the line is an only move (the difficulty measure of §5.219 calls it hard, or the
+  engine's second move gives up 10 win% or more while Maia has under 90% of players finding
+  ours: a recapture everyone plays is not a move "we have to find"), or the opponent holds only
+  by an only move of theirs (their second move gives up 10 win% or more) and the line ends level
+  (our win chance 55% or less). A `CRITICAL` line may stay; it is a judgement, so its position is
+  marked "look first" in the review list and the comment says why the line is there.
+- **`ORDER`**: the lines that start with the opponent's move at one position are to stand by
+  likelihood times what a natural wrong answer of ours costs, the measure's expected loss for the
+  hardest of our moves in the line, never counted below 3 (its "mid" limit): easy lines sort by
+  likelihood alone, and a hard line moves ahead only when it is likely enough. Flagged from a
+  factor of 1.25 between a later line and an earlier one.
+- **`MARK`**: a move of ours shown as what not to play (the line starts with it where the
+  repertoire, or the line a branch is written in, plays another move; or it is marked) that gives
+  up more than 5 win% against the engine's best and has no mark, or another than its band's: the
+  app's own bands for a game's moves (`classifyWpDrop` in `core/games/grade.ts`: over 5 `?!`, over
+  10 `?`, over 15 `??`), on the game review's own win% (`judgeMove`, mistake-lab's curve), the two
+  moves compared within one search of the repo's Stockfish 19 at 1,000,000 nodes. **`CLAIM`**:
+  such a move that gives up 5 or less: no band gives it a mark, so the comment's claim is the
+  finding. **`WEAK`**: any other move of ours in a line that gives up more than 5. Only the
+  comment's words say whether it is a move not to play (then it needs the mark, and unmarked the
+  trainer asks it as the answer) or our answer (then the answer is to be looked at, as a flag of
+  the screen is); the tool says both and puts no mark on it. A number within 1 of a limit is said
+  to be a judgement. **Two win% scales meet here**, and the tool prints both for every mark: the game
+  review's (steeper: near a level position 5, 10 and 15 win% are about 0.35, 0.7 and 1.05 pawns)
+  and the eval bar's (Lichess's, which the difficulty measure and the only-move tests use: about
+  0.55, 1.1 and 1.7 pawns, and with the same three limits Lichess's own inaccuracy, mistake and
+  blunder). The marks follow the game review, so a move carries the mark the app would give it in
+  one of his analysed games; whether he would rather have the eval bar's is asked of him (the
+  data's file has both marks for every move, so nothing need be searched again).
+- **What the trainer does** (`core/train/commentQuiz.ts`, unchanged): it never quizzes a line
+  that starts with the trained side's own move, and skips a line that holds a move of that side
+  marked `?!`, `?` or `??`. So in a line like (10. Ng3?! Be7 11. e4) the mark is for the reader;
+  the mark matters for training where a move not to play stands inside a line that starts with
+  the opponent's move, or in a branch of such a line. The tool says for each `MARK` and `WEAK`
+  whether the trainer may ask the move as the answer today (`asked`).
+- Information, counted apart from the three rules: **`ABSENT`**, a reply of 10% or more at a
+  drilled line's last move for which the comment has no line, and **`LATER`**, a later move of
+  the opponent's inside a line that Maia alone has under 5%.
+- **Whose text** each comment and each line is: the owner's when it stands in his original file
+  (`audit.json`'s owner file) or his device's commit wrote it last, a session's when a session's
+  commit did (`isSessionCommit`), read from the history of the chapter's file. A finding in his
+  own text is a proposal to him, never an edit.
+- `--out c.json` (every comment with every line's numbers) and `--md c.md` (the counts by chapter
+  and by the ledger's subtrees, then each comment with a finding: its full line from move 1, the
+  lines as they stand and as they should stand).
+
+**`audit.ts lint --since <base> --cache <dir>`** runs the same check on every comment a batch
+wrote or changed: each `UNLIKELY`, `ORDER`, `MARK`, `WEAK`, `CLAIM` and `NOT KNOWN` is a finding, with the
+lines as they should stand, and `CRITICAL` names the line and its reason for the "look first"
+mark. Without `--cache` the rules are `NOT RUN`, which is a finding too. The skill says the rules
+where a reply becomes a clickable line and where a line's last move gets its comment of likely
+replies (step 5), runs the check in step 7, gives the second reader the tool's output and a fifth
+item to check (step 8), and marks a kept critical line "look first" (step 9).
+
 #### 5.224 A net review list over many commits: his own edits and what he answered left out, and said (the hand-over session's work order, 2026-11-28, built)
 
 The four open lists on the Jobava subtrees (`difficulty`, `brought-back`, `priority-medium`,
