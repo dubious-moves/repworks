@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit one part of the owner's opening repertoire (a study in his data repo) and hand it to him for review - merge his answers and edits from the last round first, then take one subtree, decide what is drilled and what becomes a clickable line in a comment, check every move and every claim with the explorer, Practical with Maia, Stockfish and the difficulty measure, have a second reader go over the result, and push the chapter, one review list (with what he should look at first marked) and the updated ledger, then start ChessDB's exploration of the subtrees to come. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json); the tools are scripts/audit/audit.ts. Use when the owner asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", or to review a chapter that has had none, and when a scheduled task starts a session for an unattended run (its section says what to do when nobody is there to ask). PLAN.md sections 5.219 and 5.220.
+description: Audit one part of the owner's opening repertoire (a study in his data repo) and hand it to him for review - merge his answers and edits from the last round first, then take one subtree, decide what is drilled and what becomes a clickable line in a comment, check every move and every claim with the explorer, Practical with Maia, Stockfish and the difficulty measure, have a second reader go over the result, and push the chapter, one review list (with what he should look at first marked) and the updated ledger, then start ChessDB's exploration of the subtrees to come. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json); the tools are scripts/audit/audit.ts. Use when the owner asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", or to review a chapter that has had none, and when a scheduled task starts a session for an unattended run (its section says what to do when nobody is there to ask). PLAN.md sections 5.219 to 5.221.
 ---
 
 # Repertoire audit: one batch, from the rules to the push
@@ -42,10 +42,11 @@ Where `rules.md` and this skill disagree, `rules.md` holds.
   clone it. A shallow clone holds too little history for the base: `git -C ../repworks-data fetch
   --depth=500 origin main`.
 - `npm ci` in repworks: it brings the audit's own engines (Stockfish 19 for the screens and the
-  checks of comment lines, the vendored Stockfish 18 lite for the difficulty measure). For
-  `scripts/ideas/cv.ts` (single positions, and the deck check) a native Stockfish: `apt-get update
-  && apt-get install -y stockfish` (the update first, or the install finds no package), then `export
-  STOCKFISH=/usr/games/stockfish`. The environment's setup script does both installs.
+  checks of comment lines, the vendored Stockfish 18 lite for the difficulty measure and the deck
+  check). For `scripts/ideas/cv.ts` on single positions (`engine`, `grade`, `look`) a native
+  Stockfish is faster: `apt-get update && apt-get install -y stockfish` (the update first, or the
+  install finds no package), then `export STOCKFISH=/usr/games/stockfish`. The environment's setup
+  script does both installs. The deck check does not use it: a native binary differs by machine.
 - For Practical with Maia: `mkdir -p ~/ort && (cd ~/ort && npm i --ignore-scripts onnxruntime-node)`,
   then `--ort-node ~/ort`.
 - Tokens: `LICHESS_TOKEN`, `LICHESS_TOKEN2`, `LICHESS_TOKEN3` are in the environment, each its own
@@ -79,8 +80,11 @@ Where `rules.md` and this skill disagree, `rules.md` holds.
    move.
 6. **One session writes to the study at a time**, and never while he is reviewing. `audit.ts
    status` says whether both hold; the lock (`audit.ts lock`) is taken and pushed before anything
-   under `studies/` or `review/` is written, and released at the end. `apply` and `chapter-diff.ts
-   --review` refuse without it.
+   under `studies/` or `review/` is written, and released at the end. `apply`, `put-chapter` and
+   `chapter-diff.ts --review` refuse without it.
+7. **Every commit of yours starts with `session:`**, in a scratch copy too. The tools tell your
+   commits from the owner's by that (and by the author a cloud container gives them); one named
+   otherwise is read as his edit, and `apply` then merges your own work as if it were his.
 
 ## One batch
 
@@ -154,25 +158,45 @@ HEAD` into its `base.txt`: the ops will be written against that commit.
 ```sh
 A="node scripts/audit/audit.ts"; D=../repworks-data; B=$D/notes/<sid>/batches/<name>
 $A inventory $D --study <sid> --chapter <cid> --line "<the subtree's moves>" --cache ~/cache/a --out $B/inventory.json > $B/inventory.txt
-$A screen    $D --study <sid> --chapter <cid> --line "<moves>" > $B/screen.txt
-$A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/difficulty.json
-$A judge     $D --study <sid> --chapter <cid> --inventory $B/inventory.json --difficulty $B/difficulty.json > $B/judge.txt
+$A screen    $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/screen.json --practical $B/practical/screen.json > $B/screen.txt
+$A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/difficulty.json > $B/difficulty.txt
+$A judge     $D --study <sid> --chapter <cid> --inventory $B/inventory.json --difficulty $B/difficulty.json --screen $B/screen.json > $B/judge.txt
 $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the comments already there
 ```
 
 - **inventory**: every position with its drilled replies: share, games, reach over all move orders,
   our answer, and tags C (common), O (in his own file), S (a single-move branch), and the replies of
-  2% or more that are not drilled. It must end without `NOT COMPLETE`.
-- **screen**: Stockfish 19 on every move of ours; `FLAG` when ours is 0.50 or more behind. A flag
-  is a prompt for Practical, not a verdict.
+  2% or more that are not drilled. It must end without `NOT COMPLETE`. Its last line counts by
+  line: a position that two move orders of the subtree reach is two replies there.
+- **screen**: Stockfish 19 on every move of ours; `FLAG` when ours is 0.50 or more behind, `NEAR`
+  from 0.25. A flag is a prompt for Practical, not a verdict; a `NEAR` is one too where the move
+  heads a branch that becomes a clickable line (step 4). A flag with the evaluation beyond 1.5
+  says what it needs before Practical. `--practical` writes the positions file for step 4: our
+  move, and every move the screen has 0.25 or more ahead of it.
 - **difficulty**: per move of ours, how likely a player is to find it and what the natural moves
   cost; per reply, the hardest of our next three moves. It runs the engine its class limits were
   set for, at a fixed node count, so its numbers are the same on every run; give them in notes as
   "found by x% of 2000 players, the natural move y costs z win%". A number within about 1 of a
   class limit is a judgement: for such a move run the line again with `--moves "<the full line>"
-  --engine sf19` as a second opinion, and give both numbers in the note. Never use another
-  engine's number for the class itself: the limits belong to the measure's own engine.
+  --engine sf19` as a second opinion, and give both numbers in the note. **The second number is
+  for the note only. It never moves a class**: the class is the measure's own engine's, on whose
+  scale the owner set his limits, and Stockfish 19 scores nearly every line higher (ten of eleven
+  in the replay of batch 3, by 0.9 to 5.0), so "4.8, and Stockfish 19 says 7.8" is mid, not a
+  reason to drill. The command prints this on its output, shows no class, and `judge` refuses its
+  file.
 - **judge**: the guide and the measure side by side for every reply. A suggestion, not a verdict.
+  What it marks:
+  - `UNDER A CLICKABLE` and `CARRIES`: the two readings of the guide. By the letter each reply is
+    judged alone; top down a reply that is a clickable line carries everything below it. `rules.md`
+    section 3 says which holds; where it does not, the row is a question for the list.
+  - `not in the chapter`: a reply of 10% or more at a drilled position that the study has nowhere,
+    with the guide's verdict. It has no measure yet (step 5).
+  - `TEST FIRST` (with `--screen`): the first move of ours in a branch about to become a clickable
+    line that the screen has `NEAR` or flagged (step 4).
+  - `Practical: ours x against other y` (with `--practical <report.json,…>`, once step 4 has run):
+    Practical's gap on our first move after the reply and on the hardest of our next three.
+    `A JUDGEMENT whatever the class` when ours is 5 points or more above every other move asked
+    (step 5).
 - **ChessDB explored ahead**: the ledger's "ChessDB explored" table names the exploration of this
   subtree; read its report, `notes/<sid>/cdbexplore/<name>.md` (the exploring session wrote and
   pushed it). A move of ours it lists as 0.30 or more behind ChessDB's best is treated like a
@@ -182,7 +206,13 @@ $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the 
 
 ### 4. Settle the moves
 
-Every flagged move, every move you would change, and every line end goes to Practical with Maia:
+Every flagged move, every move you would change, every line end, and **the first move of ours in
+every branch that is about to become a clickable line when the screen has it `NEAR`** (`judge
+--screen` names them: `TEST FIRST`) goes to Practical with Maia, the last with the screen's best
+move as the other candidate, and any other move the screen has 0.25 ahead of ours. (A rare
+reply's branch is where a better first move hides: the replay kept 6. Nb5 in 1. Nc3 d5 2. d4 Nf6
+3. Bf4 Bf5 4. e3 e6 5. Nf3 Nc6, 0.29 behind and never tested, where the accepted chapter plays
+6. Bb5, Practical 62.3 against 57.4.)
 
 ```sh
 $A practical $D --study <sid> --positions $B/practical/p1.json --cache ~/cache/a --out $B/practical/p1_out.json --ort-node ~/ort   # --depth 7 when candidates are close
@@ -194,6 +224,16 @@ line>", "candidates": ["ours", "other"] }]`; keep it and the report in `practica
 its settings). A flag is settled by Practical, then by the repertoire's
 own tests in `rules.md` (for the 1.Nc3 study: the system test, and no pure engine moves outside
 sharp only-move lines). A Practical edge that rests on no games is said to be so.
+
+**Two kinds of flag are not Practical's first** (the screen says which, on the row):
+- **The evaluation is beyond 1.5 either way**: a deep engine check before Practical, `node
+  scripts/ideas/cv.ts engine "<the full line>" --depth 24 --lines 3`. A million nodes misjudge won
+  positions: the screen had 10. Qb3 1.61 ahead of 10. Nxa8 in 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5
+  4. e3 e6 5. Nf3 c5 6. Nb5 Qa5+ 7. b4 Qxb4+ 8. c3 Qa5 9. Nc7+ Kd7, and at depth 26 the gap was
+  0.32.
+- **Both moves win**: the system test first (the move we play in the neighbouring line, the one
+  with games, the one players find). Which of two winning moves wins faster is no reason to
+  change a move.
 
 **A decision that hangs on a shallow ChessDB eval is explored first.** After its run, `practical`
 prints ChessDB's depth for every candidate it was asked about, `SHALLOW` where the stored line is
@@ -222,6 +262,20 @@ terms. For each position write down the reason in a sentence: it becomes the not
 A drilled line ends on our move, with the likely replies as clickables in its last comment
 (Practical `--replies` names them). Lines of his that fall under the guide stay unless he said
 otherwise.
+
+- **A reply you add is judged like any other, before it is written anywhere**, a comment's
+  clickable line too: one from Practical's replies, or one `judge` lists as `not in the chapter`.
+  Its measure: `$A difficulty --moves "<the full line to our answer>"`; its share and reach: the
+  inventory's "not drilled" list and `judge`'s row. (The replay wrote 8... Ne4 9. f3 into a
+  comment from Practical's replies: 34% there, and 9. f3 is found by 2%.)
+- **A move Practical rates 5 points or more above every natural move is a judgement whatever its
+  class** (`judge --practical` marks it). The measure calls a move easy when the natural
+  alternatives are also good by Stockfish; it does not see a sacrifice, or a move whose
+  alternatives score far worse against people (7. e6 in 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. e3 Nc6
+  5. Nb5 e5 6. dxe5 Ne4: "found by 61%, expected loss 1.6", and Practical 82.0 against 71.0).
+- **The two readings of the guide** (`UNDER A CLICKABLE`, `CARRIES`): follow `rules.md`. While it
+  has not decided, take the reading its "Rules proposed" entry recommends and mark the position
+  "look first".
 
 ### 6. Write and apply the ops
 
@@ -252,18 +306,42 @@ node scripts/validate-data.ts $D
   commit it names.
 - `check` must meet every target, the deck check among them (`--deck`). A `MISS` is fixed, or
   explained to the owner before a target in `audit.json` is changed; never changed quietly.
+- The deck check grades with the vendored Stockfish 18 lite on one thread, every search from a
+  cleared hash, so its grades are the same on every run and machine (it prints their
+  fingerprint); `STOCKFISH` and `STOCKFISH_THREADS` don't reach it. About 2 minutes on four cores
+  from a cold engine cache. It names what is open with the owner about a card (`audit.json`,
+  `deck.questions`): those go into the list (step 9). A mark of a card that sits at its limit is the owner's to decide: a
+  question in the list, not a "known" you add to `audit.json`.
+- A whole chapter put back to an earlier version (a batch he rejects whole; the start of a
+  replay): `$A put-chapter $D --study <sid> --chapter <cid> --from <a commit, or file.pgn>`
+  (`--dry-run`). It keeps the file's id and headers, refuses a version with moves the app would
+  cut or respell, and needs the lock like `apply`.
 
-### 7. Check your own words
+### 7. Write the notes, and check your own words
+
+Write `$B/notes.json` now: the words the owner will read on each change, `[{ "moves": "<the full
+line>", "text": "…", "first": true }]` (step 9 says what each attaches to and what gets the mark).
+The second reader reads it in step 8, and the list is made from it in step 9.
 
 ```sh
-$A lines $D --study <sid> --since $(cat $B/base.txt) --sf > $B/lines.txt   # every new comment's lines, with Stockfish
+$A lines $D --study <sid> --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $B/lines.txt   # every new comment's lines, with Stockfish
 $A lint  $D --study <sid> --since $(cat $B/base.txt)                       # moves outside parentheses, prose inside
-$A lint  --notes $B/notes.json                                             # partial lines in your notes
+$A lint  --notes $B/notes.json                                             # partial lines, and moves named without their line
 ```
+
+`lines --sf` takes minutes (57 comments: 4 minutes on four cores; progress on stderr;
+`--sf-cache` makes a second run after a fix a matter of seconds). Run it with `--out`, as a
+background command when the shell's limit is near: the file says `NOT COMPLETE: i of N` on its
+first line until the last comment is in, so a run that was cut off can't pass for a whole one.
+Its last line is `N of N comment(s) … checked.`
 
 Read `lines.txt` against each comment: the line shows what the words claim, the score moves the way
 the words say, and a `FLAG` on a move of ours is either the point of the line (the natural move
 that loses) or a mistake. `scripts/ideas/cv.ts engine`, `grade` and `look` answer a single position.
+
+`lint --notes` flags a numbered move named without its line ("9... Kd7", "10. Qb3 is found by
+3%"): he can't place it. A move may be named alone after its full line in the same sentence ("In
+1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. e3 e6 5. Nf3 Nc6, 6. Bb5 scores 62.3 and 6. Nb5 57.4").
 
 ### 8. The second reader
 
@@ -325,7 +403,16 @@ $A lint $D --study <sid> --list <name>
   Nothing else. `lint --list` warns on a list with no marked position, with more than about a
   third marked, and on a question without the mark: a mark on everything points to nothing.
 - Update `audit.json` (the subtree is `open`, with the batch's name; new flags; flags dealt with
-  removed), then `$A ledger $D --study <sid>` and `$A ledger $D --study <sid> --check`.
+  removed), then `$A ledger $D --study <sid>` and `$A ledger $D --study <sid> --check`. Between
+  two sessions `--check` says "behind" and exits 0 when only numbers that others wrote since
+  differ (the owner's edits and answers, an exploration's report): that is how the ledger stands
+  then. `STALE` (exit 1) is the session's own state missing from it.
+- **What is waiting to be asked** goes into this list, each as a question marked "look first"
+  with its recommendation: every entry under "Rules proposed" in `corrections.md` that says "not
+  asked yet" (at a move of this batch where it applies, or, when none does, at the example's own
+  move), every question under the ledger's "Questions for the owner", and every open question
+  the deck check names (at the card's position in the repertoire). Then the entry says which
+  list asked it (`deck.questions`: `"asked": "<list>"`), so each is asked once.
 - **Start ChessDB's exploration of the next two subtrees** (the section "ChessDB explored ahead"):
   `explore-start` for each of the ledger's first two under "What is next" writes their files into
   the notes, which go out with this push; the exploring session is started after it.
@@ -434,6 +521,9 @@ Nobody starts these by hand. A scheduled task wakes a small standing session eve
 the dispatcher: it pulls both repos, runs `audit.ts status`, and when there is work (and no
 worker of its own is still running) starts the worker with `create_session`. (A session the
 schedule started directly would have no `add_repo` and could not reach the private data repo.)
+A check that finds nothing to do is not free: after three idle hours the standing session's
+prompt cache has expired, so its whole conversation is read again at full price, about $1 a
+check as measured on 2026-11-28. The cadence and the dispatcher's design are the owner's.
 The worker is the session this section is for. Its run is the batch as written above, with these
 differences:
 
@@ -496,6 +586,23 @@ ends), and `check` the positions met with two moves. Settle each as in step 4, h
 close calls as a review list with a recommendation each, and only then audit the chapter subtree by
 subtree.
 
+## A closed subtree judged again
+
+Until 2026-11-28 the inventory counted a position's reach over one chapter's drilled move orders
+only; since then it counts every order the study has. A subtree audited before that may have
+replies cut as rare that are common by today's count. To list them (it reads; it writes nothing
+to the study, takes no lock, and may run while he reviews):
+
+```sh
+$A rejudge $D --study <sid> --chapter <cid> --line "<the subtree's moves>" --before <the commit before its batch, or file.pgn> --cache ~/cache/a --sf-cache ~/cache/sf --out again.json
+```
+
+It runs today's inventory, measure and judge on the subtree as it stood, with reach over every
+move order of today's study, and prints every reply the judge would drill (by the letter) that is
+not drilled now, whether it sits below another of them, the batch's own words when a review list
+still holds its removal, and the number the other way. Whether such replies come back, and how,
+is the owner's decision: report them, apply nothing.
+
 ## Mistakes already made (don't repeat them)
 
 - A merge from a base two commits old, which would have read the session's own later changes as
@@ -515,3 +622,13 @@ subtree.
 - cdbexplore named in the rules and run by nothing, for five batches. It runs ahead from step 9,
   and on demand in step 4.
 - A decision on a ChessDB answer cached before the position was explored. The commands drop those.
+- From the replay of batch 3 (2026-11-28; its report is in the data repo,
+  `notes/<sid>/batches/replay-batch-3/report.md`):
+  - A rare reply's first move never tested, 0.29 behind at the screen. `NEAR`, and step 4.
+  - A reply taken from Practical's replies into a comment with no measure; its answer was hard.
+  - Two replies drilled on Stockfish 19's number against the class. The second opinion is for the
+    note.
+  - A move changed on the screen's 1.61 between two winning moves; at depth 26 it was 0.32.
+  - A `lines --sf` file cut at 26 of 57 comments that looked whole. `--out`.
+  - Notes naming "9... Kd7" and "10. Qb3" with no line. `lint --notes` flags them now.
+  - A scratch copy's own commit named without `session:`, read as the owner's edit.

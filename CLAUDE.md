@@ -61,7 +61,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   at a time (the lock, `notes/<study id>/lock.json`), and none while the owner is reviewing its
   lists: `audit.ts status` says whether there is work, and a session a scheduled task started
   runs it first and stops on a no (the skill's "An unattended run"). A session never creates,
-  changes or fires a scheduled task. PLAN.md §5.219, §5.220.
+  changes or fires a scheduled task. PLAN.md §5.219 to §5.221.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -165,18 +165,28 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 and §5.220; the skill says when each is used), on a study of a
+The repertoire audit's tools (PLAN.md §5.219 to §5.221; the skill says when each is used), on a study of a
 data repo checkout: `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`. `status`
 (is there work: the open lists, the owner's last commit, the lock, what is next; `--json`), `lock
 --session <id> --for <batch>` and `unlock` (one session writes to a study at a time: `apply` and
 `chapter-diff.ts --review` refuse without the lock), `check`
 (every check against the study's targets; `--deck --cache <dir>` for the idea deck's too), `ledger`
-(the ledger's tables; `--check`), `base`, `practical --positions P.json --cache <dir> --out X.json`
-(Practical with the study's own flags, all of them), `inventory --chapter C --line "<moves>" --cache <dir>`
-(`--offline`), `screen`, `difficulty` (`--moves "<a full line>"` without a study), `judge`, `lines
---since <rev> --sf`, `apply --ops ops.json --base <rev>` (`--dry-run`), `lint`, `scan` (before every
-push to the data repo), `rep`, `close-calls`, `add-chapters`, `tally --list <name>` (a list's
-answers counted into `audit.json` before the list is removed). ChessDB explored with q_extension's
+(the ledger's tables; `--check` exits 1 when the session's own state is missing and only says so
+when numbers others wrote since differ), `base`, `practical --positions P.json --cache <dir> --out
+X.json` (Practical with the study's own flags, all of them), `inventory --chapter C --line
+"<moves>" --cache <dir>` (`--offline`), `screen` (`FLAG` at 0.50 behind, `NEAR` from 0.25;
+`--practical positions.json`), `difficulty` (`--moves "<a full line>"` without a study; `--engine
+sf19` is a second opinion for the note and shows no class), `judge --inventory I.json --difficulty
+D.json` (`--screen S.json`, `--practical X.json,Y.json`: both readings of the guide, the replies
+the study doesn't have, the first moves to test, Practical's gap), `lines --since <rev> --sf
+--sf-cache <dir> --out lines.txt` (the file says `NOT COMPLETE` until it is whole), `apply --ops
+ops.json --base <rev>` (`--dry-run`), `put-chapter --chapter C --from <rev | file.pgn>` (a chapter
+put back to a version; needs the lock), `rejudge --chapter C --line "<a subtree>" --before <rev |
+file.pgn> --cache <dir> --sf-cache <dir>` (a subtree as it stood, judged by today's rules, against
+the chapter now: every reply the judge would drill that is not drilled; it writes nothing to the
+study), `lint` (`--notes` flags a move named without its line), `scan` (before every push to the
+data repo), `rep`, `close-calls`, `add-chapters`, `tally --list <name>` (a list's answers counted
+into `audit.json` before the list is removed). ChessDB explored with q_extension's
 cdbexplore (beside repworks at commit a396b4d of its branch `claude/gifted-cori-2whjds`, read-only):
 `explore-start --chapter C [--line "<moves>"] --cache <dir>` (the file it wants, into
 `notes/<sid>/cdbexplore/`), `explore-run --names a,b --hours 1.9 --push` (the tool on each file,
@@ -188,8 +198,10 @@ cache folder; the answers are kept between sessions in the testing data repo's `
 (`cache-pull --store <that folder> --cache <dir>` at the start, `cache-push` and a push of that repo
 at the end). Stockfish runs at a fixed node count on one thread: for `screen` and `lines` the repo's
 Stockfish 19 (`node_modules`), for `difficulty` the vendored Stockfish 18 lite its class limits were
-set for (`--engine` asks another). `STOCKFISH` (`apt-get update` before `apt-get install -y
-stockfish`) is for `scripts/ideas/cv.ts`, which the deck check runs.
+set for (`--engine` asks another). The deck check (`check --deck`) grades with the vendored
+Stockfish 18 lite too, at the deck's depth, every search from a cleared hash: the same grades on
+every run. `STOCKFISH` (`apt-get update` before `apt-get install -y stockfish`) makes
+`scripts/ideas/cv.ts` faster on single positions; the deck check does not use it.
 
 ## Rules the code keeps
 

@@ -224,8 +224,8 @@ export function verdict(reach: number, share: number, cls: Class): Verdict {
   return 'clickable';
 }
 
-/** One move's numbers as a line of text. */
-export function ratedText(r: Rated): string {
+/** One move's numbers as a line of text; without `cls`, no class (a second opinion's number is for the note). */
+export function ratedText(r: Rated, cls = true): string {
   const top = r.natural.slice(0, 3).map((a) => `${a.san} ${(100 * a.p).toFixed(0)}% -${a.loss.toFixed(0)}`);
-  return `${r.cls.padEnd(4)} | pFind ${(100 * r.pFind).toFixed(0).padStart(3)}% | expLoss ${r.expLoss.toFixed(1).padStart(5)} | ours ${r.ours.toFixed(0)}%${r.behind > 3 ? ` (best is ${r.behind.toFixed(0)} better)` : ''} | natural: ${top.join(', ') || 'none'}`;
+  return `${(cls ? r.cls : '2nd').padEnd(4)} | pFind ${(100 * r.pFind).toFixed(0).padStart(3)}% | expLoss ${r.expLoss.toFixed(1).padStart(5)} | ours ${r.ours.toFixed(0)}%${r.behind > 3 ? ` (best is ${r.behind.toFixed(0)} better)` : ''} | natural: ${top.join(', ') || 'none'}`;
 }

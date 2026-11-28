@@ -224,7 +224,8 @@ test('the replies view: each answer labelled by how the search chose it', () => 
     { san: 'h5', share: 0.01, v: 70, move: 'd4', pick: 'last' as const },
   ];
   const text = repliesText([{ ...base, candidates: [{ san: 'e4', state: 'value' as const, value: 54, games: 9, share: 1, replies }] }]);
-  assert.match(text, /^P {2}e4$/m);
+  // The position's full line on every block: a label alone names no position once the output is filtered (§5.221).
+  assert.match(text, /^P: 1\.e4 {2}e4$/m);
   assert.match(text, /e5 .*Nf3 {2}\(switched: practical pick over ChessDB’s best\)/);
   assert.match(text, /c5 .*Nc3 {2}\(rare: ChessDB’s best, not compared: line under the compare floor\)/);
   assert.match(text, /a6 .*d4 {2}\(no label: an older report\)/);

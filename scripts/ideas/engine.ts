@@ -1,8 +1,16 @@
 // Stockfish for the opening-ideas skill (PLAN.md §5.128), under Node: the vendored lite build
 // (copied with a .cjs name beside its wasm, as test/unit/engine/stockfish.test.ts runs it), or a
-// native binary named by STOCKFISH, much stronger and faster where one is installed. Each search
-// is kept on disk by its position, depth, lines and moves searched, so a skill run that asks the
-// same question twice (or several agents at once) searches once.
+// native binary named by STOCKFISH, much stronger and faster where one is installed, or with
+// IDEAS_ENGINE=sf19 the Stockfish 19 of the `stockfish` npm package this repo pins (the same file
+// on every machine: the audit's deck check uses it, PLAN.md §5.221). Each search is kept on disk
+// by its engine, position, depth, lines and moves searched, so a skill run that asks the same
+// question twice (or several agents at once) searches once.
+//
+// Every search starts from a cleared hash (`ucinewgame`), so on one thread the same engine gives
+// the same answer to the same question whatever was searched before it. Without that a grade
+// depended on the order of the searches: the deck check graded one move at 3.5% after the search
+// of its position's best move and at 6.5% from a fresh engine (§5.221). More than one thread
+// (STOCKFISH_THREADS, native only) is faster and not repeatable.
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -39,7 +47,13 @@ export interface SearchOptions {
   moves?: string[];
 }
 
+const SF19 = join(import.meta.dirname, '..', '..', 'node_modules', 'stockfish', 'bin', 'stockfish-19-single.js');
+
 function engineCommand(): { cmd: string; args: string[]; label: string } {
+  if (process.env['IDEAS_ENGINE'] === 'sf19') {
+    if (!existsSync(SF19)) throw new Error(`${SF19} is missing: run npm ci in the repworks checkout`);
+    return { cmd: process.execPath, args: [SF19], label: 'sf19' };
+  }
   const native = process.env['STOCKFISH'];
   if (native) return { cmd: native, args: [], label: `native:${native}` };
   const version = process.env['STOCKFISH_LITE'] ?? '18';
@@ -58,6 +72,8 @@ export class Engine {
   private listener: ((line: string) => void) | undefined;
   private ready: Promise<void>;
   readonly label: string;
+  /** One, unless STOCKFISH_THREADS asks a native engine for more (then its answers are not repeatable). */
+  readonly threads: number;
 
   constructor() {
     const { cmd, args, label } = engineCommand();
@@ -66,7 +82,8 @@ export class Engine {
     createInterface({ input: this.proc.stdout }).on('line', (line) => this.listener?.(line));
     this.ready = this.until((l) => l === 'readyok').then(() => undefined);
     const threads = Number(process.env['STOCKFISH_THREADS'] ?? 0);
-    this.proc.stdin.write(`uci\n${threads && process.env['STOCKFISH'] ? `setoption name Threads value ${threads}\n` : ''}setoption name Hash value 64\nisready\n`);
+    this.threads = threads && label.startsWith('native:') ? threads : 1;
+    this.proc.stdin.write(`uci\nsetoption name Threads value ${this.threads}\nsetoption name Hash value 64\nisready\n`);
   }
 
   private until(done: (line: string) => boolean, each?: (line: string) => void): Promise<string> {
@@ -84,7 +101,8 @@ export class Engine {
   async search(fen: string, o: SearchOptions): Promise<Search> {
     const pos = positionOf(fen);
     const lines = o.lines ?? 1;
-    const key = createHash('sha1').update(JSON.stringify([this.label, makeFen(pos.toSetup()), o.depth, lines, o.moves ?? []])).digest('hex');
+    // "clean": searched from a cleared hash; an answer kept from before that (no such word in its key) is not read again.
+    const key = createHash('sha1').update(JSON.stringify([this.label, this.threads > 1 ? `threads ${this.threads}` : 'clean', makeFen(pos.toSetup()), o.depth, lines, o.moves ?? []])).digest('hex');
     const file = join(cacheDir(), `${key}.json`);
     if (existsSync(file)) {
       try {
@@ -95,7 +113,9 @@ export class Engine {
     }
     await this.ready;
     const best = new Map<number, { depth: number; score: Score; pv: string[] }>();
-    this.proc.stdin.write(`setoption name MultiPV value ${lines}\nposition fen ${fen}\ngo depth ${o.depth}${o.moves?.length ? ` searchmoves ${o.moves.join(' ')}` : ''}\n`);
+    this.proc.stdin.write(`setoption name MultiPV value ${lines}\nucinewgame\nisready\n`);
+    await this.until((l) => l === 'readyok');
+    this.proc.stdin.write(`position fen ${fen}\ngo depth ${o.depth}${o.moves?.length ? ` searchmoves ${o.moves.join(' ')}` : ''}\n`);
     await this.until(
       (l) => parseBestmove(l) !== undefined,
       (l) => {

@@ -119,7 +119,9 @@ Knowledge decides what to look for and how to say it; it is never the evidence.
 Stockfish is the vendored lite build, single-threaded (depth 18 with 4 lines takes about 10 s).
 On a machine with a native Stockfish, set `STOCKFISH=/path/to/stockfish` (and
 `STOCKFISH_THREADS`). Searches are cached in `IDEAS_CACHE` (a temp folder by default), shared
-between agents.
+between agents. Every search starts from a cleared hash, so on one thread the same engine gives
+the same answer whatever was searched before it; with `STOCKFISH_THREADS` above 1 it is faster
+and a grade near a limit can differ from run to run.
 
 ## Procedure
 

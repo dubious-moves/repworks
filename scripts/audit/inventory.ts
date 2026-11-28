@@ -50,6 +50,11 @@ export interface Row {
 
 export interface Inventory {
   rows: Row[];
+  /**
+   * The different positions after a drilled reply. The rows count by line, so a position reached
+   * by two move orders inside the subtree is two replies there and one here.
+   */
+  distinct?: number;
   /** Positions the explorer's answer was missing for: the counts above them are not to be trusted. */
   unknown: string[];
 }
@@ -160,6 +165,7 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
 
   const rows: Row[] = [];
   const seen = new Set<string>();
+  const afterReplies = new Set<PositionKey>();
   // Reach by this line's own order: the product of the opponent's shares along it.
   const along: number[] = [1];
   for (const v of visits(chapter)) {
@@ -178,6 +184,12 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
     const reach = along[depth] ?? Number.NaN;
     const all = reachOf(positionKeyOf(v.before));
     const replies: Reply[] = v.parent.children.map((child) => {
+      const played = parseSan(v.before, child.san);
+      if (played) {
+        const after = v.before.clone();
+        after.play(played);
+        afterReplies.add(positionKeyOf(after));
+      }
       const share = ex ? (ex.total ? gamesOfMove(ex, child.san) / ex.total : 0) : Number.NaN;
       const single = child.children.length === 1 && child.children[0]!.children.length === 0;
       return {
@@ -206,7 +218,7 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
       .filter((m) => m.share >= 0.02);
     rows.push({ chapter: chapterName(chapter), path: here, line: lineOf(chapter, here), games: ex?.total ?? 0, reach, reachAll: all, replies, uncovered });
   }
-  return { rows, unknown: [...unknown] };
+  return { rows, distinct: afterReplies.size, unknown: [...unknown] };
 }
 
 /** "1 in 2,113", "-" for every game, "0" for none, "?" when it is not known. */
@@ -233,7 +245,9 @@ export function inventoryText(inv: Inventory, exceptions: readonly string[] = []
     const open = r.uncovered.filter((m) => !m.elsewhere);
     if (open.length) out.push(`   not drilled: ${open.map((m) => `${m.san} ${(100 * m.share).toFixed(0)}% ${m.games}g${excepted.has(`${r.line} ${m.san}`) ? ' (the owner’s exception)' : ''}`).join(', ')}`);
   }
-  out.push('', `positions ${inv.rows.length}, replies ${replies}, single-move ${single}`);
+  // Counted by line, as the ledger counts: a position that two move orders of the subtree reach is there twice.
+  const twice = inv.distinct === undefined ? 0 : replies - inv.distinct;
+  out.push('', `positions ${inv.rows.length}, replies ${replies}, single-move ${single} (by line${twice > 0 ? `: ${twice} of the replies lead to a position another line of the subtree also reaches, so ${inv.distinct} different positions after a reply` : ''})`);
   if (inv.unknown.length) out.push(`NOT COMPLETE: the explorer's answer is missing for ${inv.unknown.length} position(s); shares and reach above them are not known. Run without --offline (LICHESS_TOKEN) to fetch them.`);
   return out.join('\n').replace(/^\n/, '');
 }

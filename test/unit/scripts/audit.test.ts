@@ -362,7 +362,7 @@ test('the inventory: shares, reach over every move order, tags, what is not dril
   assert.ok(text.includes('CO  Nf6'), text);
   assert.ok(text.includes('C S c5'), text);
   assert.ok(text.includes('not drilled: Be7 20% 60g (the owner’s exception)'), text);
-  assert.ok(text.endsWith('positions 2, replies 3, single-move 2'), text);
+  assert.ok(text.endsWith('positions 2, replies 3, single-move 2 (by line)'), text);
   assert.equal(oneIn(1 / 2113), '1 in 2,113');
 });
 
@@ -472,9 +472,9 @@ test('what must not be pushed: tokens, addresses, a personal computer’s paths'
 test('the format rules: full lines in words to the owner, moves in parentheses in a comment', () => {
   assert.deepEqual(linesIn('After 9.Bd3 b3+ 10.Nd2 White is fine; 9. Nxa8?? loses.').map((l) => [l.text, l.number, l.moves]), [['9.Bd3 b3+ 10.Nd2', 9, 3], ['9. Nxa8??', 9, 1]]);
   assert.deepEqual(lintWords('1 in 2,757 games. After 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 the bishop is safe; 9.Bd3 is the only move.'), []);
-  assert.deepEqual(lintWords('Reaches the same position as 6.Qf3 h6 7.h4: a clickable on 5.g4.'), [{ kind: 'partial line', text: '6.Qf3 h6 7.h4' }]);
+  assert.deepEqual(lintWords('Reaches the same position as 6.Qf3 h6 7.h4: a clickable on 5.g4.'), [{ kind: 'partial line', text: '6.Qf3 h6 7.h4' }, { kind: 'a move without its line', text: '5.g4' }]);
   assert.deepEqual(lintWords('…3.Bf4 g6 4.e3 is in the other chapter').map((l) => l.kind), ['partial line', 'cut with dots']);
-  assert.deepEqual(lintWords('Black replies 5...Nbd7 here, or 5... c5.'), [], 'Black’s move number is no cut line');
+  assert.deepEqual(lintWords('Black replies 5...Nbd7 here, or 5... c5.').map((l) => l.kind), ['a move without its line', 'a move without its line'], 'Black’s move number is no cut line; a move named alone is flagged since §5.221');
   assert.deepEqual(lintComment('Against ...h6, h4 first, then g5: (6... h6 7. h4) (6... O-O 7. g5)'), []);
   assert.deepEqual(lintComment('After 9.Bd3 b3+ 10.Nd2 the knight blocks.'), [{ kind: 'moves outside parentheses', text: '9.Bd3 b3+ 10.Nd2' }]);
   assert.deepEqual(lintComment('(12. Ng5 Ndf6 (a typical idea) 13. Nxe6)'), [], 'a short remark inside a line is read by the app');
@@ -915,7 +915,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.equal(applied.status, 0, applied.stdout + applied.stderr);
     const batch = commit(a, 'session: Test, batch-2');
     const notes = join(dir, 'notes.json');
-    writeFileSync(notes, JSON.stringify([{ moves: '1. d4 d5 2. c4 e6 3. Nc3', text: 'Your 2... dxc4 line is a clickable now.', first: true }]));
+    writeFileSync(notes, JSON.stringify([{ moves: '1. d4 d5 2. c4 e6 3. Nc3', text: 'Your line 1. d4 d5 2. c4 dxc4 is a clickable now.', first: true }]));
     const diff = new URL('../../../scripts/chapter-diff.ts', import.meta.url).pathname;
     const listed = spawnSync(process.execPath, [diff, `${a}@${batch}~1`, a, '--study', sid, '--review', 'batch-2', '--title', 'Test: batch 2', '--notes', notes], { encoding: 'utf8', env });
     assert.equal(listed.status, 0, listed.stderr);

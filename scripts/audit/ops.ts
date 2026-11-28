@@ -296,10 +296,20 @@ export interface CommitInfo {
   body: string;
   /** The files it changed, as paths in the repo. */
   files: string[];
+  /** Its author's name, where it was read. */
+  author?: string;
 }
 
-/** A commit a session made (not a device's sync): by its subject, or the trailers a session's commits carry. */
-export const isSessionCommit = (c: Pick<CommitInfo, 'subject' | 'body'>): boolean => /^session:/i.test(c.subject) || /^(Claude-Session|Co-Authored-By: Claude)\b/im.test(c.body);
+/** The name a session's git commits carry as their author (a cloud container's own setting). */
+export const SESSION_AUTHOR = 'Claude';
+
+/**
+ * A commit a session made (not a device's sync): by its subject, the trailers a session's commits
+ * carry, or its author. The author counts since a session's commit named otherwise (the applied
+ * chapter committed as "replay: mine" in a scratch copy) was read as the owner's, and the refusal
+ * of a base behind it never came.
+ */
+export const isSessionCommit = (c: Pick<CommitInfo, 'subject' | 'body' | 'author'>): boolean => /^session:/i.test(c.subject) || /^(Claude-Session|Co-Authored-By: Claude)\b/im.test(c.body) || (c.author ?? '').trim() === SESSION_AUTHOR;
 
 /**
  * The session's own commits to a study's chapters among those made after the base: with any, the

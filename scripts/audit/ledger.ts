@@ -148,3 +148,42 @@ export function writeRegions(text: string, parts: ReadonlyMap<string, string>): 
   });
   return { text: out, unknown, unplaced: [...parts.keys()].filter((k) => !placed.has(k)) };
 }
+
+/** A region's content in a ledger file, by name. */
+export function regionTexts(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of text.matchAll(/<!-- audit:([a-z0-9: A-Za-z]+?) -->\n([\s\S]*?)\n?<!-- \/audit:\1 -->/g)) out.set(m[1]!, m[2]!);
+  return out;
+}
+
+const cells = (row: string): string[] => row.split(/(?<!\\)\|/).slice(1, -1).map((c) => c.trim());
+const tableRows = (text: string): string[][] => text.split('\n').filter((l) => l.startsWith('|')).slice(2).map(cells);
+
+/**
+ * What of a generated part the session itself keeps current, the rest left out: the numbers that
+ * follow what others write between two sessions (the owner's edits change a subtree's counts and
+ * the order, his answers a list's, the exploring session's reports an exploration's standing).
+ * Two texts with the same skeleton differ only in those.
+ */
+export function regionSkeleton(name: string, text: string): string {
+  if (name.startsWith('subtrees ')) return [...tableRows(text).map((c) => `${c[0]} | ${c[2]}`), ...text.split('\n').filter((l) => l.startsWith('- '))].join('\n');
+  if (name === 'order') return text.split('\n').map((l) => l.replace(/^\d+\.\s*/, '').replace(/\s*\(\d+\)\s*$/, '')).sort().join('\n');
+  if (name === 'lists') return tableRows(text).map((c) => c[0]).join('\n') || text;
+  if (name === 'explored') return tableRows(text).map((c) => c.slice(0, 3).join(' | ')).join('\n') || text;
+  if (name === 'base') return /\*\*[0-9a-f]+\*\*/.exec(text)?.[0] ?? text;
+  return text;
+}
+
+export type RegionStand = 'current' | 'behind' | 'stale';
+
+/**
+ * A generated part as the file has it against what the script would write now. `behind`: it
+ * differs only in what others have written since (see `regionSkeleton`), which is how a ledger
+ * stands between two sessions and no failure: the exploring session pushes its reports, and the
+ * owner his answers and edits, without touching this file. `stale`: the session's own state
+ * (audit.json, a list added or removed, a batch applied) is not in it.
+ */
+export function regionStand(name: string, has: string, wanted: string): RegionStand {
+  if (has === wanted) return 'current';
+  return regionSkeleton(name, has) === regionSkeleton(name, wanted) ? 'behind' : 'stale';
+}

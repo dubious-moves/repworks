@@ -26,6 +26,33 @@ process.env['IDEAS_CACHE'] = mkdtempSync(join(tmpdir(), 'repworks-ideas-test-'))
 
 const SCANDI = '1. e4 d5 2. exd5 c6 3. dxc6 Nxc6 4. Nf3 e5 5. Bb5 Bd6 6. O-O Ne7 7. Re1 O-O 8. Nc3 h6';
 
+// Control (2026-11-28): the `ucinewgame` before each search taken out of scripts/ideas/engine.ts
+// failed this test (the second engine's answer differed from the first's).
+test('the engine answers a question the same whatever it searched before: each search starts from a cleared hash', async () => {
+  // The deck check's card 27 (PLAN.md §5.221): after the search of the position's best move, castling long graded 3.5%; from a fresh engine 6.5%.
+  const fen = 'rnbq1rk1/pp3ppp/3bpn2/2pp4/3P1BP1/2N1PQ2/PPP2P1P/R3KBNR w KQ - 0 7';
+  const was = process.env['IDEAS_CACHE'];
+  const answer = async (warm: boolean) => {
+    // A folder of its own each time: the answer is searched, not read back.
+    process.env['IDEAS_CACHE'] = mkdtempSync(join(tmpdir(), 'repworks-ideas-clean-'));
+    const engine = new Engine();
+    try {
+      if (warm) await engine.search(fen, { depth: 10 });
+      return await engine.search(fen, { depth: 10, moves: ['e1c1'] });
+    } finally {
+      engine.quit();
+    }
+  };
+  try {
+    const cold = await answer(false);
+    const warm = await answer(true);
+    assert.deepEqual(warm.lines, cold.lines);
+    assert.equal(cold.lines[0]?.pv[0], 'e1c1');
+  } finally {
+    process.env['IDEAS_CACHE'] = was;
+  }
+});
+
 test('movetext is read past numbers, comments and glyphs; a bad move names the legal ones', () => {
   assert.deepEqual(tokens('1. e4 {best} d5! 2. exd5 $1 c6 (2... Qxd5) *'), ['e4', 'd5', 'exd5', 'c6']);
   const pos = Chess.default();

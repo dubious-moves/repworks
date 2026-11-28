@@ -102,6 +102,26 @@ later change replaced are folded into the later item; items already reported wor
 
 ## 2. Studies and the study page
 
+### What the replay of batch 3 changed in the audit (PLAN.md §5.221, 2026-11-28)
+
+Nothing here touches the app: these are for your answers in the next list, not for a device.
+
+- Two rules proposed, each asked in the next list as a question marked "look first" (they are in
+  the data repo's `corrections.md`, "Rules proposed"): does a common reply under a rare one ride
+  in the rare one's clickable line (recommended: yes, as batch 3 has it), and what is "an easy
+  main reply just under the guide" (recommended: no number; the guide holds, your own exceptions
+  named)?
+- Two questions about the idea deck, asked the same way: card "8. Trade on d6 before castling
+  long" marks castling long at once with ?!, which Stockfish 16 and 18 lite carry (6.5% and 7.9%
+  given up against the 6% the mark needs) and Stockfish 19 does not (3.9% to 5.1%); card "5e. c3
+  opens the way to a4" has a side line with another move than the repertoire's.
+- The closed subtrees judged again by today's count of reach: the data repo's
+  `notes/JX3v8kXM/rejudge-2026-11-28.md` lists every reply the judge would drill that is not
+  drilled now. Whether they come back, and how (one list, or with each subtree's next batch), is
+  yours.
+- When a list's notes read better or worse for it: a note may no longer name a move alone
+  ("9... Kd7"); every move stands in its full line, or right after it in the same sentence.
+
 ### "Look first" on a review list, and the audit running by itself (PLAN.md §5.220, 2026-11-28)
 
 - The next batch's list (batch 6) after a sync, on the desktop and on the phone: does the panel's

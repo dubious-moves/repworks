@@ -538,7 +538,8 @@ export function repliesText(positions: readonly PositionResult[], minShare = 0.0
   for (const p of positions) {
     for (const c of p.candidates) {
       if (!c.replies?.length) continue;
-      out.push(`${p.label}  ${c.san}`);
+      // The full line on every block: a label alone ("a", "screen flag 1.61") names no position once the output is filtered.
+      out.push(`${p.label}${p.line && p.line !== p.label ? `: ${p.line}` : ''}  ${c.san}`);
       for (const r of c.replies) {
         if (r.share < minShare) continue;
         const move = r.move ? `${r.move}  (${r.pick ? `${r.pick}: ${PICK_TEXT[r.pick]}` : 'no label: an older report'})` : '–';

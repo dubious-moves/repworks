@@ -2984,3 +2984,32 @@ The technical calls, each with its reason:
   back 60 days to read explorer answers for 90, which also let a ChessDB answer live 67 days and
   made Practical ask again for what the audit had just fetched). Only the reading of explorer
   answers is stretched.
+
+## Revision of 2026-11-28 (what the replay of batch 3 found: PLAN.md §5.221)
+
+- **The deck check grades with the vendored Stockfish 18 lite, every search from a cleared hash**
+  (it was the native binary `STOCKFISH` names, its hash kept from one search to the next, which
+  made a grade depend on the order of the searches: one move 3.5% in the check's order and 6.5%
+  from a fresh engine). `scripts/ideas/engine.ts` clears the hash before every search for all its
+  users; `audit.json`'s `deck.engine` may ask the audit's check for `sf19` or `native`. Why the
+  lite build and not Stockfish 19: the deck's marks were set and accepted on Stockfish 16's scale,
+  which it keeps (0 warnings on both, 2 on Stockfish 19), as for the difficulty measure.
+- **What is open with the owner about a card is in `audit.json`'s `deck.questions`**, never a
+  "known" a session adds: the deck check names each on every run, and a warning that matches one
+  is that question, not a miss.
+- **A session's commit is known by its author too** ("Claude", a cloud container's own), beside
+  its `session:` subject and its trailers: a session's commit named otherwise was read as the
+  owner's edit.
+- **`audit.ts ledger --check` fails on the session's own state missing, not on what others wrote
+  since**: a generated part that differs only in the numbers that follow the owner's edits and
+  answers or an exploring session's report is "behind", said, exit 0. The exploring session still
+  writes its own files only.
+- **A second opinion's difficulty file is refused by `judge`**, and its output shows no class: the
+  decision of §5.219 (Stockfish 19 beside a number near a limit, never the class) is now held by
+  the tools.
+- **A numbered move named without its line is a format error in words to the owner** (`lint
+  --notes`, `--list`), unless its full line stands before it in the same sentence: the full-lines
+  rule, which the lint had read as "two moves or more".
+- **The closed subtrees are judged again by a command that reads** (`audit.ts rejudge`), with
+  reach over every move order of today's study and the subtree as it stood put back in its place.
+  What it lists is the owner's to decide; no session applies it.

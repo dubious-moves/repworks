@@ -13323,7 +13323,8 @@ ChessDB's own tree below a PGN's line ends and the close decisions of the repert
   answer live 67 days instead of 7.
 
 **4. Unattended runs.** The owner still had to start a session for every batch and say he was
-done; a scheduled task now starts a fresh session every three hours.
+done; a scheduled task now wakes a small standing session every three hours, the dispatcher,
+which starts the worker when there is work (below).
 - **`audit.ts status`**: is there work? Its first line says `<study>: work: …` or `<study>:
   nothing done: <the reason>`; then the open lists with their positions answered and open (and
   those marked), the minutes since the owner's last commit to the data repo (the newest that is
@@ -13379,3 +13380,191 @@ fake repo; and the first ahead session started from the skill's template for the
 subtrees. **Not checked**: the panel's mark on the owner's devices, a whole unattended batch, a
 lock contested by two real sessions (TESTING.md), and `practical`'s depth table after a real
 Practical run (its parts are `chessdb`'s).
+
+#### 5.221 What the replay of batch 3 found: the audit's tools and skill fixed, and the closed subtrees judged again (the hand-over session's work order, 2026-11-28, built)
+
+A session ran the skill of §5.219 on the subtree 1.Nc3 d5 2.d4 Nf6 3.Bf4 Bf5 as it stood before
+the old batch 3 and compared its result with the accepted chapter: 119 of 197 replies came out the
+same (60%). Its report (the data repo, `notes/JX3v8kXM/batches/replay-batch-3/report.md`) lists
+twelve places where the skill or a tool fell short; two more were found the same day. Each is
+fixed here, and proved on the replay's own files (below, "Checked live").
+
+**1. A rare reply's first move was never tested.** The skill sent flags, changed moves and line
+ends to Practical; 6.Nb5 in 1.Nc3 d5 2.d4 Nf6 3.Bf4 Bf5 4.e3 e6 5.Nf3 Nc6 was 0.29 behind at the
+screen, at the top of a branch about to become one clickable line, and went untested (the accepted
+chapter plays 6.Bb5, Practical 62.3 against 57.4). `screen` prints **`NEAR`** for a move of ours
+0.25 to 0.50 behind (`screenMark`), keeps in its file the moves it has 0.25 or more ahead of ours
+(`movesAhead`: for that row Bd3 and Bb5), and `--practical FILE` writes the flagged and near rows
+as a positions file. `judge --screen` marks **`TEST FIRST`** on a reply the judge makes a clickable
+line (the topmost such reply of its branch) when our first move after it is near or flagged. The
+skill's step 4 sends those to Practical.
+
+**2. A reply added from Practical's replies skipped the measure** (8...Ne4 9.f3, hard, went into a
+comment). `judge` lists the inventory's replies of 10% or more that the study has nowhere as
+**`not in the chapter`**, with the guide's verdict (`guideVerdict`: common; to be measured, drilled
+if hard, or mid; a clickable line) and the `difficulty --moves` command that measures it. The
+skill's step 5: a reply added anywhere goes through the measure and its reach first.
+
+**3 and 4. A common reply under a rare one; "easy main replies just under the guide" without a
+number.** Both are the owner's rules, so neither is decided here. `judge` shows **both readings**:
+the verdict is by the letter (each reply alone), a row the letter would drill that sits under a
+reply the judge makes a clickable line says `UNDER A CLICKABLE` (top down it rides in that line),
+and that reply says how many it `CARRIES`. Both rules are written as proposals in the data repo's
+`corrections.md` ("Rules proposed", not asked yet), each with the reading he has accepted in
+practice as the recommendation and the example's own numbers; the skill's step 9 puts every such
+entry into the next list as a question marked "look first".
+
+**5. The second opinion moved classes.** Stockfish 19's number near a limit read as a reason to
+drill (ten of eleven lines came out higher on it). `difficulty` on another engine or node count
+now says at its head and its end that the numbers are **for the note only and never move a
+class**, shows no class (`2nd` where the class stood), marks its file `secondOpinion`, and `judge`
+refuses such a file. The skill says the same where it tells the session to run it.
+
+**6. The deck check missed its target on the accepted chapter** (card 27: "O-O-O?! is marked ?!
+but is good, gives up 3.5%"). The cause: **`scripts/ideas/engine.ts` kept the engine's hash from
+one search to the next**, so a grade depended on what had been searched before it. In the check's
+own order (the position's best move, then the marked move) native Stockfish 16 gave castling long
+-0.13 against +0.25 (3.5%, the replay's number to the digit); from a fresh engine -0.51 against
++0.20 (6.5%); on three threads, four runs gave -0.29 to -0.38 against +0.28 to +0.43. The old
+session's runs passed on other orders and thread counts. Fixed as the difficulty measure was:
+- every search of `scripts/ideas/engine.ts` starts from a cleared hash (`ucinewgame`), one thread
+  unless `STOCKFISH_THREADS` asks a native engine for more (its answers are then kept under
+  another key); an answer kept from before is not read again;
+- the audit's deck check runs on **the vendored Stockfish 18 lite** (`audit.json`'s `deck.engine`
+  may ask for `sf19` or `native`), with `STOCKFISH` and `STOCKFISH_THREADS` kept from it, the
+  cards' searches run side by side first and the check itself then reading them, and its result
+  carries the number of grades and a fingerprint of them, the same on every run.
+- Measured from a cleared hash at depth 18 over the whole deck: Stockfish 18 lite 0 errors, 0
+  warnings; native Stockfish 16 0 and 0; Stockfish 19 0 errors and 2 warnings (card 27, and a
+  side move of card 20 that it grades above the repertoire's). Why lite 18 and not 19: as for the
+  difficulty measure (§5.219), the deck's marks were set and accepted on Stockfish 16's scale,
+  which the lite build keeps; and the deck check after a batch is there for cards that left the
+  repertoire, where speed counts.
+- **Card 27's mark is at its limit all the same**: a `?!` needs 6% given up, and castling long
+  gives up 6.5% (Stockfish 16), 7.9% (18 lite) and 3.9% (19) at depth 18; Stockfish 19 stays at
+  4.2% to 5.1% up to depth 24. It is the owner's deck, so nothing is recorded as known:
+  **`audit.json`'s `deck.questions`** (`DeckQuestion`: words of the check's own line, the
+  question, the list that asked it) holds what is open with him about a card; the check names
+  every open question on each run, and a warning that matches one is that question, not a miss
+  (`deckStand`). Two are open: card 27's mark, and card 20's side line, which plays 8.dxc5 where
+  the repertoire plays 8.Ne5.
+
+**7. `lines --sf` was slow, silent and its cut-off file looked whole** (26 of 57 comments, no
+error). The comments are checked side by side over the engines (the replay's 57 comments in 4
+minutes on four cores where they took 12), a question is asked once a run, `--sf-cache` keeps the answers (it was read but not
+documented), progress goes to stderr, and **`--out FILE`** writes the file itself: its first line
+is `NOT COMPLETE: i of N comment(s) checked so far` until the last comment is in, with every
+comment that is done below it, so a run killed at any point leaves a file that says so; the
+whole file ends with `N of N comment(s) checked.`
+Without `--out` a stop by a signal prints the same line (`linesStand`).
+
+**8. `lint --notes` passed a move named alone.** `lintWords` flags a numbered move that is no
+part of a line ("9... Kd7", "10. Qb3 is found by 3%") as `a move without its line`, unless a line
+from move 1 stands before it in the same sentence (`sentenceEnds`: a full stop before a capital
+or a move's number; the dot of a move number ends none).
+
+**9. No way to put a chapter back.** `audit.ts put-chapter --chapter C --from <commit | file.pgn>`
+(`chapterVersion`): the repo file's id and headers kept, the app's own form, a version with moves
+the app would cut or respell refused, the lock needed as for `apply`.
+
+**10. The measure does not see a sacrifice.** `judge --practical <report.json,…>` prints
+Practical's gap between our move and the best other candidate on our first move after a reply
+and on the hardest of our next three, and marks `A JUDGEMENT whatever the class` at 5 points or
+more; the skill's step 5 says so.
+
+**11. The screen and Practical disagree in won positions.** A flagged row whose evaluation is
+beyond 1.5 either way says what it needs first (`flagAdvice`): a deep engine check before
+Practical, and between two winning moves the system test before either. The skill's step 4.
+
+**12. Small things.** Practical's replies blocks carry their position's full line (a label "a"
+named nothing once the output was filtered). The inventory's last line says it counts by line
+and how many different positions follow a reply (`Inventory.distinct`). **A session's commit is
+known by its author too** (`isSessionCommit`, `SESSION_AUTHOR`: a cloud container commits as
+"Claude"): the replay's own commit of the applied chapter in a scratch copy, named without
+`session:`, was read as the owner's and the refusal of a base behind it never came; `apply` also
+names the commits it reads as his. The skill's step 7 says to write `notes.json` before the
+second reader reads it.
+
+**13. `ledger --check` failed as soon as an exploring session pushed a report.** The ledger's
+generated parts hold numbers that follow what others write between two sessions: an
+exploration's standing, a list's answers, a subtree's counts after the owner's edit. A part that
+differs only in those is **behind**, said and no failure; **stale** (exit 1) is the session's own
+state missing (`regionStand`, `regionSkeleton`: the rows' own columns compared, the numbers left
+out). Chosen over letting `explore-report` rewrite the ledger: the exploring session writes its
+own files only (§5.220), and the same staleness comes from the owner's sync, which no session
+can follow.
+
+**14. The cost of a check, and who starts the worker.** `rules.md` said the schedule starts a
+fresh session; it wakes the standing dispatcher, as the skill has it. A check of the standing
+session after three idle hours costs about $1 (measured 2026-11-28): its prompt cache has expired
+by then and the whole conversation is read again. The cadence and the dispatcher are the
+owner's and stay as they are.
+
+**The closed subtrees judged again.** The replay's main finding is about the accepted chapters,
+not the skill: until 2026-11-28 the inventory counted a position's reach over the move orders
+drilled in one chapter, so the five subtrees audited before that were judged on reach numbers
+that were too low. **`audit.ts rejudge --chapter C --line "<subtree>" --before <commit |
+file.pgn>`** (`rejudge.ts`, `rejudged` in `judge.ts`): the inventory, the measure and the judge on
+the subtree as it stood, compared with the chapter now. It prints every reply the judge would
+drill by the letter that is not drilled now, whether it sits below another of them, the old
+batch's words when a review list still holds the removal (the list's name too), and the number
+the other way. It writes nothing to the study and takes no lock.
+- **Reach today** for a reply that is gone: every move order of today's study with the subtree as
+  it stood put back in its place (`withSubtree`), so the orders into it from the other chapters
+  and subtrees are today's.
+- **Drilled now** is by position: the study continues after the reply, in this line or another
+  order (`continuesIn`).
+- A reply whose line ends at once in a "transposes to" note has no measure; it is counted, judged
+  by the guide alone, and said.
+- The versions before the trial and batches 2 and 3 are older than the data repo's history: they
+  are read from the old session's archive (`--before file.pgn`, the game named as the chapter).
+The result for the 1.Nc3 study is the data repo's `notes/JX3v8kXM/rejudge-2026-11-28.md`; whether
+those replies come back is the owner's decision, and nothing was applied.
+
+**Checked live** (2026-11-28, a cloud container; the owner's data repo read, only its notes
+written; a scratch copy of it for everything that writes a chapter):
+- `put-chapter` on the scratch copy: refused without the lock; with it the chapter put back to
+  the replay's `before.pgn` (1,789 moves before, 2,145 after), every structural check passing.
+- `screen` on that chapter, 1.Nc3 d5 2.d4 Nf6 3.Bf4 Bf5: 196 moves, 3 flagged, 10 near; 6.Nb5
+  after 5.Nf3 Nc6 is `NEAR  0.29` (the replay's number), with Bd3 and Bb5 as the moves ahead, and
+  its positions file asks Practical for Nb5, Bd3 and Bb5; the three flags (all in the
+  6...Qa5+ 7.b4 lines) say "both moves win".
+- `judge` on the replay's own inventory, difficulty, screen and Practical files: 199 replies, 95
+  drilled by the letter, 10 of them under a clickable line; 40 replies not in the chapter, 8...Ne4
+  (34%, 1 in 5,415) among them with its `difficulty --moves` command; `TEST FIRST` on 5...Nc6
+  ("Nb5 is 0.29 behind Bd3 at the screen: to Practical against Bd3 and Bb5"); `A JUDGEMENT` on
+  7.e6 (Practical 83.4 against 71.4).
+- `lint --notes` on the replay's `notes.json`: 51 moves named without their line (it passed).
+- `lines --sf --out` on the replay's result (57 comments since its base): killed with SIGKILL
+  after 25 comments, the file's first line is `NOT COMPLETE: 25 of 57 comment(s) … checked so
+  far`; whole, 4 min 8 s on four cores (285 searches; 12 minutes before), its text the same as
+  the replay's `lines.txt` but for the first and last line; again from the cache 1.2 s, the same
+  file.
+- `check --deck` on the data repo as it stands, twice from a cold engine cache, with `STOCKFISH`
+  and `STOCKFISH_THREADS=3` set in the shell: 0 errors, 0 warnings, 268 grades, fingerprint
+  96bbf8d4 both times, 2 min 15 s and 2 min 9 s (6 min 18 s before, with the miss), the two open
+  questions named. Before the fix the same command gave the replay's warning to the digit.
+- `ledger --check` on the data repo: "behind" in the lists (the owner had answered) and the
+  explorations (their reports had come), exit 0; then `ledger`, and "up to date".
+- `rejudge` on the five subtrees (five to ten minutes each on four cores from a cold engine
+  cache). For the two still under review it was checked against the hand-over session's count by
+  hand from the same commit: the same replies with the same shares and reach (3...a6: its 2;
+  3...c6: its 12 and one more, 7...Nbd7 after 4.e3 Bg4 5.f3 Bh5 6.h4 h6 7.Bd3, which is 1 in
+  1,972 with an order the chapter "Jobava: rare replies" adds and 1 in 2,093 without); its totals
+  left out the replies that end at once in a "transposes to" note. A first run offline on the two
+  oldest versions said NOT COMPLETE (nine positions the cache store lacked) and counted 17 and 2
+  where the whole answer is 24 and 5. In all 83 replies the judge would drill are not drilled
+  now: 5, 24, 39, 2 and 13 by subtree, 35 of them below another, 10 by the letter only.
+**Not checked:** a whole batch by a fresh session with the skill as it is now, and the owner's
+answers to the four questions (TESTING.md).
+
+Tests: `test/unit/scripts/auditReplay.test.ts` (the screen's marks, the moves ahead and a flag's
+advice; the judge's two readings, the replies the study does not have, the first move to test,
+Practical's gap; a second opinion without a class and the judge refusing its file; the
+inventory's count; Practical's reply blocks; a move without its line; the lines' standing and
+the commands killed and whole, with the cache; a ledger behind and stale; a session's commit by
+its author; the deck's open questions; a subtree judged again with a faked measure, its reach
+over another chapter's order, the batch's words; `put-chapter` with and without the lock, from a
+commit and a file, a file refused), `ideas.test.ts` (an answer the same whatever was searched
+before), `audit.test.ts` (the lint and the inventory's line as they are now). Controls are named
+in the test files.

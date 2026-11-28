@@ -62,6 +62,22 @@ export interface ExploreAsked {
   session?: string;
 }
 
+/**
+ * A question about a card of the idea deck that is open with the owner: a mark that sits at its
+ * limit (engines put it on both sides), a line that differs from the repertoire. It is his deck,
+ * so such a thing is asked, never recorded as "known" by a session. The deck check names every
+ * open question on each run, and a warning of its own that holds `match` is that question, not a
+ * miss; when he has answered, the card is changed or the question taken out.
+ */
+export interface DeckQuestion {
+  /** Words of the deck check's own line about it: the card's name and the move ("8. Trade on d6 before castling long: O-O-O?!"). */
+  match: string;
+  /** The question as he will read it, with its numbers and a recommendation. */
+  text: string;
+  /** The review list it was asked in, once it has been. */
+  asked?: string;
+}
+
 export interface AuditState {
   v: 1;
   /** The study's id. */
@@ -71,8 +87,13 @@ export interface AuditState {
   subtrees: Record<string, Record<string, SubtreeState>>;
   /** What every check must give; a check with no target here must give 0. */
   targets: { parenProse?: number; continuedTwice?: number };
-  /** The idea deck checked against the study after every batch. */
-  deck?: { study: string; cards: number; rare: number; depth: number; known?: string };
+  /**
+   * The idea deck checked against the study after every batch. `engine`: the Stockfish its moves
+   * are graded with, `lite18` (the vendored build, the same file on every machine) unless the
+   * study asks for `sf19` or `native` (the binary STOCKFISH names, which differs by machine).
+   * `questions`: what is open with the owner about a card (see `DeckQuestion`).
+   */
+  deck?: { study: string; cards: number; rare: number; depth: number; known?: string; engine?: 'lite18' | 'sf19' | 'native'; questions?: DeckQuestion[] };
   /**
    * The flags every run of scripts/practical.ts for this study carries (the owner's settings for
    * choosing moves, from rules.md), beyond the positions, the cache, the output and the depth:
@@ -131,6 +152,8 @@ export function parseAuditState(text: string): ReadState {
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);
   if (o.deck !== undefined && (!isMap(o.deck) || typeof o.deck.study !== 'string' || !Number.isInteger(o.deck.cards))) errors.push('deck needs study and cards');
+  else if (o.deck?.engine !== undefined && !['lite18', 'sf19', 'native'].includes(o.deck.engine)) errors.push('deck.engine is lite18, sf19 or native');
+  if (isMap(o.deck) && o.deck['questions'] !== undefined && (!Array.isArray(o.deck['questions']) || !(o.deck['questions'] as unknown[]).every((q) => isMap(q) && typeof q['match'] === 'string' && q['match'].trim() !== '' && typeof q['text'] === 'string' && (q['asked'] === undefined || typeof q['asked'] === 'string')))) errors.push('deck.questions must be a list of { match, text, asked? }');
   const count = (x: unknown) => x === undefined || (Number.isInteger(x) && (x as number) >= 0);
   if (o.batches !== undefined && (!Array.isArray(o.batches) || !o.batches.every((b) => isMap(b) && typeof b['name'] === 'string' && /^\d{4}-\d\d-\d\d$/.test(String(b['date'])) && ['positions', 'ok', 'no', 'notes', 'edited', 'open', 'first', 'firstCorrected'].every((k) => count(b[k]))))) errors.push('batches must be a list of { name, date (YYYY-MM-DD), and whole numbers for positions, ok, no, notes, edited, open, first, firstCorrected where known }');
   if (o.explored !== undefined && (!Array.isArray(o.explored) || !o.explored.every((e) => isMap(e) && typeof e['name'] === 'string' && typeof e['chapter'] === 'string' && typeof e['line'] === 'string' && Number.isFinite(Date.parse(String(e['started'])))))) errors.push('explored must be a list of { name, chapter, line, started (a time) }');
@@ -151,4 +174,18 @@ export const ledgerPath = (sid: string) => `notes/${sid}/ledger.md`;
 export function practicalArgs(state: AuditState, run: { positions: string; cache: string; out: string; depth?: number; ortNode?: string }): string[] | undefined {
   if (!state.practical?.length) return undefined;
   return ['--positions', run.positions, '--cache', run.cache, '--out', run.out, '--depth', String(run.depth ?? 5), ...(run.ortNode ? ['--ort-node', run.ortNode] : []), ...state.practical];
+}
+
+/**
+ * The deck check's own lines against the questions that are open with the owner: a warning that
+ * holds a question's `match` is that question (named, not a miss); every other warning and every
+ * error is a miss. An open question the run did not warn about is named all the same.
+ */
+export function deckStand(lines: readonly string[], questions: readonly DeckQuestion[]): { misses: string[]; open: (DeckQuestion & { warning?: string })[] } {
+  const found = lines.filter((l) => /^\s*(warn|ERROR)\s/.test(l));
+  const isOpen = (l: string) => /^\s*warn\s/.test(l) && questions.some((q) => l.includes(q.match));
+  return { misses: found.filter((l) => !isOpen(l)), open: questions.map((q) => {
+    const warning = found.find((l) => /^\s*warn\s/.test(l) && l.includes(q.match));
+    return { ...q, ...(warning ? { warning } : {}) };
+  }) };
 }

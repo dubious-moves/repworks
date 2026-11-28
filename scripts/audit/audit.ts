@@ -7,15 +7,24 @@
 //   node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]
 //
 //   check        every check against the study's targets (audit.json); exit 1 on a miss
-//                  [--deck --cache DIR [--offline]]: the idea-deck check too (Stockfish, minutes)
-//   ledger       write the generated parts of notes/<sid>/ledger.md  [--check: exit 1 when stale]
+//                  [--deck --cache DIR [--offline]]: the idea-deck check too (the vendored Stockfish 18 lite on one
+//                  thread, each search from a cleared hash: the same grades on every run; minutes)
+//   ledger       write the generated parts of notes/<sid>/ledger.md  [--check: exit 1 when stale; a part that
+//                  is only behind what others wrote since (his edits and answers, an exploration's report) is said, exit 0]
 //   base         the commit the next merge starts from: the session's last one to the study
 //   inventory    --chapter C --line "<moves>" --cache DIR [--offline] [--out inv.json]
-//   screen       --chapter C --line "<moves>" [--nodes N] [--sf-cache DIR] [--out screen.json]
+//   screen       --chapter C --line "<moves>" [--nodes N] [--sf-cache DIR] [--out screen.json] [--practical positions.json]
+//                  FLAG: ours 0.50 or more behind; NEAR: 0.25 to 0.50; --practical: those rows as a positions file
 //   difficulty   --chapter C --line "<moves>" [--nodes N] [--elo 2000,2200] [--sf-cache DIR] [--out d.json]
 //                  --moves "<a full line>": our moves along one line, no chapter needed
-//   judge        --chapter C --inventory inv.json --difficulty d.json
-//   lines        [--chapter C] [--line "<moves>"] [--since REV] [--sf [--nodes N]]
+//                  --engine sf19 (or --nodes): a second opinion, for the note only: no class is shown
+//   judge        --chapter C --inventory inv.json --difficulty d.json [--screen screen.json] [--practical X.json,Y.json]
+//                  both readings of the guide, the replies of 10%+ the study doesn't have, the first moves to test, Practical's gap
+//   rejudge      --chapter C --line "<a subtree>" --before REV|file.pgn --cache DIR [--offline] [--sf-cache DIR] [--out r.json]
+//                  the subtree as it stood, judged by today's rules, against the chapter now; it writes nothing to the study
+//   put-chapter  --chapter C --from REV|file.pgn [--dry-run]: the chapter put back to that version (needs the lock)
+//   lines        [--chapter C] [--line "<moves>"] [--since REV] [--sf [--nodes N] [--sf-cache DIR]] [--out lines.txt]
+//                  --out: the file says NOT COMPLETE until the last comment is in (a cut-off run can't pass for whole)
 //   practical    --positions P.json --cache DIR --out X.json [--depth 7] [--ort-node DIR]
 //                  scripts/practical.ts with the study's own flags (audit.json's "practical"), all of them
 //   apply        --ops ops.json [--base REV] [--dry-run]
@@ -54,10 +63,10 @@
 // the lock this checkout took. After an exploration of ChessDB (cdbexplore, q_extension), a cached
 // ChessDB answer older than it is stale: `practical`, `close-calls` and `chessdb` drop those from
 // the cache folder before they ask. (PLAN.md §5.220.)
-import { spawnSync } from 'node:child_process';
-import { randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash, randomInt } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -80,17 +89,19 @@ import { git, openSide, readStudy, revParse, worktree, type Side, type StudyAt }
 import { readTree } from '../read-tree.ts';
 import { KEEP_DAYS, pull, push, STORES } from './cachestore.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
-import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, verdict, type MoveRow } from './difficulty.ts';
+import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
 import { cpOf, createEngines, pawns, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from './inventory.ts';
+import { flagAdvice, judgeRows, movesAhead, judgeRowText, rejudgedText, screenMark, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
-import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
-import { lintComment, lintMarks, lintWords } from './lint.ts';
+import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
+import { linesStand, lintComment, lintMarks, lintWords } from './lint.ts';
 import { createLookups, type Lookups } from './lookups.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, rememberedLock, rememberLock, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
+import { rejudgeSubtree, withSubtree } from './rejudge.ts';
 import { scanText, stops } from './scan.ts';
-import { auditStatePath, auditStateText, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
+import { auditStatePath, auditStateText, deckStand, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
@@ -304,6 +315,25 @@ async function repText(o: Opened, look: Lookups): Promise<{ text: string; missin
   return { text: chapterFileText(merged), missing };
 }
 
+/** The engine the deck's moves are graded with, and what its name is in the check's words. */
+const DECK_ENGINES = { lite18: 'the vendored Stockfish 18 lite', sf19: "the repo's Stockfish 19", native: 'the native Stockfish that STOCKFISH names (not the same on every machine)' } as const;
+
+/**
+ * The environment of one run of scripts/ideas/cv.ts for the deck check: the engine the study
+ * fixes, on one thread (each search from a cleared hash is cv.ts's own doing), so the grades are
+ * the same on every run. STOCKFISH and STOCKFISH_THREADS of the session's shell don't reach it.
+ */
+function deckEnv(engine: keyof typeof DECK_ENGINES): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env['STOCKFISH_THREADS'];
+  delete env['STOCKFISH_LITE'];
+  delete env['IDEAS_ENGINE'];
+  if (engine === 'sf19') env['IDEAS_ENGINE'] = 'sf19';
+  if (engine !== 'native') delete env['STOCKFISH'];
+  else if (!env['STOCKFISH']) fail('audit.json asks for the native engine for the deck check (deck.engine), and STOCKFISH names none');
+  return env;
+}
+
 async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   const d = state.deck;
   if (!d) return { name: 'the idea deck', ok: true, text: 'audit.json names no deck' };
@@ -314,13 +344,35 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   if (rep.missing) return { name: 'the idea deck', ok: false, text: `not run: the explorer's answer is missing for ${rep.missing} move(s) of the repertoire (run without --offline)` };
   const dir = mkdtempSync(join(tmpdir(), 'repworks-audit-deck-'));
   writeFileSync(join(dir, 'rep.pgn'), rep.text);
-  writeFileSync(join(dir, 'deck.pgn'), deck.chapters.map((c) => deck.texts.get(c.id)!).join('\n'));
-  const run = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'ideas', 'cv.ts'), 'check', join(dir, 'deck.pgn'), '--rep', join(dir, 'rep.pgn'), '--cards', String(d.cards), '--max-cards', String(d.cards), '--rare', String(d.rare), '--depth', String(d.depth)], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  const texts = deck.chapters.map((c) => deck.texts.get(c.id)!);
+  writeFileSync(join(dir, 'deck.pgn'), texts.join('\n'));
+  const engine = d.engine ?? 'lite18';
+  const env = deckEnv(engine);
+  const cv = join(import.meta.dirname, '..', 'ideas', 'cv.ts');
+  const args = (file: string) => [cv, 'check', join(dir, file), '--rep', join(dir, 'rep.pgn'), '--cards', String(d.cards), '--max-cards', String(d.cards), '--rare', String(d.rare), '--depth', String(d.depth), '--verbose'];
+  // The cards' searches side by side first (every answer is kept, and a search from a cleared hash is the same whoever runs it); then the check itself, which finds them all.
+  const parts = Math.min(4, availableParallelism(), texts.length);
+  if (parts > 1) {
+    note(`the idea deck: ${texts.length} chapters' moves graded by ${parts} engines side by side (${DECK_ENGINES[engine]}, depth ${d.depth})`);
+    await Promise.all(
+      Array.from({ length: parts }, (_, k) => {
+        writeFileSync(join(dir, `part${k}.pgn`), texts.filter((_t, i) => i % parts === k).join('\n'));
+        return new Promise<void>((resolve) => spawn(process.execPath, args(`part${k}.pgn`), { env, stdio: 'ignore' }).on('exit', () => resolve()));
+      }),
+    );
+  }
+  const run = spawnSync(process.execPath, args('deck.pgn'), { encoding: 'utf8', maxBuffer: 1 << 26, env });
   const out = `${run.stdout}${run.stderr}`.trim().split('\n');
   const last = out.at(-1) ?? '';
   const m = /(\d+) errors, (\d+) warnings/.exec(last);
-  const ok = run.status === 0 && m !== null && m[1] === '0' && m[2] === '0';
-  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}`, details: out.slice(0, -1) };
+  const stand = deckStand(out, d.questions ?? []);
+  const ok = run.status === 0 && m !== null && m[1] === '0' && stand.misses.length === 0;
+  // Every grade the run gave, as one short word: two runs that print the same one graded every move alike.
+  const grades = out.filter((l) => /gives up [\d.]+%/.test(l));
+  const mark = createHash('sha1').update(grades.join('\n')).digest('hex').slice(0, 8);
+  const rest = out.slice(0, -1).filter((l) => !grades.includes(l) && !stand.open.some((q) => q.warning === l));
+  const open = stand.open.length ? ` ${stand.open.length} open question(s) for the owner about the deck${stand.open.some((q) => q.warning) ? ` (${stand.open.filter((q) => q.warning).length} of the warnings are among them: not a miss)` : ''}.` : '';
+  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}. Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, marked "look first")'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest)] };
 }
 
 async function check(): Promise<number> {
@@ -339,7 +391,7 @@ async function check(): Promise<number> {
 function commitsOf(dir: string, range: string, sid: string): CommitInfo[] {
   let out: string;
   try {
-    out = git(dir, 'log', '--format=%x01%H%x00%s%x00%b%x00', '--name-only', range, '--', `studies/${sid}/`);
+    out = git(dir, 'log', '--format=%x01%H%x00%s%x00%b%x00%an%x00', '--name-only', range, '--', `studies/${sid}/`);
   } catch (e) {
     fail(`git log ${range} failed: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
   }
@@ -347,8 +399,8 @@ function commitsOf(dir: string, range: string, sid: string): CommitInfo[] {
     .split('\x01')
     .filter(Boolean)
     .map((rec) => {
-      const [hash, subject, body, files] = rec.split('\x00');
-      return { hash: hash!.trim(), subject: subject ?? '', body: body ?? '', files: (files ?? '').split('\n').map((f) => f.trim()).filter(Boolean) };
+      const [hash, subject, body, author, files] = rec.split('\x00');
+      return { hash: hash!.trim(), subject: subject ?? '', body: body ?? '', author: (author ?? '').trim(), files: (files ?? '').split('\n').map((f) => f.trim()).filter(Boolean) };
     });
 }
 
@@ -438,8 +490,15 @@ function ledger(): number {
   for (const u of made.unplaced) note(`note: the ledger has no region "${u}" (<!-- audit:${u} --> and <!-- /audit:${u} --> on their own lines)`);
   const bad = problems.length + made.unknown.length > 0;
   if (flags.has('check')) {
-    say(made.text === was ? `${ledgerPath(o.sid)} is up to date (${regionsIn(was).length} generated parts).` : `${ledgerPath(o.sid)} is STALE: run audit.ts ledger`);
-    return made.text === was && !bad ? 0 : 1;
+    // A part that differs only in what others wrote since (his answers and edits, an exploration's report) is behind, not stale.
+    const has = regionTexts(was);
+    const stands = [...parts].flatMap(([name, wanted]) => (has.has(name) ? [{ name, stand: regionStand(name, has.get(name)!, wanted) }] : []));
+    const stale = stands.filter((x) => x.stand === 'stale').map((x) => x.name);
+    const behindParts = stands.filter((x) => x.stand === 'behind').map((x) => x.name);
+    if (stale.length) say(`${ledgerPath(o.sid)} is STALE in ${stale.map((n) => `"${n}"`).join(', ')}: the session's own state is not in it. Run audit.ts ledger.`);
+    if (behindParts.length) say(`${ledgerPath(o.sid)} is behind in ${behindParts.map((n) => `"${n}"`).join(', ')}: only numbers that others have written since differ (the owner's edits and answers, an exploration's report). Not a failure; audit.ts ledger brings it up to date with the next push of the notes.`);
+    if (!stale.length && !behindParts.length) say(`${ledgerPath(o.sid)} is up to date (${regionsIn(was).length} generated parts).`);
+    return !stale.length && !bad ? 0 : 1;
   }
   if (made.text !== was) writeFileSync(path, made.text);
   say(`${ledgerPath(o.sid)}: ${made.text === was ? 'already up to date' : 'written'} (${regionsIn(made.text).length} generated parts).`);
@@ -489,14 +548,24 @@ async function screen(): Promise<number> {
       }
       const sign = side === 'white' ? 1 : -1;
       const behindBy = top[0] ? sign * (cpOf(top[0].score) - cpOf(ours.score)) : 0;
-      return { line: lineOf(chapter, v.path), ours: pawns(ours.score), behind: behindBy / 100, flag: behindBy >= 50, top: top.map((t) => `${t.san} ${pawns(t.score)}`) };
+      const mark = screenMark(behindBy);
+      const advice = mark === 'FLAG' && top[0] ? flagAdvice(sign * cpOf(ours.score), sign * cpOf(top[0].score)) : '';
+      const ahead = movesAhead(sign * cpOf(ours.score), top.map((t) => ({ san: t.san, cp: sign * cpOf(t.score) })));
+      return { line: lineOf(chapter, v.path), before: lineOf(chapter, v.path.slice(0, -1)), san: v.node.san, ours: pawns(ours.score), behind: behindBy / 100, flag: mark === 'FLAG', mark, ahead, ...(advice ? { advice } : {}), top: top.map((t) => `${t.san} ${pawns(t.score)}`) };
     }),
   );
   E.quit();
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await E.name(), nodes, rows }, null, 1)}\n`);
-  say(`Stockfish screen: ${await E.name()}, ${nodes.toLocaleString('en')} nodes, one thread. Scores from White's side; FLAG: ours is 0.50 or more behind the best.`);
-  for (const r of rows) say(`${r.flag ? 'FLAG' : '    '} ${r.behind.toFixed(2).padStart(5)} | ${r.line} | ours ${r.ours} | ${r.top.join(', ')}`);
-  say(`\n${rows.length} moves, ${rows.filter((r) => r.flag).length} flagged.`);
+  say(`Stockfish screen: ${await E.name()}, ${nodes.toLocaleString('en')} nodes, one thread. Scores from White's side; FLAG: ours is 0.50 or more behind the best; NEAR: 0.25 to 0.50 behind (to Practical when it is the first move of ours in a branch that becomes a clickable line).`);
+  for (const r of rows) say(`${r.mark.padEnd(4)} ${r.behind.toFixed(2).padStart(5)} | ${r.line} | ours ${r.ours} | ${r.top.join(', ')}${r.advice ? ` | ${r.advice}` : ''}`);
+  say(`\n${rows.length} moves, ${rows.filter((r) => r.mark === 'FLAG').length} flagged, ${rows.filter((r) => r.mark === 'NEAR').length} near.`);
+  if (flags.has('practical')) {
+    // Our move first, the engine's best as the other candidate: the flags, and the near ones to keep where they head a branch that becomes a clickable line.
+    const positions = rows.filter((r) => r.mark).map((r) => ({ moves: r.before, candidates: [r.san, ...r.ahead], label: `screen ${r.mark} ${r.behind.toFixed(2)}: ${r.line}` }));
+    mkdirSync(join(flags.get('practical')!, '..'), { recursive: true });
+    writeFileSync(flags.get('practical')!, `${JSON.stringify(positions, null, 1)}\n`);
+    say(`wrote ${flags.get('practical')}: ${positions.length} positions for audit.ts practical (our move first, then every move the screen has 0.25 or more ahead of it). Keep every FLAG; keep a NEAR where it is the first move of ours in a branch that becomes a clickable line (audit.ts judge --screen names them: TEST FIRST).`);
+  }
   return 0;
 }
 
@@ -507,48 +576,195 @@ async function difficulty(): Promise<number> {
   const E = engines(ENGINE);
   const M = createMeasure(E, { nodes, elos });
   const own = (flags.get('engine') ?? ENGINE) === ENGINE && nodes === NODES;
-  const head = `Difficulty: Maia 23M at ${elos.join(' and ')}, ${await M.engine()} at ${nodes.toLocaleString('en')} nodes a move on one thread. hard: expLoss 5 or more; mid: 3 to 5; easy: below 3.${own ? '' : ' NOT the settings the limits were set for: the classes shown are not the measure\'s.'}`;
+  const second = `SECOND OPINION, for the note only: these numbers never move a class. The class is the measure's own (${ENGINE} at ${NODES.toLocaleString('en')} nodes: run without --engine and --nodes), whose scale the owner's limits were set on; another engine scores nearly every line higher (Stockfish 19: ten of eleven in the replay of batch 3, by 0.9 to 5.0), so a higher number here is no reason to drill. Give both numbers in the note, and judge by the class.`;
+  const head = own
+    ? `Difficulty: Maia 23M at ${elos.join(' and ')}, ${await M.engine()} at ${nodes.toLocaleString('en')} nodes a move on one thread. hard: expLoss 5 or more; mid: 3 to 5; easy: below 3.`
+    : `Difficulty, a second opinion: Maia 23M at ${elos.join(' and ')}, ${await M.engine()} at ${nodes.toLocaleString('en')} nodes a move on one thread. No class is shown.\n${second}`;
   if (flags.has('moves')) {
     const sans = sansOf(flags.get('moves')!);
     const side = flags.get('side') === 'black' ? 'black' : 'white';
     say(head);
-    for (const r of await rateLine(M, Chess.default(), sans, side)) say(`${r.sans.map((s, i) => (i % 2 ? s : `${i / 2 + 1}. ${s}`)).join(' ')}\n   ${ratedText(r.rated)}`);
+    for (const r of await rateLine(M, Chess.default(), sans, side)) say(`${r.sans.map((s, i) => (i % 2 ? s : `${i / 2 + 1}. ${s}`)).join(' ')}\n   ${ratedText(r.rated, own)}`);
     E.quit();
+    if (!own) say(`\n${second}`);
     return 0;
   }
   const o = open();
   const chapter = chapterOf(o);
   const prefix = prefixOf(chapter);
   say(head);
-  const rows = await rateSubtree(M, chapter, prefix, (row) => say(`${row.line}\n   ${ratedText(row)}`));
+  const rows = await rateSubtree(M, chapter, prefix, (row) => say(`${row.line}\n   ${ratedText(row, own)}`));
   const firstTurn = startPosition(chapter)?.turn ?? 'white';
   const replies = hardestAfter(rows, prefix.length, sideOf(chapter), firstTurn).map((r) => ({ ...r, line: lineOf(chapter, r.path) }));
   say('\n== per reply: the hardest of our next three moves');
-  for (const r of replies) say(`${r.line} | hardest: ${r.hardest.path.at(-1)} ${r.hardest.cls}, expLoss ${r.hardest.expLoss.toFixed(1)}, found by ${(100 * r.hardest.pFind).toFixed(0)}%`);
+  for (const r of replies) say(`${r.line} | hardest: ${r.hardest.path.at(-1)}${own ? ` ${r.hardest.cls}` : ''}, expLoss ${r.hardest.expLoss.toFixed(1)}, found by ${(100 * r.hardest.pFind).toFixed(0)}%`);
   E.quit();
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await M.engine(), nodes, elos, rows, replies }, null, 1)}\n`);
+  if (!own) say(`\n${second}`);
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await M.engine(), nodes, elos, ...(own ? {} : { secondOpinion: true }), rows, replies }, null, 1)}\n`);
   return 0;
+}
+
+/** The files a flag names, comma-separated, each read as JSON. */
+function jsonFiles<T>(name: string): T[] {
+  return (flags.get(name) ?? '').split(',').map((f) => f.trim()).filter(Boolean).map((f) => {
+    try {
+      return JSON.parse(readFileSync(f, 'utf8')) as T;
+    } catch (e) {
+      fail(`--${name} ${f}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  });
+}
+
+interface DifficultyFile {
+  engine: string;
+  nodes: number;
+  secondOpinion?: boolean;
+  rows?: MoveRow[];
+  replies: { path: string[]; hardest: MoveRow }[];
+}
+
+/** A difficulty file as the judge may use it: the measure's own engine and nodes, never a second opinion (its numbers are for the note). */
+function difficultyFile(path: string): DifficultyFile {
+  const diff = JSON.parse(readFileSync(path, 'utf8')) as DifficultyFile;
+  if (diff.secondOpinion || diff.nodes !== NODES) fail(`REFUSED: ${path} is a second opinion (${diff.engine}, ${diff.nodes.toLocaleString('en')} nodes): its numbers are for the note and never move a class. Give the file of the measure's own run (audit.ts difficulty without --engine and --nodes).`);
+  return diff;
+}
+
+/** The judge's rows for a chapter's subtree from an inventory and a difficulty file, with the screen's and Practical's files when given. */
+function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile): JudgeRow[] {
+  const screens = jsonFiles<{ rows: ScreenRow[] }>('screen').flatMap((x) => x.rows ?? []);
+  const reports = jsonFiles<{ positions: PracticalPosition[] }>('practical').flatMap((x) => x.positions ?? []);
+  return judgeRows({
+    inv,
+    hardest: new Map(diff.replies.map((r) => [r.path.join(' '), r.hardest])),
+    has: (path) => nodeAtSans(chapter, path) !== undefined,
+    next: (path) => nodeAtSans(chapter, path)?.node.children[0]?.san,
+    lineOf: (path) => lineOf(chapter, path),
+    ...(flags.has('screen') ? { screen: screens } : {}),
+    ...(flags.has('practical') ? { practical: reports } : {}),
+  });
 }
 
 function judge(): number {
   const o = open();
   const chapter = chapterOf(o);
   const inv = JSON.parse(readFileSync(need('inventory'), 'utf8')) as Inventory;
-  const diff = JSON.parse(readFileSync(need('difficulty'), 'utf8')) as { engine: string; nodes: number; replies: { path: string[]; hardest: MoveRow }[] };
-  const hardest = new Map(diff.replies.map((r) => [r.path.join(' '), r.hardest]));
+  const diff = difficultyFile(need('difficulty'));
   if (inv.unknown.length) say(`NOT COMPLETE: the inventory lacks the explorer's answer for ${inv.unknown.length} position(s); the rows that depend on them show "?".`);
   say(`What the guide and the measure say about each reply (${diff.engine}, ${diff.nodes.toLocaleString('en')} nodes). A suggestion: sharp lines, key ideas and the owner's own lines are judged by hand.`);
-  const rows = inv.rows.flatMap((r) =>
-    r.replies.map((x) => {
-      const path = [...r.path, x.san];
-      const h = hardest.get(path.join(' '));
-      const drilled = nodeAtSans(chapter, path) !== undefined;
-      const v = h ? verdict(x.reachAll, x.share, h.cls) : x.common ? 'drill: common' : undefined;
-      return { h, text: `${(h?.cls ?? '?').padEnd(4)} ${(h ? h.expLoss.toFixed(1) : '?').padStart(5)} | ${drilled ? 'drilled  ' : 'not there'} | ${x.common ? 'C' : ' '}${x.owner ? 'O' : ' '}${x.single ? 'S' : ' '} ${(100 * x.share).toFixed(0).padStart(3)}% ${oneIn(x.reachAll).padStart(13)} | ${(v ?? 'not measured').padEnd(32)} | ${lineOf(chapter, path)}${h ? ` | hardest ${h.path.at(-1)} (found by ${(100 * h.pFind).toFixed(0)}%)` : ''}` };
-    }),
-  );
-  for (const r of rows.sort((a, b) => (b.h?.expLoss ?? -1) - (a.h?.expLoss ?? -1))) say(r.text);
+  say('Two readings where they differ: by the letter each reply is judged alone (the verdict shown); top down a reply that is a clickable line carries everything below it (UNDER A CLICKABLE, CARRIES). rules.md says which holds; where it does not, ask.');
+  const rows = judged(chapter, inv, diff);
+  const there = rows.filter((r) => r.stand !== 'not in the chapter').sort((a, b) => (b.hardest?.expLoss ?? -1) - (a.hardest?.expLoss ?? -1));
+  for (const r of there) say(judgeRowText(r));
+  const missing = rows.filter((r) => r.stand === 'not in the chapter').sort((a, b) => b.reachAll - a.reachAll);
+  say(`\n== not in the chapter: replies of 10% or more at a drilled position that the study has nowhere (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`);
+  for (const r of missing) say(judgeRowText(r));
+  const under = there.filter((r) => r.drill && r.under).length;
+  const tests = there.filter((r) => r.test).length;
+  say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled by the letter (${under} of them under a clickable line), ${missing.length} not in the chapter${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}.`);
   return inv.unknown.length ? 1 : 0;
+}
+
+/**
+ * A chapter as it stood: at a commit of the checkout, or in a PGN file (the game named as the
+ * chapter, or the file's only game). A version with moves the app would cut or respell is refused:
+ * what is judged or written must be what was there.
+ */
+function chapterVersion(o: Opened, chapter: Chapter, spec: string): { chapter: Chapter; where: string } {
+  if (existsSync(spec)) {
+    let k = 0;
+    const games = parseGames(readFileSync(spec, 'utf8'), () => `version${k++}`);
+    const fold = (t: string) => t.trim().toLowerCase();
+    const named = games.filter((g) => g.ok && fold(header(g.chapter, 'ChapterName') ?? header(g.chapter, 'Event') ?? '') === fold(chapterName(chapter)));
+    const g = named.length === 1 ? named[0]! : games.length === 1 ? games[0]! : fail(`${spec} holds ${games.length} games and ${named.length} named "${chapterName(chapter)}": one game, or one with that ChapterName, is needed`);
+    if (!g.ok) fail(`${spec} can't be read: ${g.reason}`);
+    if (g.notes.length) fail(`REFUSED: ${spec} has ${g.notes.length} move(s) the app would cut or respell (${g.notes.slice(0, 3).map((n) => `${n.kind} at ${lineOf(g.chapter, n.path)}`).join('; ')}): fix the file first`);
+    if (sideOf(g.chapter) !== sideOf(chapter) && header(g.chapter, 'Orientation') !== undefined) fail(`${spec} is drilled from the other side than ${chapterName(chapter)}`);
+    return { chapter: { id: chapter.id, headers: chapter.headers, root: g.chapter.root }, where: spec };
+  }
+  let side: Side | undefined;
+  try {
+    side = openSide(`${o.side.dir}@${spec}`);
+  } catch {
+    side = undefined;
+  }
+  if (!side) fail(`${spec} is neither a PGN file nor a commit of ${o.side.dir}`);
+  const study = readStudy(side.tree, side.where, o.sid);
+  const was = study.chapters.find((c) => c.id === chapter.id) ?? fail(`the study has no chapter ${chapter.id} at ${spec}`);
+  const notes = study.notes.get(chapter.id) ?? [];
+  if (notes.length) fail(`REFUSED: ${chapterName(was)} at ${spec} has ${notes.length} move(s) the app would cut or respell`);
+  return { chapter: { id: chapter.id, headers: chapter.headers, root: was.root }, where: `${spec} (${revParse(o.side.dir, spec)?.slice(0, 7)})` };
+}
+
+/**
+ * A chapter put back to a given version: the start of a replay, or a batch the owner rejects
+ * whole. The repo file keeps its id and headers; the moves, comments, glyphs and arrows are the
+ * version's, written in the app's own form. It writes under studies/, so it needs the lock.
+ */
+function putChapter(): number {
+  const o = open();
+  if (o.side.rev) fail('put-chapter writes into the checkout: give the folder');
+  const chapter = chapterOf(o);
+  if (!flags.has('dry-run')) {
+    const held = heldHere(o.side.dir, o.sid, Date.now());
+    if (!held.ok) fail(`REFUSED: ${held.why}`);
+  }
+  const version = chapterVersion(o, chapter, need('from'));
+  const text = chapterFileText(version.chapter);
+  const reread = parseChapterFile(text, chapter.id);
+  if (!reread.ok || reread.notes.length || chapterFileText(reread.chapter) !== text) fail(`${chapterName(chapter)}: what would be written does not read back the same; nothing written`);
+  const moves = (c: Chapter) => [...visits(c)].length;
+  const same = text === o.study.texts.get(chapter.id);
+  if (!same && !flags.has('dry-run')) writeFileSync(join(o.side.dir, chapterPath(o.sid, chapter.id)), text);
+  say(same ? `${chapterName(chapter)} (${chapter.id}) is already as in ${version.where}: nothing written.` : `${flags.has('dry-run') ? 'Dry run: would put' : 'Put'} ${chapterName(chapter)} (${chapter.id}) back to ${version.where}: ${moves(chapter)} moves before, ${moves(version.chapter)} now; the file's id and headers kept. Next: audit.ts check (a "transposes to" note of another line may point elsewhere now), then scripts/validate-data.ts.`);
+  return 0;
+}
+
+/* ------------------------------------------------------------------ a closed subtree judged again */
+
+/**
+ * A subtree as it stood before its batch, judged by today's rules, against the chapter now: every
+ * reply the judge would drill that is not drilled now. It reads; nothing of the study is written.
+ */
+async function rejudgeCommand(): Promise<number> {
+  const o = open();
+  if (o.side.rev) fail('rejudge compares with the checkout as it stands: give the folder, and the earlier version as --before');
+  const chapter = chapterOf(o);
+  const sans = sansOf(need('line'));
+  const version = chapterVersion(o, chapter, need('before'));
+  const was = withSubtree(chapter, version.chapter, sans) ?? fail(`no such line in ${chapterName(chapter)} now and at ${version.where}: ${flags.get('line')}`);
+  const prefix = nodeAtSans(was, sans)!.path;
+  if ((flags.get('engine') ?? ENGINE) !== ENGINE || flags.has('nodes')) fail('rejudge runs the measure on its own engine and nodes: the classes are the judge\'s');
+  const look = lookups();
+  const fens = [...new Set([...positionsNeeded(o.study.chapters.map((c) => (c.id === chapter.id ? was : c)), was, prefix), ...positionsNeeded(o.study.chapters, chapter, prefix)])];
+  note(`rejudge: ${fens.length} positions' games`);
+  const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
+  look.close();
+  const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
+  const E = engines(ENGINE);
+  const M = createMeasure(E);
+  const removals = listsOf(o).lists.flatMap((l) => l.list.items.filter((i) => i.cid === chapter.id && i.kind === 'removed' && i.san).map((i) => ({ list: l.list.name, path: [...i.at, i.san!], ...(i.text ? { text: i.text } : {}) })));
+  const made = (await rejudgeSubtree({
+    chapters: o.study.chapters,
+    chapter,
+    before: version.chapter,
+    line: sans,
+    games: (fen) => games.get(fen),
+    measure: M,
+    owners: state ? ownerFiles(o, state).map((f) => f.chapter) : [],
+    removals,
+    progress: (what, n) => {
+      if (n % 25 === 0) note(`  the measure, ${what}: ${n} moves of ours`);
+    },
+  }))!;
+  E.quit();
+  if (made.unknown) say(`NOT COMPLETE: the explorer's answer is missing for ${made.unknown} position(s): shares and reach that depend on them are not known (run without --offline).`);
+  say(`${made.line} (${chapterName(chapter)}): as it stood at ${version.where}, judged by today's rules, against the chapter now. Reach: every move order of today's study, with the subtree as it stood in its place. ${await M.engine()}, ${NODES.toLocaleString('en')} nodes.`);
+  say(`Before its batch: ${made.replies} replies drilled${made.unmeasured ? ` (${made.unmeasured === 1 ? '1 of them ends' : `${made.unmeasured} of them end`} at once in a "transposes to" note, with no measure: judged by the guide alone, drilled where the position continues)` : ''}; the judge drills ${made.drills} of them by the letter; ${made.missing.length} of those are not drilled now${made.missing.length ? ` (${made.missing.filter((m) => m.below).length} below another of them; ${made.missing.filter((m) => m.row.under).length} under a reply the judge makes a clickable line, which top down stay in that line)` : ''}.`);
+  for (const m of made.missing) say(`\n${rejudgedText(m)}`);
+  say(`\nThe other way: ${made.otherWay} of the ${made.now} replies drilled now are a clickable line by the judge (a number only: the owner's own lines and decisions are among them).`);
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, before: version.where, engine: await M.engine(), nodes: NODES, ...made }, null, 1)}\n`);
+  return made.unknown ? 1 : 0;
 }
 
 /** Practical for this study: scripts/practical.ts with the flags audit.json fixes, so none is left out (every run of the first five batches missed two). */
@@ -696,13 +912,24 @@ function comments(o: Opened): { chapter: Chapter; v: ReturnType<typeof visits> e
 async function linesCommand(): Promise<number> {
   const o = open();
   const nodes = num('nodes', 1_000_000);
-  const E = flags.has('sf') ? engines() : undefined;
-  if (E) say(`Scores: ${await E.name()}, ${nodes.toLocaleString('en')} nodes, one thread, from White's side. "behind": our move against the engine's best there.`);
-  let n = 0;
-  for (const c of comments(o)) {
-    n++;
-    say(`\n${lineOf(c.chapter, c.v.path)}  (${chapterName(c.chapter)})`);
-    say(`   {${c.text.replace(/\n/g, ' / ')}}`);
+  const pool = flags.has('sf') ? engines() : undefined;
+  // One question is asked once a run: a line's first position is also where its first move is checked.
+  const memo = new Map<string, ReturnType<NonNullable<typeof pool>['search']>>();
+  const E = pool && {
+    search: (a: Parameters<typeof pool.search>[0]) => {
+      const key = JSON.stringify([a.fen, a.nodes, a.moves ?? []]);
+      let got = memo.get(key);
+      if (!got) memo.set(key, (got = pool.search(a)));
+      return got;
+    },
+  };
+  const list = comments(o);
+  const total = list.length;
+  const head = E ? `Scores: ${await pool!.name()}, ${nodes.toLocaleString('en')} nodes, one thread, from White's side. "behind": our move against the engine's best there.\n` : '';
+  const since = flags.has('since') ? ` new or changed since ${flags.get('since')}` : '';
+
+  const blockOf = async (c: (typeof list)[number]): Promise<string> => {
+    const out = [`\n${lineOf(c.chapter, c.v.path)}  (${chapterName(c.chapter)})`, `   {${c.text.replace(/\n/g, ' / ')}}`];
     const side = sideOf(c.chapter);
     for (const p of playedLines(c.text, c.v.after, c.v.before)) {
       const of = p.line.moves.length;
@@ -727,11 +954,58 @@ async function linesCommand(): Promise<number> {
           if (gap >= 0.3) tail += ` | ${p.sans[i]} is ${gap.toFixed(2)} behind ${bestSan}${gap >= 0.5 ? ' FLAG' : ''}`;
         }
       }
-      say(`   ${p.ucis.length === of ? 'plays' : `PLAYS ${p.ucis.length} OF ${of}`}: ${c.text.slice(p.line.from, p.line.to)}${tail}`);
+      out.push(`   ${p.ucis.length === of ? 'plays' : `PLAYS ${p.ucis.length} OF ${of}`}: ${c.text.slice(p.line.from, p.line.to)}${tail}`);
     }
+    return `${out.join('\n')}\n`;
+  };
+
+  // The comments are checked side by side (the engines answer in turn) and written in their order.
+  // A run that is stopped must not leave what passes for the whole answer: with --out the file says
+  // NOT COMPLETE from its first line until the last comment is in; without, a stop says so.
+  const file = flags.get('out');
+  const blocks: (string | undefined)[] = list.map(() => undefined);
+  let shown = 0;
+  let finished = 0;
+  // The file holds every comment that is done, in the chapter's order, whichever came first; the output without a file is written in order as far as it has come.
+  const written = () => blocks.filter((b) => b !== undefined).join('');
+  const put = (text: string) => {
+    const tmp = `${file}.${process.pid}.tmp`;
+    writeFileSync(tmp, text);
+    renameSync(tmp, file!);
+  };
+  const stopped = () => linesStand(file ? finished : shown, total, false, since);
+  if (file) put(`${stopped()}\n${head}`);
+  else say(`${total} comment(s)${since} to check.\n${head.trimEnd()}`);
+  const onStop = (signal: NodeJS.Signals) => {
+    if (file) put(`${stopped()}\n${head}${written()}`);
+    else say(`\n${stopped()}`);
+    note(`lines: stopped by ${signal} after ${shown} of ${total} comment(s)`);
+    pool?.quit();
+    process.exit(1);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, onStop);
+  const every = total > 40 ? 5 : 1;
+  await Promise.all(
+    list.map(async (c, i) => {
+      blocks[i] = await blockOf(c);
+      finished++;
+      const from = shown;
+      while (shown < total && blocks[shown] !== undefined) shown++;
+      if (pool && (finished % every === 0 || finished === total)) note(`lines: ${finished} of ${total} comment(s)`);
+      if (file) put(`${stopped()}\n${head}${written()}`);
+      else if (shown > from) process.stdout.write(blocks.slice(from, shown).join(''));
+    }),
+  );
+  pool?.quit();
+  const end = linesStand(total, total, true, since);
+  if (file) {
+    put(`${head}${written()}\n${end}\n`);
+    say(`wrote ${file}: ${end}`);
+  } else say(`\n${end}`);
+  if (pool) {
+    const n = pool.counts();
+    note(`Stockfish: ${n.searched} search(es) run, ${n.cached} answered from --sf-cache`);
   }
-  E?.quit();
-  say(`\n${n} comment(s)${flags.has('since') ? ` new or changed since ${flags.get('since')}` : ''}.`);
   return 0;
 }
 
@@ -801,6 +1075,8 @@ function apply(): number {
   if (own.length) {
     fail(`REFUSED: the base ${baseRev.slice(0, 7)} is behind the session's own commit(s) to this study:\n${own.map((c) => `  ${c.hash.slice(0, 7)}  ${c.subject}`).join('\n')}\nTheir changes would be read as the owner's and the batch built without them. Use --base ${own[0]!.hash.slice(0, 7)} (the latest of them) or later; if they are this batch's own unpushed commits, reset them first (git reset --soft ${baseRev.slice(0, 7)}).`);
   }
+  const his = commitsOf(dir, `${baseRev}..${head}`, o.sid);
+  if (his.length) say(`Read as the owner's edits since the base (${his.length} commit(s) to the study, none a session's): ${his.slice(0, 5).map((c) => `${c.hash.slice(0, 7)} "${c.subject}"`).join(', ')}${his.length > 5 ? ', …' : ''}. One of them yours? Then stop: a session's commit starts with "session:".`);
   const baseSide = openSide(`${dir}@${baseRev}`)!;
   const headSide = openSide(`${dir}@${head}`)!;
   const baseStudy = readStudy(baseSide.tree, baseSide.where, o.sid);
@@ -1032,7 +1308,7 @@ function ownerCommit(dir: string): { minutes: number; subject: string } | undefi
   for (const rec of out.out.split('\x01').filter(Boolean)) {
     const [ct, subject, body, author] = rec.split('\x00');
     // A session's commit by its subject or its trailers; its merge of the remote by its author.
-    if (isSessionCommit({ subject: subject ?? '', body: body ?? '' }) || (author ?? '').trim() === 'Claude') continue;
+    if (isSessionCommit({ subject: subject ?? '', body: body ?? '', author: author ?? '' })) continue;
     return { minutes: Math.max(0, Math.round((Date.now() - Number(ct) * 1000) / 60000)), subject: (subject ?? '').trim() };
   }
   return undefined;
@@ -1298,7 +1574,7 @@ async function exploreRun(): Promise<number> {
   return 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.

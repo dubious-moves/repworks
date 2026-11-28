@@ -21,17 +21,41 @@ export function linesIn(text: string): LineSeen[] {
 }
 
 export interface Lint {
-  kind: 'partial line' | 'cut with dots' | 'moves outside parentheses' | 'prose inside a line' | 'look first';
+  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first';
   text: string;
 }
 
 /**
- * Words to the owner: a line of two moves or more that doesn't start at move 1, and a line cut
- * with "…" or a leading "...". One move named by its number ("9.Bd3 is the only move") is fine.
+ * Where the sentences of a text end: a full stop, "!" or "?" followed by a space and a capital
+ * letter (or an opening bracket or quote, or a move's number), and a blank line. The dot of a move number ("9. Bd3")
+ * ends none: it stands inside a run of moves.
+ */
+function sentenceEnds(text: string, runs: readonly LineSeen[]): number[] {
+  const inRun = (i: number) => runs.some((l) => i >= l.at && i < l.at + l.text.length);
+  const ends: number[] = [];
+  for (const m of text.matchAll(/[.!?]["”')\]]*\s+(?=[A-Z("“]|\d+\.)|\n\s*\n/g)) if (!inRun(m.index)) ends.push(m.index);
+  return ends;
+}
+
+/**
+ * Words to the owner: a line of two moves or more that doesn't start at move 1, a line cut with
+ * "…" or a leading "...", and a numbered move named alone ("9... Kd7", "10. Qb3 is found by 3%"),
+ * which he cannot place without its line. A move named alone is fine after its full line in the
+ * same sentence ("In 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. e3 e6 5. Nf3 Nc6, 6. Bb5 scores 62.3 and
+ * 6. Nb5 57.4"); a move with no number ("Against ...Bg6, g4") is words, not a line.
  */
 export function lintWords(text: string): Lint[] {
   const out: Lint[] = [];
-  for (const l of linesIn(text)) if (l.moves >= 2 && l.number !== 1) out.push({ kind: 'partial line', text: l.text });
+  const runs = linesIn(text);
+  const ends = sentenceEnds(text, runs);
+  const sentenceOf = (at: number) => ends.filter((e) => e < at).length;
+  /** The sentences that hold a line from move 1, each with where its first one ends. */
+  const full = new Map<number, number>();
+  for (const l of runs) if (l.number === 1 && l.moves >= 2 && !full.has(sentenceOf(l.at))) full.set(sentenceOf(l.at), l.at + l.text.length);
+  for (const l of runs) {
+    if (l.moves >= 2 && l.number !== 1) out.push({ kind: 'partial line', text: l.text });
+    else if (l.moves === 1 && l.number !== 1 && !((full.get(sentenceOf(l.at)) ?? Infinity) <= l.at)) out.push({ kind: 'a move without its line', text: l.text });
+  }
   for (const m of text.matchAll(new RegExp(`(?:…|(?<![\\d.])\\.\\.\\.)\\s*(?=\\d+\\.)`, 'g'))) out.push({ kind: 'cut with dots', text: text.slice(m.index, m.index + 30) });
   return out;
 }
@@ -79,4 +103,14 @@ export function lintMarks(items: readonly { cid: string; at: readonly string[]; 
   if (positions.size >= 4 && marked > Math.ceil(positions.size / 3)) out.push({ kind: 'look first', text: `${marked} of ${positions.size} positions are marked "look first", more than about a third: a mark on most of them points to none` });
   for (const i of items) if (i.kind === 'question' && !i.first) out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not marked: every question is` });
   return out;
+}
+
+/**
+ * How far a check of the comments' lines (`audit.ts lines`) has come, as the line its output
+ * carries: a run that was stopped says NOT COMPLETE, so a cut file can't pass for a whole one
+ * (the replay's first run was cut at 26 of 57 comments and its file looked complete).
+ */
+export function linesStand(checked: number, total: number, complete: boolean, since = ''): string {
+  if (complete && checked === total) return `${total} of ${total} comment(s)${since} checked.`;
+  return `NOT COMPLETE: ${checked} of ${total} comment(s)${since} checked so far. The run is still going, or was stopped: what follows is not the whole answer.`;
 }
