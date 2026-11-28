@@ -13715,8 +13715,9 @@ It writes nothing to the study.
 - **`UNLIKELY`**: a line whose first move (the opponent's) is under 5% and that nothing makes
   critical. **`CRITICAL`**, with the reason, when something does, in his two senses: a move of
   ours in the line is an only move (the difficulty measure of §5.219 calls it hard, or the
-  engine's second move gives up 10 win% or more while Maia has under 90% of players finding
-  ours: a recapture everyone plays is not a move "we have to find"), or the opponent holds only
+  engine's second move gives up 10 win% or more while Maia has under 75% of players finding
+  ours: a piece taken or an attacked knight moved away is not a move "we have to find"; at 90%
+  the first pass over the study passed three such moves, found by 87 to 89%), or the opponent holds only
   by an only move of theirs (their second move gives up 10 win% or more) and the line ends level
   (our win chance 55% or less). A `CRITICAL` line may stay; it is a judgement, so its position is
   marked "look first" in the review list and the comment says why the line is there.
@@ -13724,25 +13725,29 @@ It writes nothing to the study.
   likelihood times what a natural wrong answer of ours costs, the measure's expected loss for the
   hardest of our moves in the line, never counted below 3 (its "mid" limit): easy lines sort by
   likelihood alone, and a hard line moves ahead only when it is likely enough. Flagged from a
-  factor of 1.25 between a later line and an earlier one.
+  factor of 1.25 between a later line and an earlier one, for a later line that stays (likely, or
+  critical); two lines for the same reply are one reply and are never compared.
 - **`MARK`**: a move of ours shown as what not to play (the line starts with it where the
   repertoire, or the line a branch is written in, plays another move; or it is marked) that gives
   up more than 5 win% against the engine's best and has no mark, or another than its band's: the
   app's own bands for a game's moves (`classifyWpDrop` in `core/games/grade.ts`: over 5 `?!`, over
-  10 `?`, over 15 `??`), on the game review's own win% (`judgeMove`, mistake-lab's curve), the two
-  moves compared within one search of the repo's Stockfish 19 at 1,000,000 nodes. **`CLAIM`**:
+  10 `?`, over 15 `??`), on the eval bar's win% (below), the two moves compared within one search
+  of the repo's Stockfish 19 at 1,000,000 nodes. **`CLAIM`**:
   such a move that gives up 5 or less: no band gives it a mark, so the comment's claim is the
   finding. **`WEAK`**: any other move of ours in a line that gives up more than 5. Only the
   comment's words say whether it is a move not to play (then it needs the mark, and unmarked the
   trainer asks it as the answer) or our answer (then the answer is to be looked at, as a flag of
   the screen is); the tool says both and puts no mark on it. A number within 1 of a limit is said
-  to be a judgement. **Two win% scales meet here**, and the tool prints both for every mark: the game
-  review's (steeper: near a level position 5, 10 and 15 win% are about 0.35, 0.7 and 1.05 pawns)
-  and the eval bar's (Lichess's, which the difficulty measure and the only-move tests use: about
-  0.55, 1.1 and 1.7 pawns, and with the same three limits Lichess's own inaccuracy, mistake and
-  blunder). The marks follow the game review, so a move carries the mark the app would give it in
-  one of his analysed games; whether he would rather have the eval bar's is asked of him (the
-  data's file has both marks for every move, so nothing need be searched again).
+  to be a judgement. **Two win% scales meet here**, and the tool prints both for every mark: the
+  eval bar's (Lichess's curve, which the difficulty measure and the only-move tests use: near a
+  level position 5, 10 and 15 win% are about 0.55, 1.1 and 1.7 pawns, and with these three limits
+  it is Lichess's own inaccuracy, mistake and blunder) and the game review's (`judgeMove`,
+  mistake-lab's steeper curve: about 0.35, 0.7 and 1.05 pawns). **The marks follow the eval
+  bar's.** The first pass over the study ran on the game review's and gave `??` to seven of the
+  eight moves shown as what not to play, the owner's own `?!` and `?` among them: a mark that is
+  nearly always the same says nothing. On the eval bar's the same seven are four `?` and three
+  `??`. Which scale he wants is asked of him (the data's file has both marks for every move, so
+  nothing need be searched again).
 - **What the trainer does** (`core/train/commentQuiz.ts`, unchanged): it never quizzes a line
   that starts with the trained side's own move, and skips a line that holds a move of that side
   marked `?!`, `?` or `??`. So in a line like (10. Ng3?! Be7 11. e4) the mark is for the reader;
@@ -13767,6 +13772,36 @@ mark. Without `--cache` the rules are `NOT RUN`, which is a finding too. The ski
 where a reply becomes a clickable line and where a line's last move gets its comment of likely
 replies (step 5), runs the check in step 7, gives the second reader the tool's output and a fifth
 item to check (step 8), and marks a kept critical line "look first" (step 9).
+
+**The study measured** (2026-11-28, the data repo at 79cc53a; `notes/JX3v8kXM/clickables-2026-11-28.md`
+and `.json`, the ledger's entry "The clickable lines against the three rules"): 206 comments with
+407 clickable lines, all in "Jobava simplified" (the other three Jobava chapters have none). 62
+comments are to be looked at: 36 lines `UNLIKELY` (8 of them just under 5%), 7 `CRITICAL`, 26
+comments `ORDER`, 7 `MARK` (5 with no mark, 2 with another than their win% gives), 8 `WEAK`, 8
+`CLAIM`; as information 69 `ABSENT` and 3 `LATER`. Of the 62 comments 11 are the owner's own text,
+16 a session's, and 35 were in the chapter when he put it into the data repo and are not in his
+original file (treated as his). Nothing was applied and no review list written: when and how the
+fixes reach him is decided with him.
+
+**Checked live** (a cloud container, 2026-11-28): the tool on the owner's first example prints his
+panel's numbers (Maia 3 23M at 2150 with the line: 9...Bg6 92.6%, 9...gxh4 0.7%, 9...Qb6 0.14%;
+nine games, so Maia decides), flags 9...Qb6 and 9...gxh4 `UNLIKELY` (after 9...gxh4 the capture is
+the engine's only move, by 26 win%, and 87% find it) and puts 9...Bg6 first; on his second, 10.Ng3
+gives up 12.0 win% (Stockfish 19: -0.08 against +1.24) and should carry `?` where he put `?!`
+(18.3 and `??` as the game review counts). The whole study: 47 explorer requests for positions
+the cache store lacked, none missing; the first run about 35 minutes on four cores (2,340 engine
+searches), a second from `--sf-cache` 3 minutes. **The trainer's own code against the tool's
+reading:** over the study's 14 unmarked moves of ours that need a mark, `quizLinesOf` asks exactly
+the 8 the tool says it may ask (all `WEAK`: none of the moves shown as what not to play is asked,
+each standing at the start of its line), so no path was found where the trainer quizzes an
+unmarked bad move that its two rules do not explain. **By tests** (`auditClickables.test.ts`,
+on made-up answers of the games, Maia, the engine and the measure): the likelihood in its three
+regimes and against `evaluateRow`'s own shares; his two comments; each sense of critical; the
+order, its floor and slack; the marks, the claim, a move the trainer may ask, in a branch too;
+what is not known said and never guessed; the report; the command and `lint --since` over a
+scratch data repo (offline with an empty cache: `NOT KNOWN`, `NOT COMPLETE`, `NOT RUN` without
+`--cache`, whose text from the commits). Controls are named in the test file. Not checked: the
+app itself, which this does not change.
 
 #### 5.224 A net review list over many commits: his own edits and what he answered left out, and said (the hand-over session's work order, 2026-11-28, built)
 

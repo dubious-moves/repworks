@@ -1196,11 +1196,13 @@ async function clickablesCommand(): Promise<number> {
   const made = { study: o.sid, at: o.side.where, ...(o.side.rev ? {} : { commit: revParse(o.side.dir, 'HEAD')?.slice(0, 7) }), settings: run.settings.split('\n'), counts: total, asked, missing: run.missing };
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ ...made, comments: rows }, null, 1)}\n`);
   if (flags.has('md')) {
+    const without = o.study.chapters.filter((c) => (!flags.has('chapter') || c === chapterOf(o)) && !rows.some((r) => r.cid === c.id)).map((c) => `"${chapterName(c)}"`);
     const title = flags.get('title') ?? `The clickable lines against the owner's three rules`;
     const intro = [
       `Every clickable line of the study's comments checked against the three rules of \`rules.md\` section 4 (the owner, 2026-11-28): a line shows a likely continuation (under 5% only when critical), the lines stand in order of importance, and a bad move of ours carries its mark. Made by \`node scripts/audit/audit.ts clickables\` (repworks PLAN.md §5.223) on the study as it stood at ${made.commit ?? o.side.where}; **nothing in the study was changed, and no review list was written.**`,
       '',
       countsText(total),
+      ...(without.length ? ['', `No comment with a clickable line: ${without.join('; ')}.`] : []),
       ...(asked ? ['', `${asked} of the MARK and WEAK findings are on a move the trainer may ask as the answer today: an unmarked move of ours in a line that starts with the opponent's move.`] : []),
       ...(run.missing ? ['', `**NOT COMPLETE**: the explorer's answer is missing for ${run.missing} position(s); their lines are NOT KNOWN, not judged.`] : []),
       '',

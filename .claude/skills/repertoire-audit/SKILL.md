@@ -275,7 +275,7 @@ otherwise.
     three, and its first line was a reply Maia has at 0.1%.
   - **Under 5% a reply gets a line only when it is critical**, and then the comment says why in
     words: we have to find an only move (the measure calls our answer hard, or the engine's second
-    move gives up 10 win% or more and not nearly everyone finds ours), or the opponent survives
+    move gives up 10 win% or more and a quarter of the players or more miss ours), or the opponent survives
     only by an only move. The tool says `CRITICAL` with the reason; it is a judgement, so the
     position is marked "look first" (step 9). Under 5% and not critical: no line. A sentence may
     stay when a rule answers the move.
@@ -283,8 +283,8 @@ otherwise.
     likelihood times what a natural wrong answer of ours costs (the measure's expected loss, never
     counted below 3, so easy lines go by likelihood alone). The tool prints the lines "as they
     should stand".
-  - **A bad move of ours carries its mark**, by the win% it gives up against the engine's best on
-    the app's game review's scale: over 5 `?!`, over 10 `?`, over 15 `??`. The trainer never
+  - **A bad move of ours carries its mark**, by the win% it gives up against the engine's best
+    (the eval bar's win%, as everywhere in the audit): over 5 `?!`, over 10 `?`, over 15 `??`. The trainer never
     quizzes a line that starts with our own move, and skips a line that holds a marked move of
     ours: so a move not to play that stands **inside** a line (after the opponent's move, or in a
     branch) must be marked, or the trainer asks it as the answer. A move shown as bad that gives

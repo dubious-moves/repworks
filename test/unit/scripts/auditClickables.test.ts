@@ -7,11 +7,14 @@
 // Controls run on this file (2026-11-28), each undone after it failed the test named:
 // - replyWeights letting the games count under 10 of them → "the likelihood is the search's own" and "his first comment";
 // - the UNLIKELY limit set to 0 → "his first comment" (9... Qb6 no longer flagged);
-// - the obvious-move test dropped (an only move everyone finds counts) → "his first comment" (9... gxh4 turned critical);
+// - the obvious-move test dropped (an only move most players find counts) → "his first comment" (9... gxh4 turned critical);
 // - the cost floor set to 0 → "the order" (an easy line no longer sorted by likelihood alone);
-// - markFor reading the eval bar's win% instead of the game review's → "his second comment" (?, not ??);
+// - the marks read from the game review's win% instead of the eval bar's → "his second comment" (??, not ?);
 // - a line that starts with our move counted as quizzed → "his second comment";
-// - a position without games read as no games → "a position the cache lacks".
+// - a position without games read as no games → "a position the cache lacks";
+// - two lines for one reply compared with each other → "the order is judged for a line that stays";
+// - the order judged for a line that goes out → the same test;
+// - the moves after a move not to play judged as answers → "his second comment".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -180,7 +183,7 @@ test('his first comment: the reply nobody plays is UNLIKELY, the one nearly ever
   ]);
   assert.deepEqual(kinds(check), ['UNLIKELY Qb6', 'UNLIKELY gxh4', 'ORDER Bg6']);
   // Taking the bishop is the engine's only move after 9... gxh4, and nearly everyone plays it: not one "we have to find".
-  assert.match(check.findings[1]!.text, /our 10\. gxh5 is easy \(found by 95%, expected loss 0\.9\), the engine's second move gives up \d+ win% but nearly everyone finds ours/);
+  assert.match(check.findings[1]!.text, /our 10\. gxh5 is easy \(found by 95%, expected loss 0\.9\), the engine's second move gives up \d+ win% but most players find ours/);
   assert.match(check.findings[2]!.text, /^9\.\.\. Bg6 \(93%\) stands after 9\.\.\. Qb6 \(0\.1%\)/);
   assert.deepEqual(check.stand.map((s) => s.text), ['(9... Bg6 10. Bxg6 fxg6 11. hxg5)']);
   assert.deepEqual(check.out.map((s) => s.text), ['(9... gxh4 10. gxh5)', '(9... Qb6 10. gxh5)']);
@@ -243,6 +246,32 @@ test('the order: likelihood times what a wrong answer costs, never counted below
   assert.deepEqual(one.asked.rate, []);
 });
 
+test('the order is judged for a line that stays; one reply shown in two lines is never compared with itself', async () => {
+  const at = '1. e4 e5 2. Nf3';
+  const games: Fake['games'] = { [at]: { total: 1000, moves: [{ san: 'Nc6', games: 700 }, { san: 'Nf6', games: 230 }, { san: 'd6', games: 46 }, { san: 'f5', games: 24 }] } };
+  const engine: Fake['engine'] = {
+    [at]: [['Nc6', 30], ['Nf6', 35], ['d6', 50], ['f5', 90]],
+    [`${at} Nf6`]: [['Nxe5', 40], ['d4', 30]], [`${at} d6`]: [['d4', 50], ['Bc4', 45]], [`${at} Nc6`]: [['Bb5', 30], ['Bc4', 28]], [`${at} f5`]: [['Nxe5', 90], ['d4', 80]],
+    [`${at} Nc6 3. Bb5 a6`]: [['Ba4', 30], ['Bxc6', 25]], [`${at} Nc6 3. Bb5 Nf6`]: [['O-O', 30], ['d3', 25]],
+  };
+  const rate: Fake['rate'] = {
+    [`${at} Nf6 | Nxe5`]: rated(0.5, 1), [`${at} d6 | d4`]: rated(0.6, 0.2), [`${at} f5 | Nxe5`]: rated(0.4, 2), [`${at} Nc6 | Bb5`]: rated(0.4, 1),
+    [`${at} Nc6 3. Bb5 a6 | Ba4`]: rated(0.8, 0.5), [`${at} Nc6 3. Bb5 Nf6 | O-O`]: rated(0.3, 6),
+  };
+  // Two lines under 5%, the rarer first: both come out (the likelier of them just under the limit), and their order is nothing to report.
+  const rare = await checkComment(commentAt(at, '(2... f5 3. Nxe5) (2... d6 3. d4)', ['Nc6']), fake({ games, engine, rate }));
+  assert.deepEqual(kinds(rare), ['UNLIKELY f5', 'UNLIKELY d6']);
+  assert.ok(rare.findings[1]!.text.endsWith('Just under the limit of 5%: a judgement.'), rare.findings[1]!.text);
+  assert.ok(!rare.findings[0]!.text.includes('Just under'), rare.findings[0]!.text);
+  // The main reply in two lines, the second with the harder move: one reply, so no order between them.
+  const twice = await checkComment(commentAt(at, '(2... Nc6 3. Bb5 a6 4. Ba4) (2... Nc6 3. Bb5 Nf6 4. O-O)', ['d6']), fake({ games, engine, rate }));
+  assert.deepEqual(kinds(twice), []);
+  // After a lesser reply they move ahead of it together, as written.
+  const moved = await checkComment(commentAt(at, '(2... Nf6 3. Nxe5) (2... Nc6 3. Bb5 a6 4. Ba4) (2... Nc6 3. Bb5 Nf6 4. O-O)', ['d6']), fake({ games, engine, rate }));
+  assert.deepEqual(kinds(moved), ['ORDER Nc6']);
+  assert.deepEqual(moved.stand.map((s) => s.text), ['(2... Nc6 3. Bb5 a6 4. Ba4)', '(2... Nc6 3. Bb5 Nf6 4. O-O)', '(2... Nf6 3. Nxe5)']);
+});
+
 /* ---- rule 3: the owner's second comment ---- */
 
 const BH2 = '1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3 Bg4 5. f3 Bh5 6. h4 Bg6 7. g4 h5 8. g5 Nfd7 9. Nge2 e6 10. Bh2';
@@ -252,7 +281,7 @@ const BH2_TEXT = 'Bh2 is found by 6% of 2000 players (Maia), and the natural Ng3
 const BH2_ENGINE: Fake = { engine: { [BEFORE_BH2]: [['Bh2', 100], ['a3', 70], ['Ng3', -20]], [`${BEFORE_BH2} 10. Ng3 Be7`]: [['e4', -20], ['Qd2', -25]] } };
 
 test('his second comment: the move not to play needs the mark its win% gives', async () => {
-  // 100 / (1 + 10^(-cp/400)): 64.0 at +1.0, 47.1 at -0.2: 16.9 given up, a blunder by the app's game review.
+  // The eval bar's win%: 59.1 at +1.0, 48.2 at -0.2: 10.9 given up, a mistake. (The game review's steeper curve: 64.0 and 47.1, 16.9, a blunder.)
   assert.deepEqual([0, 5, 5.1, 10, 10.1, 15, 15.1, 40].map(markFor), ['', '', '?!', '?!', '?', '?', '??', '??']);
   assert.deepEqual([4.1, 4, 9.5, 12, 15.9, 16].map(nearLimit), [5, undefined, 10, undefined, 15, undefined]);
   const check = await checkComment(commentAt(BH2, BH2_TEXT), fake(BH2_ENGINE));
@@ -260,25 +289,29 @@ test('his second comment: the move not to play needs the mark its win% gives', a
   const line = check.lines[0]!;
   assert.equal(line.notToPlay, true);
   assert.equal(line.quizzed, false, 'the trainer never quizzes a line that starts with our own move');
-  assert.equal(line.own[0]!.needs, '??');
-  assert.equal(line.own[0]!.needsBar, '?', "10.9 on the eval bar's scale");
-  assert.match(check.findings[0]!.text, /^10\. Ng3 has no mark and gives up 16\.9 win% as the app's game review counts it \(-0\.20 against Bh2 \+1\.00; 10\.9 on the eval bar's scale, which would say \?\): \?\?\. The trainer never quizzes a line that starts with our own move: here the mark is for the reader\.$/);
+  assert.equal(line.own[0]!.needs, '?');
+  assert.equal(line.own[0]!.needsReview, '??', "16.9 as the game review counts win%");
+  assert.match(check.findings[0]!.text, /^10\. Ng3 has no mark and gives up 10\.9 win% \(-0\.20 against Bh2 \+1\.00; 16\.9 as the app's game review counts win%, which would say \?\?\), within 1 of the limit of 10: a judgement: \?\. The trainer never quizzes a line that starts with our own move: here the mark is for the reader\.$/);
   assert.equal(check.findings[0]!.asked, undefined);
-  assert.deepEqual(check.stand.map((s) => s.text), ['(10. Ng3?? Be7 11. e4)']);
+  assert.deepEqual(check.stand.map((s) => s.text), ['(10. Ng3? Be7 11. e4)']);
   // With the ?! he put on it himself: another mark than its win% gives.
   const his = await checkComment(commentAt(BH2, BH2_TEXT.replace('10. Ng3 ', '10. Ng3?! ')), fake(BH2_ENGINE));
-  assert.match(his.findings[0]!.text, /^10\. Ng3 has \?! and gives up 16\.9 win%/);
-  assert.deepEqual(his.stand.map((s) => s.text), ['(10. Ng3?? Be7 11. e4)']);
+  assert.match(his.findings[0]!.text, /^10\. Ng3 has \?! and gives up 10\.9 win%/);
+  assert.deepEqual(his.stand.map((s) => s.text), ['(10. Ng3? Be7 11. e4)']);
   // The right mark: nothing to say.
-  assert.deepEqual(kinds(await checkComment(commentAt(BH2, BH2_TEXT.replace('10. Ng3 ', '10. Ng3?? ')), fake(BH2_ENGINE))), []);
+  assert.deepEqual(kinds(await checkComment(commentAt(BH2, BH2_TEXT.replace('10. Ng3 ', '10. Ng3?? ')), fake(BH2_ENGINE))), ['MARK Ng3'], '?? is another mark than its win% gives');
+  assert.deepEqual(kinds(await checkComment(commentAt(BH2, BH2_TEXT.replace('10. Ng3 ', '10. Ng3? ')), fake(BH2_ENGINE))), []);
   // The move gives up 5 or less: no band gives it a mark, and the comment's claim is the finding.
   const fine: Fake = { engine: { ...BH2_ENGINE.engine, [BEFORE_BH2]: [['Bh2', 100], ['a3', 95], ['Ng3', 85]] } };
   const claim = await checkComment(commentAt(BH2, BH2_TEXT), fake(fine));
   assert.deepEqual(kinds(claim), ['CLAIM Ng3']);
-  assert.match(claim.findings[0]!.text, /^10\. Ng3 stands where the repertoire plays another move \(what not to play\) and gives up 2\.\d win%.*no band gives it a mark\. If the comment says the move is bad, that claim is what to look at, not the missing mark\.$/);
+  assert.match(claim.findings[0]!.text, /^10\. Ng3 stands where the repertoire plays another move \(what not to play\) and gives up 1\.\d win%.*no band gives it a mark\. If the comment says the move is bad, that claim is what to look at, not the missing mark\.$/);
   assert.equal(standsAsIs(claim), true);
   const marked = await checkComment(commentAt(BH2, BH2_TEXT.replace('10. Ng3 ', '10. Ng3?! ')), fake(fine));
   assert.match(marked.findings[0]!.text, /^10\. Ng3 is marked \?! and gives up/);
+  // What follows the move not to play is the proof, not our answers: a weak later move of ours there is not this check's (audit.ts lines --sf reads it).
+  const proof: Fake = { engine: { ...BH2_ENGINE.engine, [`${BEFORE_BH2} 10. Ng3 Be7`]: [['Qd2', 40], ['Nb5', 30], ['e4', -150]] } };
+  assert.deepEqual(kinds(await checkComment(commentAt(BH2, BH2_TEXT), fake(proof))), ['MARK Ng3']);
 });
 
 test('a bad move of ours the trainer may ask: unmarked in a line that starts with the opponent’s move, or in a branch of one', async () => {
@@ -346,14 +379,14 @@ test('a move against the engine’s two best, compared within one search', async
   const deps = fake({ engine: { [at]: [['Nf3', 40], ['Bc4', 30], ['Ke2', -200]] } });
   const pos = play(at).pos;
   const best = (await moveFacts(deps.search, pos, 'Nf3', 1000))!;
-  assert.deepEqual([best.best, best.second, best.drop, best.dropBar], ['Nf3', 'Bc4', 0, 0]);
+  assert.deepEqual([best.best, best.second, best.dropReview, best.dropBar], ['Nf3', 'Bc4', 0, 0]);
   assert.equal(deps.asked.search, 1, 'the best move needs no second search');
   const second = (await moveFacts(deps.search, pos, 'Bc4', 1000))!;
   assert.ok(second.dropBar > 0.8 && second.dropBar < 1, String(second.dropBar));
   assert.equal(second.gap, second.dropBar);
   const bad = (await moveFacts(deps.search, pos, 'Ke2', 1000))!;
   assert.equal(deps.asked.search, 4, 'a move outside the two best is searched beside the best');
-  assert.deepEqual([bad.best, bad.bestScore, bad.playedScore, markFor(bad.drop)], ['Nf3', '+0.40', '-2.00', '??']);
+  assert.deepEqual([bad.best, bad.bestScore, bad.playedScore, markFor(bad.dropBar)], ['Nf3', '+0.40', '-2.00', '??']);
   assert.equal(await moveFacts(deps.search, pos, 'Qh7', 1000), undefined, 'not a move there');
 });
 

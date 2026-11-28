@@ -13,8 +13,11 @@
 //    costs in the line (the measure's expected loss for the hardest of our moves there, never
 //    counted below the "mid" limit, so easy lines sort by likelihood alone). ORDER when not.
 // 3. A bad move of ours carries its mark: the app's own bands for a game's moves
-//    (core/games/grade.ts, `classifyWpDrop`, on the game review's own win%): over 5 and up to 10
-//    win% given up is ?!, up to 15 ?, more ??. MARK for a move shown as what not to play that needs
+//    (core/games/grade.ts, `classifyWpDrop`): over 5 and up to 10 win% given up is ?!, up to 15 ?,
+//    more ??, on the eval bar's win% (Lichess's curve: the audit's own scale, on which these three
+//    limits are Lichess's inaccuracy, mistake and blunder). The app's game review counts win% on a
+//    steeper curve, by which nearly every move not to play of the study came out ??; its number
+//    and mark are printed beside, for the owner to choose. MARK for a move shown as what not to play that needs
 //    a mark it does not have, or has another; CLAIM for one that gives up 5 or less; WEAK for any
 //    other move of ours that gives up more than 5: the tool cannot tell a move not to play that is
 //    named so only in words from an answer of ours that is weak, and either is to be looked at.
@@ -37,8 +40,10 @@ import type { Colour } from './study.ts';
 export const UNLIKELY = 0.05;
 /** An only move: the engine's second move gives up this much win% (the eval bar's) or more. */
 export const ONLY_GAP = 10;
-/** An only move that Maia has this share of players finding is not one "we have to find": a plain recapture. */
-export const OBVIOUS = 0.9;
+/** An only move that Maia has this share of players finding is not one "we have to find": a recapture, a piece taken, an attacked piece moved away. */
+export const OBVIOUS = 0.75;
+/** A likelihood this close under the limit is said to be a judgement. */
+export const JUST_UNDER = 0.045;
 /** "Stay equal": our win chance at the line's end is at most this (the eval bar's win%). */
 export const LEVEL = 55;
 /** The cost of a line is never counted below this (the measure's "mid" limit): easy lines sort by likelihood alone. */
@@ -134,7 +139,7 @@ export function weightText(w: Weights, m: Weight): string {
 export type Mark = '' | '?!' | '?' | '??';
 const LIMITS = [5, 10, 15] as const;
 
-/** The mark the app's game review gives a move by the win% it gives up (grade.ts's bands). */
+/** The mark a move gets by the win% it gives up (grade.ts's bands). */
 export function markFor(wpDrop: number): Mark {
   const c = classifyWpDrop(wpDrop, false);
   return c === 'inaccuracy' ? '?!' : c === 'mistake' ? '?' : c === 'blunder' ? '??' : '';
@@ -156,9 +161,9 @@ export interface MoveFacts {
   playedWin: number;
   /** What the second move gives up against the best (the eval bar's win%); undefined with one legal move. */
   gap?: number;
-  /** What the move played gives up against the best: on the eval bar's win%, and on the game review's (the marks' scale). */
+  /** What the move played gives up against the best: on the eval bar's win% (the marks' scale), and as the app's game review counts it. */
   dropBar: number;
-  drop: number;
+  dropReview: number;
   /** Scores from White's side, as text: the best move's and the played one's. */
   bestScore: string;
   playedScore: string;
@@ -193,8 +198,8 @@ export async function moveFacts(search: (a: Ask) => Promise<FoundLine[]>, pos: P
     ...(top[1] ? { second: sanOf(top[1]), secondWin: winPct(top[1].score, mover), gap: bestWin - winPct(top[1].score, mover) } : {}),
     bestWin,
     playedWin: winPct(mine.score, mover),
-    dropBar: Math.max(0, winPct(best.score, mover) - winPct(mine.score, mover)),
-    drop: judged.exactBest ? 0 : judged.wpDrop,
+    dropBar: sanOf(best) === played ? 0 : Math.max(0, winPct(best.score, mover) - winPct(mine.score, mover)),
+    dropReview: judged.exactBest ? 0 : judged.wpDrop,
     bestScore: pawns(best.score),
     playedScore: pawns(mine.score),
   };
@@ -225,9 +230,9 @@ export interface OwnMove {
   glyph?: string;
   facts?: MoveFacts;
   rated?: Rated;
-  /** The mark its win% gives, on the game review's scale and on the eval bar's. */
+  /** The mark its win% gives, on the eval bar's scale (the one that holds) and on the game review's. */
   needs?: Mark;
-  needsBar?: Mark;
+  needsReview?: Mark;
 }
 
 export interface LineCheck {
@@ -378,8 +383,8 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
         const facts = await moveFacts(deps.search, pos, p.sans[i]!, nodes);
         if (facts) {
           own.facts = facts;
-          own.needs = markFor(facts.drop);
-          own.needsBar = markFor(facts.dropBar);
+          own.needs = markFor(facts.dropBar);
+          own.needsReview = markFor(facts.dropReview);
         }
         line.own.push(own);
       }
@@ -419,8 +424,10 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
   // One at a time: Maia answers one question at a time, and the measure's own searches fill the cores.
   for (const line of wantsCost) {
     const p = played[line.index]!;
-    for (const own of line.own.filter((o) => !mistakeMark(o.glyph)).slice(0, 3)) own.rated = await deps.rate(p.positions[own.at]!, beforeOf(p, own.at), own.san);
-    const rated = line.own.map((o) => o.rated?.expLoss).filter((x): x is number => x !== undefined);
+    // The cost: the hardest of our first three moves in the line; in an unlikely line every move of ours is measured (is one of them hard?).
+    const mine = line.own.filter((o) => !mistakeMark(o.glyph));
+    for (const own of line.unlikely ? mine : mine.slice(0, 3)) own.rated = await deps.rate(p.positions[own.at]!, beforeOf(p, own.at), own.san);
+    const rated = mine.slice(0, 3).map((o) => o.rated?.expLoss).filter((x): x is number => x !== undefined);
     line.cost = rated.length ? Math.max(...rated) : 0;
     line.importance = line.first!.weight!.share * Math.max(line.cost, COST_FLOOR);
   }
@@ -433,12 +440,13 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
     for (const own of line.own.filter((o) => !mistakeMark(o.glyph))) {
       const r = own.rated;
       const f = own.facts;
-      const found = r ? `found by ${(100 * r.pFind).toFixed(0)}%` : '';
+      const found = r ? `found by ${(100 * r.pFind).toFixed(0)}%` : 'not measured';
+      const gap = f?.gap !== undefined ? Math.max(0, f.gap) : undefined;
       const natural = r?.natural[0] ? `, the natural ${r.natural[0].san} gives up ${r.natural[0].loss.toFixed(0)} win%` : '';
       const onlyByEngine = f !== undefined && f.gap !== undefined && f.gap >= ONLY_GAP && f.dropBar <= 5 && (r?.pFind ?? 0) < OBVIOUS;
       if (r?.cls === 'hard') reasons.push(`our ${own.label} is hard to find (${found}${natural}; expected loss ${r.expLoss.toFixed(1)})`);
-      else if (onlyByEngine) reasons.push(`our ${own.label} is an only move (the engine's second move, ${f.second}, gives up ${f.gap!.toFixed(0)} win%; ${found})`);
-      else tried.push(`our ${own.label} is ${r ? `${r.cls} (${found}, expected loss ${r.expLoss.toFixed(1)})` : 'not measured'}${f?.gap !== undefined ? `, the engine's second move gives up ${f.gap.toFixed(0)} win%${f.gap >= ONLY_GAP && (r?.pFind ?? 0) >= OBVIOUS ? ' but nearly everyone finds ours' : ''}` : ''}`);
+      else if (onlyByEngine) reasons.push(`our ${own.label} is an only move (the engine's second move, ${f.second}, gives up ${gap!.toFixed(0)} win%; ${found})`);
+      else tried.push(`our ${own.label} is ${r ? `${r.cls} (${found}, expected loss ${r.expLoss.toFixed(1)})` : 'not measured'}${gap !== undefined ? `, the engine's second move gives up ${gap.toFixed(0)} win%${gap >= ONLY_GAP && (r?.pFind ?? 0) >= OBVIOUS ? ' but most players find ours' : ''}` : ''}`);
     }
     // The opponent holds only by only moves: one of theirs in the line is the one move that holds, not an obvious one, and the line ends level.
     const theirs: string[] = [];
@@ -463,7 +471,8 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
       findings.push({ kind: 'CRITICAL', line: line.index, text: `${line.first!.label} is ${line.first!.words}, and the line may stay: ${reasons.join('; ')}. A judgement: mark it "look first", and the comment says why the line is there.` });
     } else {
       line.notCritical = tried.join('; ') || 'no move of ours in it';
-      findings.push({ kind: 'UNLIKELY', line: line.index, text: `${line.first!.label} is ${line.first!.words}, and nothing in the line is critical (${line.notCritical}): the line comes out, or the comment says what makes it critical.` });
+      const just = line.first!.weight!.share >= JUST_UNDER ? ` Just under the limit of ${100 * UNLIKELY}%: a judgement.` : '';
+      findings.push({ kind: 'UNLIKELY', line: line.index, text: `${line.first!.label} is ${line.first!.words}, and nothing in the line is critical (${line.notCritical}): the line comes out, or the comment says what makes it critical.${just}` });
     }
   }
 
@@ -490,6 +499,11 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
   }
 
   // Rule 3: the marks.
+  const outermost = (l: LineCheck): number => {
+    let at = l.index;
+    for (let up = played[at]!.parent; up; up = played[at]!.parent) at = up.line;
+    return at;
+  };
   const fixes = new Map<CommentMove, Mark>();
   for (const line of lines) {
     const p = played[line.index]!;
@@ -498,10 +512,13 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
       if (!f || own.needs === undefined) return;
       const has = mistakeMark(own.glyph);
       const move = p.line.moves[own.at]!;
-      const near = nearLimit(f.drop);
-      const numbers = `gives up ${f.drop.toFixed(1)} win% as the app's game review counts it (${f.playedScore} against ${f.best} ${f.bestScore}; ${f.dropBar.toFixed(1)} on the eval bar's scale${own.needsBar !== own.needs ? `, which would say ${own.needsBar || 'no mark'}` : ''})${near !== undefined ? `, within ${NEAR_LIMIT} of the limit of ${near}: a judgement` : ''}`;
+      const near = nearLimit(f.dropBar);
+      const numbers = `gives up ${f.dropBar.toFixed(1)} win% (${f.playedScore} against ${f.best} ${f.bestScore}; ${f.dropReview.toFixed(1)} as the app's game review counts win%${own.needsReview !== own.needs ? `, which would say ${own.needsReview || 'no mark'}` : ''})${near !== undefined ? `, within ${NEAR_LIMIT} of the limit of ${near}: a judgement` : ''}`;
       // The move a line is about when it shows what not to play: its first move of ours, or the marked one.
       const about = line.notToPlay && (has !== '' || (line.starts === 'ours' && k === 0));
+      // Inside a line that shows what not to play from its first move (never quizzed), only that move and the marked ones are judged: what follows is the proof, read by audit.ts lines --sf.
+      const top = lines.find((l) => l.index === outermost(line))!;
+      if (top.starts === 'ours' && top.notToPlay && has === '' && !(line === top && k === 0)) return;
       if (own.needs !== '' && has !== own.needs) {
         const how = has ? `has ${has}` : own.glyph ? `has ${own.glyph}` : 'has no mark';
         const asked = !has && line.quizzed;
@@ -510,9 +527,8 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
           fixes.set(move, own.needs);
           const which = has ? '' : asked ? ' As it stands the trainer may ask this move as the answer.' : line.starts === 'ours' && line.parent === undefined ? ' The trainer never quizzes a line that starts with our own move: here the mark is for the reader.' : '';
           findings.push({ kind: 'MARK', line: line.index, text: `${own.label} ${how} and ${numbers}: ${own.needs}.${which}`, ...(asked ? { asked: true as const } : {}) });
-        } else if (!(line.notToPlay && line.starts === 'ours' && !line.quizzed)) {
+        } else {
           // Nothing but the words can say whether the move is shown as bad or meant as our answer.
-          // (After the move a line shows as bad, our later moves in it are no answers and are never asked: left to audit.ts lines --sf.)
           findings.push({ kind: 'WEAK', line: line.index, text: `${own.label} ${how} and ${numbers}: ${own.needs} by the bands. If the line shows what not to play, the move needs that mark${asked ? ' (as it stands the trainer may ask it as the answer)' : ''}; if it is our answer there, the answer is what to look at.`, ...(asked ? { asked: true as const } : {}) });
         }
       } else if (own.needs === '' && about) {
@@ -531,12 +547,16 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
   for (const g of groups.values()) {
     if (g.length < 2) continue;
     if (lines.some((l) => l.starts === 'theirs' && !l.plan && !l.first?.weight && group(l) === group(g[0]!))) continue;
-    // The most important line that stands after a lesser one, and the first line it should stand before.
+    // The most important line that stays (likely, or critical) and stands after a lesser one with another first move, and the first such line before it.
+    // Lines for the same reply are one reply shown twice: never compared with each other.
+    const stays = (l: LineCheck) => !l.unlikely || !!l.critical;
     let worst: { early: LineCheck; late: LineCheck } | undefined;
     for (let j = 1; j < g.length; j++) {
-      const b = g[j]!.importance ?? 0;
-      const i = g.findIndex((x, k) => k < j && b > ORDER_SLACK * (x.importance ?? 0));
-      if (i >= 0 && (!worst || b > (worst.late.importance ?? 0))) worst = { early: g[i]!, late: g[j]! };
+      const late = g[j]!;
+      if (!stays(late)) continue;
+      const b = late.importance ?? 0;
+      const i = g.findIndex((x, k) => k < j && moveKey(x.first!.san) !== moveKey(late.first!.san) && b > ORDER_SLACK * (x.importance ?? 0));
+      if (i >= 0 && (!worst || b > (worst.late.importance ?? 0))) worst = { early: g[i]!, late };
     }
     if (worst) {
       const say = (l: LineCheck) => `${l.first!.label} (${pct(l.first!.weight!.share)}${(l.cost ?? 0) > COST_FLOOR ? `, a wrong answer costs ${l.cost!.toFixed(1)} win%` : ''})`;
@@ -572,7 +592,9 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
     const g = top.filter((x) => x.starts === 'theirs' && !x.plan && x.first?.weight && group(x) === group(l));
     // By importance where the order is a finding; as written where it is not (lines within the slack of each other stay).
     const moved = findings.some((f) => f.kind === 'ORDER' && g.some((x) => x.index === f.line));
-    for (const x of moved ? [...g].sort((a, b) => order(b) - order(a)) : g) {
+    // A reply shown in two lines moves as one, by the more important of them.
+    const ofReply = (x: LineCheck) => Math.max(...g.filter((y) => moveKey(y.first!.san) === moveKey(x.first!.san)).map(order));
+    for (const x of moved ? [...g].sort((a, b) => ofReply(b) - ofReply(a)) : g) {
       placed.add(x);
       const note = `${x.first!.label} ${x.first!.words}${(x.cost ?? 0) > COST_FLOOR ? `; a wrong answer costs ${x.cost!.toFixed(1)} win%` : ''}`;
       if (x.unlikely && !x.critical) out.push({ text: x.text, note });
@@ -630,9 +652,9 @@ export const countsText = (c: Counts): string =>
 export function settingsText(o: { engine: string; nodes: number; measure: string; measureNodes: number; maiaElo: number }): string {
   return [
     `Likelihood: the move's share of the games from ${PE_DEFAULTS.maiaUntil} games at its position (the owner's filter), the games with Maia as up to ${PE_DEFAULTS.maiaWeight} games from ${PE_DEFAULTS.maiaOnlyBelow} to ${PE_DEFAULTS.maiaUntil - 1}, Maia alone under ${PE_DEFAULTS.maiaOnlyBelow}; Maia 3 (23M, reading the line) at ${o.maiaElo}, as the explorer panel and Practical.`,
-    `UNLIKELY: under ${100 * UNLIKELY}% and not critical. CRITICAL (a judgement, "look first"): a move of ours in the line is hard (the difficulty measure, ${o.measure} at ${o.measureNodes.toLocaleString('en')} nodes) or an only move (the engine's second move gives up ${ONLY_GAP} win% or more, and Maia has under ${100 * OBVIOUS}% finding ours), or the opponent holds only by an only move of theirs and the line ends level (our win chance ${LEVEL}% or less).`,
-    `ORDER: the lines at one position by likelihood times what a natural wrong answer of ours costs (the measure's expected loss for the hardest of our moves in the line, never below ${COST_FLOOR}); out of order from a factor of ${ORDER_SLACK}.`,
-    `MARK: a move of ours shown as what not to play (it stands where the repertoire plays another move, or is marked) by the win% it gives up against the engine's best, on the app's game review's scale and bands (over 5 ?!, over 10 ?, over 15 ??); CLAIM: such a move that gives up 5 or less; WEAK: any other move of ours in a line that gives up more than 5 (a move not to play named so only in words, or a weak answer). ${o.engine} at ${o.nodes.toLocaleString('en')} nodes, one thread, the two moves in one search.`,
+    `UNLIKELY: under ${100 * UNLIKELY}% and not critical. CRITICAL (a judgement, "look first"): a move of ours in the line is hard (the difficulty measure, ${o.measure} at ${o.measureNodes.toLocaleString('en')} nodes) or an only move (the engine's second move gives up ${ONLY_GAP} win% or more, and Maia has under ${100 * OBVIOUS}% of players finding ours), or the opponent holds only by an only move of theirs and the line ends level (our win chance ${LEVEL}% or less).`,
+    `ORDER: the lines at one position by likelihood times what a natural wrong answer of ours costs (the measure's expected loss for the hardest of our first three moves in the line, never below ${COST_FLOOR}); out of order from a factor of ${ORDER_SLACK}, for a line that stays.`,
+    `MARK: a move of ours shown as what not to play (it stands where the repertoire plays another move, or is marked) by the win% it gives up against the engine's best, on the app's bands for a game's moves (over 5 ?!, over 10 ?, over 15 ??) and the eval bar's win%, with the game review's steeper win% beside it; CLAIM: such a move that gives up 5 or less; WEAK: any other move of ours in a line that gives up more than 5 (a move not to play named so only in words, or a weak answer). ${o.engine} at ${o.nodes.toLocaleString('en')} nodes, one thread, the two moves in one search.`,
     `ABSENT and LATER are information, not one of the three rules.`,
   ].join('\n');
 }
