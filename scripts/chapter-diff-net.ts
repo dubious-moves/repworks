@@ -7,8 +7,9 @@
 //   panel's "Changed since" has it; an edit of his that a session changed again is listed.
 // - answered: his latest answer to an item of the same chapter, kind and path, in any list of the
 //   study that is or was in the repo (a removed list read from the commit before its removal), is
-//   OK, and that list showed it as the item shows it now (the same `part` and `detail`). A No, or a
-//   note alone, never leaves an item out.
+//   OK, and what that list said of the chapter as it then stood still holds now (`stillShown`: a
+//   comment's text, a part's lines, the move first, arrows, glyphs and order as they are now; not
+//   the "was:" text or what it said of the old side). A No, or a note alone, never leaves an item out.
 //
 // And `--line`: only the items at or below a line, so a list can cover one subtree.
 //
@@ -85,6 +86,8 @@ export interface LeftOut {
   list?: string;
   where?: string;
   answered?: string;
+  /** The note he gave with his OK: words for the session, said with the item left out. */
+  note?: string;
   /** The position it is at (§5.218), for counting. */
   position: string;
 }
@@ -157,16 +160,65 @@ function asReviewItem(r: Report, c: ChapterReport, i: Item | undefined, now: Ver
   return made.ok ? made.list.items[0] : undefined;
 }
 
-const sameShown = (a: ReviewItem, b: ReviewItem) => a.part === b.part && JSON.stringify(a.detail ?? []) === JSON.stringify(b.detail ?? []);
+const LETTER: Record<Shape['brush'], string> = { green: 'G', red: 'R', blue: 'B', yellow: 'Y' };
+const entries = (i: ReviewItem, head: string) => (i.detail ?? []).filter((d) => d.startsWith(head)).map((d) => d.slice(head.length));
+const after = (d: string | undefined) => (d === undefined ? undefined : d.slice(d.lastIndexOf(' → ') + 3));
 
-/** His latest answer to an item with this one's id (chapter, kind, path) in any list; the item it answered, and its list. */
-function latestAnswer(sid: string, id: string, lists: readonly PastList[], byCard: ReadonlyMap<string, DeviceEvent[]>): { answer: Answer; item: ReviewItem; list: PastList } | undefined {
-  let best: { answer: Answer; item: ReviewItem; list: PastList } | undefined;
+/**
+ * Whether what an answered item said of the chapter as it then stood still holds of the chapter
+ * now: an OK accepts that state, not the old side the list was made from. A comment's text now; a
+ * part's moves and its other lines; the move first now (an item's id already holds it); arrows,
+ * glyphs and order as they are now. Its "was:" text, or a remark about the old side ("the old move
+ * is gone" against "stays as a side line"), is no difference.
+ */
+export function stillShown(past: ReviewItem, current: ReviewItem, chapter: Chapter | undefined): boolean {
+  if (past.kind !== current.kind) return false;
+  const node = chapter && nodeAt(chapter, past.at);
+  switch (past.kind) {
+    case 'move':
+    case 'reply':
+      return past.san === current.san;
+    case 'added':
+    case 'removed':
+      return past.part === current.part && JSON.stringify(entries(past, 'also: ')) === JSON.stringify(entries(current, 'also: '));
+    case 'comment': {
+      if (!node) return false;
+      const text = flat([...node.startingComments, ...node.comments].join('\n'));
+      const now = entries(past, 'now: ')[0];
+      if (now !== undefined) return flat(now === '(none)' ? '' : now) === text;
+      const added = entries(past, 'added after the old text: ')[0];
+      return added !== undefined && text.endsWith(flat(added));
+    }
+    case 'arrows': {
+      if (!node) return false;
+      const have = new Set(node.shapes.map((sh) => `${LETTER[sh.brush]}${sh.orig}${sh.dest ?? ''}`));
+      const words = past.detail?.[0] ?? '';
+      const listed = (word: string) => (new RegExp(`${word} ([^,]+)`).exec(words)?.[1] ?? '').split(' ').filter(Boolean);
+      return listed('added').every((x) => have.has(x)) && !listed('removed').some((x) => have.has(x));
+    }
+    case 'glyphs':
+    case 'order':
+      return after(past.detail?.[0]) === after(current.detail?.[0]);
+    default:
+      return false;
+  }
+}
+
+/**
+ * His latest answers to an item with this one's id (chapter, kind, path) in any list, with the item
+ * each answered and its list: several when they came at one moment (a position whose items are in
+ * two lists is answered once, an event an item).
+ */
+function latestAnswers(sid: string, id: string, lists: readonly PastList[], byCard: ReadonlyMap<string, DeviceEvent[]>): { answer: Answer; item: ReviewItem; list: PastList }[] {
+  let best: { answer: Answer; item: ReviewItem; list: PastList }[] = [];
   for (const l of lists) {
     const item = l.list.items.find((x) => x.id === id);
     if (!item) continue;
     const answer = answerOf(byCard.get(reviewCard(sid, l.list.name, id)) ?? []);
-    if (answer && (!best || answer.t > best.answer.t)) best = { answer, item, list: l };
+    if (!answer) continue;
+    const t = best[0]?.answer.t;
+    if (t === undefined || answer.t > t) best = [{ answer, item, list: l }];
+    else if (answer.t === t) best.push({ answer, item, list: l });
   }
   return best;
 }
@@ -205,13 +257,16 @@ export function netFilter(r: Report, old: Version, now: Version, sources: NetSou
     }
     const h = sources.history(c.cid);
     // Why an item (or a new or gone chapter) is left out; undefined: it stays.
-    const verdict = (value: (ch: Chapter | undefined) => string, item: ReviewItem | undefined): Pick<LeftOut, 'reason' | 'commit' | 'list' | 'where' | 'answered'> | undefined => {
+    const verdict = (value: (ch: Chapter | undefined) => string, item: ReviewItem | undefined): Pick<LeftOut, 'reason' | 'commit' | 'list' | 'where' | 'answered' | 'note'> | undefined => {
       const last = lastChange(h, value);
       if (last && !last.session) return { reason: 'his', ...(last.commit ? { commit: { hash: last.commit.hash, subject: last.commit.subject } } : {}) };
       if (!item) return undefined;
-      const got = latestAnswer(sid, item.id, sources.lists, byCard);
-      if (got && got.answer.a === 'ok' && sameShown(got.item, item)) return { reason: 'answered', list: got.list.list.name, where: got.list.where, answered: new Date(got.answer.t).toISOString() };
-      return undefined;
+      // Every answer of the latest moment an OK, and what each accepted still so.
+      const got = latestAnswers(sid, item.id, sources.lists, byCard);
+      if (!got.length || !got.every((g) => g.answer.a === 'ok' && stillShown(g.item, item, chapterOf(now, c.cid)))) return undefined;
+      const g = got[0]!;
+      const note = got.map((x) => x.answer.note).find(Boolean);
+      return { reason: 'answered', list: got.map((x) => x.list.list.name).join(', '), where: got.map((x) => x.list.where).join(', '), answered: new Date(g.answer.t).toISOString(), ...(note ? { note } : {}) };
     };
     if (c.state === 'new') {
       const item = asReviewItem(r, c, undefined, now);
@@ -282,7 +337,7 @@ export function leftMarkdown(net: NetResult): string {
   const out = [
     '## Left out (net)',
     '',
-    `Listed: ${plural(net.kept.items, 'item')} at ${plural(net.kept.positions, 'position')}. Left out: ${plural(his.length, 'item')} at ${plural(positions(his), 'position')} as his own edits, ${plural(ok.length, 'item')} at ${plural(positions(ok), 'position')} answered OK and unchanged since.`,
+    `Listed: ${plural(net.kept.items, 'item')} at ${plural(net.kept.positions, 'position')}. Left out: ${plural(his.length, 'item')} at ${plural(positions(his), 'position')} as his own edits, ${plural(ok.length, 'item')} at ${plural(positions(ok), 'position')} answered OK and still as he accepted it.`,
     '',
   ];
   const item = (l: LeftOut) => `- ${esc(l.chapter)}, ${l.kind}: ${esc(l.line)}${l.part ? ` (${l.part})` : ''}`;
@@ -292,8 +347,11 @@ export function leftMarkdown(net: NetResult): string {
     out.push('');
   }
   if (ok.length) {
-    out.push(`### Answered OK, shown then as now (${ok.length})`, '');
-    for (const l of ok) out.push(`${item(l)} · OK in ${l.list} (${l.where}), ${l.answered?.slice(0, 10)}`);
+    out.push(`### Answered OK, and still as he accepted it (${ok.length})`, '');
+    for (const l of ok) {
+      out.push(`${item(l)} · OK in ${l.list} (${l.where}), ${l.answered?.slice(0, 10)}`);
+      if (l.note) out.push(`  - his note with the OK: ${esc(l.note)}`);
+    }
     out.push('');
   }
   return out.join('\n');

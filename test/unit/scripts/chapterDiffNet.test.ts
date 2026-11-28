@@ -1,13 +1,16 @@
 // The net change list (PLAN.md §5.224): chapter-diff.ts --net over a scratch data repo whose
 // history interleaves a session's commits and the owner's device's, and --line. What it leaves out
 // as his own (the last change to the thing was his), what as answered (OK in a list removed since,
-// shown then as now), and what it keeps: a session's change after his, an OK on what has changed
+// still as he accepted it), and what it keeps: a session's change after his, an OK on what has changed
 // since, a No, work not committed yet.
 //
 // Controls run on this file (2026-11-28):
 // - `isSessionCommit` replaced by "the subject starts with session:" → the commit known by its
 //   trailer alone is read as his, and "his own" fails;
-// - the answered rule without the part/detail check → "answered";
+// - the answered rule without `stillShown` → "answered";
+// - `stillShown` comparing a comment's whole detail, its "was:" text with it → "what he accepted";
+// - `stillShown` always true for a comment → the same test;
+// - one answer of the latest moment taken for all → the same test (the tie);
 // - an answer's `no` taken as `ok` → "answered";
 // - removed lists not read → "answered";
 // - `onLine` taking the items of the line's last position's parent → "--line".
@@ -97,7 +100,7 @@ function history() {
   return { ...s, before };
 }
 
-interface Left { reason: string; kind: string; line: string; list?: string; where?: string; commit?: { subject: string } }
+interface Left { reason: string; kind: string; line: string; list?: string; where?: string; note?: string; commit?: { subject: string } }
 interface Net { chapters: { items: { kind: string; line: string }[] }[]; left: Left[]; kept: { items: number; positions: number } }
 
 test('his own: a session\'s removal he put back is no item; a session\'s comment he edited is left out as his; his edit a session changed again is listed', () => {
@@ -124,7 +127,7 @@ test('his own: a session\'s removal he put back is no item; a session\'s comment
   }
 });
 
-test('answered: OK in a list removed since, shown then as now, is left out; changed since, or answered No, it is listed; what was left out is said after the list', () => {
+test('answered: OK in a list removed since, still as he accepted it, is left out; changed since, or answered No, it is listed; what was left out is said after the list', () => {
   const s = history();
   try {
     const net = JSON.parse(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--net', '--json').stdout) as Net;
@@ -142,9 +145,9 @@ test('answered: OK in a list removed since, shown then as now, is left out; chan
     assert.ok(md.startsWith('# What changed'), md);
     const left = md.slice(md.indexOf('## Left out (net)'));
     assert.ok(md.indexOf('## Left out (net)') > md.indexOf('### Comments'), md);
-    assert.ok(left.includes('Listed: 3 items at 3 positions. Left out: 1 item at 1 position as his own edits, 1 item at 1 position answered OK and unchanged since.'), left);
+    assert.ok(left.includes('Listed: 3 items at 3 positions. Left out: 1 item at 1 position as his own edits, 1 item at 1 position answered OK and still as he accepted it.'), left);
     assert.match(left, /### His own: the last change to it was his \(1\)\n\n- Jobava, comment: 1\. Nc3 d5 2\. d4 Nf6 3\. Bf4 · [0-9a-f]{7} "desktop: 1 study file, 4 events"\n/);
-    assert.match(left, /### Answered OK, shown then as now \(1\)\n\n- Jobava, comment: 1\. Nc3 d5 2\. d4 Nf6 3\. Bf4 c6 4\. e3 · OK in batch-4 \(removed in [0-9a-f]{7}\), 2026-11-27\n/);
+    assert.match(left, /### Answered OK, and still as he accepted it \(1\)\n\n- Jobava, comment: 1\. Nc3 d5 2\. d4 Nf6 3\. Bf4 c6 4\. e3 · OK in batch-4 \(removed in [0-9a-f]{7}\), 2026-11-27\n/);
 
     // With --review the list holds what remains.
     const wrote = run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--net', '--review', 'fresh');
@@ -178,6 +181,56 @@ test('--line: the items at or below a line; the new side at a commit, or with a 
     const refused = run(file, s.repo, '--study', SID, '--net');
     assert.equal(refused.status, 1);
     assert.match(refused.stderr, /--net compares two commits of one data repo checkout/);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('what he accepted: an OK holds while the chapter says what the list said of it now, whatever the list\'s old side was; a note with the OK is said', () => {
+  const s = scratch();
+  try {
+    // From the first version, through his rewrite, to a session's batch: the batch's list was made from his rewrite, not from the first version.
+    s.chapter('1. Nc3 d5 2. d4 Nf6 3. Bf4 { First. } 3... a6 4. e3 { One. } 4... e6 5. Nf3 { Uno. }');
+    git(s.repo, OWNER, 'init', '-q');
+    const first = s.commit(OWNER, 'desktop: 1 study file');
+    s.chapter('1. Nc3 d5 2. d4 Nf6 3. Bf4 { Second. } 3... a6 4. e3 { Two. } 4... e6 5. Nf3 { Dos. }');
+    const his = s.commit(OWNER, 'desktop: 1 study file');
+    s.chapter('1. Nc3 d5 2. d4 Nf6 3. Bf4 { Third. } 3... a6 4. e3 { Three. } 4... e6 5. Nf3 { Tres. }');
+    for (const name of ['batch-1', 'batch-2']) assert.equal(run(`${s.repo}@${his}`, s.repo, '--study', SID, '--review', name).status, 0);
+    s.commit(CLAUDE, 'session: batch');
+    const items = (name: string) => {
+      const read = parseReviewList(readFileSync(join(s.repo, 'review', SID, `${name}.json`), 'utf8'));
+      assert.ok(read.ok);
+      return read.list.items;
+    };
+    const at = (list: string, move: string) => reviewCard(SID, list, items(list).find((i) => i.part === move)!.id);
+    mkdirSync(join(s.repo, 'progress', 'Desktop1'), { recursive: true });
+    const t = '2026-11-28T10:00:00.000Z';
+    writeFileSync(
+      join(s.repo, 'progress', 'Desktop1', '2026-11-28.jsonl'),
+      [
+        say(1, t, at('batch-1', '3. Bf4'), 'ok', 'keep it short'),
+        say(2, t, at('batch-1', '4. e3'), 'ok'),
+        // 5. Nf3 answered as one position across the two lists, at one moment.
+        say(3, t, at('batch-1', '5. Nf3'), 'ok'),
+        say(4, t, at('batch-2', '5. Nf3'), 'ok'),
+      ].join('\n') + '\n',
+    );
+    s.commit(OWNER, 'desktop: 4 events');
+    // batch-2 made again from a later version: its 5. Nf3 now reads otherwise than the chapter will.
+    s.chapter('1. Nc3 d5 2. d4 Nf6 3. Bf4 { Third. } 3... a6 4. e3 { Three. } 4... e6 5. Nf3 { Cuatro. }');
+    assert.equal(run(`${s.repo}@${his}`, s.repo, '--study', SID, '--review', 'batch-2').status, 0);
+    // Then a session: 4. e3's comment changed after his OK, 5. Nf3's put back to what batch-1 showed.
+    s.chapter('1. Nc3 d5 2. d4 Nf6 3. Bf4 { Third. } 3... a6 4. e3 { Four. } 4... e6 5. Nf3 { Tres. }');
+    s.commit(CLAUDE, 'session: more');
+
+    const net = JSON.parse(run(`${s.repo}@${first}`, s.repo, '--study', SID, '--net', '--json').stdout) as Net;
+    // 3. Bf4: "was: First." now, "was: Second." in the list; the text he accepted stands.
+    assert.deepEqual(net.left.map((l) => [l.reason, l.line, l.list, l.note]), [['answered', '1. Nc3 d5 2. d4 Nf6 3. Bf4', 'batch-1', 'keep it short']]);
+    // 4. e3: the text he accepted is gone. 5. Nf3: one of the two OKs of that moment accepted a text that isn't there.
+    assert.deepEqual(net.chapters[0]!.items.map((i) => i.line), ['1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3', '1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 e6 5. Nf3']);
+    const md = run(`${s.repo}@${first}`, s.repo, '--study', SID, '--net').stdout;
+    assert.ok(md.includes('- Jobava, comment: 1. Nc3 d5 2. d4 Nf6 3. Bf4 · OK in batch-1 (in the repo), 2026-11-28\n  - his note with the OK: keep it short\n'), md);
   } finally {
     rmSync(s.dir, { recursive: true, force: true });
   }

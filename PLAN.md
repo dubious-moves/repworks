@@ -13793,12 +13793,21 @@ what he already answered OK in lists merged and removed since.
   answer, as the panel's "Changed since" has it); his edit a session changed again is listed. The
   new side as checked out with work not committed yet: that work is the session's, listed.
 - **Answered**: an item is left out when his latest answer to an item of the same chapter, kind
-  and path (the same item id) in any list of the study that is or was in the repo is OK, and that
-  list showed it as the item shows it now (the same `part` and `detail`). A list removed since is
-  read from the commit before its removal; a name in several versions counts by its newest. The
-  answers are the device logs' at the new side, read as `review-answers.ts` reads them. An item
-  answered No, or given only a note, is never left out: if the difference is still there he must
-  see it.
+  and path (the same item id) in any list of the study that is or was in the repo is OK, and what
+  he accepted still holds of the chapter now (`stillShown`; the hand-over session's call,
+  2026-11-28, after the first run below): an OK accepts the item's state as the chapter had it,
+  not the list's old side. A comment: its text now (the list's "now:" text, or for a comment added
+  to, what was added still at its end); a part added or removed: its moves and its other lines; my
+  move or the main reply: the move first now (the item's id holds it); arrows: those added there
+  and not those removed; glyphs and order: their state now. A different "was:" text, or a remark
+  about the old side ("the old move is gone" against "stays as a side line"), brings nothing back.
+  Answers given at one moment to the item in several lists (a position whose items are in two
+  lists is answered once) leave it out only when every one of them still holds. A list removed
+  since is read from the commit before its removal; a name in several versions counts by its
+  newest. The answers are the device logs' at the new side, read as `review-answers.ts` reads them.
+  An item answered No, or given only a note, is never left out: if the difference is still there
+  he must see it. A note given with an OK is printed with the item it leaves out (`note` in
+  `--json`): his words for the session are not lost with the item.
 - **Nothing goes silently**: after the change list, "Left out (net)": how many items and positions
   remain, and each item left out by reason with its line in full from move 1, the commit that last
   changed it (his own) or the list, where it was read and the day of the OK (answered). `--json`
@@ -13820,26 +13829,29 @@ a session's commits (one known only by its trailer) and his device's: a session'
 back (no item), a session's comment he edited (left out as his), his comment a session changed
 again (listed), an OK in a list removed since, unchanged (left out) and changed (listed), a No
 (listed), the section after the list and the list written with `--review`, `--line`, the new side
-at a commit and with uncommitted work, and the refusal of a side that is not a commit. Controls
-are named in the file.
+at a commit and with uncommitted work, and the refusal of a side that is not a commit; what he
+accepted: an OK whose list was made from another old side, its "was:" text different and its
+text the chapter's now (left out, his note with it said), one whose text has changed since
+(listed), and one answered at one moment in two lists of which one showed another text (listed).
+Controls are named in the file.
 
 Run on his data repo, reading only (a cloud container, 2026-11-28, `skAeglund/repworks-data` at
-79cc53a, chapter "Jobava simplified", from bb9b630; lists written only into a scratch copy):
+79cc53a, chapter "Jobava simplified", from bb9b630; lists written only into a scratch copy). The
+first run compared what the list showed as a whole (the same `part` and `detail`); the second, as
+built, `stillShown`:
 
-| Subtree | Plain: items, positions | Left out as his | Left out as answered | Net: items, positions |
-|---|---|---|---|---|
-| 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 | 72, 37 | 9 items at 6 positions | 4 items at 3 positions | 59, 32 |
-| 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 | 39, 21 | 6 items at 5 positions | 3 items at 2 positions | 30, 18 |
+| Subtree | Plain: items, positions | Left out as his | Answered, first run | Answered, as built | Net as built: items, positions |
+|---|---|---|---|---|---|
+| 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 | 72, 37 | 9 items at 6 positions | 4 items at 3 positions | 6 items at 4 positions | 57, 30 |
+| 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 | 39, 21 | 6 items at 5 positions | 3 items at 2 positions | 4 items at 3 positions | 29, 17 |
 
-The OKs that count come from `priority-medium` (3), `priority-low` (2) and `priority-high`
-(removed in 04e139e, 2); none from `batch-4` or `batch-5` (their answered items are elsewhere or
-show otherwise now). Five more items he answered OK are listed because the list showed them
-otherwise. Two differ in what the chapter holds now: the comment at 4. e3 in the a6 line (OK in
-`batch-4`; the 4... Bg4 lines have left it since, drilled now) and the comment at 8. g5 in the c6
-line as `priority-low` showed it. Three differ only in what the old side was, since a list's
-`detail` is written against its own old side: the same 8. g5 comment as `difficulty` showed it
-(its "was:" text), and two main replies (OK in `priority-high`) whose detail said the old move was
-gone where, from bb9b630, it stays as a side line. They are kept by the rule as written (the same
-`part` and `detail`): listed costs him an OK, left out could hide a change. If the owner finds
-them noise, comparing only what an item says of the chapter now (a comment's "now:", a move's
-"now:" line) would leave them out; not built.
+The OKs that count come from `priority-medium`, `priority-low`, `difficulty` and `priority-high`
+(removed in 04e139e); none from `batch-4` or `batch-5` (the device logs hold no answer to
+`batch-5`'s 34 items). The first run listed five items he had answered OK; three of them differed
+only in what the list's old side was (a comment's "was:" text, two main replies whose detail said
+the old move was gone where, from bb9b630, it stays as a side line), and are left out as built.
+Two stay listed: the comment at 4. e3 in the a6 line (OK in `batch-4`; the 4... Bg4 lines have left
+it since, drilled now), and the comment at 8. g5 in the c6 line, answered OK at one moment in
+`difficulty` (its text is the chapter's now) and in `priority-low` (an older text). Two of the
+items left out carry his note with the OK, "When showing a mistake with a clickable, it needs to
+be obvious that it's something to avoid." (the rule rules.md has since, 79cc53a).

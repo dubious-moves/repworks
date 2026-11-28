@@ -166,7 +166,7 @@ place; a note on a changed move may hold a summary alone (`"text": ""`). `--line
 the items at or below a line (one subtree). Over many commits of one checkout, his and sessions'
 interleaved, `--net` (PLAN.md §5.224; `<checkout>@<rev> <checkout>`) leaves out his own edits (the
 last commit that changed an item's thing was not a session's) and what he answered OK in any list
-that is or was in the repo, shown then as now, and prints what it left out after the list (`left`
+that is or was in the repo, while what he accepted still holds of the chapter now, and prints what it left out after the list (`left`
 in `--json`); run it without `--review` first to read it. His answers, after his
 device synced and you pulled, by position:
 `node scripts/review-answers.ts ../repworks-data --study "1. Nc3 + Jobava"` (`--list batch-4`,

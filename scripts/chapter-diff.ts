@@ -19,8 +19,10 @@
 //                  item is about (a move standing at its path and the move first there; a
 //                  comment's text, arrows, glyphs, order) was not a session's. Answered: his
 //                  latest answer to an item of the same chapter, kind and path, in any list of
-//                  the study that is or was in the repo, is OK, and that list showed it as it is
-//                  now. A No or a note alone never leaves an item out. Says what it left out,
+//                  the study that is or was in the repo, is OK, and what it accepted still holds
+//                  of the chapter now (a comment's text, a part's lines, the move first, arrows,
+//                  glyphs, order; not the "was:" text). A No or a note alone never leaves an
+//                  item out; a note given with an OK is printed with the item. Says what it left out,
 //                  by reason, after the list (and in --json as "left"); with --review the list
 //                  holds what remains.
 //   --mark TEXT    also list the new version's comments holding TEXT, as open questions
