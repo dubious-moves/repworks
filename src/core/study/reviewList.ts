@@ -327,6 +327,18 @@ export function okAllTargets(positions: readonly ReviewPosition[]): { items: Pla
 }
 
 /**
+ * The session's words a position shows outside its fold (§5.225): a question's always, since they
+ * are what the owner answers; on a position marked "look first", every item's note as well, since a
+ * note there may ask him something or say what his OK and No will do, and an OK given on the
+ * summary alone would be read as his answer to it. `named`: the position shows more than one, so
+ * each says whose it is. Elsewhere a note stays in the fold (§5.222).
+ */
+export function wordsOutside<T extends { item: ReviewItem }>(position: { first: boolean; items: readonly T[] }): { shown: T[]; named: boolean } {
+  const shown = position.items.filter((i) => !!i.item.text && (position.first || i.item.kind === 'question'));
+  return { shown, named: position.first && shown.length > 1 };
+}
+
+/**
  * The items a position's answer goes to: all but those the chapter has moved on from with no
  * answer given (the edit is their answer, and stays readable as one); all of them when it has
  * moved on from every one.

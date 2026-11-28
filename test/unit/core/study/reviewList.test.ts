@@ -19,6 +19,9 @@
 // - `okAllTargets` taking every waiting item → "OK all open leaves the marked positions waiting".
 // A session's summary (§5.222), control run 2026-11-28:
 // - `writeReviewList` leaving the summary out → "a session's summary is written and read back".
+// The session's words outside the fold on a marked position (§5.225), controls run 2026-11-28:
+// - `wordsOutside` ignoring the mark → "on a position marked look first, every note is shown";
+// - `named` for one note alone → "named only when there is more than one".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyPath, reviewDir, reviewListPath } from '../../../../src/core/data/layout.ts';
@@ -26,7 +29,7 @@ import { validateDataRepo } from '../../../../src/core/data/validate.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { formatEvent, parseLog } from '../../../../src/core/progress/events.ts';
 import { toDeviceEvents } from '../../../../src/core/progress/replay.ts';
-import { answerOf, answerTargets, byPosition, okAllTargets, itemId, itemState, movedOn, newestFirst, orderedByPosition, parseReviewList, positionHead, positionKey, positionsOf, positionState, reviewCard, REVIEW_CARD, sharedAnswer, writeReviewList, type Answer, type ItemState, type ReviewItem, type ReviewList } from '../../../../src/core/study/reviewList.ts';
+import { answerOf, answerTargets, byPosition, okAllTargets, wordsOutside, itemId, itemState, movedOn, newestFirst, orderedByPosition, parseReviewList, positionHead, positionKey, positionsOf, positionState, reviewCard, REVIEW_CARD, sharedAnswer, writeReviewList, type Answer, type ItemState, type ReviewItem, type ReviewList } from '../../../../src/core/study/reviewList.ts';
 
 function chapter(movetext: string) {
   const parsed = parseChapterFile(`[Event "Test"]\n[ChapterName "Jobava"]\n[Orientation "white"]\n\n${movetext} *\n`, 'Ch1Jobav');
@@ -291,4 +294,21 @@ test('a session\'s summary is written and read back, and a file without it reads
   assert.ok(empty.ok && empty.list.items[0]!.summary === undefined, 'blank is no summary');
   const bad = with_(true);
   assert.ok(!bad.ok && /item 1: summary must be a string/.test(bad.error));
+});
+
+test('on a position marked "look first", every note is shown outside the fold, named only when there is more than one; elsewhere a question\'s words alone', () => {
+  const at = REMOVED.at;
+  const ASK: ReviewItem = { ...QUESTION, id: itemId('Ch1Jobav', 'question', at), at, lead: REMOVED.lead, part: '3. Bf4' };
+  const NOTED: ReviewItem = { ...REMOVED, text: 'OK keeps the scale; No with a note for your own.' };
+  const placed = (items: ReviewItem[]) => positionsOf([{ ...LIST, items }], () => ({ state: 'open' }))[0]!.positions[0]!;
+  // Unmarked: the note stays in the fold, the question's words do not.
+  const plain = wordsOutside(placed([COMMENT, NOTED, ASK]));
+  assert.deepEqual([plain.shown.map((i) => i.item.kind), plain.named], [['question'], false]);
+  assert.deepEqual(wordsOutside(placed([COMMENT, NOTED])).shown, []);
+  // Marked: every item with words, in the position's order, each named; an item with none is not one of them.
+  const marked = wordsOutside(placed([COMMENT, { ...NOTED, first: true }, ASK]));
+  assert.deepEqual([marked.shown.map((i) => i.item.kind), marked.named], [['removed', 'question'], true]);
+  // One note alone needs no name.
+  const one = wordsOutside(placed([COMMENT, { ...NOTED, first: true }]));
+  assert.deepEqual([one.shown.map((i) => i.item.text), one.named], [[NOTED.text], false]);
 });

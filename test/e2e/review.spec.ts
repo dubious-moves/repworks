@@ -17,6 +17,10 @@
 // without opening it; the summary following an edit on the board; an entry with nothing to fold has
 // no fold; and on the phone the summary wraps and the buttons stay in the row. Control (2026-11-28):
 // with the fold open from the start, three of these tests fail.
+// The session's words on a marked position (§5.225): every note there is shown whole outside the
+// fold, under the summary, named when there are several, and not again inside it; an unmarked
+// position keeps its note in the fold; on the phone the note wraps and the buttons follow it on
+// one row. Control (2026-11-28): with the notes left in the fold, the new test fails.
 import { test, expect, type Page } from '@playwright/test';
 import { writeReviewList, type ReviewList } from '../../src/core/study/reviewList.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
@@ -535,3 +539,83 @@ const expectedOrder = (page: Page) =>
     const top = (sel: string) => el.querySelector(`:scope > ${sel}`)!.getBoundingClientRect().top;
     return top('.review-go') < top('.review-sum') && top('.review-sum') < top('.review-details') && top('.review-details') < top('.review-answer');
   });
+
+// A batch whose marked positions carry a question in a change's note, as two lists of 2026-11-28 did:
+// at 2. Nf3 two notes (the removed line's and the comment's), at 2. c3 one long note ending in what
+// OK and No will do; 2... Nc6 is unmarked and keeps its note in the fold.
+const SCALE = 'One sentence added to the comment on the knight move. A question about the marks, since your ?! and the eval bar disagree here: the bar takes 10-20% of win chance lost as an inaccuracy, the game review takes 5-10%, and on the review\'s scale this move is a mistake. OK keeps the eval bar\'s scale, and I then change your ?! on the knight move to ?; No with a note for the other scale or your own limits.';
+const ASKING: ReviewList = {
+  v: 1,
+  sid: 'Rep0Najd',
+  name: 'batch-8',
+  title: 'Sicilian batch 8',
+  created: '2026-11-28T16:00:00.000Z',
+  chapters: { Ch1Najdf: 'Main line', Ch2Alapn: 'Alapin' },
+  items: [
+    { id: 'Ch1Najdf.comment.e4,c5,Nf3', cid: 'Ch1Najdf', kind: 'comment', at: ['e4', 'c5', 'Nf3'], lead: '1. e4 c5', part: '2. Nf3', detail: ['added after the old text: (2... e6 3. d4)'], text: 'A proposed rule: a reply under 5% is a clickable line. OK takes it; No with a note for your own wording.' },
+    { id: 'Ch1Najdf.removed.e4,c5,Nf3,e6', cid: 'Ch1Najdf', kind: 'removed', at: ['e4', 'c5', 'Nf3'], lead: '1. e4 c5 2. Nf3', part: 'e6 3. d4', san: 'e6', text: 'No takes that line out of the comment and drills it again.', first: true },
+    { id: 'Ch1Najdf.added.e4,c5,Nf3,Nc6', cid: 'Ch1Najdf', kind: 'added', at: ['e4', 'c5', 'Nf3', 'Nc6'], lead: '1. e4 c5 2. Nf3', part: 'Nc6 3. d4', text: 'Kept as a side line for the move order.' },
+    { id: 'Ch2Alapn.comment.e4,c5,c3', cid: 'Ch2Alapn', kind: 'comment', at: ['e4', 'c5', 'c3'], lead: '1. e4 c5', part: '2. c3', detail: ['was: Solid.', 'now: Solid. Then 2... d5.'], text: SCALE, first: true },
+  ],
+};
+
+test('a position marked "look first" shows the session\'s words outside the fold, whole, named when there are several; an unmarked one keeps them folded; the buttons follow the note', async ({ page }) => {
+  const w = await setUp(page, [ASKING]);
+  await page.goto(`${site.url}#/study/Rep0Najd/Ch1Najdf`);
+  await expect(page.locator('.notation .move').first()).toBeVisible();
+  await panel(page).locator('> summary').click();
+  await expect(panel(page).locator('.review-item > .review-go .review-part')).toHaveText(['2. Nf3', 'Nc6 3. d4', '2. c3']);
+  await expect(panel(page).locator('details.review-details[open]')).toHaveCount(0);
+
+  // 2. Nf3: both notes under the summary with the fold closed, each under its item's name, in the position's order.
+  const notes = item(page, 0).locator('> .review-words');
+  await expect(notes).toHaveCount(2);
+  await expect(notes.locator('.review-whose')).toHaveText(['Comment', 'Removed e6 3. d4']);
+  await expect(notes.nth(0)).toBeVisible();
+  await expect(notes.nth(1)).toContainText('No takes that line out of the comment and drills it again.');
+  await expect(notes.nth(0)).toContainText('OK takes it; No with a note for your own wording.');
+  expect(await item(page, 0).evaluate((el) => el.querySelector(':scope > .review-sum')!.getBoundingClientRect().top < el.querySelector(':scope > .review-words')!.getBoundingClientRect().top)).toBe(true);
+  // Opened, "Details" has the rows and the comment's change, not the notes again.
+  await details(page, 0).locator('> summary').click();
+  await expect(item(page, 0).locator('.review-change')).toHaveCount(2);
+  await expect(change(page, 0, 0).getByText('added after the old text: (2... e6 3. d4)')).toBeVisible();
+  await expect(details(page, 0).locator('.review-text')).toHaveCount(0);
+  await details(page, 0).locator('> summary').click();
+
+  // 2. c3: one note, whole, with no name; the fold keeps the comment's was and now.
+  const long = item(page, 2).locator('> .review-words');
+  await expect(long).toHaveCount(1);
+  await expect(long.locator('.review-whose')).toHaveCount(0);
+  await expect(long).toHaveText(SCALE);
+  await expect(details(page, 2).getByText('now: Solid. Then 2... d5.')).toBeHidden();
+  await details(page, 2).locator('> summary').click();
+  await expect(details(page, 2).getByText('now: Solid. Then 2... d5.')).toBeVisible();
+  await expect(details(page, 2).locator('.review-text')).toHaveCount(0);
+  await details(page, 2).locator('> summary').click();
+
+  // 2... Nc6, unmarked: its note is in the fold, as before.
+  await expect(item(page, 1).locator('> .review-words')).toHaveCount(0);
+  await expect(item(page, 1).getByText('Kept as a side line for the move order.')).toBeHidden();
+  await details(page, 1).locator('> summary').click();
+  await expect(item(page, 1).getByText('Kept as a side line for the move order.')).toBeVisible();
+
+  // The long note wraps inside its entry (the phone's width most of all), and the buttons come right after it, on one row.
+  const box = async (l: ReturnType<typeof item>) => (await l.boundingBox())!;
+  const [entry, text, buttons] = [await box(item(page, 2)), await box(long), await box(answer(page, 2))];
+  expect(text.x).toBeGreaterThanOrEqual(entry.x);
+  expect(text.x + text.width).toBeLessThanOrEqual(entry.x + entry.width + 0.5);
+  expect(buttons.x + buttons.width).toBeLessThanOrEqual(entry.x + entry.width + 0.5);
+  expect(buttons.y - (text.y + text.height)).toBeLessThan(60);
+  const tops = await answer(page, 2).getByRole('button').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  expect(await panel(page).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await answer(page, 2).getByRole('button', { name: 'Note' }).scrollIntoViewIfNeeded();
+  for (const name of ['OK', 'No', 'Note']) await expect(answer(page, 2).getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(long).toBeInViewport();
+
+  // Answered on the spot: OK on 2. Nf3 goes to both its items.
+  await answer(page, 0).getByRole('button', { name: 'OK', exact: true }).click();
+  await page.locator('.chip').click();
+  await expect.poll(() => (log(w).match(/"k":"answer"/g) ?? []).length, { timeout: 15_000 }).toBe(2);
+  expect(log(w)).toContain('"card":"v|Rep0Najd|batch-8|Ch1Najdf.removed.e4,c5,Nf3,e6","a":"ok"');
+});

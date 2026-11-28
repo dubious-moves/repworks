@@ -12864,7 +12864,8 @@ session's push (TESTING.md). The app can't read the data repo from a cloud conta
 **Since 2026-11-28 the panel shows, counts and answers positions, not items** (§5.218): the items
 at one move are one entry with one row of buttons, and a list has "OK all open". An item may carry
 the session's "look first" mark (§5.220): its position comes first and "OK all open" leaves it.
-Each entry opens with a summary of what changed there, and the rest is under "Details" (§5.222).
+Each entry opens with a summary of what changed there, and the rest is under "Details" (§5.222);
+on a position marked "look first" the session's notes stand outside it too (§5.225).
 
 **The owner's first look (2026-11-27, the desktop, the session's three lists pushed and synced):
 no panel.** It was there, a few pixels high. On the stage the panel column has a fixed height and
@@ -13635,7 +13636,8 @@ Decisions (Claude's):
   sentence was written before the newer list changed the position again, and would say
   "clickable lines now" over replies that are drilled. Then the computed one is shown.
 - **A question's words stay outside the fold**: they are what he answers. A position of
-  questions alone has no computed summary.
+  questions alone has no computed summary. (Since §5.225 so does every note on a position marked
+  "look first".)
 - **The fold starts open where the items already have different answers** (he answered one by
   one): only its rows show which answer is whose.
 - **No fold inside the fold**: "More" is gone; opened, Details shows all of it.
@@ -13890,3 +13892,54 @@ it since, drilled now), and the comment at 8. g5 in the c6 line, answered OK at 
 `difficulty` (its text is the chapter's now) and in `priority-low` (an older text). Two of the
 items left out carry his note with the OK, "When showing a mistake with a clickable, it needs to
 be obvious that it's something to avoid." (the rule rules.md has since, 79cc53a).
+
+#### 5.225 Review lists: the session's words outside the fold on a "look first" position (the hand-over session's work order, 2026-11-28, built)
+
+Since §5.222 a position showed its line, "Look first", a summary and the buttons, and folded the
+rest, the session's notes (an item's `text`) among them; only a `question` item's words stayed
+outside. The two lists a batch pushed on 2026-11-28 (`review/JX3v8kXM/a6-again.json` and
+`c6-again.json`, 69 positions, 16 marked) asked three questions in the note of a change on a marked
+position: the marks' scale (10. Bh2 in the c6 line), and two proposed rules (8. g4 in the a6 line,
+5. Bd3 in the c6 line). Each summary said what changed, not the question, so an OK on the summary
+alone would have been read as his answer to a question he never saw.
+
+- **On a position marked "look first", every item's note is shown outside the fold**, under the
+  summary and a question's words, in the position's own order (`wordsOutside` in
+  `core/study/reviewList.ts`, pure). Whole: no clamp, since the end of a note is where it says what
+  OK and No will do.
+- **Named when there are several**: each under its item's kind, a part's line for an added or
+  removed part, and "from <list>" when the item is another list's. One note alone has no name.
+- **Not twice**: a note shown outside is left out of "Details", which keeps the comment's was and
+  now, the item rows with their badges, and "One by one". An entry of one item whose only words
+  are outside has no fold.
+- **An unmarked position is as it was**: its notes stay folded, a question's words outside.
+- **The phone**: the note wraps inside the entry (`overflow-wrap: anywhere`, as the summary), and
+  the fold's one line and then OK, No and Note follow it on their row.
+- **The skill** (step 7): a question for him, and anything that says what his OK or No will do,
+  goes into a `question` item or the note of a position marked `"first": true`; never into the
+  note of an unmarked change.
+
+Decisions (Claude's): every note on a marked position, not only the ones that read as questions
+(the session marks a position because its reasons are to be read, and telling a question from a
+reason by its words would be a guess); a note's name only where there are several, so a one-note
+position reads as before with its words moved up; no "more" link on a long note.
+
+Tests: `test/unit/core/study/reviewList.test.ts` (unmarked: the note folded, a question's words
+not; marked: every note in the position's order, named when there are several; controls: the mark
+ignored, a name on one note alone), `test/e2e/review.spec.ts` (desktop and emulated phone: two
+notes at one marked position named and shown with the fold closed, not again inside it; a long note
+whole with no name and the fold keeping the comment's was and now; an unmarked note in the fold;
+the note inside its entry, the buttons within 60 px after it on one row and reachable; OK
+answering both items; control: with the notes left in the fold the test fails).
+
+Seen with the two lists and the owner's chapters served from the fake repo (a cloud container,
+2026-11-28, his data repo read-only at its `main` of that evening, desktop 1440×900 and the
+emulated phone): 69 positions, 16 marked, every marked one with its notes outside the fold and none
+left inside, no unmarked note outside, nothing wider than its entry, the buttons on one row right
+after the note (6 px, or 39 with the fold's line between). The three positions read: summary, then the note whole, ending in "OK keeps
+the eval bar's scale, and I then change your ?! on the knight move to ?; No with a note for the
+other scale or your own limits." (10. Bh2), "OK takes (a); No with a note for (b) or your own
+wording." (8. g4), and "OK takes the rule top down and leaves the three as they are; No takes the
+letter, and I drill all three." (5. Bd3); each a single note, so not named.
+
+**Not checked**: on the owner's devices (TESTING.md).

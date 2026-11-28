@@ -7308,8 +7308,16 @@ button.course-group.on {
   overflow-wrap: anywhere;
 }
 
-.review-item:not(.is-waiting) > .review-sum {
+.review-item:not(.is-waiting) > :is(.review-sum, .review-words) {
   color: var(--text-soft);
+}
+
+/* On a position marked "look first" the session's notes stand under the summary, whole (§5.225):
+   the end of a note is where it says what OK and No will do. Each under its item's name when
+   there are several. */
+.review-whose {
+  display: block;
+  margin-bottom: 2px;
 }
 
 /* Everything else an entry holds, in one fold. */

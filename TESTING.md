@@ -130,6 +130,32 @@ later change replaced are folded into the later item; items already reported wor
   chapters seen in the panel from a fake repo at desktop and phone size (55 positions, each with
   a summary, none wider than its entry); **not** on a device.
 
+### The session's words on a "look first" position, outside the fold (PLAN.md §5.225, 2026-11-28)
+
+- Open the two new lists, "Jobava: 3... a6 again" and "Jobava: 3... c6 again". On each position
+  marked "Look first", the session's note now stands under the summary, whole, with "Details"
+  closed under it and OK, No and Note right after. Read to the end of each note before you
+  answer: three of them ask you something, and their last sentence says what OK and No will do.
+  - the marks' scale, at 10. Bh2 after 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3 Bg4 5. f3 Bh5 6. h4
+    Bg6 7. g4 h5 8. g5 Nfd7 9. Nge2 e6 ("OK keeps the eval bar's scale, and I then change your ?!
+    on the knight move to ?; No with a note for the other scale or your own limits.");
+  - a rule for an easy main reply just under the guide, at 8. g4 after 1. Nc3 d5 2. d4 Nf6 3. Bf4
+    a6 4. e3 Nc6 5. Bd3 Bg4 6. f3 Bh5 7. h4 Bg6 ("OK takes (a); No with a note for (b) or your own
+    wording.");
+  - a rule for a common reply under a rare one, at 5. Bd3 after 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3
+    Nbd7 ("OK takes the rule top down and leaves the three as they are; No takes the letter, and I
+    drill all three.").
+- Is a long note readable there, or would you rather have the first lines and a "more"? (The end
+  is where it says what your answer does, so it is shown whole.)
+- A position with notes on two of its items names each (its kind, and a part's line): clear?
+- Positions without the mark are as before: their notes are under "Details". Is there a note you
+  wanted outside on one of those?
+- On the phone: does a long note wrap, and are OK, No and Note right under it, on one row?
+- **Checked**: unit tests, Playwright (desktop and emulated phone), and the two lists with your
+  chapters seen in the panel from a fake repo at desktop (1440×900) and phone size: 69 positions,
+  16 marked, every marked one with its notes outside the fold and none left inside it, no unmarked
+  note outside, nothing wider than its entry, the buttons on one row; **not** on a device.
+
 ### What the replay of batch 3 changed in the audit (PLAN.md §5.221, 2026-11-28)
 
 Nothing here touches the app: these are for your answers in the next list, not for a device.

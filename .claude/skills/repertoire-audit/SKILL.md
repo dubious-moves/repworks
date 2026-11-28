@@ -349,6 +349,12 @@ Write `$B/notes.json` now: the words the owner will read on each change, `[{ "mo
 line>", "text": "…", "first": true }]` (step 9 says what each attaches to and what gets the mark).
 The second reader reads it in step 8, and the list is made from it in step 9.
 
+**A question for him, and anything that says what his OK or No will do, goes into a note of its own
+at a move that did not change (a `question` item) or into a note on a position marked
+`"first": true`**: those words are shown outside "Details", under the summary (PLAN.md §5.225).
+Never into the note of an unmarked change, which stays folded, so an OK on its summary would be
+read as his answer to a question he never saw.
+
 **Give every position a summary** (PLAN.md §5.222): `"summary": "…"` on one note of the position
 (a note may hold a summary alone, `"text": ""`, when it is on a changed move). The panel shows it
 first, in place of the one it computes, with everything else folded under "Details". One sentence:

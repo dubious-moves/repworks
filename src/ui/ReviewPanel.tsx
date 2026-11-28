@@ -17,10 +17,14 @@
 // the chapter stands (the session's own when it wrote one), with a question's words under it. The
 // rest (the comment's was and now, every item with its note and badges, "One by one") is in one
 // fold, "Details", closed until asked for; the line, the summary and OK, No and Note stay outside.
+//
+// The session's words on a marked position (§5.225): there a note may ask the owner something or
+// say what his OK and No will do, so every item's note is shown whole under the summary, named when
+// there are several; "Details" keeps the rest. An unmarked position keeps its notes in the fold.
 import { useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { modeHash } from '../core/app/fsm.ts';
-import { answerTargets, okAllTargets, sharedAnswer, type ItemKind, type ItemState, type Placed, type ReviewPosition } from '../core/study/reviewList.ts';
+import { answerTargets, okAllTargets, sharedAnswer, wordsOutside, type ItemKind, type ItemState, type Placed, type ReviewPosition } from '../core/study/reviewList.ts';
 import { samePath } from '../core/study/tree.ts';
 import { afterEdits, at, study } from '../app/editor.ts';
 import { open } from '../app/mode.ts';
@@ -148,9 +152,10 @@ function PositionRow(props: { position: ShownPosition; list: string; sid: string
   const [each, setEach] = useState(() => !one && new Set(targets.map((i) => i.answer?.a ?? 'open')).size > 1);
   // The fold: closed until asked for; open from the start where the items have different answers, which only its rows show.
   const [unfolded, setUnfolded] = useState(each);
-  // A question's words are what he answers: outside the fold, under the summary.
-  const questions = p.items.filter((i) => i.item.kind === 'question' && i.item.text);
-  const folds = one ? one.item.kind !== 'question' && (!!one.item.text || !!one.item.detail?.length) : true;
+  // A question's words are what he answers, and so is a note on a marked position: outside the fold, under the summary.
+  const words = wordsOutside(p);
+  const outside = new Set<Placed>(words.shown);
+  const folds = one ? one.item.kind !== 'question' && ((!!one.item.text && !outside.has(one)) || !!one.item.detail?.length) : true;
   return (
     <li class={`review-item is-${p.common ?? 'mixed'}${p.waiting ? ' is-waiting' : ''}${p.first ? ' is-first' : ''}${props.here ? ' here' : ''}`} data-kind={one ? one.item.kind : 'position'}>
       <a
@@ -173,16 +178,17 @@ function PositionRow(props: { position: ShownPosition; list: string; sid: string
           {p.summary.text}
         </p>
       )}
-      {questions.map((q) => (
-        <p key={`${q.list.name}/${q.item.id}`} class="review-text review-question">
-          {q.item.text}
+      {words.shown.map((w) => (
+        <p key={`${w.list.name}/${w.item.id}`} class={`review-text ${w.item.kind === 'question' ? 'review-question' : 'review-words'}`}>
+          {words.named && <Whose item={w} list={props.list} />}
+          {w.item.text}
         </p>
       ))}
       {folds && (
         <details class="review-details" open={unfolded} onToggle={(e) => setUnfolded(e.currentTarget.open)}>
           <summary>Details</summary>
           {one ? (
-            <Words item={one} />
+            <Words item={one} text={!outside.has(one)} />
           ) : (
             <>
               <ul class="review-changes">
@@ -192,7 +198,7 @@ function PositionRow(props: { position: ShownPosition; list: string; sid: string
                     {(i.item.kind === 'removed' || i.item.kind === 'added') && <strong class="review-part">{i.item.part}</strong>}
                     {!p.common && STATE[i.state] && <span class={`review-state state-${i.state}`}>{STATE[i.state]}</span>}
                     {i.list.name !== props.list && <span class="review-from muted"> from {i.list.title}</span>}
-                    {i.item.kind !== 'question' && <Words item={i} />}
+                    {i.item.kind !== 'question' && <Words item={i} text={!outside.has(i)} />}
                     {each ? <Answering of={[i]} label={`Your answer to ${LABEL[i.item.kind]}`} note /> : !shared.note && i.answer?.note && <p class="review-note">You: {i.answer.note}</p>}
                   </li>
                 ))}
@@ -211,8 +217,20 @@ function PositionRow(props: { position: ShownPosition; list: string; sid: string
   );
 }
 
-/** An item's words inside the fold: what its change is (a comment's was and now, a part's other lines), then the session's note. */
-function Words(props: { item: Placed }) {
+/** Whose words these are, where a marked position shows several: the item's kind, a part's line, another list's title. */
+function Whose(props: { item: Placed; list: string }) {
+  const { item, list } = props.item;
+  return (
+    <span class="review-whose">
+      <span class="review-kind">{LABEL[item.kind]}</span>
+      {(item.kind === 'removed' || item.kind === 'added') && <> <strong class="review-part">{item.part}</strong></>}
+      {list.name !== props.list && <> <span class="review-from muted">from {list.title}</span></>}
+    </span>
+  );
+}
+
+/** An item's words inside the fold: what its change is (a comment's was and now, a part's other lines), then the session's note unless it is shown outside. */
+function Words(props: { item: Placed; text?: boolean }) {
   const { item } = props.item;
   return (
     <>
@@ -221,7 +239,7 @@ function Words(props: { item: Placed }) {
           {d}
         </p>
       ))}
-      {item.text && <p class="review-text">{item.text}</p>}
+      {item.text && props.text !== false && <p class="review-text">{item.text}</p>}
     </>
   );
 }
