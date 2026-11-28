@@ -41,10 +41,15 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   Stop only when nothing useful can be built without the owner, and say exactly what is needed.
   No limit on the number of chained sessions.
 - Choose the model and effort of every session you start (`create_session`'s `model` and
-  `effort`) for its job (owner, 2026-11-24). A session that only runs scripts, waits on them
-  and reports what they printed gets a smaller, cheaper model at low effort. The default model
-  and effort are for building and reviewing. The container's hardware is the same whatever the
-  model.
+  `effort`) for its job, and name the model: a session left to the default takes its starter's
+  (owner, 2026-11-24 and 2026-11-28). A session that only runs scripts, waits on them and reports
+  what they printed gets a smaller, cheaper model at low effort. An implementation task that Opus
+  does at basically the same quality (a feature or a tool from a clear brief, with its tests and
+  docs) starts on Opus. Fable is for where it is necessary or noticeably better; so far that is
+  read as the audit's own batches on his repertoire, where the judgement is the work (a session's
+  reading, his to change). His usage limit is shared by every session, and he doesn't want to
+  reach it early where quality doesn't pay for it. The container's hardware is the same whatever
+  the model.
 - puzzle-explorer, mistake-lab, q_extension and lichessable are read-only references.
 - Qchess (qchess.net) is read live on the owner's test account, user `Testers`, whose password
   is in the environment variable `QCHESS_PASSWORD` (set in the cloud environment, never in this
