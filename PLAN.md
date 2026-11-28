@@ -13671,3 +13671,79 @@ no longer a clickable line in the comment."; 10. g5 after 1. Nc3 d5 2. d4 Nf6 3.
 drilled. New comment."
 
 **Not checked**: on the owner's devices (TESTING.md).
+
+#### 5.224 A net review list over many commits: his own edits and what he answered left out, and said (the hand-over session's work order, 2026-11-28, built)
+
+The four open lists on the Jobava subtrees (`difficulty`, `brought-back`, `priority-medium`,
+`priority-low`) are stacked: at one position an older list's removal and a newer list's re-adding
+cancel out, and he could not tell what had changed. He said to replace them (2026-11-28) with
+one list a subtree, each from the chapter before the old batches (data repo commit bb9b630) to
+the chapter as the writing session leaves it. About sixty commits lie between, the sessions' and
+his device's, interleaved: a plain `chapter-diff.ts` over them hands him back his own edits and
+what he already answered OK in lists merged and removed since.
+
+`chapter-diff.ts --net`, for two commits of one checkout (`<dir>@<rev>` and `<dir>` or
+`<dir>@<rev>`), and `--line "<moves>"` (`scripts/chapter-diff-net.ts`):
+
+- **His own**: an item is left out when the last commit between the two sides that changed the
+  thing it is about was not a session's. The thing: for a part added or removed and a changed
+  first move (`added`, `removed`, `move`, `reply`), whether that move stands at its path and which
+  move is first there; for `comment`, `arrows`, `glyphs` and `order` the move's own (a comment's
+  text with its line wraps aside, unless `--wraps`). "Last" is the newest commit whose value
+  differs from every parent's (a merge that took one side's value didn't change it), preferring
+  one that left the value as the new side has it. A session's commit is the audit's own test
+  (`isSessionCommit` in `scripts/audit/ops.ts`: the subject `session:`, the trailers, the author
+  "Claude"), imported, not copied. A session's change he then edited is his (his edit is his
+  answer, as the panel's "Changed since" has it); his edit a session changed again is listed. The
+  new side as checked out with work not committed yet: that work is the session's, listed.
+- **Answered**: an item is left out when his latest answer to an item of the same chapter, kind
+  and path (the same item id) in any list of the study that is or was in the repo is OK, and that
+  list showed it as the item shows it now (the same `part` and `detail`). A list removed since is
+  read from the commit before its removal; a name in several versions counts by its newest. The
+  answers are the device logs' at the new side, read as `review-answers.ts` reads them. An item
+  answered No, or given only a note, is never left out: if the difference is still there he must
+  see it.
+- **Nothing goes silently**: after the change list, "Left out (net)": how many items and positions
+  remain, and each item left out by reason with its line in full from move 1, the commit that last
+  changed it (his own) or the list, where it was read and the day of the OK (answered). `--json`
+  carries the same as `left` and `kept`. Without `--review` this is what a session reads before it
+  writes its notes; with it the list holds what remains, and the stderr line says how many were
+  left out.
+- **`--line`**: only the items whose move is at or below the line: a part whose first move is
+  there, a move now first there, a move's comment, arrows, glyphs or order. A changed main reply
+  belongs to the line of the move now first (3... a6 becoming the main reply is the a6 line's).
+  Headers and chapters new or gone are no line's; a chapter with nothing on the line is dropped.
+- **Decided**: the rules work on the report, so the list and the terminal list are the same
+  items; an item is turned into its review item by the list's own code, one at a time, so the ids
+  and the `part`/`detail` compared are the ones the list writes. A note at a move whose item was
+  left out becomes a question there, as any note at a move without a change. The rules come in
+  this order: his own first, then answered.
+
+Tests: `test/unit/scripts/chapterDiffNet.test.ts`, over a scratch repo whose history interleaves
+a session's commits (one known only by its trailer) and his device's: a session's removal he put
+back (no item), a session's comment he edited (left out as his), his comment a session changed
+again (listed), an OK in a list removed since, unchanged (left out) and changed (listed), a No
+(listed), the section after the list and the list written with `--review`, `--line`, the new side
+at a commit and with uncommitted work, and the refusal of a side that is not a commit. Controls
+are named in the file.
+
+Run on his data repo, reading only (a cloud container, 2026-11-28, `skAeglund/repworks-data` at
+79cc53a, chapter "Jobava simplified", from bb9b630; lists written only into a scratch copy):
+
+| Subtree | Plain: items, positions | Left out as his | Left out as answered | Net: items, positions |
+|---|---|---|---|---|
+| 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 | 72, 37 | 9 items at 6 positions | 4 items at 3 positions | 59, 32 |
+| 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 | 39, 21 | 6 items at 5 positions | 3 items at 2 positions | 30, 18 |
+
+The OKs that count come from `priority-medium` (3), `priority-low` (2) and `priority-high`
+(removed in 04e139e, 2); none from `batch-4` or `batch-5` (their answered items are elsewhere or
+show otherwise now). Five more items he answered OK are listed because the list showed them
+otherwise. Two differ in what the chapter holds now: the comment at 4. e3 in the a6 line (OK in
+`batch-4`; the 4... Bg4 lines have left it since, drilled now) and the comment at 8. g5 in the c6
+line as `priority-low` showed it. Three differ only in what the old side was, since a list's
+`detail` is written against its own old side: the same 8. g5 comment as `difficulty` showed it
+(its "was:" text), and two main replies (OK in `priority-high`) whose detail said the old move was
+gone where, from bb9b630, it stays as a side line. They are kept by the rule as written (the same
+`part` and `detail`): listed costs him an OK, left out could hide a change. If the owner finds
+them noise, comparing only what an item says of the chapter now (a comment's "now:", a move's
+"now:" line) would leave them out; not built.

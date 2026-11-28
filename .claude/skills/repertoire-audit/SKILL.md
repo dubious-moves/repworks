@@ -393,6 +393,10 @@ node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study <sid> --review <na
 $A lint $D --study <sid> --list <name>
 ```
 
+- A list that replaces others, or whose two sides have his edits between them, is written in net
+  mode: `--net` (with `--line "<the subtree>"` for one subtree), so his own edits and what he
+  already answered OK stay out; read what it left out (printed after the list) before the notes
+  (PLAN.md §5.224).
 - One review list a batch, the lock held (step 0). The app shows the items at one move as one position, answered once
   (PLAN.md §5.218), so never split a position's items over two lists. A note attaches to a change by the change's own move (a reply: the new
   move; an added part: its first move; a removed part: the first removed move; a comment: the

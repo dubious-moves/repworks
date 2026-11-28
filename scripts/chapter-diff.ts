@@ -11,6 +11,18 @@
 //   --study S      the study of a data repo side: its name (any case) or its id
 //   --old-study S  another study on the old side (a review copy against the study it came from)
 //   --chapter C    only this chapter: its name (any case) or its id
+//   --line MOVES   only the items at or below that line ("1. Nc3 d5 2. d4 Nf6 3. Bf4 a6"): a
+//                  list for one subtree. Headers and chapters new or gone are no line's.
+//   --net          for two commits of one checkout (<dir>@<rev> and <dir> or <dir>@<rev>) with
+//                  many commits between them (PLAN.md §5.224): leaves out what the owner has
+//                  settled. His own: the last commit between the sides that changed what an
+//                  item is about (a move standing at its path and the move first there; a
+//                  comment's text, arrows, glyphs, order) was not a session's. Answered: his
+//                  latest answer to an item of the same chapter, kind and path, in any list of
+//                  the study that is or was in the repo, is OK, and that list showed it as it is
+//                  now. A No or a note alone never leaves an item out. Says what it left out,
+//                  by reason, after the list (and in --json as "left"); with --review the list
+//                  holds what remains.
 //   --mark TEXT    also list the new version's comments holding TEXT, as open questions
 //   --wraps        report a comment whose only change is its line breaks and spaces
 //   --max-lines N  a part's lines shown beyond its main one (default 8; 0: all)
@@ -37,8 +49,9 @@
 // Examples:
 //   node scripts/chapter-diff.ts delivered.pgn ../repworks-data --study "1. Nc3 + Jobava" --chapter "Jobava simplified"
 //   node scripts/chapter-diff.ts ../repworks-data@4f2a91c ../repworks-data --study "1. Nc3 + Jobava"
+//   node scripts/chapter-diff.ts ../repworks-data@bb9b630 ../repworks-data --study JX3v8kXM --chapter k2kyJU1R --line "1. Nc3 d5 2. d4 Nf6 3. Bf4 a6" --net
 // Exit code 0 whatever changed; 1 when a side can't be read.
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { reviewListPath } from '../src/core/data/layout.ts';
 import { positionKey, writeReviewList } from '../src/core/study/reviewList.ts';
@@ -47,10 +60,12 @@ import type { Chapter } from '../src/core/study/model.ts';
 import { heldHere } from './audit/lock.ts';
 import { auditStatePath } from './audit/state.ts';
 import { openSide, readStudy, type Tree } from './data-repo.ts';
-import { markdown, report, reviewList, SITE, versionChapters, type Note, type Version } from './chapter-diff-lib.ts';
+import { markdown, report, reviewList, SITE, versionChapters, type Note, type Report, type Version } from './chapter-diff-lib.ts';
+import { gitSources, leftMarkdown, netFilter, onLine, type NetResult } from './chapter-diff-net.ts';
+import { queryPosition } from '../src/core/study/search.ts';
 
-const USAGE = 'usage: node scripts/chapter-diff.ts <old> <new> [--study S] [--old-study S] [--chapter C] [--mark TEXT] [--wraps] [--max-lines N] [--site URL] [--no-links] [--json] [--out FILE] [--review NAME [--title TEXT] [--notes FILE]]\n  each side a PGN file, a data repo checkout <dir>, or <dir>@<rev>';
-const BOOLEAN = new Set(['wraps', 'no-links', 'json', 'help']);
+const USAGE = 'usage: node scripts/chapter-diff.ts <old> <new> [--study S] [--old-study S] [--chapter C] [--line MOVES] [--net] [--mark TEXT] [--wraps] [--max-lines N] [--site URL] [--no-links] [--json] [--out FILE] [--review NAME [--title TEXT] [--notes FILE]]\n  each side a PGN file, a data repo checkout <dir>, or <dir>@<rev>';
+const BOOLEAN = new Set(['wraps', 'no-links', 'json', 'help', 'net']);
 const args = process.argv.slice(2);
 const flags = new Map<string, string>();
 const sides: string[] = [];
@@ -113,7 +128,24 @@ if (only !== undefined) {
 }
 const maxLines = Number(flags.get('max-lines') ?? 8);
 if (!Number.isInteger(maxLines) || maxLines < 0) fail('--max-lines takes a whole number');
-const r = report(old, now, { site: flags.has('no-links') ? '' : (flags.get('site') ?? SITE).replace(/\/?$/, '/'), wraps: flags.has('wraps'), ...(flags.has('mark') ? { mark: flags.get('mark')! } : {}) });
+let r: Report = report(old, now, { site: flags.has('no-links') ? '' : (flags.get('site') ?? SITE).replace(/\/?$/, '/'), wraps: flags.has('wraps'), ...(flags.has('mark') ? { mark: flags.get('mark')! } : {}) });
+if (flags.has('line')) {
+  const sans = queryPosition(flags.get('line')!)?.sans;
+  if (!sans?.length) fail(`--line takes a line from the start ("1. Nc3 d5 2. d4"): ${flags.get('line')}`);
+  r = onLine(r, now, sans);
+}
+let net: NetResult | undefined;
+if (flags.has('net')) {
+  // Two commits of one checkout: what lies between them is read with git.
+  const [a, b] = [openSide(sides[0]!), openSide(sides[1]!)];
+  if (!a?.rev || !b || realpathSync(a.dir) !== realpathSync(b.dir) || now.sid === undefined || flags.has('old-study')) fail('--net compares two commits of one data repo checkout, one study: <dir>@<rev> <dir> (or <dir>@<rev>), no --old-study');
+  try {
+    net = netFilter(r, old, now, gitSources(b.dir, a.rev, b.rev, now.sid), { wraps: flags.has('wraps') });
+  } catch (e) {
+    fail(`--net: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
+  }
+  r = net.report;
+}
 if (flags.has('review')) {
   // The checkout the new side is in (as checked out, or at a commit of it): the list goes beside its studies.
   const arg = sides[1]!;
@@ -141,8 +173,8 @@ if (flags.has('review')) {
   const places = new Set(made.list.items.map(positionKey)).size;
   const marked = new Set(made.list.items.filter((i) => i.first).map(positionKey)).size;
   const summed = new Set(made.list.items.filter((i) => i.summary).map(positionKey)).size;
-  process.stderr.write(`wrote ${path}: ${made.list.items.length} item(s) at ${places} position(s), ${made.list.items.filter((i) => i.text).length} with your words, ${marked} position(s) marked "look first", ${summed} position(s) with your summary. Commit it with the study.\n`);
+  process.stderr.write(`wrote ${path}: ${made.list.items.length} item(s) at ${places} position(s), ${made.list.items.filter((i) => i.text).length} with your words, ${marked} position(s) marked "look first", ${summed} position(s) with your summary.${net ? ` Left out: ${net.left.length} item(s), listed after the change list.` : ''} Commit it with the study.\n`);
 }
-const text = flags.has('json') ? `${JSON.stringify(r, null, 1)}\n` : markdown(r, { maxLines });
+const text = flags.has('json') ? `${JSON.stringify(net ? { ...r, left: net.left, kept: net.kept } : r, null, 1)}\n` : `${markdown(r, { maxLines })}${net ? `\n${leftMarkdown(net)}` : ''}`;
 if (flags.has('out')) writeFileSync(flags.get('out')!, text);
 else process.stdout.write(text);

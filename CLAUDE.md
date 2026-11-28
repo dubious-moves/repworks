@@ -162,7 +162,12 @@ newer list: split a batch into lists by position, not by item, and make the list
 a shared position last. Each position opens with a summary of what changed there as the chapter
 stands, the rest folded under "Details" (PLAN.md §5.222): the app computes it, and a note's
 `"summary": "…"` (one sentence, what changed and why, every move with its number) is shown in its
-place; a note on a changed move may hold a summary alone (`"text": ""`). His answers, after his
+place; a note on a changed move may hold a summary alone (`"text": ""`). `--line "<moves>"` keeps
+the items at or below a line (one subtree). Over many commits of one checkout, his and sessions'
+interleaved, `--net` (PLAN.md §5.224; `<checkout>@<rev> <checkout>`) leaves out his own edits (the
+last commit that changed an item's thing was not a session's) and what he answered OK in any list
+that is or was in the repo, shown then as now, and prints what it left out after the list (`left`
+in `--json`); run it without `--review` first to read it. His answers, after his
 device synced and you pulled, by position:
 `node scripts/review-answers.ts ../repworks-data --study "1. Nc3 + Jobava"` (`--list batch-4`,
 `--json`).

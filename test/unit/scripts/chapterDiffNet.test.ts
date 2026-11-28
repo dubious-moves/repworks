@@ -1,0 +1,184 @@
+// The net change list (PLAN.md §5.224): chapter-diff.ts --net over a scratch data repo whose
+// history interleaves a session's commits and the owner's device's, and --line. What it leaves out
+// as his own (the last change to the thing was his), what as answered (OK in a list removed since,
+// shown then as now), and what it keeps: a session's change after his, an OK on what has changed
+// since, a No, work not committed yet.
+//
+// Controls run on this file (2026-11-28):
+// - `isSessionCommit` replaced by "the subject starts with session:" → the commit known by its
+//   trailer alone is read as his, and "his own" fails;
+// - the answered rule without the part/detail check → "answered";
+// - an answer's `no` taken as `ok` → "answered";
+// - removed lists not read → "answered";
+// - `onLine` taking the items of the line's last position's parent → "--line".
+// (`lastChange` walking the commits oldest first passes: in a line of commits the first change that
+// leaves the value as it ends is the last change but where a value comes back, and that history
+// is not built here.)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parseReviewList, reviewCard, type ReviewItem } from '../../../src/core/study/reviewList.ts';
+
+const script = new URL('../../../scripts/chapter-diff.ts', import.meta.url).pathname;
+const base = { ...process.env, GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+const OWNER = { ...base, GIT_AUTHOR_NAME: 'skAeglund', GIT_AUTHOR_EMAIL: 'o@o' };
+const CLAUDE = { ...base, GIT_AUTHOR_NAME: 'Claude', GIT_AUTHOR_EMAIL: 'c@c' };
+const run = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env: base });
+const git = (dir: string, env: NodeJS.ProcessEnv, ...args: string[]) => {
+  const r = spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+};
+
+const pgn = (movetext: string) => `[Event "Test"]\n[ChapterName "Jobava"]\n[Orientation "white"]\n\n${movetext} *\n`;
+const SID = 'Nc3Jobav';
+const CID = 'chJobava';
+
+// The chapter at each commit. The a6 and c6 subtrees, 2... Bf5 and 2... g6 beside them.
+const BEFORE = '1. Nc3 d5 2. d4 Nf6 (2... Bf5 3. f3 e6) (2... g6 3. Bf4 Bg7) 3. Bf4 a6 (3... c6 4. e3 Bg4) 4. e3 e6';
+// The session's batch: 2... g6 taken out, comments at 3. Bf4, 3. f3 and the c6 line's 4. e3, 4... Bf5 added.
+const BATCH = '1. Nc3 d5 2. d4 Nf6 (2... Bf5 3. f3 { Sharp. } 3... e6) 3. Bf4 { Main. } 3... a6 (3... c6 4. e3 { Solid. } 4... Bg4) 4. e3 e6 (4... Bf5 5. Nf3)';
+// His edits in the app: 2... g6 put back, the comment at 3. Bf4 rewritten, his own comment at 3... a6.
+const HIS = '1. Nc3 d5 2. d4 Nf6 (2... Bf5 3. f3 { Sharp. } 3... e6) (2... g6 3. Bf4 Bg7) 3. Bf4 { Main line. } 3... a6 { Rare. } (3... c6 4. e3 { Solid. } 4... Bg4) 4. e3 e6 (4... Bf5 5. Nf3)';
+// A session again: his comment at 3... a6 changed, the comment at 3. f3 changed.
+const AFTER = '1. Nc3 d5 2. d4 Nf6 (2... Bf5 3. f3 { Sharp: White attacks. } 3... e6) (2... g6 3. Bf4 Bg7) 3. Bf4 { Main line. } 3... a6 { Rare, but it scores well. } (3... c6 4. e3 { Solid. } 4... Bg4) 4. e3 e6 (4... Bf5 5. Nf3)';
+
+function scratch() {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-net-'));
+  const repo = join(dir, 'data');
+  mkdirSync(join(repo, 'studies', SID), { recursive: true });
+  writeFileSync(join(repo, 'repworks.json'), '{ "format": 1 }\n');
+  writeFileSync(join(repo, 'studies', SID, 'study.json'), `${JSON.stringify({ format: 1, id: SID, name: 'Nc3 + Jobava', kind: 'repertoire', chapters: [CID] })}\n`);
+  const chapter = (movetext: string) => writeFileSync(join(repo, 'studies', SID, `${CID}.pgn`), pgn(movetext));
+  const commit = (env: NodeJS.ProcessEnv, message: string) => {
+    git(repo, env, 'add', '-A');
+    git(repo, env, 'commit', '-q', '-m', message);
+    return git(repo, env, 'rev-parse', '--short', 'HEAD');
+  };
+  return { dir, repo, chapter, commit };
+}
+
+const say = (n: number, t: string, card: string, a: string, note?: string) => JSON.stringify({ v: 1, n, t, k: 'answer', card, a, ...(note ? { note } : {}) });
+
+/** The history: before, the session's batch with its list, his answers and edits, the list removed and a session's commit after his. */
+function history() {
+  const s = scratch();
+  s.chapter(BEFORE);
+  git(s.repo, OWNER, 'init', '-q');
+  const before = s.commit(OWNER, 'desktop: 1 study file');
+  s.chapter(BATCH);
+  const made = run(`${s.repo}@${before}`, s.repo, '--study', SID, '--review', 'batch-4');
+  assert.equal(made.status, 0, made.stderr);
+  s.commit(CLAUDE, 'session: Jobava batch 4');
+  const read = parseReviewList(readFileSync(join(s.repo, 'review', SID, 'batch-4.json'), 'utf8'));
+  assert.ok(read.ok);
+  const item = (kind: string, part: RegExp) => {
+    const found = read.list.items.find((i) => i.kind === kind && part.test(i.part));
+    assert.ok(found, `${kind} ${part}`);
+    return found as ReviewItem;
+  };
+  const card = (i: ReviewItem) => reviewCard(SID, 'batch-4', i.id);
+  // His answers, synced with his edits: OK to the comments at 3. f3 and at the c6 line's 4. e3, No to 4... Bf5.
+  mkdirSync(join(s.repo, 'progress', 'Desktop1'), { recursive: true });
+  writeFileSync(
+    join(s.repo, 'progress', 'Desktop1', '2026-11-27.jsonl'),
+    [say(1, '2026-11-27T19:00:00.000Z', card(item('comment', /f3/)), 'ok'), say(2, '2026-11-27T19:01:00.000Z', card(item('comment', /4\. e3/)), 'ok'), say(3, '2026-11-27T19:02:00.000Z', card(item('added', /Bf5/)), 'no', 'not 4... Bf5'), say(4, '2026-11-27T19:03:00.000Z', card(item('comment', /Bf4/)), 'ok')].join('\n') + '\n',
+  );
+  s.chapter(HIS);
+  s.commit(OWNER, 'desktop: 1 study file, 4 events');
+  // A session's commit known by its trailer alone (another author, no "session:"): the audit's own test.
+  rmSync(join(s.repo, 'review', SID, 'batch-4.json'));
+  s.chapter(AFTER);
+  git(s.repo, { ...base, GIT_AUTHOR_NAME: 'someone', GIT_AUTHOR_EMAIL: 's@s' }, 'add', '-A');
+  git(s.repo, { ...base, GIT_AUTHOR_NAME: 'someone', GIT_AUTHOR_EMAIL: 's@s' }, 'commit', '-q', '-m', 'Jobava: comments', '-m', 'Claude-Session: https://claude.ai/code/session_x');
+  return { ...s, before };
+}
+
+interface Left { reason: string; kind: string; line: string; list?: string; where?: string; commit?: { subject: string } }
+interface Net { chapters: { items: { kind: string; line: string }[] }[]; left: Left[]; kept: { items: number; positions: number } }
+
+test('his own: a session\'s removal he put back is no item; a session\'s comment he edited is left out as his; his edit a session changed again is listed', () => {
+  const s = history();
+  try {
+    const plain = run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--json');
+    assert.equal(plain.status, 0, plain.stderr);
+    const all = (JSON.parse(plain.stdout) as Net).chapters[0]!.items.map((i) => `${i.kind} ${i.line}`);
+    assert.ok(!all.some((l) => l.includes('g6')), 'the removal he put back is no change at all');
+    assert.ok(all.includes('comment 1. Nc3 d5 2. d4 Nf6 3. Bf4'), 'the plain list hands him back his own comment');
+
+    const got = run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--net', '--json');
+    assert.equal(got.status, 0, got.stderr);
+    const net = JSON.parse(got.stdout) as Net;
+    const listed = net.chapters[0]!.items.map((i) => `${i.kind} ${i.line}`);
+    assert.deepEqual(
+      net.left.filter((l) => l.reason === 'his').map((l) => [l.kind, l.line, l.commit?.subject]),
+      [['comment', '1. Nc3 d5 2. d4 Nf6 3. Bf4', 'desktop: 1 study file, 4 events']],
+    );
+    // His "Rare." at 3... a6, changed again by the session: the session's word is the last.
+    assert.ok(listed.includes('comment 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6'), listed.join('\n'));
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('answered: OK in a list removed since, shown then as now, is left out; changed since, or answered No, it is listed; what was left out is said after the list', () => {
+  const s = history();
+  try {
+    const net = JSON.parse(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--net', '--json').stdout) as Net;
+    const listed = net.chapters[0]!.items.map((i) => `${i.kind} ${i.line}`);
+    assert.deepEqual(
+      net.left.filter((l) => l.reason === 'answered').map((l) => [l.kind, l.line, l.list, l.where?.replace(/[0-9a-f]{7}$/, 'HASH')]),
+      [['comment', '1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3', 'batch-4', 'removed in HASH']],
+    );
+    assert.ok(listed.includes('comment 1. Nc3 d5 2. d4 Bf5 3. f3'), 'OK to "Sharp.", and the text changed since');
+    assert.ok(listed.includes('added 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 **Bf5 5. Nf3**'), `answered No: ${listed.join(' / ')}`);
+    assert.deepEqual(net.kept, { items: 3, positions: 3 });
+
+    // The change list on the terminal, and what it left out after it, each line in full.
+    const md = run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--net').stdout;
+    assert.ok(md.startsWith('# What changed'), md);
+    const left = md.slice(md.indexOf('## Left out (net)'));
+    assert.ok(md.indexOf('## Left out (net)') > md.indexOf('### Comments'), md);
+    assert.ok(left.includes('Listed: 3 items at 3 positions. Left out: 1 item at 1 position as his own edits, 1 item at 1 position answered OK and unchanged since.'), left);
+    assert.match(left, /### His own: the last change to it was his \(1\)\n\n- Jobava, comment: 1\. Nc3 d5 2\. d4 Nf6 3\. Bf4 · [0-9a-f]{7} "desktop: 1 study file, 4 events"\n/);
+    assert.match(left, /### Answered OK, shown then as now \(1\)\n\n- Jobava, comment: 1\. Nc3 d5 2\. d4 Nf6 3\. Bf4 c6 4\. e3 · OK in batch-4 \(removed in [0-9a-f]{7}\), 2026-11-27\n/);
+
+    // With --review the list holds what remains.
+    const wrote = run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--net', '--review', 'fresh');
+    assert.equal(wrote.status, 0, wrote.stderr);
+    assert.match(wrote.stderr, /3 item\(s\) at 3 position\(s\).* Left out: 2 item\(s\), listed after the change list\./);
+    const list = parseReviewList(readFileSync(join(s.repo, 'review', SID, 'fresh.json'), 'utf8'));
+    assert.ok(list.ok);
+    assert.deepEqual(list.list.items.map((i) => `${i.kind} ${i.lead} ${i.part}`).sort(), ['added 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 Bf5 5. Nf3', 'comment 1. Nc3 d5 2. d4 Bf5 3. f3', 'comment 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6']);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
+
+test('--line: the items at or below a line; the new side at a commit, or with a session\'s work not committed yet; --net refused for a side that is not a commit of the checkout', () => {
+  const s = history();
+  try {
+    const a6 = JSON.parse(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 a6', '--json').stdout) as Net;
+    assert.deepEqual(a6.chapters[0]!.items.map((i) => i.kind), ['comment', 'added'], 'not the comment at 3. Bf4 above it, nor the c6 line beside it');
+    const c6 = JSON.parse(run(`${s.repo}@${s.before}`, `${s.repo}@HEAD`, '--study', SID, '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 c6', '--net', '--json').stdout) as Net;
+    assert.deepEqual([c6.chapters.length, c6.left.map((l) => l.reason), c6.kept.items], [1, ['answered'], 0]);
+    assert.equal(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--line', '1. Nc3 Zz9').status, 1);
+
+    // The session's own work, not committed yet: listed, whoever last committed there.
+    writeFileSync(join(s.repo, 'studies', SID, `${CID}.pgn`), pgn(AFTER.replace('{ Main line. }', '{ Main line, and the plan. }')));
+    const now = JSON.parse(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--net', '--json').stdout) as Net;
+    assert.ok(now.chapters[0]!.items.some((i) => i.line === '1. Nc3 d5 2. d4 Nf6 3. Bf4'));
+    assert.ok(!now.left.some((l) => l.reason === 'his'));
+
+    const file = join(s.dir, 'old.pgn');
+    writeFileSync(file, pgn(BEFORE));
+    const refused = run(file, s.repo, '--study', SID, '--net');
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /--net compares two commits of one data repo checkout/);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});
