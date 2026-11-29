@@ -50,12 +50,15 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   reading, his to change). His usage limit is shared by every session, and he doesn't want to
   reach it early where quality doesn't pay for it. The container's hardware is the same whatever
   the model.
-- Sessions are started one heavy one at a time (owner, 2026-11-29: "I want you to be a little bit
-  more careful before starting a bunch of sessions simultaneously - they often hit the session
-  limit early"). Six at once used up a five-hour window of his usage limit in about two hours. So:
-  one heavy session (a batch, a comparison, an implementation task) with at most one light one
-  beside it (scripts run and waited on), and the next heavy one when the one before has pushed. A
-  session whose turn stopped at the limit does not go on by itself after the reset: it goes on
+- Don't use up his usage limit early by starting many sessions at once (owner, 2026-11-29: "I want
+  you to be a little bit more careful before starting a bunch of sessions simultaneously - they
+  often hit the session limit early", and later that day: "I simply want to avoid hitting the
+  session limits early where sessions would be stopped/paused unnecessarily. This doesn't mean that
+  there never can be two heavy sessions at the same time"). Six at once used up a five-hour window
+  in about two hours. A session cannot see how much of his limit is left: two heavy sessions (a
+  batch, an implementation task) side by side when he has said there is room, or ask him; with no
+  word from him, one heavy session and at most one light one beside it (scripts run and waited on).
+  A session whose turn stopped at the limit does not go on by itself after the reset: it goes on
   when someone sends it a message.
 - puzzle-explorer, mistake-lab, q_extension and lichessable are read-only references.
 - Qchess (qchess.net) is read live on the owner's test account, user `Testers`, whose password
