@@ -112,6 +112,29 @@ test('the lines put in: the opponent’s moves, ours where nothing follows or th
   assert.deepEqual([...graftComments(follows, PREFIX).origin.keys()], [sansOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6').join(' '), sansOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5').join(' ')]);
 });
 
+test('a line end that another move order reaches: the positions on that way are asked for, and its reach is known', () => {
+  // The batch "c5-prep-a" (2026-11-29): 1. Nc3 d5 2. d4 Nf6 3. Bf4 c5 4. e3 cxd4 5. exd4 e6 6. Nb5 ends there, and
+  // 2... e6 3. Bf4 c5 4. e3 cxd4 5. exd4 Nf6 reaches the same position; the positions of that order were
+  // never asked for, so the inventory said NOT COMPLETE on every run and the line end's reach was "?".
+  const c = chapter('chMain01', 'Main', '1. d4 d5 (1... e6 2. c4 d5 3. Nc3 Nf6 4. Bg5) 2. c4 e6 3. Nc3');
+  const table: Record<string, [number, Record<string, number>]> = {
+    '1. d4': [100000, { d5: 50000, e6: 20000 }],
+    '1. d4 d5 2. c4': [50000, { e6: 25000 }],
+    '1. d4 e6 2. c4': [20000, { d5: 5000 }],
+    '1. d4 d5 2. c4 e6 3. Nc3': [30000, { Nf6: 15000, c5: 6000 }],
+  };
+  assert.deepEqual(graftComments(c, PREFIX).ends.map((e) => lineOf(c, e)), ['1. d4 d5 2. c4 e6 3. Nc3']);
+  const asked = new Set(commentPositions([c], c, PREFIX));
+  for (const line of Object.keys(table)) assert.ok(asked.has(fenAfter(line)), line);
+  const ci = commentInventory([c], c, PREFIX, gamesOf(table));
+  assert.deepEqual(ci.unknown, []);
+  const end = ci.rows.find((r) => r.end)!;
+  // By its own order 0.5 x 0.5; by the other 0.2 x 0.25.
+  assert.ok(Math.abs(end.reach - 0.25) < 1e-12 && Math.abs(end.reachAll - 0.3) < 1e-12, `${end.reach} ${end.reachAll}`);
+  // ...Nf6 continues by the other order (elsewhere); ...c5 is in no line.
+  assert.deepEqual(end.uncovered.map((m) => [m.san, m.elsewhere]), [['Nf6', true], ['c5', false]]);
+});
+
 test('the inventory of the comments: shares and reach as for a drilled reply, the line ends with what no line has', () => {
   const c = chapter('chMain01', 'Main', MAIN);
   const games = gamesOf(GAMES);

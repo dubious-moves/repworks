@@ -13970,7 +13970,11 @@ section 3 drills. `rejudge` uses the judge, so the subtrees closed earlier had t
   A reply's share is the explorer's games at its position, its reach the inventory's over every
   move order of the study to the commented position and then along the line as written. The
   positions it needs are fetched with the rest (`NOT COMPLETE` when one is missing, never a
-  guess). `difficulty` rates the moves of ours in the lines too (`(in a comment)`), and keeps two
+  guess). A line end's row has its reach over every order too, so the ways into each line end
+  are among the positions asked for (fixed 2026-11-29, from the prepared batch `c5-prep-a`:
+  1. Nc3 d5 2. d4 Nf6 3. Bf4 c5 4. e3 cxd4 5. exd4 e6 6. Nb5 ends there, the order by 2... e6
+  reaches it, and that order's positions were never asked for: `NOT COMPLETE` on every run and
+  a reach of "?" where it is 1 in 1,488). `difficulty` rates the moves of ours in the lines too (`(in a comment)`), and keeps two
   lists: the hardest of our next three moves per drilled reply over the drilled moves only (a hard
   move in a clickable line does not make the reply above it hard), and per reply in a comment over
   the moves below it in its line (`commentReplies`).

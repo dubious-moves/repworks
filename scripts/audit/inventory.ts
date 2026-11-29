@@ -121,16 +121,23 @@ function insideOf(chapter: Chapter, prefix: readonly string[]): Set<PositionKey>
 /**
  * The positions whose games an inventory of `prefix` in `chapter` needs: the subtree's own (where
  * the opponent is to move), and every position with the opponent to move on any way into them, by
- * any chapter and move order.
+ * any chapter and move order. `ends`: the line ends that get a row (their own games, and the ways
+ * into them).
  */
 export function positionsNeeded(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[], ends: readonly (readonly string[])[] = []): string[] {
   const at = nodeAtSans(chapter, prefix);
   if (!at) throw new Error(`no such line in ${chapterName(chapter)}: ${prefix.join(' ')}`);
   const { into } = graph(chapters);
   const fens = new Set<string>();
+  // A line end has a row of its own, with its reach over every order: the ways into it are needed
+  // as those into a position with a reply are (a line end that another move order reaches, as
+  // 1. Nc3 d5 2. d4 Nf6 3. Bf4 c5 4. e3 cxd4 5. exd4 e6 6. Nb5 by 2... e6, was left "?").
+  const endKeys: PositionKey[] = [];
   for (const end of ends) {
     const e = nodeAtSans(chapter, end);
-    if (e) fens.add(makeFen(e.pos.toSetup()));
+    if (!e) continue;
+    fens.add(makeFen(e.pos.toSetup()));
+    endKeys.push(positionKeyOf(e.pos));
   }
   for (const v of visits(chapter)) if (!v.ours && isBelow(v.path.slice(0, -1), at.path)) fens.add(makeFen(v.before.toSetup()));
   const seen = new Set<PositionKey>();
@@ -143,6 +150,7 @@ export function positionsNeeded(chapters: readonly Chapter[], chapter: Chapter, 
     }
   };
   for (const key of insideOf(chapter, at.path)) back(key);
+  for (const key of endKeys) back(key);
   return [...fens];
 }
 
