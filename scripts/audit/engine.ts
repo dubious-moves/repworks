@@ -17,7 +17,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseBestmove, parseInfo, type Score } from '../../src/core/engine/uci.ts';
 import { whiteShare } from '../../src/core/engine/winning.ts';
@@ -57,8 +57,11 @@ function filesOf(kind: EngineKind): string[] {
   if (kind === 'lite18') return ['js', 'wasm'].map((x) => join(ROOT, 'vendor', 'stockfish', `stockfish-18-lite-single.${x}`));
   const native = process.env['STOCKFISH'];
   if (!native) throw new Error('STOCKFISH names no binary: set it, or use the repo\'s own engines');
-  if (native.includes('/')) return [native];
-  const found = (process.env['PATH'] ?? '').split(delimiter).map((d) => join(d, native)).find((f) => existsSync(f) && statSync(f).isFile());
+  // A path in any spelling (C:\\sf\\stockfish.exe, C:/sf/stockfish.exe, ./sf): as given.
+  if (native.includes('/') || native.includes('\\') || isAbsolute(native)) return [native];
+  // A bare name on PATH; on Windows with the extensions PATHEXT lists (stockfish → stockfish.exe), as the shell finds it.
+  const exts = process.platform === 'win32' ? ['', ...(process.env['PATHEXT'] ?? '.EXE;.CMD;.BAT;.COM').split(';').filter(Boolean)] : [''];
+  const found = (process.env['PATH'] ?? '').split(delimiter).flatMap((d) => exts.map((x) => join(d, native + x))).find((f) => existsSync(f) && statSync(f).isFile());
   if (!found) throw new Error(`STOCKFISH names ${native}, which is not on PATH`);
   return [found];
 }

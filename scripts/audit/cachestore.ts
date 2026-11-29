@@ -272,6 +272,6 @@ export function folderList(text: string, home: string, exists: (dir: string) => 
     .split(',')
     .map((d) => d.trim())
     .filter(Boolean)
-    .map((d) => (d === '~' ? home : d.startsWith('~/') ? join(home, d.slice(2)) : d));
+    .map((d) => (d === '~' ? home : d.startsWith('~/') || d.startsWith('~\\') ? join(home, d.slice(2)) : d));
   return { dirs, missing: dirs.filter((d) => d.startsWith('~') || !exists(d)) };
 }

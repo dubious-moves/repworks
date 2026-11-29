@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.231.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.232.
 ---
 
 # Repertoire audit: the core
@@ -26,7 +26,8 @@ cheaply and **drilled whenever it is unclear**. So the audit runs in two passes:
 structure) of …"): a chapter's pass 1 first, then its subtrees' pass 2, chapters in `audit.json`'s
 `order`. Read the pass's file when you do it, and only then; [merge.md](merge.md) when there are
 answers to merge; [chessdb.md](chessdb.md) for ChessDB's exploration; [unattended.md](unattended.md)
-when nobody started you by hand; [mistakes.md](mistakes.md) once, before your first batch.
+when nobody started you by hand; [local.md](local.md) when the batch runs on the owner's PC with his
+local index of Lichess games; [mistakes.md](mistakes.md) once, before your first batch.
 
 ## Where everything is
 
@@ -83,6 +84,13 @@ never, tokens never.
   `apt-get update && apt-get install -y stockfish`, `export STOCKFISH=/usr/games/stockfish`.
 - Maia for Practical: `mkdir -p ~/ort && (cd ~/ort && npm i --ignore-scripts onnxruntime-node)`, then
   `--ort-node ~/ort`.
+- **The explorer**: Lichess's by default; the owner's local index (q_extension's `explorerdb serve`,
+  no token, no limit) with `export REPWORKS_EXPLORER=localhost:9337` before the batch, which every
+  command and every Practical run then asks ([local.md](local.md): on his PC only). `--explorer
+  lichess` on one command asks Lichess's. A command prints `Explorer: …` first and names its source
+  in its report; a local server that does not answer stops it, never a fall-back to Lichess. Its
+  answers are cached under keys of their own; never set a local number against a Lichess one
+  (PLAN.md §5.232). It records no ratings: what needs them says `not available from the local index`.
 - Tokens: `LICHESS_TOKEN` (also `LICHESS_TOKEN2`, `3`: each its own explorer bucket, 16 requests a
   minute). Never print one, never write one to a file.
 - The caches earlier sessions left: attach the testing data repo (`REPWORKS_TESTING_DATA`), clone it

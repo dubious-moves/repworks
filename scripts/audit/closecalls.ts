@@ -9,7 +9,8 @@
 //   (100+ games) or ChessDB gives us 0.00 or less;
 // - line ends, by how often they are reached.
 // The win rates are the games' own, not at equal ratings: the ratings are shown, and Practical's
-// prepared score settles a flag. Pure: the answers come in as functions; a position without one
+// prepared score settles a flag. A local index records no ratings (PLAN.md §5.232): `ratings: false`
+// says so in the flag's words instead of showing none. Pure: the answers come in as functions; a position without one
 // is listed as unknown, never passed as fine.
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -18,6 +19,7 @@ import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import type { ChessdbAnswer } from '../../src/core/explorer/search.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { lineOf, visits } from './study.ts';
+import { NO_RATINGS } from '../explorer-source.ts';
 
 export interface MoveStats {
   san: string;
@@ -42,7 +44,7 @@ export interface Decision {
 
 export interface CloseCalls {
   decisions: Decision[];
-  critical: { line: string; reach: number; share: number; text: string }[];
+  critical: { line: string; reach: number; share: number; text: string; path?: string[] }[];
   ends: { line: string; reach: number; plies: number }[];
   unknown: string[];
 }
@@ -65,7 +67,8 @@ function statsOf(ex: CompactExplorer, cdb: ChessdbAnswer | undefined, turn: 'whi
 }
 
 /** The engine and score triggers for one decision. */
-export function decisionFlags(ours: MoveStats, others: readonly MoveStats[]): string[] {
+export function decisionFlags(ours: MoveStats, others: readonly MoveStats[], o: { ratings?: boolean } = {}): string[] {
+  const noRatings = o.ratings === false ? `; ratings ${NO_RATINGS}` : '';
   const flags: string[] = [];
   for (const a of others) {
     if (a.cp !== undefined && ours.cp !== undefined && win(a.cp) - win(ours.cp) >= 3) {
@@ -76,14 +79,14 @@ export function decisionFlags(ours: MoveStats, others: readonly MoveStats[]): st
     }
     if (a.games >= 100 && ours.games >= 100 && a.score !== undefined && ours.score !== undefined && a.score - ours.score >= 0.03) {
       if (a.cp === undefined || ours.cp === undefined || win(a.cp) >= win(ours.cp) - 3) {
-        flags.push(`score: ${a.san} ${pct(a.score)}% (${a.games} games${a.rating ? `, rating ${a.rating}` : ''}) against ours ${pct(ours.score)}% (${ours.games}${ours.rating ? `, rating ${ours.rating}` : ''})${a.cp !== undefined && ours.cp !== undefined ? `; ChessDB ${(a.cp / 100).toFixed(2)} against ${(ours.cp / 100).toFixed(2)}` : ''}`);
+        flags.push(`score: ${a.san} ${pct(a.score)}% (${a.games} games${a.rating ? `, rating ${a.rating}` : ''}) against ours ${pct(ours.score)}% (${ours.games}${ours.rating ? `, rating ${ours.rating}` : ''})${a.cp !== undefined && ours.cp !== undefined ? `; ChessDB ${(a.cp / 100).toFixed(2)} against ${(ours.cp / 100).toFixed(2)}` : ''}${noRatings}`);
       }
     }
   }
   return flags;
 }
 
-export function closeCalls(chapter: Chapter, explorer: (fen: string) => CompactExplorer | undefined, chessdb: (fen: string) => ChessdbAnswer | undefined): CloseCalls {
+export function closeCalls(chapter: Chapter, explorer: (fen: string) => CompactExplorer | undefined, chessdb: (fen: string) => ChessdbAnswer | undefined, o: { ratings?: boolean } = {}): CloseCalls {
   const out: CloseCalls = { decisions: [], critical: [], ends: [], unknown: [] };
   const unknown = new Set<string>();
   const reach: number[] = [1];
@@ -107,7 +110,7 @@ export function closeCalls(chapter: Chapter, explorer: (fen: string) => CompactE
         // ChessDB's best when the games don't show it.
         const best = cdb?.moves?.[0];
         if (best && best.san !== v.node.san && !others.some((o) => o.san === best.san)) others.push(statsOf(ex, cdb, v.before.turn, best.san));
-        out.decisions.push({ line: lineOf(chapter, v.path), path: v.path, reach: r, total: ex.total, ours, others, flags: decisionFlags(ours, others) });
+        out.decisions.push({ line: lineOf(chapter, v.path), path: v.path, reach: r, total: ex.total, ours, others, flags: decisionFlags(ours, others, o) });
       }
     } else {
       const m = ex?.moves.find((x) => x.san === v.node.san);
@@ -125,7 +128,7 @@ export function closeCalls(chapter: Chapter, explorer: (fen: string) => CompactE
         const why: string[] = [];
         if (games >= 100 && ourScore !== undefined && ourScore < 0.45) why.push(`we score ${pct(ourScore)}% in ${games} games`);
         if (cp !== undefined && cp >= 0) why.push(`ChessDB gives us ${(-cp / 100).toFixed(2)}`);
-        if (why.length) out.critical.push({ line: lineOf(chapter, v.path), reach: r, share, text: `${(100 * share).toFixed(0)}% of the games: ${why.join('; ')}` });
+        if (why.length) out.critical.push({ line: lineOf(chapter, v.path), reach: r, share, text: `${(100 * share).toFixed(0)}% of the games: ${why.join('; ')}`, path: v.path });
       }
     }
     reach[depth + 1] = r;

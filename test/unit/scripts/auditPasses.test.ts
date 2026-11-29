@@ -171,7 +171,9 @@ test("pass 1's table: flags put together, Practical head to head, depth 7 when c
   const rep = (line: string, values: [string, number, number?][]) => ({ line, candidates: values.map(([san, value, games]) => ({ san, state: 'value', value, ...(games !== undefined ? { games } : {}) })) });
   const report5 = [rep(P.replace(/\. /g, '.'), [['Nb5', 61.2, 900], ['e3', 63.0, 400], ['Nf3', 55, 80]]), rep(`${P} 4. e3 Be7`, [['Bd3', 70, 300], ['Nb5', 60, 50]])];
   const read = practicalRead(merged[0]!, report5)!;
-  assert.deepEqual({ ...read, gap: Math.round(10 * read.gap) / 10 }, { ours: 61.2, oursGames: 900, other: 'e3', otherValue: 63, otherGames: 400, gap: -1.8 }, 'the report spells the line its own way');
+  const { candidates, ...head } = read;
+  assert.deepEqual({ ...head, gap: Math.round(10 * read.gap) / 10 }, { ours: 61.2, oursGames: 900, other: 'e3', otherValue: 63, otherGames: 400, gap: -1.8 }, 'the report spells the line its own way');
+  assert.deepEqual(candidates!.map((c) => c.san), ['Nb5', 'e3', 'Nf3'], 'every candidate, ours first (no prepared score in this report: no mean)');
   // Depth 7 where the other is within 3 points of ours or ahead; not where ours leads by 3 or more.
   const lead = flag(`${P} 4. e3 Be7`, 'Bd3', { others: ['Nb5'] });
   assert.deepEqual(toDepth7([merged[0]!, lead], report5).map((f) => f.ours), ['Nb5']);

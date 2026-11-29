@@ -3,11 +3,20 @@
 // over the folder scripts/practical.ts keeps its cache in, so an inventory, a screen and a
 // Practical run share every answer. Offline, a position the cache doesn't hold is reported as
 // missing, never read as "no games": a tool that counts must say what it could not see.
+//
+// With `local` (PLAN.md §5.232) the explorer is the owner's local index (q_extension's
+// `explorerdb serve`), asked directly: no token, no limiter. Its answers are kept in the same cache
+// folder under keys of their own, `local|<index id>|<fen>#<filter>` (explorer-source.ts), so they
+// are never read as Lichess's or as another index's, and cache-pull/cache-push carry both. An index's
+// answer never changes for its id, so a kept one is read whatever its age. A position past the
+// plies the index counts (no moves there, where Lichess's explorer has some) is missing, as one the
+// cache lacks: never "no games". ChessDB is the same whichever explorer is asked.
 import { DEFAULT_PREFS } from '../../src/core/explorer/prefs.ts';
-import { CHESSDB_URL, createProviders, EXPLORER_BASE, filterHash, TTL, type CompactExplorer, type ExplorerFilter, type Http, type ProviderStats } from '../../src/core/explorer/providers.ts';
+import { CHESSDB_URL, compactExplorer, createProviders, EXPLORER_BASE, filterHash, localExplorerUrl, TTL, type CompactExplorer, type ExplorerFilter, type Http, type ProviderStats } from '../../src/core/explorer/providers.ts';
 import { LICHESS_RATE, OWN_BURST } from '../../src/core/explorer/limiter.ts';
 import { fenKey, type ChessdbAnswer, type ChessdbLine } from '../../src/core/explorer/search.ts';
 import { createFileCache, limiterFile } from '../practical-lib.ts';
+import { localCacheKey, pastIndex, sourceText, type ExplorerSource, type LocalIndex } from '../explorer-source.ts';
 
 /** The owner's filter: the app's default (blitz, rapid and classical; ratings 1600 to 2500). */
 export const FILTER: ExplorerFilter = { speeds: [...DEFAULT_PREFS.speeds], ratings: [...DEFAULT_PREFS.ratings] };
@@ -21,14 +30,19 @@ export interface Lookups {
   chessdbLine(fen: string, fresh?: boolean): Promise<ChessdbLine | undefined>;
   /** The positions that could not be read, by lookup. */
   missing(): { explorer: string[]; chessdb: string[] };
+  /** Of the explorer's missing, those past the local index's plies (none with Lichess's). */
+  pastIndex(): string[];
+  /** Where the games come from, as a report's settings name it. */
+  source: ExplorerSource;
+  sourceText: string;
   stats(): ProviderStats;
   /** Keeps the limiter's state for the next run. */
   close(): void;
 }
 
 const TIMEOUT_MS = 30_000;
-const nodeHttp: Http = (url, init) => {
-  const timed = url.startsWith(EXPLORER_BASE) || url.startsWith(CHESSDB_URL);
+export const nodeHttp: Http = (url, init) => {
+  const timed = url.startsWith(EXPLORER_BASE) || url.startsWith(CHESSDB_URL) || /^https?:\/\/(localhost|127\.|\[::1\])/.test(url);
   return fetch(url, timed ? { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) } : init) as unknown as ReturnType<Http>;
 };
 
@@ -41,7 +55,7 @@ const DAY = 24 * 3600 * 1000;
  * given). Only reading is stretched: an answer is stamped with the time it was fetched, so
  * Practical reads it by its own rule and a ChessDB answer is never older than its seven days.
  */
-export function createLookups(o: { cacheDir: string; token: string; offline?: boolean; http?: Http; now?: () => number; sleep?: (ms: number) => Promise<void>; explorerDays?: number }): Lookups {
+export function createLookups(o: { cacheDir: string; token: string; offline?: boolean; http?: Http; now?: () => number; sleep?: (ms: number) => Promise<void>; explorerDays?: number; local?: LocalIndex }): Lookups {
   const now = o.now ?? Date.now;
   const file = createFileCache(o.cacheDir, now);
   const stretch = Math.max(0, (o.explorerDays ?? 0) * DAY - TTL.explorer);
@@ -61,8 +75,43 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
   const saved = limiter.read();
   if (saved) providers.limiterRestore(saved);
   const missing = { explorer: new Set<string>(), chessdb: new Set<string>() };
+  const past = new Set<string>();
+  const http = o.http ?? nodeHttp;
+  const local = o.local;
+  const source: ExplorerSource = local ? { kind: 'local', index: local } : { kind: 'lichess' };
+  /** The local index's answer: the cache's under its own key, else the server's (kept); past its plies: missing. */
+  async function fromIndex(index: LocalIndex, fen: string): Promise<CompactExplorer | undefined> {
+    const key = localCacheKey(index.id, fen, filterHash(FILTER));
+    const hit = (await cache.get('explorer', key, Infinity)) as CompactExplorer | undefined;
+    if (hit) return hit;
+    if (o.offline || !index.address) {
+      missing.explorer.add(fen);
+      return undefined;
+    }
+    let raw: unknown;
+    stats.localRequests = (stats.localRequests ?? 0) + 1;
+    try {
+      const res = await http(localExplorerUrl(fen, FILTER, index.address));
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      raw = await res.json();
+    } catch (e) {
+      throw new Error(`The local explorer at ${index.address} stopped answering (${(e as Error)?.message ?? e}). Nothing was asked of Lichess in its place: start it again and run the same command.`);
+    }
+    if (pastIndex(raw, fen, index.plies)) {
+      past.add(fen);
+      missing.explorer.add(fen);
+      return undefined;
+    }
+    const v = compactExplorer(raw);
+    await cache.put('explorer', key, v);
+    return v;
+  }
   return {
+    source,
+    sourceText: sourceText(source),
+    pastIndex: () => [...past],
     async explorer(fen) {
+      if (local) return fromIndex(local, fen);
       if (o.offline) {
         // Straight from the cache, under the clients' own keys: nothing is queued behind the rate limit.
         const hit = (await cache.get('explorer', `${fenKey(fen)}#${filterHash(FILTER)}`, TTL.explorer)) as CompactExplorer | undefined;

@@ -131,6 +131,12 @@ export interface AuditState {
    * `audit.ts practical` passes them, so a run can't be made without one.
    */
   practical?: string[];
+  /**
+   * The explorer every command of the study asks (PLAN.md §5.232) unless `--explorer` or the
+   * environment variable REPWORKS_EXPLORER says otherwise: a local explorer's address
+   * ("localhost:9337", q_extension's `explorerdb serve`) or "lichess". Absent: Lichess's.
+   */
+  explorer?: string;
   /** Replies the owner decided not to drill, as full lines: a gap scan skips them. */
   exceptions: string[];
   /** Lines to examine when their subtree is audited, each with why. */
@@ -142,7 +148,7 @@ export interface AuditState {
 }
 
 /** What `audit.ts practical` gives itself: not to be fixed in audit.json. */
-const PRACTICAL_OWN = ['--positions', '--cache', '--out', '--depth', '--ort-node', '--moves', '--candidates', '--report'];
+const PRACTICAL_OWN = ['--positions', '--cache', '--out', '--depth', '--ort-node', '--moves', '--candidates', '--report', '--explorer'];
 
 export type ReadState = { ok: true; state: AuditState } | { ok: false; errors: string[] };
 
@@ -190,6 +196,7 @@ export function parseAuditState(text: string): ReadState {
   if (!Array.isArray(o.exceptions) || !o.exceptions.every((x) => typeof x === 'string')) errors.push('exceptions must be a list of lines');
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);
+  if (o.explorer !== undefined && (typeof o.explorer !== 'string' || !o.explorer.trim())) errors.push('explorer must be a local explorer\'s address ("localhost:9337") or "lichess"');
   if (o.deck !== undefined && (!isMap(o.deck) || typeof o.deck.study !== 'string' || !Number.isInteger(o.deck.cards))) errors.push('deck needs study and cards');
   else if (o.deck?.engine !== undefined && !['lite18', 'sf19', 'native'].includes(o.deck.engine)) errors.push('deck.engine is lite18, sf19 or native');
   if (isMap(o.deck) && o.deck['questions'] !== undefined && (!Array.isArray(o.deck['questions']) || !(o.deck['questions'] as unknown[]).every((q) => isMap(q) && typeof q['match'] === 'string' && q['match'].trim() !== '' && typeof q['text'] === 'string' && (q['asked'] === undefined || typeof q['asked'] === 'string')))) errors.push('deck.questions must be a list of { match, text, asked? }');
@@ -210,9 +217,10 @@ export const ledgerPath = (sid: string) => `notes/${sid}/ledger.md`;
  * output, depth and the onnxruntime folder) and then the study's own flags, all of them.
  * Undefined when the study's audit.json fixes none: then there is nothing to hold a run to.
  */
-export function practicalArgs(state: AuditState, run: { positions: string; cache: string; out: string; depth?: number; ortNode?: string }): string[] | undefined {
+export function practicalArgs(state: AuditState, run: { positions: string; cache: string; out: string; depth?: number; ortNode?: string; explorer?: string }): string[] | undefined {
   if (!state.practical?.length) return undefined;
-  return ['--positions', run.positions, '--cache', run.cache, '--out', run.out, '--depth', String(run.depth ?? 5), ...(run.ortNode ? ['--ort-node', run.ortNode] : []), ...state.practical];
+  // --explorer is always passed when known (an address or "lichess"), so REPWORKS_EXPLORER can't say otherwise for one run of a batch.
+  return ['--positions', run.positions, '--cache', run.cache, '--out', run.out, '--depth', String(run.depth ?? 5), ...(run.ortNode ? ['--ort-node', run.ortNode] : []), ...(run.explorer ? ['--explorer', run.explorer] : []), ...state.practical];
 }
 
 /**

@@ -2345,3 +2345,26 @@ does. Start with the spike: its log decides what the later parts change (CHESSNU
   your devices (the tools write no file the app reads but chapters and review lists, in the forms
   §5.214 and §5.216 already use).
 
+
+### The audit on your PC with your local index (PLAN.md §5.232, 2026-11-29)
+
+Only you can try these: the index and Windows are on your PC. The skill's `local.md` has the steps.
+
+- `explorerdb serve <your index> --port 9337`, then in Git Bash in repworks: `node
+  scripts/practical.ts --explorer localhost:9337 --moves "1. Nc3 d5 2. e4" --candidates "dxe4,d4"
+  --cache ~/cache/a --out p.json`: does it print `games from the local index <id>` and a table,
+  with `n/a` under Prep=?
+- The same with the server stopped: does it stop at once saying the local explorer does not answer
+  (exit 4), asking nothing of Lichess?
+- `npm ci` and the audit's commands under Git Bash (`audit.ts status`, then `moves` on one subtree
+  with `--line`): does anything fail that runs in the cloud? Paths with `~/`, the `t`/`step` log,
+  Stockfish (the WebAssembly builds need no install), Maia with `--ort-node ~/ort` (onnxruntime-node
+  installed with `--ignore-scripts` on Windows: untested).
+- Your clones with `-c core.autocrlf=false` (`local.md`): if a clone already exists with CRLF files,
+  does `audit.ts check` still read the chapters?
+- With the whole archive in the index: how long the main chapter's pass 1 takes now (the cloud's
+  estimate was one to three hours, most of it waiting on Lichess).
+- **Checked** in a cloud container against a test index (q_extension's explorerdb over the first
+  124,000 games of Lichess's 2024-01, 40,413 kept): `practical.ts`, `audit.ts inventory` and `moves`
+  on a scratch study, the server stopped before and during a run; unit tests with recorded answers.
+  **Not** on Windows, not on your index, not on your study.

@@ -34,10 +34,19 @@
 // move in a line a practical pick too), --compare-reach-min 3 (my moves compared on practical values
 // on lines reached 3% of the time or more, in percent; the app's 10 by default: below it ChessDB's
 // best stands; lines under --reach-floor are not searched at all).
+//
+// --explorer localhost:9337 (or REPWORKS_EXPLORER): the owner's local index of Lichess games
+// (q_extension's `explorerdb serve`) in place of Lichess's explorer, as the app's local explorer
+// (PLAN.md §5.232): no token, no limiter, no budget. Its /info is asked first; if it does not answer
+// the run stops (exit 4), and it stops the same way when the server stops answering mid-run: never
+// Lichess in its place. `--explorer lichess` asks Lichess's whatever REPWORKS_EXPLORER says. A local
+// run's values are its own in the report (the settings key names the index), the prepared score
+// at equal ratings is not available (the index records no ratings), and the positions past the
+// index's plies are counted under the table.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve, isAbsolute } from 'node:path';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import * as ort from 'onnxruntime-web';
@@ -60,7 +69,9 @@ import {
   settingsText,
   type PositionInput,
   type Settings,
+  watchLocal,
 } from './practical-lib.ts';
+import { EXPLORER_ENV, explorerSetting, openSource, type LocalIndex } from './explorer-source.ts';
 
 const say = (s: string) => process.stderr.write(s + '\n');
 const args = process.argv.slice(2);
@@ -175,10 +186,30 @@ function maiaAsk(model: 'maia3-23m' | 'maia3', threads: number): (fen: string, e
 
 // As the explorer worker: an explorer or ChessDB answer not come in 30 s is given up (and retried by the providers).
 const TIMEOUT_MS = 30_000;
+// A local explorer is timed too: one that hangs stops the run instead of holding it.
 const http: Http = (url, init) => {
-  const timed = url.startsWith(EXPLORER_BASE) || url.startsWith(CHESSDB_URL);
+  const timed = url.startsWith(EXPLORER_BASE) || url.startsWith(CHESSDB_URL) || /^https?:\/\/(localhost|127\.|\[::1\])/.test(url);
   return fetch(url, timed ? { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) } : init) as unknown as ReturnType<Http>;
 };
+
+/** Exit status of a run the local explorer stopped: audit.ts moves stops on it. */
+const LOCAL_STOPPED = 4;
+
+/** The local index, when one is asked for (--explorer, REPWORKS_EXPLORER), checked: it answers, or the run stops. */
+async function localIndex(): Promise<LocalIndex | undefined> {
+  const setting = explorerSetting([
+    { value: flags.get('explorer'), from: '--explorer' },
+    { value: process.env[EXPLORER_ENV], from: EXPLORER_ENV },
+  ]);
+  if (setting.kind === 'cached') throw Object.assign(new Error(`--explorer ${flags.get('explorer') ?? process.env[EXPLORER_ENV]}: Practical asks the local explorer itself; give its address (localhost:9337)`), { status: 2 });
+  if (setting.kind === 'lichess') return undefined;
+  try {
+    const s = await openSource(setting, http);
+    return s.kind === 'local' ? s.index : undefined;
+  } catch (e) {
+    throw Object.assign(e as Error, { status: LOCAL_STOPPED });
+  }
+}
 
 function inputs(): PositionInput[] {
   const file = flags.get('positions');
@@ -203,18 +234,23 @@ async function main(): Promise<void> {
     else process.stdout.write(reportTable(report.positions) + '\n' + (flags.has('replies') ? `\n${repliesText(report.positions)}\n` : ''));
     return;
   }
-  const settings = settingsOf();
+  const index = await localIndex();
+  const settings: Settings = { ...settingsOf(), ...(index ? { explorer: index } : {}) };
   const token = process.env['LICHESS_TOKEN'] ?? '';
-  if (!token) say('No LICHESS_TOKEN: Lichess’s explorer needs one, and every row will say so.');
+  if (!token && !index) say('No LICHESS_TOKEN: Lichess’s explorer needs one, and every row will say so.');
   const cacheDir = resolve(flag('cache', join(homedir(), '.cache', 'repworks-practical')));
-  if (cacheDir.startsWith(resolve(import.meta.dirname, '..') + '/')) throw new Error('--cache is a folder outside the repo');
+  // Inside the repo by any spelling (a Windows path too): refused.
+  const inRepo = relative(resolve(import.meta.dirname, '..'), cacheDir);
+  if (!inRepo || (!inRepo.startsWith('..') && !isAbsolute(inRepo))) throw new Error('--cache is a folder outside the repo');
   const out = flags.get('out');
   const cache = createFileCache(cacheDir, () => Date.now());
   say(`Settings: ${settingsText(settings)}`);
   say(`Cache: ${cacheDir} (${cache.size()} answers)`);
   const maia = settings.maia ? maiaAsk(settings.maia.model, num('threads', 2)) : undefined;
+  const watched = index ? watchLocal(http, index) : undefined;
   const runner = createRunner({
-    http,
+    http: watched?.http ?? http,
+    ...(watched ? { pastIndex: watched.pastIndex } : {}),
     cache,
     now: () => Date.now(),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
@@ -259,10 +295,20 @@ async function main(): Promise<void> {
       running = p.label;
       const r = await runner.evaluate(p);
       running = '';
-      say(`  done in ${r.seconds} s: ${r.requests.explorer} explorer and ${r.requests.chessdb} ChessDB requests${r.requests.explorer429 ? `, ${r.requests.explorer429} refused (429)` : ''}`);
-      done.push(r);
-      report = mergeReport(report, r);
-      if (out) writeFileSync(out, JSON.stringify(report, null, 2) + '\n');
+      say(`  done in ${r.seconds} s: ${r.requests.local !== undefined ? `${r.requests.local} local explorer, ` : ''}${r.requests.explorer} explorer and ${r.requests.chessdb} ChessDB requests${r.requests.explorer429 ? `, ${r.requests.explorer429} refused (429)` : ''}`);
+      // The local explorer gone mid-run: its rows end in an error, or stop short on one (a shallower value). If the server
+      // no longer answers, stop, keeping what was done before: never values from elsewhere, never a short one kept as final.
+      const failed = r.candidates.filter((c) => c.state === 'error' || c.stopped === 'error');
+      const lost = index && failed.length ? await localIndex().then(() => [], () => failed) : [];
+      if (!lost.length) {
+        done.push(r);
+        report = mergeReport(report, r);
+        if (out) writeFileSync(out, JSON.stringify(report, null, 2) + '\n');
+      }
+      if (lost.length) {
+        const why = lost[0]!.reason ?? lost[0]!.stopped ?? '';
+        throw Object.assign(new Error(`The local explorer at ${index!.address} stopped answering (${p.label}: ${lost.map((c) => c.san).join(', ')}: ${why}). Nothing was asked of Lichess in its place; ${out ? `the report keeps the ${done.length} position(s) done before it` : 'nothing was written'}. Start the server again and run the same command: it resumes.`), { status: LOCAL_STOPPED });
+      }
     }
   } finally {
     clearInterval(ticker);
@@ -279,6 +325,6 @@ main().then(
   () => process.exit(0),
   (e: unknown) => {
     say(e instanceof Error ? e.message : String(e));
-    process.exit(1);
+    process.exit(typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : 1);
   },
 );

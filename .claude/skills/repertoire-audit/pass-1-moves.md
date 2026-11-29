@@ -25,9 +25,21 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   c.json` reuses a run's `--out` file for every comment that did not change since);
 - **Practical with Maia** with the study's flags on every flagged move, ours against the
   alternatives: depth 5, then depth 7 wherever the other is within 3 points or ahead;
+- the **close-call triggers** of `rules.md` section 2: `RATE` (another move scores 3 points or more
+  higher over 100+ games each, ChessDB at most 3 win% lower; the games where we move from the cache
+  unless `--games-ask`, or the local index), `CRITICAL` (our answer to a reply of 10% or more after
+  which we score under 45% or ChessDB gives us 0.00 or less, against ChessDB's best and the most
+  played other move), `TWO` (the same position met with another move of ours in the study); each
+  row's `flagged:` says which;
 - ChessDB's score and depth for each candidate (`SHALLOW` under 10 plies), the system test, and
   whether the move is his own (his original file, his comment), named in `corrections.md`, or under
-  his `exceptions`.
+  his `exceptions`;
+- **results beside Practical** for every candidate (`results d5`/`d7`): the prepared score from our
+  side (wins plus half the draws), its `prior` (the share resting on the Practical value), the games,
+  and the mean of the Practical value and that score. The readings stay on Practical (`rules.md`
+  section 2); `[MEAN: <reading>]` marks a row the mean would read differently, the gap moving 3 points
+  or more. It is being measured: say in the report how many rows it marked and which way, and judge
+  on Practical.
 
 It writes `$W/moves.txt` (also printed), `moves.md` (one table), `moves.json` and
 `$W/practical/` (`p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). How long, on the main chapter
@@ -35,7 +47,9 @@ It writes `$W/moves.txt` (also printed), `moves.md` (one table), `moves.json` an
 the inventory and ChessDB minutes from a warm cache (an hour cold, at 16 explorer requests a
 minute); clickables 20 to 40 minutes unless `--clickables` covers most comments; Practical about 2
 minutes a flagged position at depth 5 from a warm cache, more at depth 7. Expect one to three
-hours. `--no-practical` gives the table without Practical in under an hour, to read first.
+hours. `--no-practical` gives the table without Practical in under an hour, to read first. With the
+owner's local index ([local.md](local.md)) the explorer's part costs nothing: on the test index a
+flagged position took 10 to 15 seconds at each depth, ChessDB the most of it.
 
 ## 2. Judge the flagged moves
 

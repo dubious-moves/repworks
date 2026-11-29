@@ -19,6 +19,7 @@ import { expectedScore, fenKey, moveKey, type ChessdbAnswer, type MaiaMove, type
 import { createExplorerService, type ExplorerConfig, type FromWorker } from '../src/core/explorer/service.ts';
 import { buildTable, type TableRow } from '../src/core/explorer/table.ts';
 import { MAIA_BEFORE } from '../src/core/maia/history.ts';
+import { NO_RATINGS, pastIndex, sourceKey, sourceText, type LocalIndex } from './explorer-source.ts';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -103,6 +104,11 @@ export interface Settings {
    * practical values only on lines reached this often; below it ChessDB's best stands.
    */
   compareReachMin?: number;
+  /**
+   * The local index the search asks in place of Lichess's explorer (PLAN.md §5.232): the core's
+   * local provider, no token, no limiter, no budget. Absent: Lichess's.
+   */
+  explorer?: LocalIndex;
 }
 
 /** The worker's config for these settings: the app's `configOf`, with the depth, the budget and no preview. */
@@ -116,6 +122,7 @@ export function configFor(s: Settings, token: string, now: Date): ExplorerConfig
   const only = s.maia?.on && s.maia.only ? { maiaOnly: true, prep: false } : {};
   return {
     ...rest,
+    local: s.explorer?.address ?? '',
     budget: s.budget,
     options: { ...c.options, maxPly: s.depth + 1, ...only, ...(s.pickLast ? { pickLast: true } : {}), ...(s.compareReachMin !== undefined ? { compareReachMin: s.compareReachMin } : {}) },
   };
@@ -139,6 +146,7 @@ export function settingsText(s: Settings): string {
     p.analyse ? 'ChessDB asked to analyse' : 'no ChessDB analysis requests',
     ...(s.pickLast ? ['last own move picked'] : []),
     ...(s.compareReachMin !== undefined ? [`own moves compared on lines reached ${+(s.compareReachMin * 100).toFixed(2)}%+`] : []),
+    `games from ${sourceText(s.explorer ? { kind: 'local', index: s.explorer } : { kind: 'lichess' })}`,
   ];
   return parts.join(' · ');
 }
@@ -161,6 +169,8 @@ export function settingsKey(s: Settings): string {
     maia: s.maia?.on ? `${s.maia.model}@${s.maia.elo}${s.maia.only ? ' only' : ''}` : null,
     ...(s.pickLast ? { pickLast: true } : {}),
     ...(s.compareReachMin !== undefined ? { compareReachMin: s.compareReachMin } : {}),
+    // A local index's values are never resumed as Lichess's, or as another index's (an index that grew is another id).
+    ...(s.explorer ? { explorer: sourceKey({ kind: 'local', index: s.explorer }) } : {}),
   });
 }
 
@@ -264,9 +274,16 @@ export interface PositionResult {
   /** The candidates were the app's own rows (none were given). */
   autoRows: boolean;
   /** Requests made for this position (the providers' counters): explorer, ChessDB, 429s. */
-  requests: { explorer: number; chessdb: number; explorer429: number; chessdb429: number };
+  requests: { explorer: number; chessdb: number; explorer429: number; chessdb429: number; local?: number };
   seconds: number;
   at: string;
+  /** The local index the games came from (`local:<id>`); absent: Lichess's explorer. */
+  source?: string;
+  /**
+   * With a local index: the positions the search met past the plies it counts (no moves there, where
+   * Lichess's explorer has some), each read by the search as a position without games.
+   */
+  pastIndex?: number;
 }
 
 export interface RunnerOptions {
@@ -278,6 +295,8 @@ export interface RunnerOptions {
   settings: Settings;
   maia?(fen: string, elo: number, before?: string[]): Promise<MaiaMove[] | null>;
   limiter?: { read(): LimiterSnapshot | null; write(s: LimiterSnapshot): void };
+  /** With a local index: the positions past its plies met since the last reset (`watchLocal`'s). */
+  pastIndex?: { reset(): void; count(): number };
   /** A row's value as it comes (each round), and the service's other news (pauses). */
   progress?(e: { kind: 'row'; label: string; san: string; result: RowResult } | { kind: 'paused'; ms: number } | { kind: 'note'; text: string }): void;
 }
@@ -349,6 +368,7 @@ export function createRunner(o: RunnerOptions): Runner {
   let gen = 0;
   async function evaluate(p: Resolved): Promise<PositionResult> {
     const started = o.now();
+    o.pastIndex?.reset();
     const before = await stats();
     const [here, cdb] = await Promise.all([games(p.fen), evals(p.fen)]);
     const table = buildTable({ turn: p.turn, games: here, ...(cdb ? { evals: cdb } : {}), sort: 'eval', side: p.turn });
@@ -389,15 +409,17 @@ export function createRunner(o: RunnerOptions): Runner {
       key: settingsKey(o.settings),
       candidates: rows.map((san) => candidateOf(san, results.get(san), rowOf.get(moveKey(san)), p.turn, equal.get(san))),
       autoRows: autoRowsUsed,
-      requests: { explorer: diff('explorerRequests'), chessdb: diff('chessdbRequests'), explorer429: diff('explorer429'), chessdb429: diff('chessdb429') },
+      requests: { explorer: diff('explorerRequests'), chessdb: diff('chessdbRequests'), explorer429: diff('explorer429'), chessdb429: diff('chessdb429'), ...(o.settings.explorer ? { local: diff('localRequests') } : {}) },
       seconds: Math.round((o.now() - started) / 1000),
       at: new Date(o.now()).toISOString(),
+      ...(o.settings.explorer ? { source: sourceKey({ kind: 'local', index: o.settings.explorer }), pastIndex: o.pastIndex?.count() ?? 0 } : {}),
     };
   }
 
   async function equalScores(p: Resolved, tableRows: TableRow[], rows: string[], results: Map<string, RowResult>, here: CompactExplorer): Promise<Map<string, number>> {
     const out = new Map<string, number>();
-    if (o.settings.prefs.preparedEqual === false) return out;
+    // A local index records no ratings: no score at equal ratings (the table says so, never a number without them).
+    if (o.settings.prefs.preparedEqual === false || o.settings.explorer) return out;
     const rated = tableRows.filter((r) => !r.novelty && !r.maiaOnly && r.games > 0 && typeof r.rating === 'number');
     const wanted = rated.filter((r) => rows.includes(r.san) && results.get(r.san)?.prep);
     const kids = new Map<string, CompactExplorer | undefined>();
@@ -505,7 +527,7 @@ export function reportTable(positions: readonly PositionResult[]): string {
         pct(c.value),
         c.depth === undefined ? '–' : `${c.depth}${c.complete ? '*' : ''}`,
         c.prepScore === undefined ? '–' : pct(c.prepScore * 100),
-        c.prepEqualScore === undefined ? '–' : pct(c.prepEqualScore * 100),
+        c.prepEqualScore === undefined ? (p.source ? 'n/a' : '–') : pct(c.prepEqualScore * 100),
         String(c.games),
         pct(c.share * 100),
         cdbText(c.cdb),
@@ -516,8 +538,42 @@ export function reportTable(positions: readonly PositionResult[]): string {
     });
   }
   const widths = head.map((_, j) => Math.max(...lines.map((l) => l[j]!.length)));
-  return lines.map((l) => l.map((x, j) => (j >= 2 ? x.padStart(widths[j]!) : x.padEnd(widths[j]!))).join('  ').trimEnd()).join('\n');
+  const table = lines.map((l) => l.map((x, j) => (j >= 2 ? x.padStart(widths[j]!) : x.padEnd(widths[j]!))).join('  ').trimEnd()).join('\n');
+  return table + localNotes(positions);
 }
+
+/** Under a table of local runs: what the local index could not give, said plainly. */
+export function localNotes(positions: readonly PositionResult[]): string {
+  const local = positions.filter((p) => p.source);
+  if (!local.length) return '';
+  const past = local.filter((p) => p.pastIndex);
+  return [
+    '',
+    `Games from ${[...new Set(local.map((p) => p.source))].join(', ')}. Prep= (the prepared score at equal ratings): ${NO_RATINGS}; Prepared is the games' own.`,
+    ...past.map((p) => `${p.label}: the search met ${p.pastIndex} position(s) past the index's plies and read them as positions without games (Lichess's explorer has their moves).`),
+  ].join('\n');
+}
+
+/**
+ * The http a local run asks through, watching the local answers: a position past the index's plies
+ * (no moves there, `pastIndex`) is counted, so the report can say how many the search met. The
+ * answers themselves pass unchanged.
+ */
+export function watchLocal(http: Http, index: LocalIndex): { http: Http; pastIndex: { reset(): void; count(): number } } {
+  const prefix = `${index.address}/lichess?`;
+  const seen = new Set<string>();
+  const watched: Http = async (url, init) => {
+    const res = await http(url, init);
+    if (!url.startsWith(prefix) || !res.ok) return res;
+    const body = await res.json();
+    const fen = new URLSearchParams(url.slice(prefix.length)).get('fen') ?? '';
+    if (pastIndex(body, fen, index.plies)) seen.add(fenKeyOf(fen));
+    return { status: res.status, ok: res.ok, json: () => Promise.resolve(body), ...(res.headers ? { headers: res.headers } : {}) };
+  };
+  return { http: watched, pastIndex: { reset: () => seen.clear(), count: () => seen.size } };
+}
+
+const fenKeyOf = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 
 /** What each pick label means, for the replies view. */
 export const PICK_TEXT: Record<OwnPick, string> = {

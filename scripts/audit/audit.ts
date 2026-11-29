@@ -37,11 +37,15 @@
 //                  each move of ours counted at the reach where it is met (one verdict wherever a reply stands); with the walk
 //                  (difficulty --inventory) the replies not in the chapter are measured, and --check misses on each it would drill
 //   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
-//                  [--clickables c.json] [--chessdb-ask] [--no-practical] [--nodes N]
+//                  [--clickables c.json] [--chessdb-ask] [--games-ask] [--no-practical] [--nodes N] [--explorer ADDRESS]
 //                  pass 1's table (PLAN.md §5.231): every move of ours a script flags (the screen's FLAG, NEAR where reached
 //                  1 in 1,000+; ChessDB's best 0.30+ ahead, from the cache unless --chessdb-ask; WEAK and MARK in comment lines,
 //                  from clickables or its --out file), Practical with the study's flags head to head (depth 5, depth 7 when
 //                  close), ChessDB's depth, the system test, his own or decided; a reading each: KEEP, CLOSE, CHANGE?, ASK, MARK.
+//                  Also flagged by the close-call triggers (PLAN.md §5.232): RATE (the win rate; the games where we move from the
+//                  cache unless --games-ask, or a local explorer), CRITICAL (our answer to a critical reply), TWO (the same position
+//                  met with another move of ours); beside Practical each candidate's prepared score, prior, games and the mean of the
+//                  two, MEAN marking a row the mean would read differently (the readings stay on Practical).
 //                  Writes DIR/moves.txt, moves.md, moves.json and DIR/practical/
 //   steps        <batch folder>: where the time went, from its steps.log (lines "<ISO time> begin|end <step>")
 //   rejudge      --chapter C --line "<a subtree>" --before REV|file.pgn --cache DIR [--offline] [--sf-cache DIR] [--out r.json]
@@ -90,6 +94,13 @@
 //   chessdb      --moves "<a full line>" [--candidates "a,b"] --cache DIR [--fresh] [--sf [--nodes N]]
 //                  ChessDB at one position (no checkout needed): its scores, how deep each is, SHALLOW when not deep enough
 //
+// --explorer ADDRESS|lichess|local:ID: the explorer every command here asks (PLAN.md §5.232), from
+// this flag, else the environment variable REPWORKS_EXPLORER, else audit.json's "explorer", else
+// Lichess's. An address is the owner's local index (q_extension's `explorerdb serve`, e.g.
+// localhost:9337): no token, no limiter; its /info is asked first and the command stops if it does
+// not answer, as it does when the server stops mid-run (never Lichess in its place). local:ID reads
+// that index's answers from the cache alone. A local index records no ratings: what needs them says
+// "not available from the local index". Its answers are cached under keys of their own.
 // --cache is a scripts/practical.ts cache folder (the explorer's and ChessDB's answers, shared with
 // Practical); the Lichess token is read from LICHESS_TOKEN; --offline asks nothing and lists what
 // the cache lacks. --max-age DAYS: how old an explorer answer may be (90). Stockfish runs on one
@@ -108,7 +119,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomInt } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
@@ -134,6 +145,8 @@ import { readTree } from '../read-tree.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { checkComment, checkText, count, countsText, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
+
+const bareSan = (s: string) => s.replace(/[+#!?]/g, '');
 import { commentInventory, commentPositions, measureWithComments } from './commentlines.ts';
 import { frontiersOf, walkBeyond, type Beyond } from './beyond.ts';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
@@ -143,10 +156,11 @@ import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from
 import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, WON_TEXT, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
-import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
+import { flagKey, MEAN_SHIFT, mergeFlags, moveRows, movesMarkdown, movesText, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
 import { linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, lintWords, summaryWords } from './lint.ts';
-import { createLookups, FILTER, type Lookups } from './lookups.ts';
+import { createLookups, FILTER, nodeHttp, type Lookups } from './lookups.ts';
+import { EXPLORER_ENV, explorerSetting, NO_RATINGS, openSource, sourceText, type ExplorerSetting, type ExplorerSource } from '../explorer-source.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, rememberedLock, rememberLock, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
 import { rejudgeSubtree, withSubtree } from './rejudge.ts';
@@ -158,7 +172,7 @@ import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'chessdb-ask']);
+const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'chessdb-ask', 'games-ask']);
 const [command, ...args] = process.argv.slice(2);
 const flags = new Map<string, string>();
 const plain: string[] = [];
@@ -229,13 +243,66 @@ function prefixOf(chapter: Chapter): string[] {
   return at.path;
 }
 
-function lookups(): Lookups {
+/** audit.json's "explorer", read without failing: a command that has no study, or can't read it, has none. */
+function auditJsonExplorer(): string | undefined {
+  if (!plain[0] || !flags.has('study')) return undefined;
+  try {
+    const side = openSide(plain[0]);
+    if (!side) return undefined;
+    const sid = readStudy(side.tree, side.where, flags.get('study')!).meta.id;
+    const text = worktree(side.dir).read(auditStatePath(sid));
+    const parsed = text === undefined ? undefined : parseAuditState(text);
+    return parsed?.ok ? parsed.state.explorer : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+let explorerChoice: ExplorerSetting | undefined;
+/** The explorer this command asks: --explorer, REPWORKS_EXPLORER, audit.json's "explorer", Lichess's (explorer-source.ts). */
+function explorerSettingOf(): ExplorerSetting {
+  explorerChoice ??= explorerSetting([
+    { value: flags.get('explorer'), from: '--explorer' },
+    { value: process.env[EXPLORER_ENV], from: EXPLORER_ENV },
+    { value: auditJsonExplorer(), from: 'audit.json\'s "explorer"' },
+  ]);
+  return explorerChoice;
+}
+
+let explorerOpened: Promise<ExplorerSource> | undefined;
+/** The explorer, checked once a command: a local one answers /info, or the command stops (exit 2) saying so. */
+async function explorerSource(): Promise<ExplorerSource> {
+  explorerOpened ??= openSource(explorerSettingOf(), nodeHttp).then(
+    (s) => {
+      note(`Explorer: ${sourceText(s)}`);
+      return s;
+    },
+    (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
+  );
+  return explorerOpened;
+}
+
+/** What practical.ts is told to ask: the same explorer as this command, always named (an address, or lichess). */
+async function practicalExplorer(): Promise<string> {
+  const s = await explorerSource();
+  if (s.kind === 'lichess') return 'lichess';
+  if (!s.index.address) fail('Practical asks the local explorer itself: give its address (--explorer localhost:9337), not local:<id>');
+  return s.index.address;
+}
+
+const opened: Lookups[] = [];
+
+async function lookups(): Promise<Lookups> {
   const days = num('max-age', 90);
+  const source = await explorerSource();
+  const local = source.kind === 'local' ? source.index : undefined;
   const token = process.env['LICHESS_TOKEN'] ?? '';
-  const offline = flags.has('offline');
-  if (!offline && !token) fail('LICHESS_TOKEN is not set: set it, or pass --offline to answer from the cache alone');
+  const offline = flags.has('offline') || (local !== undefined && !local.address);
+  if (!offline && !token && !local) fail('LICHESS_TOKEN is not set: set it, or pass --offline to answer from the cache alone, or ask a local explorer (--explorer localhost:9337)');
   // An explorer answer is good for the audit's counts for longer than the app keeps it.
-  return createLookups({ cacheDir: need('cache'), token, offline, explorerDays: days });
+  const look = createLookups({ cacheDir: need('cache'), token, offline, explorerDays: days, ...(local ? { local } : {}) });
+  opened.push(look);
+  return look;
 }
 
 /** The answers for a list of positions, asked side by side (the clients keep to their own limits). */
@@ -384,7 +451,7 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   const d = state.deck;
   if (!d) return { name: 'the idea deck', ok: true, text: 'audit.json names no deck' };
   const deck = readStudy(o.side.tree, o.side.where, d.study);
-  const look = lookups();
+  const look = await lookups();
   const rep = await repText(o, look);
   look.close();
   if (rep.missing) return { name: 'the idea deck', ok: false, text: `not run: the explorer's answer is missing for ${rep.missing} move(s) of the repertoire (run without --offline)` };
@@ -559,7 +626,7 @@ async function inventoryCommand(): Promise<number> {
   const o = open();
   const chapter = chapterOf(o);
   const prefix = prefixOf(chapter);
-  const look = lookups();
+  const look = await lookups();
   // The subtree's own positions, and those of the replies in its comments and of its line ends (PLAN.md §5.226).
   const fens = [...new Set([...positionsNeeded(o.study.chapters, chapter, prefix), ...commentPositions(o.study.chapters, chapter, prefix)])];
   note(`inventory: ${fens.length} positions' games`);
@@ -571,6 +638,7 @@ async function inventoryCommand(): Promise<number> {
   const ci = commentInventory(o.study.chapters, chapter, prefix, (fen) => games.get(fen), owners);
   inv.comments = { rows: ci.rows, unknown: ci.unknown };
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify(inv, null, 1)}\n`);
+  say(`Games: ${look.sourceText}.`);
   say(inventoryText(inv, state?.exceptions ?? []));
   const s = look.stats();
   note(`explorer requests ${s.explorerRequests ?? 0}${s.explorer429 ? `, refused ${s.explorer429}` : ''}`);
@@ -661,7 +729,7 @@ async function movesCommand(): Promise<number> {
   const dir = need('dir');
   mkdirSync(join(dir, 'practical'), { recursive: true });
   const nodes = num('nodes', 1_000_000);
-  const look = lookups();
+  const look = await lookups();
   const below = (path: readonly string[]) => prefix.every((x, i) => path[i] === x);
   // The reach of every position, over every move order (the inventory's count).
   const fens = positionsNeeded(o.study.chapters, chapter, prefix);
@@ -702,7 +770,9 @@ async function movesCommand(): Promise<number> {
   const cdbLook = flags.has('chessdb-ask') ? look : createLookups({ cacheDir: need('cache'), token: '', offline: true });
   // The positions where we move, in the part asked about (behindRows walks the whole chapter: the others go unanswered and uncounted).
   const ourFens = [...new Set(jobs.map((v) => makeFen(v.before.toSetup())))];
-  const cdbAnswers = await fetchAll<ChessdbAnswer>(ourFens, (f) => cdbLook.chessdb(f), 'ChessDB');
+  // The opponent's positions too: the critical-reply trigger reads ChessDB there (below).
+  const theirFens = [...new Set([...visits(chapter)].filter((v) => !v.ours && below(v.path) && v.path.length > prefix.length).map((v) => makeFen(v.before.toSetup())))];
+  const cdbAnswers = await fetchAll<ChessdbAnswer>([...new Set([...ourFens, ...theirFens])], (f) => cdbLook.chessdb(f), 'ChessDB');
   if (cdbLook !== look) cdbLook.close();
   const swept = { ...behindRows(chapter, (f) => cdbAnswers.get(f)), asked: ourFens.length, unknown: ourFens.filter((f) => !(cdbAnswers.get(f)?.moves ?? []).some((m) => Number.isFinite(m.score))).length };
   for (const b of swept.rows) {
@@ -715,6 +785,67 @@ async function movesCommand(): Promise<number> {
     found.push({ before: lineOf(chapter, at.path.slice(0, -1)), ours: at.path.at(-1)!, line: lineOf(chapter, at.path), where: 'tree', sources: [{ kind: 'CDB', text: `ChessDB ${(b.gap / 100).toFixed(2)} behind its ${b.best} (${(b.oursCp / 100).toFixed(2)} against ${(b.bestCp / 100).toFixed(2)})` }], others: [b.best], ...(reach !== undefined ? { reach } : {}), ...(his ? { his } : {}), ...(t ? { system: t } : {}) });
   }
   note(`moves: ChessDB at ${swept.asked} position(s) of ours, ${swept.unknown} with no answer${flags.has('chessdb-ask') ? '' : ' in the cache (--chessdb-ask to ask)'}`);
+
+  // 2b. The owner's other triggers for a close call (rules.md section 2; closecalls.ts): the win rate, a critical reply, the same position met with another move.
+  // The win rate needs the games where we move too, which the inventory does not ask for: asked of a local index (free),
+  // of Lichess only with --games-ask (at 16 a minute, up to an hour on a big chapter); from the cache otherwise.
+  const gamesLook = look.source.kind === 'local' || flags.has('games-ask') ? look : createLookups({ cacheDir: need('cache'), token: '', offline: true });
+  const wanted = ourFens.filter((f) => !games.has(f));
+  const ourGames = await fetchAll(wanted, (f) => gamesLook.explorer(f), 'explorer');
+  if (gamesLook !== look) gamesLook.close();
+  for (const [f, g] of ourGames) games.set(f, g);
+  const rateUnknown = wanted.length - ourGames.size;
+  const cc = closeCalls(chapter, (f) => games.get(f), (f) => cdbAnswers.get(f), { ratings: look.source.kind === 'lichess' });
+  const triggers = { RATE: 0, CRITICAL: 0, TWO: 0, criticalNoOther: 0 };
+  const flagAt = (path: readonly string[], kind: MoveSource, text: string, others: string[]) => {
+    const at = nodeAtSans(chapter, [...path]);
+    if (!at || !below(at.path) || at.path.length <= prefix.length) return false;
+    const reach = reachOf(at.path);
+    const his = hisOf(at.path);
+    const t = systemTest(chapter, at.path, others, continued, reach);
+    found.push({ before: lineOf(chapter, at.path.slice(0, -1)), ours: at.path.at(-1)!, line: lineOf(chapter, at.path), where: 'tree', sources: [{ kind, text }], others, ...(reach !== undefined ? { reach } : {}), ...(his ? { his } : {}), ...(t ? { system: t } : {}) });
+    triggers[kind as 'RATE' | 'CRITICAL' | 'TWO']++;
+    return true;
+  };
+  for (const d of cc.decisions) {
+    for (const f of d.flags.filter((x) => x.startsWith('score: '))) {
+      const other = /^score: (\S+) /.exec(f)?.[1];
+      if (other) flagAt(d.path, 'RATE', `the win rate: ${f.slice('score: '.length)}`, [other]);
+    }
+  }
+  for (const c of cc.critical) {
+    const replyPath = c.path;
+    const reply = replyPath && nodeAtSans(chapter, replyPath);
+    if (!replyPath || !reply) continue;
+    // The position after the reply, where we answer: ChessDB's best there and the most played other move, so Practical weighs ours against something.
+    const fen = makeFen(reply.pos.toSetup());
+    const cdbBest = (cdbAnswers.get(fen)?.moves ?? []).filter((m) => Number.isFinite(m.score)).map((m) => m.san);
+    const played = (games.get(fen)?.moves ?? []).map((m) => m.san);
+    for (const answer of reply.node.children) {
+      const others = [cdbBest.find((m) => bareSan(m) !== bareSan(answer.san)), played.find((m) => bareSan(m) !== bareSan(answer.san))].filter((m): m is string => !!m);
+      if (!others.length) {
+        triggers.criticalNoOther++;
+        continue;
+      }
+      flagAt([...replyPath, answer.san], 'CRITICAL', `a critical reply before it: ${c.line}, ${c.text}`, [...new Set(others)]);
+    }
+  }
+  // The same position met with another move of ours anywhere in the study (whatever the move order).
+  const movesAt = new Map<string, { san: string; line: string }[]>();
+  for (const ch of o.study.chapters) {
+    for (const v of visits(ch)) {
+      if (!v.ours) continue;
+      const k = positionKeyOf(v.before);
+      const list = movesAt.get(k) ?? [];
+      if (!list.some((x) => bareSan(x.san) === bareSan(v.node.san))) list.push({ san: v.node.san, line: `${lineOf(ch, v.path)}${ch.id === chapter.id ? '' : ` (${chapterName(ch)})`}` });
+      movesAt.set(k, list);
+    }
+  }
+  for (const v of jobs) {
+    const elsewhere = (movesAt.get(positionKeyOf(v.before)) ?? []).filter((x) => bareSan(x.san) !== bareSan(v.node.san));
+    if (elsewhere.length) flagAt(v.path, 'TWO', `the same position is met with ${elsewhere.map((x) => `${x.san} in ${x.line}`).join('; ')}`, elsewhere.map((x) => x.san));
+  }
+  note(`moves: the close-call triggers: ${triggers.RATE} RATE (the win rate), ${triggers.CRITICAL} CRITICAL (an answer to a critical reply${triggers.criticalNoOther ? `; ${triggers.criticalNoOther} with no other move to weigh it against, left out` : ''}), ${triggers.TWO} TWO (the same position, another move)`);
 
   // 3. The moves of ours in comment lines that clickables marks WEAK or MARK.
   const list = comments(o).filter((c) => c.chapter.id === chapter.id && playedLines(c.text, c.v.after, c.v.before).some((p) => p.placed && p.sans.length));
@@ -756,15 +887,18 @@ async function movesCommand(): Promise<number> {
   const merged = mergeFlags(found);
   const positions = practicalPositions(merged);
   const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
+  const explorer = await practicalExplorer();
   const runPractical = (name: string, items: readonly unknown[], depth: number): PracticalPosition[] | undefined => {
     if (!items.length || flags.has('no-practical')) return undefined;
     const pin = join(dir, 'practical', `${name}.json`);
     const pout = join(dir, 'practical', `${name}_out.json`);
     writeFileSync(pin, `${JSON.stringify(items, null, 1)}\n`);
-    const a = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, ...ort });
+    const a = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort });
     if (!a) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
     note(`moves: Practical depth ${depth} on ${items.length} position(s): node scripts/practical.ts ${a.join(' ')}`);
     const status = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'practical.ts'), ...a], { stdio: ['ignore', 'ignore', 'inherit'] }).status;
+    // 4: the local explorer did not answer, or stopped: the table is not written with rows it could not value.
+    if (status === 4) fail(`moves: Practical stopped: the local explorer at ${explorer} does not answer (its words above). Nothing was written; start it again and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
     if (status !== 0) note(`moves: Practical exited ${status}: the rows it did not answer say NOT RUN`);
     return existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: PracticalPosition[] }).positions : undefined;
   };
@@ -785,7 +919,10 @@ async function movesCommand(): Promise<number> {
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
     `ChessDB: its best 0.30 or more ahead of ours, at ${swept.asked} position(s) of ours, ${swept.unknown} with no answer${flags.has('chessdb-ask') ? '' : ' in the cache'}.`,
     `Comment lines: ${checks.length} comment(s) checked by clickables (WEAK: an unmarked move of ours giving up more than 5 win%; MARK: a move shown as bad without its mark).`,
+    `The close-call triggers (rules.md section 2): ${triggers.RATE} RATE (another move scores 3+ points higher over 100+ games each, ChessDB at most 3 win% lower), ${triggers.CRITICAL} CRITICAL (our answer to a reply of 10%+ after which we score under 45% over 100+ games or ChessDB gives us 0.00 or less${triggers.criticalNoOther ? `; ${triggers.criticalNoOther} answer(s) with no other move to weigh, left out` : ''}), ${triggers.TWO} TWO (the same position met with another move of ours in the study). Win rates are the games' own${look.source.kind === 'lichess' ? ', not at equal ratings' : `; ratings ${NO_RATINGS}`}.${rateUnknown ? ` RATE NOT COMPLETE: no games for ${rateUnknown} position(s) of ours${look.source.kind === 'lichess' && !flags.has('games-ask') ? ' in the cache (--games-ask asks Lichess)' : ''}.` : ''}`,
     flags.has('no-practical') ? 'Practical: NOT RUN (--no-practical).' : `Practical: the study's flags (${(state.practical ?? []).join(' ')}), depth 5 on ${positions.length} position(s), depth 7 on ${close.length}.`,
+    `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), the games behind it, and the mean of the Practical value and that score; the readings stay on Practical, MEAN marks a row the mean would read differently (the gap moving ${MEAN_SHIFT}+ points).`,
+    `Games: ${look.sourceText}.`,
   ] };
   const text = movesText(rows, head);
   writeFileSync(join(dir, 'moves.txt'), `${text}\n`);
@@ -837,7 +974,7 @@ async function difficulty(): Promise<number> {
     const inv = JSON.parse(readFileSync(flags.get('inventory')!, 'utf8')) as Inventory;
     if (!inv.comments) fail(`--inventory ${flags.get('inventory')}: made without the comments (before 2026-11-29): run audit.ts inventory again`);
     if ((inv.prefix ?? []).join(' ') !== prefix.join(' ')) fail(`--inventory ${flags.get('inventory')} was made for another line (${(inv.prefix ?? []).join(' ') || 'none'}): give the same --line`);
-    const look = lookups();
+    const look = await lookups();
     const continued = continuedAt(o.study.chapters);
     const inComment = (path: readonly string[]) => path.some((_, i) => grafted.origin.has(path.slice(0, i + 1).join(' ')));
     const has = (path: readonly string[]) => nodeAtSans(grafted.chapter, path) !== undefined;
@@ -847,7 +984,7 @@ async function difficulty(): Promise<number> {
       const got = reachOfReply.get(path.join(' '));
       return got ? [{ path, ...got }] : [];
     });
-    say(`\n== past the study's moves: ${frontiers.length} place(s) where it stops with replies it lacks, ${open.length} comment repl(y/ies) with no move of ours after it (our move: ${await M.engine()}'s best at ${nodes.toLocaleString('en')} nodes, rated by the measure)`);
+    say(`\n== past the study's moves: ${frontiers.length} place(s) where it stops with replies it lacks, ${open.length} comment repl(y/ies) with no move of ours after it (our move: ${await M.engine()}'s best at ${nodes.toLocaleString('en')} nodes, rated by the measure; games: ${look.sourceText})`);
     beyond = await walkBeyond({
       chapter: grafted.chapter,
       frontiers,
@@ -1052,7 +1189,7 @@ async function rejudgeCommand(): Promise<number> {
   const was = withSubtree(chapter, version.chapter, sans) ?? fail(`no such line in ${chapterName(chapter)} now and at ${version.where}: ${flags.get('line')}`);
   const prefix = nodeAtSans(was, sans)!.path;
   if ((flags.get('engine') ?? ENGINE) !== ENGINE || flags.has('nodes')) fail('rejudge runs the measure on its own engine and nodes: the classes are the judge\'s');
-  const look = lookups();
+  const look = await lookups();
   const then = o.study.chapters.map((c) => (c.id === chapter.id ? was : c));
   const fens = [...new Set([...positionsNeeded(then, was, prefix), ...positionsNeeded(o.study.chapters, chapter, prefix), ...commentPositions(then, was, prefix), ...commentPositions(o.study.chapters, chapter, prefix)])];
   note(`rejudge: ${fens.length} positions' games`);
@@ -1097,10 +1234,10 @@ async function rejudgeCommand(): Promise<number> {
 }
 
 /** Practical for this study: scripts/practical.ts with the flags audit.json fixes, so none is left out (every run of the first five batches missed two). */
-function practical(): number | Promise<number> {
+async function practical(): Promise<number> {
   const o = open();
   const state = stateOf(o);
-  const args = practicalArgs(state, { positions: need('positions'), cache: need('cache'), out: need('out'), depth: num('depth', 5), ...(flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {}) });
+  const args = practicalArgs(state, { positions: need('positions'), cache: need('cache'), out: need('out'), depth: num('depth', 5), explorer: await practicalExplorer(), ...(flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {}) });
   if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries (its rules.md gives them)`);
   dropStale(o, flags.get('cache')!);
   note(`node scripts/practical.ts ${args.join(' ')}`);
@@ -1489,7 +1626,7 @@ function sentencesOf(text: string): string[] {
 /** The comments' clickable lines checked against the three rules, side by side; `each` as each is done. */
 async function checkClickables(o: Opened, list: readonly CommentAt[], each?: (done: number) => void): Promise<{ checks: CommentCheck[]; settings: string; missing: number; searches: () => string; close: () => void }> {
   const nodes = num('nodes', CLICK_NODES);
-  const look = lookups();
+  const look = await lookups();
   const cache = flags.has('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {};
   const size = flags.has('engines') ? { size: num('engines', 4) } : {};
   const E = createEngines({ engine: 'sf19', ...cache, ...size });
@@ -1533,7 +1670,7 @@ async function checkClickables(o: Opened, list: readonly CommentAt[], each?: (do
       return check;
     }),
   );
-  const settings = settingsText({ engine: await E.name(), nodes, measure: await M.engine(), measureNodes: NODES, maiaElo: elo });
+  const settings = settingsText({ engine: await E.name(), nodes, measure: await M.engine(), measureNodes: NODES, maiaElo: elo, explorer: look.sourceText });
   return {
     checks,
     settings,
@@ -1623,7 +1760,7 @@ async function clickablesCommand(): Promise<number> {
       ...(run.missing ? ['', `**NOT COMPLETE**: the explorer's answer is missing for ${run.missing} position(s); their lines are NOT KNOWN, not judged.`] : []),
       '',
       'Each comment below is given with its full line from move 1, whose text it is, its lines as they stand with what was found, and the lines as they should stand. A comment whose text is the owner\'s own (in his original file, or last changed by his device) is changed only as a proposal to him. CRITICAL is a judgement: such a line may stay, marked "look first", when the comment says why it is there.',
-      ...(flags.has('out') ? ['', `The same as data, with every line's numbers: \`${flags.get('out')!.split('/').at(-1)}\` beside this file.`] : []),
+      ...(flags.has('out') ? ['', `The same as data, with every line's numbers: \`${basename(flags.get('out')!)}\` beside this file.`] : []),
     ];
     writeFileSync(flags.get('md')!, sweepReport({ title, intro, settings: run.settings, comments: rows }));
   }
@@ -1828,7 +1965,7 @@ function scan(): number {
 
 async function rep(): Promise<number> {
   const o = open();
-  const look = lookups();
+  const look = await lookups();
   const made = await repText(o, look);
   look.close();
   writeFileSync(need('out'), made.text);
@@ -1840,14 +1977,14 @@ async function closeCallsCommand(): Promise<number> {
   const o = open();
   const chapter = chapterOf(o);
   dropStale(o, need('cache'));
-  const look = lookups();
+  const look = await lookups();
   const want = closeCallPositions(chapter);
   note(`close calls: ${want.explorer.length} positions' games and ChessDB moves`);
   const ex = await fetchAll<CompactExplorer>(want.explorer, (f) => look.explorer(f), 'explorer');
   const side = sideOf(chapter);
   const oursFens = want.chessdb.filter((fen) => fen.split(' ')[1] === (side === 'white' ? 'w' : 'b') || true);
   const cdb = await fetchAll<ChessdbAnswer>(oursFens, (f) => look.chessdb(f), 'ChessDB');
-  const cc = closeCalls(chapter, (f) => ex.get(f), (f) => cdb.get(f));
+  const cc = closeCalls(chapter, (f) => ex.get(f), (f) => cdb.get(f), { ratings: look.source.kind === 'lichess' });
   const flagged = cc.decisions.filter((d) => d.flags.length).sort((a, b) => b.reach - a.reach);
   // A flag that rests on ChessDB's eval says when that eval is shallow (rules.md §2): its stored line there.
   if (!flags.has('offline')) {
@@ -1859,7 +1996,8 @@ async function closeCallsCommand(): Promise<number> {
   }
   look.close();
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify(cc, null, 1)}\n`);
-  say(`${chapterName(chapter)}: ${cc.decisions.length} moves of ours, ${flagged.length} flagged. Win rates are the games' own (ratings shown); Practical settles each flag.`);
+  say(`Games: ${look.sourceText}.`);
+  say(`${chapterName(chapter)}: ${cc.decisions.length} moves of ours, ${flagged.length} flagged. Win rates are the games' own (${look.source.kind === 'lichess' ? 'ratings shown' : `ratings ${NO_RATINGS}`}); Practical settles each flag.`);
   for (const d of flagged) say(`\n${d.line}  [reached ${oneIn(d.reach)}, ${d.total} games]\n   ${d.flags.join('\n   ')}`);
   say(`\nCritical replies (10%+ of the games, and we score under 45% or ChessDB gives us 0.00 or less): ${cc.critical.length}`);
   for (const c of cc.critical.slice(0, 40)) say(`   ${c.line}  [${oneIn(c.reach)}] ${c.text}`);
@@ -2171,7 +2309,7 @@ function tally(): number {
 /* ------------------------------------------------------------------ cdbexplore */
 
 async function explorePgnOf(o: Opened, chapter: Chapter, prefix: readonly string[]): Promise<ReturnType<typeof explorePgn>> {
-  const look = lookups();
+  const look = await lookups();
   // The positions where the opponent moves, on the way to the subtree and below it.
   const dry = explorePgn({ study: o.study.meta.name, chapter, prefix, games: () => undefined });
   note(`explore-pgn: ${dry.missing.length} positions' games`);
@@ -2325,4 +2463,14 @@ const run = command === undefined || flags.has('help') ? undefined : COMMANDS[co
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.
 export type { MoveNode };
-process.exitCode = await run();
+try {
+  process.exitCode = await run();
+} catch (e) {
+  // A local explorer that stops mid-command (lookups.ts) ends it here, in words, not a stack.
+  if (!(e instanceof Error) || !/local explorer/i.test(e.message)) throw e;
+  note(e.message);
+  process.exitCode = 2;
+}
+// What a local index could not give: the positions past the plies it counts, read as missing, never as no games.
+const past = [...new Set(opened.flatMap((l) => l.pastIndex()))];
+if (past.length) note(`The local index has no moves at ${past.length} position(s) past the plies it counts: they are missing, as above (NOT COMPLETE where a count needed them), never read as positions without games. Lichess's explorer has them (--explorer lichess).`);

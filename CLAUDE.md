@@ -80,7 +80,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
   what they report, and keeps his decisions with their dates, the sessions and what is next in
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
-  (the dispatcher is not in use). PLAN.md §5.219 to §5.231.
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.232.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -149,7 +149,9 @@ token in `LICHESS_TOKEN`, and a cache on disk outside the repo that later runs r
 ~/.cache/repworks-practical --out practical.json --depth 5` (`--positions positions.json` for many,
 `[{ "moves": "...", "candidates": ["..."] }]`, no candidates for the app's own rows; `--depth 7`;
 `--maia --ort-node <folder>` for Maia as the app's Practical has it once Maia is on; `--pick-last` makes my last move in a line a practical pick too, a measurement; `--compare-reach-min 3` compares my moves on lines reached 3% of the time or more (the app's 10 by default); `--replies` lists each row's replies with my move after each and how it was chosen (a practical pick or ChessDB's best); `--report
-practical.json` prints the table again; the owner's settings as flags, listed in the script).
+practical.json` prints the table again; the owner's settings as flags, listed in the script; `--explorer localhost:9337`
+or `REPWORKS_EXPLORER` asks the owner's local index in place of Lichess's explorer, no token, exit 4 when it does not
+answer, §5.232).
 
 How well Maia 3's score (Ms) and its move likelihood (Ml) follow people on Lichess: against the explorer's
 results and move shares for a rating bucket and against the games of a dump part (PLAN.md §5.213), a report
@@ -194,7 +196,7 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.231; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.232; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
@@ -212,6 +214,14 @@ repo's `audit-cache/` (`cache-pull --store <folder> --cache <dir> --sf-cache <di
 `cache-push` with the same flags and a push of that repo at the end, §5.227). Stockfish runs at a
 fixed node count on one thread (Stockfish 19 for the screens and comment lines, the vendored
 Stockfish 18 lite for the measure and the deck check), so a number is the same on every run.
+The explorer (PLAN.md §5.232): Lichess's, or the owner's local index of Lichess games (q_extension's
+`explorerdb serve`, on his PC) with `--explorer localhost:9337`, `REPWORKS_EXPLORER` or audit.json's
+`"explorer"`, for every audit command and `scripts/practical.ts`: no token, no limiter; a server that
+does not answer stops the command, never Lichess in its place; its answers cached under keys of their
+own; no ratings there (`not available from the local index`). `moves` also flags by the close-call
+triggers (`RATE`, `CRITICAL`, `TWO`) and shows each candidate's prepared score, prior, games and the
+mean with Practical (`MEAN` where it would read otherwise; the readings stay on Practical). The batch
+on his PC: the skill's `local.md`.
 
 ## Rules the code keeps
 

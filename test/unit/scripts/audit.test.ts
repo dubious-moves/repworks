@@ -320,7 +320,7 @@ test("a Practical run for a study carries the study's own flags, all of them", (
   // No flags fixed: nothing to hold a run to, and the command says so instead of running bare.
   assert.equal(practicalArgs({ ...base, v: 1 } as AuditState, { positions: 'p', cache: 'c', out: 'x' }), undefined);
   // The depth and the files are the run's, not the study's.
-  assert.deepEqual(parseAuditState(JSON.stringify({ ...base, practical: ['--maia', '--depth', '7'] })), { ok: false, errors: ['practical must be a list of flags for scripts/practical.ts, without --positions, --cache, --out, --depth, --ort-node, --moves, --candidates, --report (the command gives those)'] });
+  assert.deepEqual(parseAuditState(JSON.stringify({ ...base, practical: ['--maia', '--depth', '7'] })), { ok: false, errors: ['practical must be a list of flags for scripts/practical.ts, without --positions, --cache, --out, --depth, --ort-node, --moves, --candidates, --report, --explorer (the command gives those)'] });
 });
 
 // ---- The inventory ----

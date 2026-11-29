@@ -87,7 +87,10 @@ export function movesAhead(oursCp: number, top: readonly { san: string; cp: numb
 /** One position of a scripts/practical.ts report, as far as the judge reads it. */
 export interface PracticalPosition {
   line: string;
-  candidates: { san: string; state?: string; value?: number; games?: number }[];
+  /** `prepScore` (0 to 1, the side to move's) and `prior` as scripts/practical-lib.ts writes them. */
+  candidates: { san: string; state?: string; value?: number; games?: number; prepScore?: number; prior?: number }[];
+  /** The local index the games came from (`local:<id>`); absent: Lichess's. */
+  source?: string;
 }
 
 export interface PracticalGap {

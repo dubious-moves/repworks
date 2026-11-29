@@ -14476,3 +14476,116 @@ reading; a move of his in `corrections.md`; the passes in `audit.json`, the ledg
 `steps` command; nine controls named in its head, each run and failing its test), and the tests of
 §5.228 to §5.230 brought to the two passes and to "drilled whenever unclear" (`audit.test.ts`,
 `auditSingles.test.ts`, `auditReplay.test.ts`, `auditCommentLines.test.ts`).
+
+#### 5.232 The owner's local index of Lichess games for the audit's scripts, and results beside Practical in pass 1 (the owner, 2026-11-29, built)
+
+**Why.** Every audit run waited on Lichess's explorer at 16 requests a minute: pass 1 of the main
+chapter was estimated at one to three hours for that alone. The owner keeps an index of Lichess
+games on his PC (q_extension's `tools/explorerdb`, `explorerdb serve`: his Practical filter,
+blitz and slower at an average rating of 1600 and up; every month of the database from
+2026-11-30). The app's Practical already had the local path (§5.21, §5.25: the core's local
+provider, `explorerFree`, no token, no limiter, no budget); the scripts had no way to ask for it.
+And the owner and the coordinator agreed to try, measured first, the plain mean of the Practical
+value and the prepared score as the number a decision rests on.
+
+**The choice of explorer** (`scripts/explorer-source.ts`). For `scripts/practical.ts` and every
+`audit.ts` command that asks the explorer: `--explorer <address>|lichess|local:<index id>`, else
+the environment variable `REPWORKS_EXPLORER`, else (audit.ts) `audit.json`'s `"explorer"`, else
+Lichess's. An address is the local server (`localhost:9337`); `lichess` asks Lichess's whatever the
+environment says; `local:<id>` reads that index's answers from the cache alone (with `--offline`).
+`audit.ts` passes the explorer it uses to every Practical run it starts, always named, so no run of a
+batch can ask another source (`--explorer` is one of the flags `audit.json`'s `practical` may not
+hold). Before anything is asked, the server's `/info` must answer as a local explorer: if it does
+not, the command stops (audit.ts exit 2, practical.ts exit 4) saying that nothing was asked of
+Lichess in its place and how to start it. If the server stops mid-command, the audit's lookups
+stop the command in words, and Practical stops at the first position whose rows end in an error or
+stop short on one while `/info` no longer answers, keeping only the positions done before (`moves`
+then stops too, writing no table). Every report names its source in its settings: `Explorer: …`
+first on stderr, `Games: …` in the inventory, the close calls, `moves`' head and clickables'
+settings, `games from …` in Practical's settings line, with the index's id, address, games, filter,
+plies and minimum of games.
+
+**The caches kept apart.** Practical's search asks the local index uncached, as in the app (§5.25);
+its report keeps a local run's values apart by the settings key, which names the index
+(`explorer: local:<id>`; Lichess's key is unchanged, so earlier reports still resume). The audit's
+lookups keep the index's answers in the same cache folder under keys of their own,
+`local|<index id>|<fen>#<filter>`: never read as Lichess's, never as another index's. `/info`'s id
+is `<source>@<created>`, new with every import or rebuild, so an index that grew has another id and
+its answers are asked afresh; an answer for one id never changes, so a kept one is read whatever its
+age (the store still drops it after 90 days). `cache-pull` and `cache-push` carry both kinds as they
+are (a union by key).
+
+**What a session must not compare across the two sources.** The index holds the games of the months
+it was built from under his filter, cut at the first 40 plies, positions with fewer than its
+`minGames` left out; Lichess's explorer its whole database, every ply, every position. So a Practical
+value, a prepared score, a win rate, a share or a reach from one is never set against the other's at
+the same position, in one decision or across batches (a CLOSE call decided on a 0.8-point gap from
+one source is not re-opened by the other's number); a batch reads one source from start to end, and
+its report says which. ChessDB and Stockfish are the same whichever explorer is asked.
+
+**What needs ratings** (the index records none). Found by reading every use of a move's average
+rating in the scripts: (1) the prepared score at equal ratings (practical-lib's `equalScores`, the
+`Prep=` column, §5.126): not computed over a local index; the table shows `n/a` and says under it
+`Prep= (the prepared score at equal ratings): not available from the local index (it records no
+ratings); Prepared is the games' own`; (2) the close calls' win-rate flag shows the movers' ratings
+beside a win rate: over a local index it says `ratings not available from the local index`, and so
+does `moves`' head. Nothing else in the audit reads a rating (the Maia rating comes from the filter,
+not the games). Two other differences are said where they bite: a position at or past the index's
+`plies` has no moves there (`pastIndex`: its games are cut, or the ply is past the limit); the
+audit's counts read it as missing (`NOT COMPLETE`, and a line at the end of the command counts them),
+never as a position without games, while Practical's search, which cannot leave a node out, reads
+it as one without games and its table says how many such positions each position's search met.
+
+**Results beside Practical in pass 1's table** (`moves.ts`). For every candidate of a flagged row,
+at the depth its reading used: the prepared score as an expected score from our side (wins plus half
+the draws; practical-lib's `prepScore`), the share resting on the Practical value (`prior`), the games
+behind it (the move's games at the position), and the plain mean of the Practical value and that
+prepared score (`results d7: Nc3 prep 53.7% (prior 0.81, 165 games), mean 53.2; …`). **The readings
+stay on the Practical value** as `rules.md` section 2 says; the row is read again on the means
+(`meanReading`, the same `reading()` with each value replaced by its mean) and marked `MEAN: <reading>`
+where that reading differs and the gap moved 3 points or more (`MEAN_SHIFT`, the readings' own close
+margin: a reading that flips on a few tenths near a threshold is the same call). The head counts the
+rows read on the mean and those marked. `moves.md` has one column more (`Results`); no column was
+renamed, so a run in progress is not broken.
+
+**The close-call triggers in `moves`** (`rules.md` section 2, "What makes a close call"; the same
+rules as `closecalls.ts`). Besides the screen, ChessDB's sweep and the comment lines, a row is flagged
+by `RATE` (another move scores 3 points or more higher over 100+ games each, ChessDB at most 3 win%
+lower), `CRITICAL` (our answer to a reply played in 10% of the games or more after which we score
+under 45% over 100+ games or ChessDB gives us 0.00 or less; weighed against ChessDB's best there and
+the most played other move, left out and counted when there is neither) and `TWO` (the same position
+met with another move of ours anywhere in the study, whatever the move order). Each row's `flagged:`
+names its triggers. `RATE` needs the games where we move, which the inventory does not ask for: a
+local index is asked them (free); with Lichess they come from the cache unless `--games-ask` (on the
+main chapter that could be an hour of requests), and the head says how many were missing. ChessDB's
+engine trigger of the close calls (3 win% with the win rate at most a point lower) is not added: the
+sweep's 0.30 covers it.
+
+**Running on his PC** (Windows, Git Bash). Read through the audit's scripts and the skill's shell
+snippets: the scripts start Stockfish 19 and 18 lite as WebAssembly under Node (no binary, the same
+build key as the cloud's, so `--sf-cache` answers carry over), Maia through onnxruntime-node from a
+folder, git with its own path handling; the snippets (`t`, `step`, `date -u +%FT%TZ`, `~/`) are bash
+and run in Git Bash. Fixed without a Windows machine: a native Stockfish named by a Windows path
+(`C:\…\stockfish.exe` was looked up on PATH) or by a bare name (found with PATHEXT's `.exe`);
+practical.ts's check that `--cache` is outside the repo (it compared against `/`); a report's file
+name cut on `/`; `~\` in a cache list; a `.gitattributes` keeping every text file LF in any checkout
+(vendored files untouched). Left to the docs: clone the data repo with `-c core.autocrlf=false`
+(it has no `.gitattributes`, and the tools are tested on LF), `C:/` paths in `STOCKFISH`,
+`MSYS_NO_PATHCONV=1` if Git Bash ever rewrites an argument, `--session pc-<date>` for the lock. The
+skill's `local.md` says what to check out, `npm ci`, starting `explorerdb serve`, the flags, the
+caches and what differs from a cloud run; `TESTING.md` lists what only he can try. `explorerdb serve`
+needs no change: Node's fetch sends no Origin, which it answers as it answers the extension.
+
+**Checked** in a cloud container against a test index built with q_extension's explorerdb (main,
+047ba39) from the first 124,000 games of Lichess's 2024-01 database (40,413 kept by the default
+filter, 2.2 MB): `practical.ts` (a position at depth 3 in 2 s; the server absent: exit 4 at once; the
+server killed mid-run: exit 4, the cut position not kept), `audit.ts inventory` with the server named
+in `audit.json`, and `audit.ts moves` on a two-chapter scratch study (6 moves screened, a `TWO` and a
+`FLAG` row, Practical at depth 5 and 7 over the index in 10 to 15 seconds a position, ChessDB's
+requests most of it, the results and the mean in the table). Tests: `test/unit/scripts/
+auditLocal.test.ts` (recorded answers of that index in `test/fixtures/explorerdb/answers.json`, a
+stand-in server over HTTP; nothing asks the network): the choice and its order, the check of `/info`
+and its message, past the plies, the caches kept apart through a push and a pull, the lookups over a
+server that fails, Practical over a local index (no Lichess request, its own key, no `Prep=`), the
+close calls' words, the results and `MEAN`, and the commands stopping in words; six controls named in
+its head, each run and failing its test.

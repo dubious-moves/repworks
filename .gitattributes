@@ -1,0 +1,12 @@
+# Every text file LF in every checkout, whatever core.autocrlf says (Windows: the audit's scripts
+# run on the owner's PC, PLAN.md §5.232). Vendored files stay byte for byte as committed.
+* text=auto eol=lf
+vendor/** -text
+*.wasm binary
+*.onnx binary
+*.png binary
+*.jpg binary
+*.ico binary
+*.mp3 binary
+*.ogg binary
+*.woff2 binary
