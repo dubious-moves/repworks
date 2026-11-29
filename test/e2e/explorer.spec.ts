@@ -618,3 +618,16 @@ test('a comment’s line previewed: the explorer follows its moves, plays nothin
   await expect(rows(page)).toHaveText(['e4', 'd4', 'Nf3', 'c4']);
   await expect(panel(page).locator('.ex-row', { hasText: 'e4' }).first()).toHaveClass(/covered/);
 });
+
+test('a position shown, then reached again by another order: its kept answer is shown there too (the owner, 2026-11-29)', async ({ page }) => {
+  await setUp(page);
+  await page.goto(`${site.url}#/analysis`);
+  const live = panel(page).locator('.explorer-rows:not(.stale) .ex-row .ex-san');
+  await expect(live).toHaveText(['e4', 'd4', 'Nf3', 'c4']);
+  // The start again at move 3 (other move counters, the same position): its rows, not the last
+  // position's faded while it waits for an answer that was kept.
+  await page.goto(`${site.url}#/analysis?line=Nf3,Nf6,Ng1,Ng8`);
+  await expect(page.locator('.move.current')).toHaveText(/Ng8/);
+  await expect(live).toHaveText(['e4', 'd4', 'Nf3', 'c4']);
+  await expect(panel(page).locator('.explorer-rows.stale')).toHaveCount(0);
+});

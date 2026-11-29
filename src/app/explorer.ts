@@ -177,8 +177,10 @@ export function lookAt(fen: string | undefined): void {
     lookup.value = undefined;
     return;
   }
+  // A kept answer is the position's whatever its move counters (the key leaves them out): reached
+  // by another order, it is shown at this FEN, which the panel matches its answer by.
   const kept = answers.get(key);
-  lookup.value = kept ?? { key, tab: p.tab, fen };
+  lookup.value = kept ? (kept.fen === fen ? kept : { ...kept, fen }) : { key, tab: p.tab, fen };
   if (kept && complete(kept)) return;
   if (current?.key === key) return;
   timer = setTimeout(() => ask(key, p.tab, fen), DEBOUNCE_MS);
@@ -188,7 +190,7 @@ function ask(key: string, tab: ExplorerTab, fen: string) {
   const id = nextId++;
   current = { id, key };
   // Errors aren't kept: asking again is the retry.
-  const base = answers.get(key) ?? { key, tab, fen };
+  const base: Lookup = { ...(answers.get(key) ?? { key, tab }), fen };
   const { gamesError: _g, evalsError: _e, ...rest } = base;
   lookup.value = rest;
   post({ type: 'lookup', id, tab, fen });
