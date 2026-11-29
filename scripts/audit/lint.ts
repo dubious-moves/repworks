@@ -21,7 +21,7 @@ export function linesIn(text: string): LineSeen[] {
 }
 
 export interface Lint {
-  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first' | 'summary' | 'list size' | 'summary line';
+  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first' | 'summary' | 'list size' | 'summary line' | 'too long';
   text: string;
 }
 
@@ -36,6 +36,38 @@ function sentenceEnds(text: string, runs: readonly LineSeen[]): number[] {
   for (const m of text.matchAll(/[.!?]["”')\]]*\s+(?=[A-Z("“]|\d+\.)|\n\s*\n/g)) if (!inRun(m.index)) ends.push(m.index);
   return ends;
 }
+
+/**
+ * How long the words to the owner may be (PLAN.md §5.231; the owner, 2026-11-29: a summary is "1 or
+ * 2 sentences", "now they are wall of texts"). On that day the lists' summaries had a median of 220
+ * to 310 characters and up to 1,050, and the words on a marked position a median of 1,000 to 1,900
+ * and up to 3,300. A summary: two sentences, 180 characters. The words on an item: a few sentences
+ * with the numbers that decide, 600 characters. Moves count as characters; a move's number never
+ * ends a sentence.
+ */
+export const SUMMARY_SENTENCES = 2;
+export const SUMMARY_CHARS = 180;
+export const NOTE_SENTENCES = 5;
+export const NOTE_CHARS = 600;
+
+/** The sentences of a text, by where they end (a move's number is no end). */
+export function sentenceCount(text: string): number {
+  const t = text.trim();
+  if (!t) return 0;
+  return sentenceEnds(t, linesIn(t)).filter((e) => t.slice(e).replace(/^[.!?"”')\]]*/, '').trim() !== '').length + 1;
+}
+
+/** A summary or an item's words over its limit: one finding, with the numbers. */
+export function lintLength(text: string, kind: 'summary' | 'note'): Lint[] {
+  const [maxS, maxC] = kind === 'summary' ? [SUMMARY_SENTENCES, SUMMARY_CHARS] : [NOTE_SENTENCES, NOTE_CHARS];
+  const n = sentenceCount(text);
+  const c = text.trim().length;
+  if (n <= maxS && c <= maxC) return [];
+  const what = kind === 'summary' ? 'a summary is one or two sentences: what changed and why' : 'the words on an item are a few sentences with the numbers that decide';
+  return [{ kind: 'too long', text: `${n} sentence(s), ${c} characters (at most ${maxS} and ${maxC}): ${what}. "${t60(text)}"` }];
+}
+
+const t60 = (s: string) => (s.trim().length > 60 ? `${s.trim().slice(0, 57)}…` : s.trim());
 
 /**
  * Words to the owner: a line of two moves or more that doesn't start at move 1, a line cut with

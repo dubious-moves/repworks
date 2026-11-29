@@ -228,7 +228,10 @@ test('the measure over the comment lines, and the judge: where each reply stands
   assert.ok(judgeRowText(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7')).includes("NOT IN THE CHAPTER (20.0% at its position), at the line's last move and in no comment line: before it is added anywhere"));
   // Top down: a reply inside a line whose first reply the judge makes a clickable line rides in it.
   assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 c6 5. e3 Be7').under, undefined);
-  assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6 5. Bxf6 Qxf6').under, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6');
+  // ...h6's answer has an expected loss of 2.0, within 1 of mid at a reach where mid is drilled: unclear, so drilled (§5.231),
+  // and the recapture under it rides in no clickable line.
+  assert.deepEqual(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6').unclear, ['expected loss 2.0 on Bxf6, within 1 of mid (3), and a mid reply is drilled from 1 in 5,000']);
+  assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6 5. Bxf6 Qxf6').under, undefined);
 
   // The two tools on one line: clickables' word on the judge's row, the judge's on clickables' line.
   const at = nodeAtSans(c, sansOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5'))!;
@@ -246,8 +249,8 @@ test('the measure over the comment lines, and the judge: where each reply stands
   assert.equal(nb('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 dxc4').clickables, undefined);
   assert.equal(nb('1. d4 d5 2. c4 e6 3. Nc3 c5').clickables, undefined, 'its comment was not given');
   assert.ok(judgeRowText(nb('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6')).includes('(clickables: UNLIKELY)'));
-  // ...h6 is a clickable line by the judge, and the recapture in it is drilled by the letter only.
-  assert.deepEqual(places.map((p) => judgeWord(rows, p)), ['DRILL', 'clickable (top down)', undefined, 'DRILL', undefined]);
+  // ...h6 is unclear, so drilled: its line is DRILL too.
+  assert.deepEqual(places.map((p) => judgeWord(rows, p)), ['DRILL', 'DRILL', undefined, 'DRILL', undefined]);
 });
 
 test('rejudge: a listed reply that stands in a comment today is marked, the replies in today’s comments the judge would drill are listed, and those gone from the comments', async () => {

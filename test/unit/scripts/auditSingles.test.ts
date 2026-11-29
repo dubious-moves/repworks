@@ -47,18 +47,20 @@ test("the chapters' order: audit.json's order first, a later chapter only when t
   // Once the main chapter's subtree is no longer to do, the next chapter's come.
   const done = ledgerRows({ ...state, subtrees: { chMain01: { '1. d4 d5': { state: 'open' } } } }, [main, side, third]).rows;
   assert.deepEqual(todoOrder(done, state.order).map((r) => r.chapter), ['Side', 'Third']);
-  const text = suggestedOrder(rows, state.order);
+  // Pass 2 (the structure) in this order once every chapter's pass 1 (the moves) is done (§5.231).
+  const passed = { chMain01: { depth: 2, moves: { state: 'done' as const } }, chSide01: { depth: 0, moves: { state: 'done' as const } }, chThrd01: { depth: 0, moves: { state: 'done' as const } } };
+  const text = suggestedOrder(rows, state.order, passed);
   assert.equal(text, [
-    'By chapter in audit.json\'s order ("Main", then "Side", then "Third"): a chapter\'s subtrees only when every subtree of the chapters before it is no longer to do; within a chapter, most single-move branches first.',
+    'By chapter in audit.json\'s order ("Main", then "Side", then "Third"): first a chapter\'s moves (pass 1, the whole chapter), then its subtrees\' structure (pass 2), most single-move branches first; a chapter only when the chapters before it have nothing left.',
     '',
-    '1. 1. d4 d5 (3) [Main]',
-    '2. the chapter "Side" (4) [Side]',
-    '3. the chapter "Third" (2) [Third]',
+    '1. Pass 2: 1. d4 d5 (3) [Main]',
+    '2. Pass 2: the chapter "Side" (4) [Side]',
+    '3. Pass 2: the chapter "Third" (2) [Third]',
   ].join('\n'));
-  assert.equal(suggestedOrder(rows), '1. the chapter "Side" (4)\n2. 1. d4 d5 (3)\n3. the chapter "Third" (2)', 'without an order, as before');
+  assert.equal(suggestedOrder(rows, undefined, passed), "Every chapter's moves (pass 1) first, then the subtrees' structure (pass 2), most single-move branches first.\n\n1. Pass 2: the chapter \"Side\" (4)\n2. Pass 2: 1. d4 d5 (3)\n3. Pass 2: the chapter \"Third\" (2)", 'without an order, every chapter together');
   // A count that changed is not a change of the session's own state.
   assert.equal(regionSkeleton('order', text), regionSkeleton('order', text.replace('(4) [Side]', '(5) [Side]')));
-  assert.notEqual(regionSkeleton('order', text), regionSkeleton('order', suggestedOrder(rows, ['chSide01'])));
+  assert.notEqual(regionSkeleton('order', text), regionSkeleton('order', suggestedOrder(rows, ['chSide01'], passed)));
   // audit.json's order is read strictly.
   const json = (order: unknown) => JSON.stringify({ ...state, order });
   assert.equal(parseAuditState(json(['chMain01'])).ok, true);
@@ -95,7 +97,7 @@ test('the judge as a check of a batch’s result: its targets, and what the repo
   const c = chapter('chMain01', 'Main', '1. d4 d5 2. c4 e6 3. Nc3 Nf6 (3... c5 4. cxd5) (3... a6 4. cxd5) (3... dxc4 4. e4) 4. Bg5');
   const rows = [
     jr('1. d4 d5 2. c4 e6', { verdict: 'drill: common', drill: true, common: true }),
-    // In a comment: a hard reply is drilled under both readings, even under a clickable line; a common one under one is the top-down reading's.
+    // In a comment: a hard reply is drilled under both readings; since 2026-11-29 a common one under a clickable line is too (the readings differ: unclear, drilled, §5.231).
     jr('1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5', { stand: 'in a comment', verdict: 'drill: hard to find', drill: true, under: '1. d4 d5 2. c4 e6 3. Nc3 c5', hardest: hardest('hard', 6.2), comment: { at: [], line: '1. d4 d5 2. c4 e6 3. Nc3', text: '(3... c5 4. cxd5 exd5)' } }),
     jr('1. d4 d5 2. c4 e6 3. Nc3 a6 4. cxd5 exd5', { stand: 'in a comment', verdict: 'drill: common', drill: true, under: '1. d4 d5 2. c4 e6 3. Nc3 a6' }),
     jr('1. d4 d5 2. c4 e6 3. Nc3 b6', { stand: 'in a comment', verdict: 'clickable', drill: false }),
@@ -109,13 +111,13 @@ test('the judge as a check of a batch’s result: its targets, and what the repo
   const singles = singleBranches(c);
   const check = judgeCheck(rows, singles);
   assert.equal(check.ok, false);
-  assert.deepEqual(check.inComment.map((r) => r.line), ['1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5']);
+  assert.deepEqual(check.inComment.map((r) => r.line), ['1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5', '1. d4 d5 2. c4 e6 3. Nc3 a6 4. cxd5 exd5']);
   assert.deepEqual(check.notInChapter.map((r) => r.line), ['1. d4 d5 2. c4 dxc4']);
   assert.deepEqual(check.findings.map((s) => s.line), ['1. d4 d5 2. c4 e6 3. Nc3']);
   assert.deepEqual(check.toMeasure.map((r) => r.line), ['1. d4 d5 2. c4 Nc6']);
   assert.deepEqual(check.cuts.map((r) => r.line), ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6']);
   const text = judgeCheckText(check, c);
-  assert.ok(text.includes('MISS  replies in a comment the judge would drill: 1 (target 0;'), text);
+  assert.ok(text.includes('MISS  replies in a comment the judge would drill: 2 (target 0;'), text);
   assert.ok(text.includes('        1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 (20.0%, 1 in 3,000): drill: hard to find; hard, expected loss 6.2 on x; in the comment on 1. d4 d5 2. c4 e6 3. Nc3'), text);
   assert.ok(text.includes('MISS  positions with three or more single-move branches: 1 (target 0)'), text);
   assert.ok(text.includes('SAY   drilled replies the measure makes a clickable line: 1'), text);

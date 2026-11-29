@@ -9,7 +9,7 @@
 // whatever stands above it; **top down** a reply the judge makes a clickable line carries
 // everything below it in that line. A row that the letter would drill and that sits under such a
 // reply is marked, and so is the reply that would have to be drilled to carry it.
-import { GUIDE_REACH, GUIDE_SHARE, HARD_REACH, MID_REACH, verdict, type Class, type MoveRow } from './difficulty.ts';
+import { GUIDE_REACH, GUIDE_SHARE, HARD, HARD_REACH, MID, MID_REACH, verdict, type Class, type MoveRow } from './difficulty.ts';
 import type { BeyondReply, Met } from './beyond.ts';
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -28,6 +28,18 @@ export const NEAR_CP = 25;
 export const DECIDED_CP = 150;
 /** Practical's value this far above every other candidate makes a move a judgement whatever its class. */
 export const PRACTICAL_JUDGEMENT = 5;
+/**
+ * What makes a drill-or-clickable decision unclear, so that it is drilled with no round spent on it
+ * (PLAN.md §5.231): the hardest of our next three moves within 1 of a class limit (3 or 5) where
+ * that class would drill the reply; a reach within a quarter under its bar (the guide's 1 in 2,000,
+ * the measure's 1 in 5,000 for mid and 1 in 20,000 for hard), or a share within 2 points under the
+ * guide's 10%; the two readings of the guide differing (a reply the letter drills under one that is
+ * a clickable line, and that reply); Practical rating our move 5 or more above every other asked
+ * where the measure calls it easy or mid.
+ */
+export const UNCLEAR_LOSS = 1;
+export const UNCLEAR_REACH = 0.75;
+export const UNCLEAR_SHARE = 0.08;
 
 export type ScreenMark = 'FLAG' | 'NEAR' | 'WON' | '';
 /**
@@ -126,8 +138,14 @@ export interface JudgeRow {
   hardest?: MoveRow;
   /** By the letter: this reply alone. Undefined when the measure has no row for it and it is not common. */
   verdict?: string;
-  /** Whether the letter would drill it. */
+  /**
+   * Whether it is drilled: the letter would drill it, or the decision is unclear (`unclear`), and
+   * an unclear one is drilled (the owner, 2026-11-29: "lean toward having it drillable whenever the
+   * decision is unclear"; PLAN.md §5.231).
+   */
   drill: boolean;
+  /** Why the decision is unclear, each in words with its numbers: on a row the letter alone would not drill, and on one the two readings of the guide disagree on. */
+  unclear?: string[];
   /** The topmost reply above it that the judge makes a clickable line: by the top-down reading this one rides in that line. */
   under?: string;
   /** How many replies below it the letter would drill, when it is itself a clickable line. */
@@ -216,6 +234,31 @@ export function countedHardest(reply: readonly string[], reach: number, moves: r
   return { ...(hardest ? { hardest } : {}), cls, ...(top && (!hardest || top.expLoss > hardest.expLoss) ? { rare: { row: top, reach: met(top), after: top.path.slice(0, -1) } } : {}) };
 }
 
+const near = (x: number, bar: number) => x < bar && x >= bar * UNCLEAR_REACH;
+
+/**
+ * Why the decision on a reply the letter would not drill is unclear (see `UNCLEAR_LOSS`), in words
+ * with the numbers; empty when it is clear. `reachOf` gives the reach a deeper move of ours is met
+ * at (the reply just before it), as `countedHardest` counts it. Not for a reply still to measure.
+ */
+export function unclearReasons(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'rare' | 'reachAll' | 'share' | 'practical' | 'path'>, reachOf: (path: readonly string[]) => number | undefined = () => undefined): string[] {
+  if (r.drill || r.verdict === undefined || r.verdict.startsWith('to measure')) return [];
+  const out: string[] = [];
+  const h = r.hardest;
+  const met = h ? (h.path.length === r.path.length + 1 ? r.reachAll : (reachOf(h.path.slice(0, -1)) ?? r.reachAll)) : r.reachAll;
+  const on = h ? ` on ${h.path.at(-1)}` : '';
+  if (h && h.expLoss < MID && h.expLoss >= MID - UNCLEAR_LOSS && met >= MID_REACH) out.push(`expected loss ${h.expLoss.toFixed(1)}${on}, within ${UNCLEAR_LOSS} of mid (${MID}), and a mid reply is drilled from ${oneIn(MID_REACH)}`);
+  if (h && h.expLoss < HARD && h.expLoss >= HARD - UNCLEAR_LOSS && met >= HARD_REACH) out.push(`expected loss ${h.expLoss.toFixed(1)}${on}, within ${UNCLEAR_LOSS} of hard (${HARD}), and a hard reply is drilled from ${oneIn(HARD_REACH)}`);
+  if (r.share >= GUIDE_SHARE && near(r.reachAll, GUIDE_REACH)) out.push(`reached ${oneIn(r.reachAll)}, within a quarter of the guide's ${oneIn(GUIDE_REACH)}, at ${(100 * r.share).toFixed(0)}%`);
+  if (r.reachAll >= GUIDE_REACH && r.share < GUIDE_SHARE && r.share >= UNCLEAR_SHARE) out.push(`played ${(100 * r.share).toFixed(1)}%, within ${Math.round(100 * (GUIDE_SHARE - UNCLEAR_SHARE))} points of the guide's ${100 * GUIDE_SHARE}%, reached ${oneIn(r.reachAll)}`);
+  if (h?.cls === 'hard' && near(met, HARD_REACH)) out.push(`hard${on}, met ${oneIn(met)}: within a quarter of ${oneIn(HARD_REACH)}`);
+  if (h?.cls === 'mid' && near(met, MID_REACH)) out.push(`mid${on}, met ${oneIn(met)}: within a quarter of ${oneIn(MID_REACH)}`);
+  if (r.rare && ((r.rare.row.cls === 'hard' && near(r.rare.reach, HARD_REACH)) || (r.rare.row.cls === 'mid' && near(r.rare.reach, MID_REACH)))) out.push(`${r.rare.row.cls} on ${r.rare.row.path.at(-1)} below, met ${oneIn(r.rare.reach)}: within a quarter of its bar`);
+  const big = r.practical.find((g) => g.gap >= PRACTICAL_JUDGEMENT);
+  if (big && h && h.cls !== 'hard') out.push(`Practical has ${big.ours} ${big.gap.toFixed(1)} above every other move asked (${big.value.toFixed(1)} against ${big.other} ${big.otherValue.toFixed(1)}) where the measure calls it ${h.cls}`);
+  return out;
+}
+
 /**
  * Every reply of the inventory judged, in the inventory's order, with the replies reached 1 in
  * 20,000 or more that the study doesn't have; then the replies in comments, judged the same way,
@@ -280,17 +323,6 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     const end = b.met === 'line end' || b.met === 'comment end';
     rows.push({ path: b.path, line: b.line, share: b.share, reachAll: b.reachAll, common, owner: false, single: false, stand: 'not in the chapter', ...(end ? { end: true as const } : {}), beyond: { met: b.met, ...(b.ours ? { ours: b.ours, oursLine: o.lineOf([...b.path, b.ours]) } : {}), ...(b.none ? { none: b.none } : {}), ...(b.shown ? { shown: b.shown } : {}) }, ...m, verdict: v, drill: v !== 'clickable' && !v.startsWith('to measure'), carries: 0, practical: [] });
   }
-  // Top down: the topmost reply above a row that is itself a clickable line.
-  const byPath = new Map(rows.map((r) => [r.path.join(' '), r]));
-  for (const r of rows) {
-    for (let k = 1; k < r.path.length; k++) {
-      const above = byPath.get(r.path.slice(0, k).join(' '));
-      if (!above || above.verdict !== 'clickable') continue;
-      r.under = above.line;
-      if (r.drill) above.carries++;
-      break;
-    }
-  }
   const asked = (o.practical ?? []).map((p) => ({ p, sans: sansOf(p.line) }));
   for (const r of rows) {
     // Practical on our first move after the reply, and on the hardest of our next three.
@@ -303,9 +335,33 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
       const gap = ours === undefined ? undefined : practicalGap(p, ours, o.lineOf(sans));
       if (gap) r.practical.push(gap);
     }
+  }
+  // Unclear, and so drilled (§5.231): near a class limit or a reach bar, or Practical against the measure.
+  for (const r of rows) {
+    const why = unclearReasons(r, reachOf);
+    if (why.length) Object.assign(r, { unclear: why, drill: true });
+  }
+  // Top down: the topmost reply above a row that is itself a clickable line, from the rows as they stand before the readings are weighed.
+  const byPath = new Map(rows.map((r) => [r.path.join(' '), r]));
+  const clickable = new Set(rows.filter((r) => r.verdict === 'clickable' && !r.drill));
+  for (const r of rows) {
+    for (let k = 1; k < r.path.length; k++) {
+      const above = byPath.get(r.path.slice(0, k).join(' '));
+      if (!above || !clickable.has(above)) continue;
+      r.under = above.line;
+      if (r.drill) above.carries++;
+      break;
+    }
+  }
+  // The two readings differ: unclear, so the letter holds and the reply that carries it is drilled with it.
+  for (const r of rows) {
+    if (r.drill && r.under && !r.unclear?.length) r.unclear = [`the two readings of the guide differ: by the letter it is drilled, top down it rides in the clickable line at ${r.under}`];
+    if (r.carries) Object.assign(r, { drill: true, unclear: [...(r.unclear ?? []), `the two readings of the guide differ: it carries ${r.carries} repl${r.carries === 1 ? 'y' : 'ies'} below that the letter drills`] });
+  }
+  for (const r of rows) {
     // The first move of ours in a branch that is about to become a clickable line.
     const first = o.next(r.path);
-    if (first !== undefined && o.screen && r.verdict === 'clickable' && r.under === undefined) {
+    if (first !== undefined && o.screen && r.verdict === 'clickable' && !r.drill && r.under === undefined) {
       const seen = o.screen.find((x) => x.line === o.lineOf([...r.path, first]));
       if (seen && seen.mark !== 'WON' && seen.behind * 100 >= NEAR_CP - 1e-9) r.test = { ours: first, behind: seen.behind, against: seen.ahead?.length ? seen.ahead : [(seen.top[0] ?? '').split(' ')[0] ?? ''] };
     }
@@ -320,8 +376,9 @@ export function judgeRowText(r: JudgeRow): string {
   const h = r.hardest;
   const tags = `${r.common ? 'C' : ' '}${r.owner ? 'O' : ' '}${r.single ? 'S' : ' '}`;
   const out = [`${(h?.cls ?? '?').padEnd(4)} ${(h ? h.expLoss.toFixed(1) : '?').padStart(5)} | ${r.stand.padEnd(18)} | ${tags} ${pct(r.share)}% ${oneIn(r.reachAll).padStart(13)} | ${(r.verdict ?? 'not measured').padEnd(34)} | ${r.line}${h ? ` | hardest ${h.path.at(-1)} (found by ${(100 * h.pFind).toFixed(0)}%)` : ''}`];
-  if (r.drill && r.under) out.push(`        UNDER A CLICKABLE: by the letter this is drilled; top down it rides in the clickable line at ${r.under}`);
-  if (r.carries) out.push(`        CARRIES ${r.carries}: by the letter ${r.carries === 1 ? 'a reply' : `${r.carries} replies`} below would be drilled, and this one with ${r.carries === 1 ? 'it' : 'them'}; top down all of it is one clickable line`);
+  if (r.drill && r.under) out.push(`        UNDER A CLICKABLE: by the letter this is drilled; top down it rides in the clickable line at ${r.under}. The readings differ: drilled`);
+  if (r.carries) out.push(`        CARRIES ${r.carries}: by the letter ${r.carries === 1 ? 'a reply' : `${r.carries} replies`} below would be drilled, and this one with ${r.carries === 1 ? 'it' : 'them'}; top down all of it is one clickable line. The readings differ: drilled`);
+  if (r.unclear?.length) out.push(`        UNCLEAR, SO DRILLED (the owner, 2026-11-29): ${r.unclear.join('; ')}`);
   if (r.comment) out.push(`        IN A COMMENT on ${r.comment.line}: ${r.comment.text.replace(/\s*\n\s*/g, ' ')}${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
   if (r.stand === 'not in the chapter' && r.beyond) out.push(`        ${beyondText(r)}${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
   else if (r.stand === 'not in the chapter') out.push(`        NOT IN THE CHAPTER (${(100 * r.share).toFixed(1)}% at its position)${r.end ? ", at the line's last move and in no comment line" : ''}: before it is added anywhere, audit.ts difficulty --moves "${r.line} <our move>" and judge it like any other reply${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
@@ -385,26 +442,27 @@ export interface JudgeCheck {
  * position with three or more single-move branches; the walk not run.
  */
 export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesAt[], notRun?: string): JudgeCheck {
-  const asked = (r: JudgeRow) => r.drill && (!r.under || r.verdict !== 'drill: common');
+  // Since 2026-11-29 an unclear reply is drilled, and the two readings differing is unclear (§5.231): every row the judge drills counts.
+  const asked = (r: JudgeRow) => r.drill;
   const inComment = rows.filter((r) => r.stand === 'in a comment' && asked(r));
   const notInChapter = rows.filter((r) => r.stand === 'not in the chapter' && asked(r));
   const findings = singles.filter((s) => s.kind === 'FINDING');
   const toMeasure = rows.filter((r) => r.stand === 'not in the chapter' && !r.drill && r.verdict !== 'clickable');
   const likely = rows.filter((r) => r.stand === 'not in the chapter' && (r.beyond ? r.beyond.met === 'line end' : r.end) && !r.drill && r.verdict === 'clickable' && r.share >= GUIDE_SHARE);
-  const cuts = rows.filter((r) => r.stand === 'drilled' && r.verdict === 'clickable' && !r.owner && !r.under);
+  const cuts = rows.filter((r) => r.stand === 'drilled' && r.verdict === 'clickable' && !r.drill && !r.owner && !r.under);
   const pairs = singles.filter((s) => s.kind === 'JUDGEMENT');
   return { inComment, notInChapter, findings, toMeasure, likely, cuts, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
 }
 
 export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   const out: string[] = [];
-  const row = (r: JudgeRow) => `        ${r.beyond?.oursLine ?? r.line} (${(100 * r.share).toFixed(1)}%, ${oneIn(r.reachAll)}): ${r.verdict ?? 'not measured'}${r.hardest ? `; ${r.hardest.cls}, expected loss ${r.hardest.expLoss.toFixed(1)} on ${r.hardest.path.at(-1)}` : ''}${r.comment ? `; in the comment on ${r.comment.line}` : ''}${r.beyond ? `; ${MET[r.beyond.met]}` : ''}`;
+  const row = (r: JudgeRow) => `        ${r.beyond?.oursLine ?? r.line} (${(100 * r.share).toFixed(1)}%, ${oneIn(r.reachAll)}): ${r.unclear?.length ? `drill: unclear (${r.unclear.join('; ')})` : (r.verdict ?? 'not measured')}${r.hardest ? `; ${r.hardest.cls}, expected loss ${r.hardest.expLoss.toFixed(1)} on ${r.hardest.path.at(-1)}` : ''}${r.comment ? `; in the comment on ${r.comment.line}` : ''}${r.beyond ? `; ${MET[r.beyond.met]}` : ''}`;
   const part = (miss: boolean, name: string, target: string, list: readonly string[]) => {
     out.push(`${miss ? (list.length ? 'MISS' : 'ok  ') : 'SAY '}  ${name}: ${list.length}${target}`);
     for (const x of list) out.push(x);
   };
   out.push('== the judge as a check of the result (judge --check):');
-  part(true, 'replies in a comment the judge would drill', ' (target 0; a hard or mid one under a clickable line counts: drilled under both readings)', c.inComment.map(row));
+  part(true, 'replies in a comment the judge would drill', ' (target 0; an unclear one counts: drilled, the readings differing among them)', c.inComment.map(row));
   if (c.notRun) out.push(`MISS  the walk past the study's moves: NOT RUN (${c.notRun}): the replies the study has nowhere are named by the guide alone and not measured; run audit.ts difficulty with --inventory and --cache, then judge again`);
   part(true, 'replies not in the chapter the judge would drill', ' (target 0; measured by the walk past the study\'s moves, through to where our move is easy: drill each with the move named, or explain it)', c.notInChapter.map(row));
   part(true, 'positions with three or more single-move branches', ' (target 0)', c.findings.map((s) => `        ${singlesText(s, chapter)}`));
@@ -564,13 +622,12 @@ export function nameClickables(rows: JudgeRow[], comments: readonly CheckedComme
 
 /**
  * What the judge says of a comment's line, in a word, for audit.ts clickables: DRILL when it would
- * drill a reply the line shows, "clickable (top down)" when it would only by the letter (every such
- * reply sits under one the judge makes a clickable line), else "clickable"; undefined when it has no
- * row for one.
+ * drill a reply the line shows (an unclear one too, the two readings differing among them, §5.231),
+ * else "clickable"; undefined when it has no row for one.
  */
 export function judgeWord(rows: readonly JudgeRow[], place: LinePlace): string | undefined {
   const mine = rows.filter((r) => r.stand === 'in a comment' && inLine(place, r.path));
   if (!mine.length) return undefined;
   const drilled = mine.filter((r) => r.drill);
-  return drilled.some((r) => !r.under) ? 'DRILL' : drilled.length ? 'clickable (top down)' : 'clickable';
+  return drilled.length ? 'DRILL' : 'clickable';
 }

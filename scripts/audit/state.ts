@@ -9,14 +9,32 @@ export interface OwnerFile {
   missingComments: number;
 }
 
+/**
+ * Pass 1 of a chapter, its moves (PLAN.md §5.231): every move of ours screened and the flagged ones
+ * judged, the whole chapter at once. `todo` (or absent): not done; `open`: done, its review list
+ * open with the owner; `done`: his answers merged. A chapter's subtrees come to pass 2, their
+ * structure, only when its pass 1 is done.
+ */
+export interface MovesState {
+  state: 'todo' | 'open' | 'done';
+  batch?: string;
+  note?: string;
+}
+
 export interface ChapterState {
   /** The plies a subtree's name has: 6 for "1. Nc3 d5 2. d4 Nf6 3. Bf4 c5"; 0 for the chapter as one subtree. */
   depth: number;
   owner?: OwnerFile[];
+  /** Pass 1, the moves; absent: not done. */
+  moves?: MovesState;
 }
 
 export interface SubtreeState {
-  /** `closed`: audited and accepted. `open`: audited, the owner's review open. `todo`: not audited. */
+  /**
+   * Pass 2, the structure (PLAN.md §5.231; before 2026-11-29 the whole audit of the subtree):
+   * `closed`: audited and accepted (pass 2 is applied without item-by-item review, so it is closed
+   * once pushed). `open`: audited, the owner's review open. `todo`: not audited.
+   */
   state: 'closed' | 'open' | 'todo';
   /** The batch that audited it. */
   batch?: string;
@@ -145,6 +163,7 @@ export function parseAuditState(text: string): ReadState {
   else {
     for (const [cid, c] of Object.entries(o.chapters)) {
       if (!isMap(c) || !Number.isInteger(c['depth']) || (c['depth'] as number) < 0) errors.push(`chapters.${cid}.depth must be a whole number of plies`);
+      if (isMap(c) && c['moves'] !== undefined && (!isMap(c['moves']) || !['todo', 'open', 'done'].includes(c['moves']['state'] as string))) errors.push(`chapters.${cid}.moves.state must be todo, open or done`);
       for (const f of (isMap(c) && Array.isArray(c['owner']) ? c['owner'] : []) as Partial<OwnerFile>[]) {
         if (typeof f.file !== 'string' || !Number.isInteger(f.missingMoves) || !Number.isInteger(f.missingComments)) errors.push(`chapters.${cid}.owner: each needs file, missingMoves and missingComments`);
       }

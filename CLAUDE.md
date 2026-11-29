@@ -67,16 +67,17 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   before clicking.
 
 - The review of the owner's opening repertoire (the "repertoire audit") is the skill
-  `.claude/skills/repertoire-audit`: one batch from his answers to the push. The repertoire's own
-  rules and state are in the data repo, `notes/<study id>/` (`rules.md`, `ledger.md`, `audit.json`,
-  `corrections.md`, `batches/`, `cdbexplore/`): read them first. Only one session writes to a study
-  at a time (the lock, `notes/<study id>/lock.json`), and none while the owner is reviewing its
-  lists: `audit.ts status` says whether there is work, and a session a scheduled task started
-  runs it first and stops on a no (the skill's "An unattended run"). The audit has a coordinator, the
-  session the owner talks to: it starts the audit's sessions, checks what they report, and keeps
-  the state, his decisions with their dates, the sessions and scheduled tasks that exist and what
-  is next in `notes/<study id>/coordination.md`, where the next coordinator starts. A session never creates,
-  changes or fires a scheduled task. PLAN.md §5.219 to §5.221.
+  `.claude/skills/repertoire-audit`, in two passes (the owner, 2026-11-29): pass 1 the moves of a
+  whole chapter (scripts flag, a session judges only the flagged moves, he reviews moves and
+  questions), pass 2 the structure of a few subtrees (the judge decides, drilled whenever unclear,
+  applied without item-by-item review). One batch a session. The repertoire's own rules and state are
+  in the data repo, `notes/<study id>/` (`rules.md`, `corrections.md`, `audit.json`, `ledger.md`):
+  read them first. One session writes to a study at a time (the lock), and none while the owner has
+  an open position in a list: `audit.ts status` says whether there is work and which pass is next.
+  The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
+  what they report, and keeps his decisions with their dates, the sessions and what is next in
+  `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.231.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -190,74 +191,24 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.221; the skill says when each is used), on a study of a
-data repo checkout: `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`. `status`
-(is there work: the open lists, the owner's last commit, the lock, what is next, in `audit.json`'s
-`order` of chapters and within one by single-move branches, §5.228; `--json`), `lock
---session <id> --for <batch>` and `unlock` (one session writes to a study at a time: `apply` and
-`chapter-diff.ts --review` refuse without the lock), `check`
-(every check against the study's targets, the positions with three or more single-move branches
-against `targets.singlesMany` among them; `--deck --cache <dir>` for the idea deck's too, every failing card named under its `MISS`), `ledger`
-(the ledger's tables, "What is next" in the same order as `status`; `--check` exits 1 when the session's own state is missing and only says so
-when numbers others wrote since differ), `base`, `practical --positions P.json --cache <dir> --out
-X.json` (Practical with the study's own flags, all of them), `inventory --chapter C --line
-"<moves>" --cache <dir>` (`--offline`), `screen` (`FLAG` at 0.50 behind, `NEAR` from 0.25, `WON` instead, no finding, when ours scores +2.00 or more itself, §5.230;
-`--practical positions.json`; `--inventory I.json` for the system test's reach, printed under every
-marked row with the system move, §5.228), `difficulty` (`--moves "<a full line>"` without a study; `--engine
-sf19` is a second opinion for the note and shows no class; `--inventory I.json --cache <dir>` walks past the
-study's moves: from every place the study stops, each reply it lacks reached 1 in 20,000 or more (10% or more
-at a line's last move) with our move after it, the measure's engine's best, rated, and on down to where our
-move is easy, PLAN.md §5.230), `judge --inventory I.json --difficulty
-D.json` (`--screen S.json`, `--practical X.json,Y.json`: both readings of the guide, the replies
-the study doesn't have reached 1 in 20,000 games or more, the first moves to test, Practical's gap,
-every position with two or more single-move branches (three: a finding); the replies that stand only in
-comments as clickable lines, `IN A COMMENT` with the commented move, and what is played at every
-line end, judged as the drilled ones from the comment lines that `inventory` and `difficulty` count
-and rate too, PLAN.md §5.226; `--clickables c.json` names clickables' finding on each such line,
-`--out j.json`; each move of ours counted at the reach where it is met, so a reply has one verdict wherever it
-stands, `COUNTED AT ITS OWN REACH`; with the walk, `not in the chapter` is its replies, each measured, `DRILL`
-with our move; `--check` on a batch's result is a check with targets, exit 1 on a miss: 0 replies
-in a comment it would drill, 0 replies not in the chapter it would drill, 0 positions with three or more
-single-move branches, the walk run, §5.228 and §5.230), `lines --since <rev> --sf
---sf-cache <dir> --out lines.txt` (the file says `NOT COMPLETE` until it is whole), `clickables
-[--chapter C --line "<a subtree>" | --since <rev>] --cache <dir> --sf-cache <dir>` (every comment's
-clickable lines against the owner's three rules, PLAN.md §5.223: `UNLIKELY` for a reply under 5%
-that nothing makes critical, `CRITICAL` with the reason for one that is, `ORDER`, `MARK`, `CLAIM`
-and `WEAK` for a bad move of ours and its mark (`WON`, no finding, for a `WEAK` answer that still scores +2.00),
-the lines as they should stand, whose text each
-comment is (his original file, a sentence of it kept in a session's comment, the commit that wrote it, a
-session's ops under `notes/`; `unknown` with the reason, a shallow checkout among them: fetch the data repo
-whole, `--depth=20000`);
-`--out c.json --md c.md` for the whole study as a report; `--judge j.json` names the judge's
-finding on each line, `DRILL` when it would drill a reply the line shows; it writes nothing to the study), `apply --ops
-ops.json --base <rev>` (`--dry-run`), `put-chapter --chapter C --from <rev | file.pgn>` (a chapter
-put back to a version; needs the lock), `rejudge --chapter C --line "<a subtree>" --before <rev |
-file.pgn> --cache <dir> --sf-cache <dir>` (a subtree as it stood, judged by today's rules, against
-the chapter now: every reply the judge would drill that is not drilled, `IN A COMMENT today` where
-it stands in a comment now, then the replies in today's comments it would drill; it writes nothing
-to the study), `lint` (`--notes` flags a move named without its line, and a summary's line that branches off
-before the position's last two moves; `--list <name>` the "look first" marks, a list over 25
-positions and a summary's lines against the chapter as it stands; `--since <rev> --cache <dir>`
-holds every comment a batch wrote or changed to the clickable lines' rules), `scan` (before every push to the
-data repo), `rep`, `close-calls`, `add-chapters`, `tally --list <name>` (a list's answers counted
-into `audit.json` before the list is removed; a position the chapter moved on from is his edit only
-when his commit did it, a session's is counted apart, §5.227; `--dry-run`). ChessDB explored with q_extension's
-cdbexplore (beside repworks at commit a396b4d of its branch `claude/gifted-cori-2whjds`, read-only):
-`explore-start --chapter C [--line "<moves>"] --cache <dir>` (the file it wants, into
-`notes/<sid>/cdbexplore/`), `explore-run --names a,b --hours 1.9 --push` (the tool on each file,
-its report after each; a background command, again until it prints `NOTHING LEFT`), `explore-pgn`,
-`explore-report --name N`, and `chessdb --moves "<a full line>" --candidates "a,b" --cache <dir>
-[--fresh] [--sf]` (ChessDB at one position, `SHALLOW` when its eval is not deep enough to decide
-on). `--cache` is a `scripts/practical.ts`
-cache folder; the answers are kept between sessions in the testing data repo's `audit-cache/`
-(`cache-pull --store <that folder> --cache <dir> --sf-cache <dir>` at the start, `cache-push` with the
-same flags (comma lists; `~/` expanded in each, a missing folder refused) and a push of that repo at the end; `--sf-cache` carries Stockfish's answers, keyed by the
-engine build, the position, the nodes and the lines asked, and pulls only this checkout's builds, PLAN.md §5.227). Stockfish runs at a fixed node count on one thread: for `screen` and `lines` the repo's
-Stockfish 19 (`node_modules`), for `difficulty` the vendored Stockfish 18 lite its class limits were
-set for (`--engine` asks another). The deck check (`check --deck`) grades with the vendored
-Stockfish 18 lite too, at the deck's depth, every search from a cleared hash: the same grades on
-every run. `STOCKFISH` (`apt-get update` before `apt-get install -y stockfish`) makes
-`scripts/ideas/cv.ts` faster on single positions; the deck check does not use it.
+The repertoire audit's tools (PLAN.md §5.219 to §5.231; the skill says when each is used and how):
+`node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
+flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
+ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
+`difficulty --inventory I.json --cache <dir>` (the walk past the study's moves, §5.230), `judge`
+(`--check` on a batch's result; `UNCLEAR, SO DRILLED` with the reason, §5.231), `clickables` (the
+owner's three rules for clickable lines, §5.223). Both: `status`, `lock`/`unlock`, `apply --ops
+ops.json --base <rev>`, `check [--deck]`, `lint` (`--notes`, `--list`, `--since`; `too long` above 2
+sentences and 180 characters for a summary, 5 and 600 for an item), `lines --sf`, `ledger`, `tally`,
+`scan` (before every push to the data repo), `steps <batch folder>` (where the time went, from its
+`steps.log`). Also `screen`, `practical`, `chessdb`, `rejudge`, `put-chapter`, `close-calls`,
+`add-chapters`, `rep`, and cdbexplore's `explore-start`/`explore-run`/`explore-pgn`/`explore-report`
+(q_extension beside repworks at a396b4d of `claude/gifted-cori-2whjds`, read-only). `--cache` is a
+`scripts/practical.ts` cache folder; the answers are kept between sessions in the testing data
+repo's `audit-cache/` (`cache-pull --store <folder> --cache <dir> --sf-cache <dir>` at the start,
+`cache-push` with the same flags and a push of that repo at the end, §5.227). Stockfish runs at a
+fixed node count on one thread (Stockfish 19 for the screens and comment lines, the vendored
+Stockfish 18 lite for the measure and the deck check), so a number is the same on every run.
 
 ## Rules the code keeps
 

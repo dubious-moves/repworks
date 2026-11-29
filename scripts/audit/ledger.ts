@@ -5,7 +5,7 @@
 // number in them is never typed by hand. Pure: the state, the counts and the file's text in.
 import type { Chapter } from '../../src/core/study/model.ts';
 import type { AnsweredList, AnsweredPosition } from '../chapter-diff-lib.ts';
-import type { AuditState, BatchTally, SubtreeState } from './state.ts';
+import type { AuditState, BatchTally, MovesState, SubtreeState } from './state.ts';
 import { chapterName, subtreeCounts, type SubtreeCount } from './study.ts';
 
 const WHOLE = '(the whole chapter)';
@@ -43,11 +43,19 @@ export function ledgerRows(state: AuditState, chapters: readonly Chapter[]): { r
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 const status = (r: LedgerRow) => `**${STATE_WORDS[r.state.state]}${r.state.batch ? `, ${r.state.batch}` : ''}.**${r.state.note ? ` ${r.state.note}` : ''}`;
 
-/** A chapter's subtrees as a table; the ones with nothing drilled below (they end in a note elsewhere) listed after it. */
-export function subtreeTable(rows: readonly LedgerRow[]): string {
+const MOVES_WORDS: Record<MovesState['state'], string> = { todo: 'Not done', open: 'Done, review open', done: 'Done' };
+
+/** Pass 1 of a chapter in words (§5.231): its state, its batch, its note. */
+export const movesLine = (m: MovesState | undefined): string => `**Pass 1, the moves:** ${MOVES_WORDS[m?.state ?? 'todo']}${m?.batch ? `, ${m.batch}` : ''}.${m?.note ? ` ${m.note}` : ''}`;
+
+/**
+ * A chapter's subtrees as a table; the ones with nothing drilled below (they end in a note elsewhere)
+ * listed after it. With `moves`, pass 1's state first (§5.231): the table's status is pass 2's.
+ */
+export function subtreeTable(rows: readonly LedgerRow[], moves?: MovesState | null): string {
   const drilled = rows.filter((r) => r.positions > 0);
   const empty = rows.filter((r) => r.positions === 0);
-  const out = ['| Subtree | Positions / replies / single-move | Status |', '|---|---|---|'];
+  const out = [...(moves !== undefined ? [movesLine(moves ?? undefined), ''] : []), `| Subtree | Positions / replies / single-move | ${moves !== undefined ? 'Pass 2, the structure' : 'Status'} |`, '|---|---|---|'];
   for (const r of drilled) out.push(`| ${cell(r.line)} | ${r.positions} / ${r.replies} / ${r.single} | ${cell(status(r))} |`);
   if (empty.length) out.push('', 'Nothing drilled below these (the line ends at once: in a "transposes to" note, or after our one move):', ...empty.map((r) => `- ${r.line}`));
   return out.join('\n');
@@ -77,17 +85,59 @@ export function todoOrder(rows: readonly LedgerRow[], order?: readonly string[])
   return rows.filter((r) => r.state.state === 'todo' && r.positions > 0).sort((a, b) => rank(a) - rank(b) || b.single - a.single || b.replies - a.replies);
 }
 
-/** What is left, in the order of `todoOrder`, with the chapters' order said first when audit.json gives one. */
-export function suggestedOrder(rows: readonly LedgerRow[], order?: readonly string[]): string {
-  const todo = todoOrder(rows, order);
+/**
+ * What is left in the two passes (§5.231): a chapter's pass 1 (its moves, the whole chapter) while
+ * it is not done, else its subtrees still to do in pass 2 (their structure), most single-move
+ * branches first; chapters in audit.json's order (the others after, in the study's), and without an
+ * order every chapter's pass 1 before any pass 2.
+ */
+export interface NextItem {
+  pass: 1 | 2;
+  cid: string;
+  chapter: string;
+  /** Pass 2: the subtree's line, WHOLE for a chapter of one subtree. Pass 1: ''. */
+  line: string;
+  /** Single-move branches: the subtree's, or the chapter's in all. */
+  single: number;
+  replies: number;
+  /** Pass 1's state (todo or open). */
+  moves?: 'todo' | 'open';
+}
+
+export function nextItems(rows: readonly LedgerRow[], state: { chapters: AuditState['chapters']; order?: readonly string[] }): NextItem[] {
+  const ranks = chapterRanks(rows, state.order ?? []);
+  const rank = (cid: string) => (state.order ? (ranks.get(cid) ?? 0) : 0);
+  const out: NextItem[] = [];
+  const cids = [...new Set(rows.map((r) => r.cid))];
+  for (const cid of cids) {
+    const mine = rows.filter((r) => r.cid === cid);
+    const moves = state.chapters[cid]?.moves?.state ?? 'todo';
+    if (moves === 'todo' || moves === 'open') {
+      if (mine.some((r) => r.positions > 0)) out.push({ pass: 1, cid, chapter: mine[0]!.chapter, line: '', single: mine.reduce((n, r) => n + r.single, 0), replies: mine.reduce((n, r) => n + r.replies, 0), moves });
+      continue;
+    }
+    for (const r of mine.filter((x) => x.state.state === 'todo' && x.positions > 0)) out.push({ pass: 2, cid, chapter: r.chapter, line: r.line, single: r.single, replies: r.replies });
+  }
+  return out.sort((a, b) => rank(a.cid) - rank(b.cid) || a.pass - b.pass || b.single - a.single || b.replies - a.replies);
+}
+
+/** One item of what is next, in words. */
+export function nextWords(n: Pick<NextItem, 'pass' | 'chapter' | 'line' | 'moves'>): string {
+  if (n.pass === 1) return `pass 1 (the moves) of the chapter "${n.chapter}"${n.moves === 'open' ? ', its review open: merge his answers, then mark it done (audit.json, chapters.<id>.moves)' : ''}`;
+  return `pass 2 (the structure) of ${n.line === WHOLE ? `the chapter "${n.chapter}"` : n.line}`;
+}
+
+/** What is left, in the order of `nextItems`, with the chapters' order said first when audit.json gives one. */
+export function suggestedOrder(rows: readonly LedgerRow[], order?: readonly string[], chapters: AuditState['chapters'] = {}): string {
+  const todo = nextItems(rows, { chapters, ...(order ? { order } : {}) });
   if (!todo.length) return 'Nothing is left to audit.';
   const out: string[] = [];
   if (order?.length) {
     const ranks = chapterRanks(rows, order);
     const names = [...ranks.keys()].map((cid) => rows.find((r) => r.cid === cid)?.chapter ?? cid);
-    out.push(`By chapter in audit.json's order (${names.map((n) => `"${n}"`).join(', then ')}): a chapter's subtrees only when every subtree of the chapters before it is no longer to do; within a chapter, most single-move branches first.`, '');
-  }
-  out.push(...todo.map((r, i) => `${i + 1}. ${r.line === WHOLE ? `the chapter "${r.chapter}"` : r.line} (${r.single})${order?.length ? ` [${r.chapter}]` : ''}`));
+    out.push(`By chapter in audit.json's order (${names.map((n) => `"${n}"`).join(', then ')}): first a chapter's moves (pass 1, the whole chapter), then its subtrees' structure (pass 2), most single-move branches first; a chapter only when the chapters before it have nothing left.`, '');
+  } else out.push("Every chapter's moves (pass 1) first, then the subtrees' structure (pass 2), most single-move branches first.", '');
+  out.push(...todo.map((n, i) => `${i + 1}. ${n.pass === 1 ? `Pass 1, the moves: the chapter "${n.chapter}"${n.moves === 'open' ? ' (its review open)' : ''}` : `Pass 2: ${n.line === WHOLE ? `the chapter "${n.chapter}"` : n.line} (${n.single})`}${order?.length ? ` [${n.chapter}]` : ''}`));
   return out.join('\n');
 }
 
@@ -200,7 +250,7 @@ const tableRows = (text: string): string[][] => text.split('\n').filter((l) => l
  * Two texts with the same skeleton differ only in those.
  */
 export function regionSkeleton(name: string, text: string): string {
-  if (name.startsWith('subtrees ')) return [...tableRows(text).map((c) => `${c[0]} | ${c[2]}`), ...text.split('\n').filter((l) => l.startsWith('- '))].join('\n');
+  if (name.startsWith('subtrees ')) return [...text.split('\n').filter((l) => l.startsWith('**Pass 1')), ...tableRows(text).map((c) => `${c[0]} | ${c[2]}`), ...text.split('\n').filter((l) => l.startsWith('- '))].join('\n');
   if (name === 'order') return text.split('\n').map((l) => l.replace(/^\d+\.\s*/, '').replace(/\s*\(\d+\)(\s*\[[^\]]*\])?\s*$/, '')).sort().join('\n');
   if (name === 'lists') return tableRows(text).map((c) => c[0]).join('\n') || text;
   if (name === 'explored') return tableRows(text).map((c) => c.slice(0, 3).join(' | ')).join('\n') || text;

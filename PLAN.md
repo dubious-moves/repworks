@@ -14365,3 +14365,114 @@ card after 34 cards; the comma list; eight controls named in its head, each run 
 session's comment, a session's ops for a text from his device's first commit, a shallow clone said as
 one), `auditCommentLines.test.ts` (the comment lines' ends and every row's uncovered replies),
 `auditReplay.test.ts` (judge `--check` without the walk: `NOT RUN` and a miss).
+
+#### 5.231 The audit in two passes: the moves of a chapter, then the structure of its subtrees (the owner, 2026-11-29, built)
+
+**Why.** In two days of the process of §5.219 to §5.230 the audit cost several hundred dollars of
+usage and the 1.Nc3 repertoire barely moved: one session that prepared four batches cost $117 and
+changed no move of ours in the three larger ones. Most of a batch went to whether each reply is
+drilled or a clickable line (second opinions, rounds of apply and check, a second reader, essays in
+the notes), and the owner read walls of text (summaries with a median of 220 to 310 characters and
+up to 1,050; the words on a marked position 1,000 to 1,900, up to 3,300). The owner, 2026-11-29 (the
+data repo's `notes/JX3v8kXM/rules.md`, section 1, the last two bullets): the most important part is
+choosing good, well performing moves in line with the chapter's rules and ideas, or adjusting the
+rules and ideas; that is "far more important" than drilled or clickable, which leans to drilled
+whenever the decision is unclear; anything expensive may be rethought; a summary is one or two
+sentences. He said yes to two passes.
+
+**The process now** (the skill `.claude/skills/repertoire-audit`: a core of 11 KB, `SKILL.md`, and a
+file for each part, read when that part is done: `pass-1-moves.md`, `pass-2-structure.md`,
+`merge.md`, `chessdb.md`, `unattended.md`, `mistakes.md`; before, one file of 65 KB that every
+session read whole):
+
+- **Pass 1, the moves, a whole chapter at once.** Scripts screen every move of ours; only the flagged
+  ones get a session's judgement (keep or change, by `rules.md` section 2); where several point the
+  same way, the session proposes the rule or idea to change, as a question, with what it changes in
+  the idea deck. His own moves and his decisions are never changed unasked, never asked twice. He
+  gets review lists of moves only, about 25 positions each, every position a change or a real
+  question. A second reader goes over the result before the push. A subtree with a changed move goes
+  back to pass 2's `todo`.
+- **Pass 2, the structure, a few subtrees a batch.** Drilled or a clickable line is what `judge` says
+  with the walk (§5.230), **drilled whenever unclear**; single-move branches each get an end
+  (`rules.md` section 3); comments a batch writes are held to the clickable lines' rules; his text is
+  not touched. The gate is the tools (`check`, `judge --check`, the lints); no second reader, no
+  second opinion. **Applied without item-by-item review**: he gets the counts before and after and a
+  link to what changed, and edits what he wants in the app (merged at the next batch). A list only
+  for a question about his own text or an earlier decision of his, made of those questions alone
+  (`chapter-diff.ts <checkout> <checkout> --review … --notes`: the same commit on both sides, so no
+  change is an item).
+- **For both**: one batch a session; a step log; a lean batch folder (the data repo's
+  `batches/README.md` says what is kept); short texts held by `lint`. The rule that nothing is written
+  under `studies/` or `review/` while a list has an open position, and the lock, are as they were.
+  The dispatcher and its scheduled task stay disabled (`unattended.md` says so).
+
+**The tools** (`scripts/audit/`):
+
+1. **`audit.ts moves`** (`moves.ts`, pure, and the command): one command takes a chapter (or
+   `--line` a subtree) and writes one table of the flagged moves with every number beside them,
+   so a session judges and does not gather. Flagged: the Stockfish screen's `FLAG`, its `NEAR` where
+   the position is reached 1 in 1,000 games or more (the system test's bar; below it a gain of 3
+   would not change the move), ChessDB's best 0.30 or more ahead of ours from the answers the cache
+   holds (the explorations' sweeps asked afresh; `--chessdb-ask` asks for the rest), and the `WEAK`
+   and `MARK` moves of ours inside comment lines (`clickables`; `--clickables c.json` reuses a run
+   for every comment that still reads the same, and the rest are checked). Flags on one move are one
+   row. Then Practical with the study's flags on every move to settle, ours against the
+   alternatives (depth 5, then depth 7 wherever the other is within 3 points or ahead: a change
+   needs 3 or more at depth 7), ChessDB's score and depth for each candidate, the system test, and
+   whether the move is his: in his original file, his comment (clickables' whose), named in
+   `corrections.md` (the line to it and the move written in full, not a longer line on its way), or
+   the move before one of his `exceptions`. Each row has a reading in `rules.md`'s terms: `KEEP`
+   (ours within 1 point, an edge resting on no games: under 10 games against 50 or more, or the
+   system move at a position under about 1 in 1,000), `CLOSE` (within 3, or ahead at depth 5 with
+   no depth 7), `CHANGE?` (3 or more at depth 7; away from the system move only with an idea card or
+   at a common enough position, marked "look first"), `ASK` (the same on his move: a question at
+   most), `MARK` (a move shown as bad without its mark: pass 2's), `NOT RUN`. The rows that want a
+   judgement first. It writes `moves.txt`, `moves.md`, `moves.json` and `practical/` into `--dir`.
+   Checked on the owner's data, read-only, offline and without Practical (`--no-practical --nodes
+   100000`, the subtree 1. Nc3 d5 2. d4 Bf5 3. f3 e6, the clickables file of 2026-11-28): 38 moves
+   screened, one screen flag and two `WEAK` moves in comment lines found, in 7 seconds. The main
+   chapter has 925 moves of ours and 220 comments with lines; the skill's estimate of one to three
+   hours for the whole command (Practical the most of it) is an estimate, not a measurement.
+2. **Unclear, so drilled** (`unclearReasons`, `judge.ts`): a reply the letter would not drill is
+   drilled, and says why, when our hardest of the next three moves is within 1 of a class limit
+   (3 or 5) where that class would drill it (the move counted at the reach where it is met, as
+   §5.230); its reach is within a quarter under its bar (1 in 2,000 with 10%, 1 in 5,000 for mid,
+   1 in 20,000 for hard; a hard or mid move below that is too rare too) or its share within 2 points
+   under 10%; the two readings of the guide differ (a reply the letter drills under one that is a
+   clickable line: both drilled, the one above for carrying it); or Practical has our move 5 or more
+   above every other where the measure says easy or mid. `judge --check` counts every row it drills
+   (before, a common reply under a clickable line was left to "top down until he answers"); such a
+   row is no cut. Rows say `UNCLEAR, SO DRILLED: <the reasons>`. On the made-up studies of the
+   tests, two replies that the old tests had as clickable lines are drilled now: ...c6 at 8%, and
+   ...h6 whose answer has an expected loss of 2.0.
+3. **Text limits** (`lintLength`, `lint.ts`): a summary at most two sentences and 180 characters, an
+   item's words at most five sentences and 600 characters (moves count; a move's number ends no
+   sentence); `lint --notes` and `lint --list` say `too long`.
+4. **The step log** (`steps.ts`, `audit.ts steps <folder>`): lines `<ISO time> begin|end <step>` in
+   `steps.log`, written by a shell function the skill gives (`t <name> <command>`, and `step begin
+   judging` around a session's own work); the report gives each step's minutes, a step run twice
+   summed, the time no step covered, a step not ended.
+5. **The two passes in the state**: `audit.json`'s `chapters.<id>.moves` (`todo`, `open`, `done`;
+   absent is `todo`); a subtree's state is pass 2's. `nextItems` (`ledger.ts`): a chapter's pass 1
+   while it is not done, else its subtrees still to do, chapters in `order`; the ledger's "What is
+   next" and `status`'s "Next" say "pass 1 (the moves) of the chapter …" or "pass 2 (the structure)
+   of …"; each chapter's table opens with pass 1's state, and a change of it is the session's own
+   state (`ledger --check` says stale, not behind). Pass 1 waits only for an exploration of the whole
+   chapter; pass 2 for its subtree's, as before.
+
+**Cut from a batch**: the second opinion of the measure on Stockfish 19, `TEST FIRST` and `NEAR` rows
+in pass 2 (pass 1 screens every move), the second reader and the review list of pass 2, the long
+notes and summaries, every intermediate file in the batch folder (inventories, difficulty files,
+screens, clickables' JSON, scratch scripts, the result PGN: they stay in a work folder outside the
+repos), preparing several batches in one session, and the skill's sections on preparing in parallel,
+the close calls of an unreviewed chapter (pass 1 is that now) and a closed subtree judged again
+(`rejudge` stays as a tool). Kept: every check and its target, the lock, the walk, the clickable
+lines' rules, the system test, cdbexplore ahead and on demand, `session:` commits, `scan`.
+
+Tests: `test/unit/scripts/auditPasses.test.ts` (unclear: each reason and a clear clickable that stays
+one, with its branch tested first; the readings differing on a made-up chapter; the text limits; the
+step log; the table: flags put together, the positions for Practical, depth 7 when close, every
+reading; a move of his in `corrections.md`; the passes in `audit.json`, the ledger and `status`; the
+`steps` command; nine controls named in its head, each run and failing its test), and the tests of
+§5.228 to §5.230 brought to the two passes and to "drilled whenever unclear" (`audit.test.ts`,
+`auditSingles.test.ts`, `auditReplay.test.ts`, `auditCommentLines.test.ts`).

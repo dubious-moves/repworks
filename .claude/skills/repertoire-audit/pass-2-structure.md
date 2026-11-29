@@ -1,0 +1,104 @@
+# Pass 2: the structure of a few subtrees
+
+Whether each reply is drilled or a clickable line, single-move branches, the comments' lines. The
+moves were settled in pass 1; here the tools decide, **drilled whenever unclear**, and the result is
+applied without item-by-item review. PLAN.md §5.231.
+
+`$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SKILL.md, "A batch").
+
+## 1. Which subtrees
+
+`status` and the ledger's "What is next" name them in order ("Pass 2: …"), once the chapter's pass 1
+is done. Take them in that order until the batch holds about 60 positions with a drilled reply (the
+ledger's first count) or four subtrees; a subtree of more than about 100 positions is a batch of
+its own, split at a move. Note their lines in `$B/report.md` as you start.
+
+## 2. What the tools say
+
+For each subtree (`L` its line):
+
+```sh
+t inventory  $A inventory  $D --study $S --chapter <cid> --line "$L" --cache ~/cache/a --out $W/inv.json > $W/inv.txt
+t difficulty $A difficulty $D --study $S --chapter <cid> --line "$L" --sf-cache ~/cache/sf --inventory $W/inv.json --cache ~/cache/a --out $W/diff.json > $W/diff.txt
+t judge      $A judge      $D --study $S --chapter <cid> --inventory $W/inv.json --difficulty $W/diff.json --out $W/judge.json > $W/judge.txt
+t clickables $A clickables $D --study $S --chapter <cid> --line "$L" --cache ~/cache/a --sf-cache ~/cache/sf --judge $W/judge.json > $W/click.txt
+```
+
+`inventory` must end without `NOT COMPLETE`; `difficulty --inventory --cache` walks past the study's
+moves through every reply it lacks, reached 1 in 20,000 or more, down to where our move is easy (a
+few minutes a subtree). `judge` then gives every reply one verdict:
+
+- **`DRILL`** (common; the measure's hard or mid at its reach; a reply the study lacks with our move
+  named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled. Unclear, by the
+  tool: our hardest of the next three moves within 1 of a class limit (3 or 5) where that class
+  drills; a reach within a quarter under its bar (1 in 2,000 for common, 1 in 5,000 for mid, 1 in
+  20,000 for hard), or a share within 2 points under 10%; the two readings of the guide differing
+  (a reply the letter drills under one that is a clickable line: both are drilled); Practical (when
+  given, `--practical`) 5 or more above every other move where the measure says easy or mid. **No
+  second opinion runs** (`difficulty --engine sf19` is not pass 2's), and nothing is argued.
+- **`clickable`**: a clickable line in the comment on our move before it, when `rules.md` section 4
+  lets it be shown (5% or more likely, or `CRITICAL` with the reason in the comment's words), in
+  order of importance, a bad move of ours marked. `clickables` prints the lines as they should
+  stand.
+- **single-move branches** (`FINDING` at three or more at a position, `JUDGEMENT` at two): each gets
+  one end (`rules.md` section 3): it stays (its one move is important to know; the comment says
+  why), it is extended (the extension rule: ChessDB's line when sharp and deep enough, else the most
+  played replies, 6 plies, cut back to where the plan shows), or it becomes a clickable line long
+  enough to show the plan. Splitting an end into two one-move branches is no extension.
+- A new drilled line ends on our move, with Black's likely replies as clickable lines in its last
+  comment (Practical's `--replies`, or the walk's `show` / `clickables`' `ABSENT`).
+
+Drilled too, whatever the class: a reply that is sharp, whose answer is a trap or an only move the
+measure does not see, or that shows a key idea (`rules.md` section 3, "Also drill"); say which in a
+sentence of the comment, not a round of measuring.
+
+Kept whatever the judge says: his own lines and words (`O` in the inventory; `clickables` says whose
+each comment is), his `exceptions`, a reply he decided (`corrections.md`). A finding on any of them
+is a question for the list (step 4), never an edit. A cut the measure asks for on a session's line
+(`SAY … drilled replies the measure makes a clickable line`) is made.
+
+## 3. Write, apply, check
+
+`$B/ops.json` (format: `scripts/audit/ops.ts`), then:
+
+```sh
+t apply  $A apply $D --study $S --ops $B/ops.json --base $(cat $B/base.txt) --dry-run   # then without --dry-run
+t check  $A check $D --study $S --deck --cache ~/cache/a > $B/checks.txt
+# for each subtree, on the result:
+t after  sh -c "$A inventory $D --study $S --chapter <cid> --line \"$L\" --cache ~/cache/a --out $W/inv2.json > /dev/null && \
+  $A difficulty $D --study $S --chapter <cid> --line \"$L\" --sf-cache ~/cache/sf --inventory $W/inv2.json --cache ~/cache/a --out $W/diff2.json > /dev/null && \
+  $A judge $D --study $S --chapter <cid> --inventory $W/inv2.json --difficulty $W/diff2.json --check >> $B/judge-check.txt"
+t lint   $A lint $D --study $S --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf > $B/lint.txt
+t lines  $A lines $D --study $S --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $W/lines.txt
+```
+
+**The gate is the tools**: `check` meets every target (a batch that removed positions with three or
+more single-move branches lowers `targets.singlesMany` in `audit.json` to the new count, never
+raises it); `judge --check` passes on each subtree (0 replies in a comment it would drill, 0 replies
+not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
+run); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
+`WEAK` fixed; `CRITICAL` said in the comment); `lines` read against each new comment's words. A
+`MISS` is drilled or fixed; one that stands because of his line or decision becomes a question.
+One round should be enough: if a second names something new, the report says what the first
+missed. **No second reader.**
+
+## 4. Push, without a review list
+
+```sh
+git -C $D add studies/$S && git -C $D commit -m "session: <study>, <batch>"
+node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study $S --max-lines 0 --no-links > $B/diff.md
+```
+
+- **No review list**, unless the batch has a question about his own text or an earlier decision of
+  his. Then a list of those questions only: the notes as `[{ "moves": "<full line>", "text": "…",
+  "first": true }]`, made against the result itself so that no change becomes an item:
+  `node scripts/chapter-diff.ts $D $D --study $S --review <name> --title "<Study>: questions" --notes
+  $B/questions.json`, then `$A lint $D --study $S --list <name>`.
+- **`audit.json`**: each subtree `"state": "closed", "batch": "<name>"` with a note of a few words
+  (`open` instead when it has a question list). His edits in the app are merged by the next batch,
+  as always.
+- **The report**: for each subtree in full, positions / replies / single-move branches before and
+  after (the ledger's counts, or `inventory`'s count line), the replies drilled for unclear and why
+  in a word each, every single-move branch left with its end, `judge --check` and `check` as they
+  came, the link to what changed (`https://github.com/<owner>/<data repo>/compare/<base>...<your
+  commit>`, and `$B/diff.md`), the questions if any, where the time went.

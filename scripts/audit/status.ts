@@ -28,11 +28,15 @@ export interface ListStand {
 export const listStand = (l: AnsweredList): ListStand => ({ name: l.list.name, title: l.list.title, positions: l.positions.length, answered: l.positions.length - l.waiting, open: l.waiting, first: l.first.positions, firstOpen: l.positions.filter((p) => p.first && p.waiting).length });
 
 export interface Next {
+  /** Pass 1, a chapter's moves; pass 2, a subtree's structure (§5.231). Absent: 2 (a status read before the passes). */
+  pass?: 1 | 2;
   cid: string;
   chapter: string;
-  /** The subtree's line; '' for the whole chapter. */
+  /** The subtree's line; '' for the whole chapter (and for pass 1). */
   line: string;
   single: number;
+  /** Pass 1's state: todo, or open (its review list with the owner). */
+  moves?: 'todo' | 'open';
   exploration?: Exploration;
 }
 
@@ -58,7 +62,8 @@ export interface Status extends StatusIn {
   line: string;
 }
 
-const what = (n: Next) => (n.line ? n.line : `the chapter "${n.chapter}"`);
+const where = (n: Next) => (n.line ? n.line : `the chapter "${n.chapter}"`);
+const what = (n: Next) => (n.pass === 1 ? `pass 1 (the moves) of the chapter "${n.chapter}"${n.moves === 'open' ? ' (its review list merged: then mark it done in audit.json)' : ''}` : n.pass === 2 ? `pass 2 (the structure) of ${where(n)}` : where(n));
 
 export function statusOf(i: StatusIn): Status {
   const open = i.lists.filter((l) => l.open > 0);
@@ -73,9 +78,9 @@ export function statusOf(i: StatusIn): Status {
   const e = first?.exploration;
   if (first && e && !e.state?.done) {
     const started = e.start ? Date.parse(e.start.started) : e.state?.updated ? Date.parse(e.state.updated) : NaN;
-    if (Number.isFinite(started) && i.now - started < EXPLORE_WAIT_HOURS * 3600 * 1000) return stop(`ChessDB's exploration of the next subtree, ${what(first)}, is still running (${e.name}: ${explorationWords(e)}); a batch waits for it up to ${EXPLORE_WAIT_HOURS} h`);
+    if (Number.isFinite(started) && i.now - started < EXPLORE_WAIT_HOURS * 3600 * 1000) return stop(`ChessDB's exploration of the next ${first.pass === 1 ? 'chapter' : 'subtree'}, ${where(first)}, is still running (${e.name}: ${explorationWords(e)}); a batch waits for it up to ${EXPLORE_WAIT_HOURS} h`);
   }
-  const todo = [i.lists.length ? `merge the answers of ${i.lists.map((l) => `${l.name} (${l.positions} position(s))`).join(', ')}` : '', first ? `audit ${what(first)}` : ''].filter(Boolean).join(', then ');
+  const todo = [i.lists.length ? `merge the answers of ${i.lists.map((l) => `${l.name} (${l.positions} position(s))`).join(', ')}` : '', first ? `${first.pass ? '' : 'audit '}${what(first)}` : ''].filter(Boolean).join(', then ');
   return { ...i, work: true, line: `${i.study}: work: ${todo}` };
 }
 
@@ -87,6 +92,6 @@ export function statusText(s: Status): string {
   out.push(`The lock: ${lockWords(s.lock)}${s.lockMine ? ' (this checkout’s own)' : ''}`);
   if (s.behind) out.push(`The checkout: ${s.behind} commit(s) behind the remote`);
   out.push(`Next: ${s.next.length ? '' : 'nothing is left to audit'}`);
-  s.next.slice(0, 3).forEach((n, k) => out.push(`  ${k + 1}. ${what(n)} (${n.single} single-move): ChessDB ${n.exploration ? `${n.exploration.name}, ${explorationWords(n.exploration)}` : 'not explored in the last 7 days'}`));
+  s.next.slice(0, 3).forEach((n, k) => out.push(`  ${k + 1}. ${what(n)} (${n.single} single-move${n.pass === 1 ? ' in the chapter' : ''}): ChessDB ${n.exploration ? `${n.exploration.name}, ${explorationWords(n.exploration)}` : 'not explored in the last 7 days'}`));
   return `${out.join('\n')}\n`;
 }

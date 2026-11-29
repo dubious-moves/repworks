@@ -1,0 +1,138 @@
+# Pass 1: the moves of a chapter
+
+Every move of ours in the chapter is screened by scripts; only the flagged ones get your judgement:
+keep it or change it, by `rules.md` section 2. What reaches the owner is moves and questions,
+nothing about drilled or clickable (that is pass 2's). PLAN.md §5.231.
+
+`$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SKILL.md, "A batch").
+
+## 1. The table
+
+```sh
+t moves $A moves $D --study $S --chapter <cid> --cache ~/cache/a --sf-cache ~/cache/sf \
+  --ort-node ~/ort --dir $W [--clickables <a clickables --out file>] > $W/moves.log 2>&1
+```
+
+Run it as a background command. What it does, in order (`scripts/audit/moves.ts`):
+
+- the inventory of the chapter (the reach of every position, over every move order);
+- the **Stockfish screen** of every move of ours (Stockfish 19, a million nodes, one thread):
+  `FLAG` at 0.50 behind, `NEAR` from 0.25 where the position is reached 1 in 1,000 games or more;
+  `WON` rows (ours scores +2.00 or more) are no finding;
+- **ChessDB's best 0.30 or more ahead of ours**, from the answers the cache holds (the explorations'
+  sweeps asked afresh; `--chessdb-ask` asks for the rest);
+- the **`WEAK` and `MARK` moves of ours inside comment lines** (`clickables`; `--clickables
+  c.json` reuses a run's `--out` file for every comment that did not change since);
+- **Practical with Maia** with the study's flags on every flagged move, ours against the
+  alternatives: depth 5, then depth 7 wherever the other is within 3 points or ahead;
+- ChessDB's score and depth for each candidate (`SHALLOW` under 10 plies), the system test, and
+  whether the move is his own (his original file, his comment), named in `corrections.md`, or under
+  his `exceptions`.
+
+It writes `$W/moves.txt` (also printed), `moves.md` (one table), `moves.json` and
+`$W/practical/` (`p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). How long, on the main chapter
+(925 moves of ours, 220 comments with lines): the screen about 15 minutes from a cold engine cache;
+the inventory and ChessDB minutes from a warm cache (an hour cold, at 16 explorer requests a
+minute); clickables 20 to 40 minutes unless `--clickables` covers most comments; Practical about 2
+minutes a flagged position at depth 5 from a warm cache, more at depth 7. Expect one to three
+hours. `--no-practical` gives the table without Practical in under an hour, to read first.
+
+## 2. Judge the flagged moves
+
+Each row carries a **reading**, a suggestion in `rules.md`'s terms; the judgement is yours:
+
+| Reading | What the numbers say | What you do |
+|---|---|---|
+| `KEEP` | ours within 1 point of the best other, or the other's edge rests on no games, or ours is the system move at a rare position | nothing; no note |
+| `CLOSE` | the other within 3 points (or ahead at depth 5, no depth 7) | fit with the repertoire decides (transpositions, the ideas, the theory each needs): keep unless the fit says otherwise |
+| `CHANGE?` | the other 3 or more ahead at depth 7 | change it, unless the fit says otherwise; away from the system move only with an idea card or at a position reached about 1 in 1,000 or more, then marked "look first" |
+| `ASK` | the same, on his own move or one he decided | a question in the list only if he has not answered it before (`corrections.md`); never a change |
+| `MARK` | a move shown as what not to play, without its mark | not pass 1's: leave it for pass 2 (its comment's lines) |
+| `NOT RUN` | Practical gave nothing | run `$A practical` on that position yourself, or say so |
+
+Before a change:
+
+- **Two kinds of flag want a check first** (the screen's row says which): the evaluation beyond 1.5
+  either way: `node scripts/ideas/cv.ts engine "<the full line>" --depth 24 --lines 3`, saved as
+  `$B/engine/<name>.txt` with the command on its first line; both moves winning: the system test,
+  never "which wins faster".
+- **A close call that hangs on a `SHALLOW` ChessDB eval** is explored first ([chessdb.md](chessdb.md),
+  "On demand"); still shallow afterwards: Stockfish decides, and the note says so.
+- **An owner's rule or idea card the change goes against** is named in the note, with why.
+- **A pattern is a proposal.** Where several flagged moves point the same way (the same idea
+  played or missed, the same set-up answered differently), propose the rule or idea to adjust or
+  add, as a question marked "look first": its wording for `rules.md` or the card, the moves it
+  would change, and what it changes in the idea deck (which card, or a new one). Change those moves
+  only when he says yes.
+
+## 3. Write and apply the changes
+
+`$B/ops.json` (the format is in `scripts/audit/ops.ts`):
+
+- **A changed move of the tree**: `cut` the old move (`"mode": "node"`, everything below it goes)
+  and a `lines` entry with the new move, a comment of one or two sentences on it (why, with the
+  number that decides), and a short line after it: Black's likeliest replies from Practical's
+  `--replies` with our answers, ending on our move. The subtree it is in goes back to `todo` in
+  `audit.json` (pass 2 builds its structure again).
+- **A changed move inside a comment line**: a `comments` `replace` of the line, your comment only.
+
+```sh
+t apply $A apply $D --study $S --ops $B/ops.json --base $(cat $B/base.txt) --dry-run   # then without --dry-run
+t check $A check $D --study $S --deck --cache ~/cache/a > $B/checks.txt
+t lines $A lines $D --study $S --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $W/lines.txt
+t lint  $A lint $D --study $S --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf
+```
+
+`check` meets every target (a `MISS` is fixed, or explained before a target changes). `lines`
+says `NOT COMPLETE` until its last comment is in; read it against each new comment's words.
+
+## 4. The notes and the second reader
+
+`$B/notes.json`: one note a position, `[{ "moves": "<the full line to our move>", "summary": "…",
+"text": "…", "first": true }]`. **Every position is a change of a move or a real question**; a
+`KEEP` gets no note and no item. The summary says what changed and why in one or two sentences
+("6. Bb5 for 6. Nb5: Practical 62.3 against 57.4 at depth 7, and it is the move of the neighbouring
+lines."); the text gives the numbers that decide, in a few sentences. Questions and proposals go
+in a note marked `"first": true` (a question at an unchanged move is shown as one). Mark too: a
+move of his questioned, a change away from the system move, a decision within 3 points, a ChessDB
+eval still shallow, a claim the second reader questioned. Nothing else.
+
+```sh
+$A lint --notes $B/notes.json
+node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study $S --max-lines 0 --no-links > $B/diff.md
+```
+
+**The second reader**: a fresh subagent (the Agent tool, general-purpose, not a fork) with only the
+rules and the result:
+
+> You are the second reader of pass 1 (the moves) of an opening repertoire audit. Read
+> `<path>/rules.md` sections 1 and 2, then `<path>/diff.md` (what changed, every line in full),
+> `<path>/notes.json` (the words the owner will read) and `<path>/moves.md` (the flagged moves with
+> their numbers). For each changed move and each question: does the note give a reason section 2
+> accepts (Practical at depth 7, the system test, an idea card), with its numbers, and do the
+> numbers in `moves.md` say the same? Is every claim in a note or a new comment true? Check with
+> `node scripts/ideas/cv.ts engine "<moves from move 1>" --depth 20 --lines 3` from the repworks
+> checkout at `<path>`. Are lines written in full from move 1, summaries at most two sentences?
+> Report a list: the full line, what is wrong, how you checked, what you would do. Say which items
+> you found right and which you could not check. Change no file.
+
+Fix what it finds or write why it does not hold: both in `$B/second-reader.md`. Steps 3 and 4 again
+after a fix.
+
+## 5. Commit, lists, state, push
+
+```sh
+git -C $D add studies/$S && git -C $D commit -m "session: <study>, <batch>"
+node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study $S --review <name> --title "<Study>: <batch>" --notes $B/notes.json
+$A lint $D --study $S --list <name>
+```
+
+- **About 25 positions a list.** More: split by position with `--line` (several times for a few
+  branches), each list its own name; never one position's items over two lists. `lint --list`
+  warns over 25, on no "look first" mark, on more than a third marked, and on a text too long.
+- **`audit.json`**: the chapter's `"moves": { "state": "open", "batch": "<name>" }` (`done` once his
+  answers are merged; with no list at all, `done` at once); every subtree with a changed move back
+  to `todo`. Then the ledger, scan, validate, push, unlock (the core).
+- **The report**: the flagged moves by reading (`readingCounts`, the head of `moves.txt`), each
+  change and each question in full with its numbers, the proposals, what the second reader found,
+  where the time went.

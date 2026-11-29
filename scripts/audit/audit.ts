@@ -30,10 +30,20 @@
 //                  Practical's gap, the positions with two or more single-move branches (three or more: a finding);
 //                  --check: on a batch's result, a check with targets (exit 1 on a miss): 0 replies in a comment it would
 //                  drill, 0 common replies not in the chapter, 0 positions with three or more single-move branches;
+//                  UNCLEAR, SO DRILLED: within 1 of a class limit, within a quarter under a reach bar (2 points under 10%),
+//                  the two readings differing, Practical 5+ above where the measure says easy or mid (PLAN.md §5.231);
 //                  the replies that stand only in comments (IN A COMMENT) judged as the drilled ones, and what is played at the
 //                  line ends; --clickables: clickables' word on each such line (shown at all?), beside the judge's (drilled instead?);
 //                  each move of ours counted at the reach where it is met (one verdict wherever a reply stands); with the walk
 //                  (difficulty --inventory) the replies not in the chapter are measured, and --check misses on each it would drill
+//   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
+//                  [--clickables c.json] [--chessdb-ask] [--no-practical] [--nodes N]
+//                  pass 1's table (PLAN.md §5.231): every move of ours a script flags (the screen's FLAG, NEAR where reached
+//                  1 in 1,000+; ChessDB's best 0.30+ ahead, from the cache unless --chessdb-ask; WEAK and MARK in comment lines,
+//                  from clickables or its --out file), Practical with the study's flags head to head (depth 5, depth 7 when
+//                  close), ChessDB's depth, the system test, his own or decided; a reading each: KEEP, CLOSE, CHANGE?, ASK, MARK.
+//                  Writes DIR/moves.txt, moves.md, moves.json and DIR/practical/
+//   steps        <batch folder>: where the time went, from its steps.log (lines "<ISO time> begin|end <step>")
 //   rejudge      --chapter C --line "<a subtree>" --before REV|file.pgn --cache DIR [--offline] [--sf-cache DIR] [--out r.json]
 //                  the subtree as it stood, judged by today's rules, against the chapter now; it writes nothing to the study;
 //                  a reply it lists that stands in a comment today is marked IN A COMMENT, and the replies in today's comments
@@ -52,7 +62,8 @@
 //                  --judge (audit.ts judge --out): the judge's word on each line, DRILL when it would drill a reply the line shows
 //   apply        --ops ops.json [--base REV] [--dry-run]
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
-//                  --notes and --list: every note's and summary's words (a line not from move 1, a move without its line);
+//                  --notes and --list: every note's and summary's words (a line not from move 1, a move without its line;
+//                  too long: a summary over 2 sentences or 180 characters, an item's words over 5 sentences or 600);
 //                  --list: the "look first" marks (none, or more than a third), over about 25 positions, a summary's lines
 //                  against the chapter as it stands (a stale summary)
 //                  --since with --cache: the clickable lines' rules too, on every comment new or changed since
@@ -131,8 +142,10 @@ import { buildOf, cpOf, createEngines, pawns, WON_CP, type EngineKind } from './
 import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from './inventory.ts';
 import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, WON_TEXT, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
-import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
-import { linesStand, lintComment, lintMarks, lintSize, lintSummaries, lintSummaryLines, lintWords, summaryWords } from './lint.ts';
+import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
+import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
+import { parseSteps, stepsReport } from './steps.ts';
+import { linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, lintWords, summaryWords } from './lint.ts';
 import { createLookups, FILTER, type Lookups } from './lookups.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, rememberedLock, rememberLock, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
@@ -145,7 +158,7 @@ import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings']);
+const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'chessdb-ask']);
 const [command, ...args] = process.argv.slice(2);
 const flags = new Map<string, string>();
 const plain: string[] = [];
@@ -497,8 +510,8 @@ function dropStale(o: Opened, cacheDir: string): void {
 function ledgerParts(o: Opened, state: AuditState): { parts: Map<string, string>; problems: string[] } {
   const { rows, problems } = ledgerRows(state, o.study.chapters);
   const parts = new Map<string, string>();
-  for (const c of o.study.chapters) parts.set(`subtrees ${c.id}`, subtreeTable(rows.filter((r) => r.cid === c.id)));
-  parts.set('order', suggestedOrder(rows, state.order));
+  for (const c of o.study.chapters) parts.set(`subtrees ${c.id}`, subtreeTable(rows.filter((r) => r.cid === c.id), state.chapters[c.id]?.moves ?? null));
+  parts.set('order', suggestedOrder(rows, state.order, state.chapters));
   parts.set('flags', flagsText(state));
   const read = listsOf(o);
   problems.push(...read.problems);
@@ -564,16 +577,12 @@ async function inventoryCommand(): Promise<number> {
   return inv.unknown.length || ci.unknown.length ? 1 : 0;
 }
 
-async function screen(): Promise<number> {
-  const o = open();
-  const chapter = chapterOf(o);
-  const prefix = prefixOf(chapter);
-  const nodes = num('nodes', 1_000_000);
-  const E = engines();
+type Visited = ReturnType<typeof visits> extends Generator<infer V> ? V : never;
+
+/** The Stockfish screen's row for each move of ours given: its score, the engine's best, the mark, the moves ahead of it. */
+async function screenRowsOf(chapter: Chapter, jobs: readonly Visited[], E: ReturnType<typeof engines>, nodes: number) {
   const side = sideOf(chapter);
-  const jobs = [...visits(chapter)].filter((v) => v.ours && prefix.every((s, i) => v.path[i] === s) && v.path.length > prefix.length);
-  note(`screen: ${jobs.length} moves of ours, ${await E.name()} at ${nodes.toLocaleString('en')} nodes`);
-  const rows = await Promise.all(
+  return Promise.all(
     jobs.map(async (v) => {
       const fen = makeFen(v.before.toSetup());
       const top = (await E.search({ fen, nodes, lines: 3 })).map((l) => ({ san: makeSan(v.before, parseUciMove(v.before, l.pv[0]!)!), score: l.score }));
@@ -592,6 +601,17 @@ async function screen(): Promise<number> {
       return { line: lineOf(chapter, v.path), before: lineOf(chapter, v.path.slice(0, -1)), san: v.node.san, ours: pawns(ours.score), behind: behindBy / 100, flag: mark === 'FLAG', mark, ahead, ...(advice ? { advice } : {}), top: top.map((t) => `${t.san} ${pawns(t.score)}`) };
     }),
   );
+}
+
+async function screen(): Promise<number> {
+  const o = open();
+  const chapter = chapterOf(o);
+  const prefix = prefixOf(chapter);
+  const nodes = num('nodes', 1_000_000);
+  const E = engines();
+  const jobs = [...visits(chapter)].filter((v) => v.ours && prefix.every((s, i) => v.path[i] === s) && v.path.length > prefix.length);
+  note(`screen: ${jobs.length} moves of ours, ${await E.name()} at ${nodes.toLocaleString('en')} nodes`);
+  const rows = await screenRowsOf(chapter, jobs, E, nodes);
   E.quit();
   note(`Stockfish: ${E.counts().searched} search(es) run, ${E.counts().cached} answered from --sf-cache`);
   say(`Stockfish screen: ${await E.name()}, ${nodes.toLocaleString('en')} nodes, one thread. Scores from White's side; FLAG: ours is 0.50 or more behind the best; NEAR: 0.25 to 0.50 behind (to Practical when it is the first move of ours in a branch that becomes a clickable line).`);
@@ -618,6 +638,169 @@ async function screen(): Promise<number> {
     writeFileSync(flags.get('practical')!, `${JSON.stringify(positions, null, 1)}\n`);
     say(`wrote ${flags.get('practical')}: ${positions.length} positions for audit.ts practical (our move first, then every move the screen has 0.25 or more ahead of it). Keep every FLAG; keep a NEAR where it is the first move of ours in a branch that becomes a clickable line (audit.ts judge --screen names them: TEST FIRST).`);
   }
+  return 0;
+}
+
+/* ------------------------------------------------------------------ pass 1: the moves (PLAN.md §5.231) */
+
+/**
+ * Pass 1's table: every move of ours in a chapter (or a subtree, --line) that a script flags, with
+ * every number beside it (moves.ts). The screen (FLAG; NEAR where the position is reached about 1 in
+ * 1,000 or more), ChessDB's best 0.30 or more ahead of ours from the answers the cache holds (the
+ * explorations' sweeps; --chessdb-ask asks for the rest), the WEAK and MARK moves of ours in comment
+ * lines (clickables, or its --out file given as --clickables), then Practical with the study's flags
+ * on what is to settle (depth 5, depth 7 where the other is within 3 points or ahead), ChessDB's
+ * depth at each, the system test, and whether the move is his or one he decided. It writes into
+ * --dir: moves.txt, moves.md, moves.json and the Practical files under practical/.
+ */
+async function movesCommand(): Promise<number> {
+  const o = open();
+  const chapter = chapterOf(o);
+  const prefix = flags.has('line') ? prefixOf(chapter) : [];
+  const state = stateOf(o);
+  const dir = need('dir');
+  mkdirSync(join(dir, 'practical'), { recursive: true });
+  const nodes = num('nodes', 1_000_000);
+  const look = lookups();
+  const below = (path: readonly string[]) => prefix.every((x, i) => path[i] === x);
+  // The reach of every position, over every move order (the inventory's count).
+  const fens = positionsNeeded(o.study.chapters, chapter, prefix);
+  note(`moves: ${fens.length} positions' games`);
+  const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
+  const owners = ownerFiles(o, state);
+  const inv = inventory(o.study.chapters, chapter, prefix, (fen) => games.get(fen), owners.map((f) => f.chapter));
+  const reachOf = (path: readonly string[]): number | undefined => (path.length < 2 ? 1 : inv.rows.find((r) => r.path.length === path.length - 2 && r.path.every((x, i) => x === path[i]))?.replies.find((x) => x.san === path.at(-2))?.reachAll);
+  const continued = continuedAt(o.study.chapters);
+  const corrections = notesOf(o).read(`notes/${o.sid}/corrections.md`) ?? '';
+  const hisOf = (path: readonly string[], comment?: string): string | undefined => {
+    const line = lineOf(chapter, path);
+    if (owners.some((f) => f.cid === chapter.id && nodeAtSans(f.chapter, path))) return 'his own move (in his original file)';
+    if (comment) return comment;
+    if (namedIn(corrections, line)) return 'named in corrections.md (a decision or correction of his)';
+    if (state.exceptions.some((e) => sansOf(e).length === path.length + 1 && sansOf(e).slice(0, -1).every((x, i) => x.replace(/[+#!?]/g, '') === path[i]!.replace(/[+#!?]/g, '')))) return 'his decision (audit.json exceptions: the replies after it)';
+    return undefined;
+  };
+  const found: MoveFlag[] = [];
+
+  // 1. The screen.
+  const E = engines();
+  const jobs = [...visits(chapter)].filter((v) => v.ours && below(v.path) && v.path.length > prefix.length);
+  note(`moves: the screen, ${jobs.length} moves of ours, ${await E.name()} at ${nodes.toLocaleString('en')} nodes`);
+  const screened = await screenRowsOf(chapter, jobs, E, nodes);
+  E.quit();
+  jobs.forEach((v, i) => {
+    const r = screened[i]!;
+    const reach = reachOf(v.path);
+    if (r.mark !== 'FLAG' && !(r.mark === 'NEAR' && (reach ?? 0) >= NEAR_REACH)) return;
+    const others = r.ahead.length ? r.ahead : [(r.top[0] ?? '').split(' ')[0]!].filter(Boolean);
+    const his = hisOf(v.path);
+    found.push({ before: r.before, ours: r.san, line: r.line, where: 'tree', sources: [{ kind: r.mark as MoveSource, text: `${r.behind.toFixed(2)} behind (ours ${r.ours}; ${r.top.join(', ')})${r.advice ? `; ${r.advice}` : ''}` }], others, ...(reach !== undefined ? { reach } : {}), ...(his ? { his } : {}), ...((() => { const t = systemTest(chapter, v.path, others, continued, reach); return t ? { system: t } : {}; })()) });
+  });
+
+  // 2. ChessDB's best 0.30 or more ahead of ours, from the answers the cache holds (the explorations asked afresh).
+  dropStale(o, need('cache'));
+  const cdbLook = flags.has('chessdb-ask') ? look : createLookups({ cacheDir: need('cache'), token: '', offline: true });
+  // The positions where we move, in the part asked about (behindRows walks the whole chapter: the others go unanswered and uncounted).
+  const ourFens = [...new Set(jobs.map((v) => makeFen(v.before.toSetup())))];
+  const cdbAnswers = await fetchAll<ChessdbAnswer>(ourFens, (f) => cdbLook.chessdb(f), 'ChessDB');
+  if (cdbLook !== look) cdbLook.close();
+  const swept = { ...behindRows(chapter, (f) => cdbAnswers.get(f)), asked: ourFens.length, unknown: ourFens.filter((f) => !(cdbAnswers.get(f)?.moves ?? []).some((m) => Number.isFinite(m.score))).length };
+  for (const b of swept.rows) {
+    const path = [...sansOf(b.line), b.ours];
+    const at = nodeAtSans(chapter, path);
+    if (!at || !below(at.path) || at.path.length <= prefix.length) continue;
+    const reach = reachOf(at.path);
+    const his = hisOf(at.path);
+    const t = systemTest(chapter, at.path, [b.best], continued, reach);
+    found.push({ before: lineOf(chapter, at.path.slice(0, -1)), ours: at.path.at(-1)!, line: lineOf(chapter, at.path), where: 'tree', sources: [{ kind: 'CDB', text: `ChessDB ${(b.gap / 100).toFixed(2)} behind its ${b.best} (${(b.oursCp / 100).toFixed(2)} against ${(b.bestCp / 100).toFixed(2)})` }], others: [b.best], ...(reach !== undefined ? { reach } : {}), ...(his ? { his } : {}), ...(t ? { system: t } : {}) });
+  }
+  note(`moves: ChessDB at ${swept.asked} position(s) of ours, ${swept.unknown} with no answer${flags.has('chessdb-ask') ? '' : ' in the cache (--chessdb-ask to ask)'}`);
+
+  // 3. The moves of ours in comment lines that clickables marks WEAK or MARK.
+  const list = comments(o).filter((c) => c.chapter.id === chapter.id && playedLines(c.text, c.v.after, c.v.before).some((p) => p.placed && p.sans.length));
+  // A clickables run given (--clickables, its --out file) answers every comment that still reads as it did; the rest are checked now.
+  const checks: { c: (typeof list)[number]; check: CommentCheck; whose?: Whose }[] = [];
+  if (flags.has('clickables')) {
+    const file = JSON.parse(readFileSync(flags.get('clickables')!, 'utf8')) as { comments: SweepComment[] };
+    for (const r of file.comments.filter((x) => x.cid === chapter.id)) {
+      const c = list.find((x) => x.v.path.join(' ') === r.path.join(' ') && x.text === r.text);
+      if (c) checks.push({ c, check: r.check, whose: r.whose });
+    }
+    note(`moves: the comment lines from ${flags.get('clickables')}: ${checks.length} of ${list.length} comment(s) still read as they did`);
+  }
+  const left = list.filter((c) => !checks.some((x) => x.c === c));
+  if (left.length) {
+    note(`moves: clickables on ${left.length} comment(s) (minutes; --clickables c.json reuses a run for those that did not change)`);
+    const run = await checkClickables(o, left, (done) => {
+      if (done % 10 === 0 || done === left.length) note(`moves: clickables ${done} of ${left.length}`);
+    });
+    run.close();
+    const whose = whoseOf(o);
+    left.forEach((c, i) => checks.push({ c, check: run.checks[i]!, whose: whose(c, run.checks[i]!.lines.map((l) => ({ index: l.index, text: l.text }))).whose }));
+  }
+  for (const { c, check, whose } of checks) {
+    const places = linePlaces(c.text, c.v.path, c.v.after, c.v.before);
+    for (const f of check.findings.filter((x) => x.kind === 'WEAK' || x.kind === 'MARK')) {
+      const line = check.lines.find((l) => l.index === f.line);
+      const own = line?.own.find((m) => f.text.startsWith(`${m.label} `));
+      const place = places.find((p) => p.index === f.line);
+      if (!line || !own || !place) continue;
+      const path = [...place.start, ...line.sans.slice(0, own.at + 1)];
+      const best = own.facts?.best;
+      const reach = reachOf(path);
+      found.push({ before: lineOf(chapter, path.slice(0, -1)), ours: own.san, line: lineOf(chapter, path), where: 'comment', comment: lineOf(chapter, c.v.path), sources: [{ kind: f.kind as MoveSource, text: f.text.slice(own.label.length + 1, own.label.length + 1 + 160) }], others: f.kind === 'WEAK' && best && best !== own.san ? [best] : [], ...(reach !== undefined ? { reach } : {}), ...(whose?.by === 'owner' ? { his: 'in his own comment' } : {}) });
+    }
+  }
+
+  // 4. Practical on what is to settle: depth 5, then depth 7 where the other is within 3 points or ahead.
+  const merged = mergeFlags(found);
+  const positions = practicalPositions(merged);
+  const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
+  const runPractical = (name: string, items: readonly unknown[], depth: number): PracticalPosition[] | undefined => {
+    if (!items.length || flags.has('no-practical')) return undefined;
+    const pin = join(dir, 'practical', `${name}.json`);
+    const pout = join(dir, 'practical', `${name}_out.json`);
+    writeFileSync(pin, `${JSON.stringify(items, null, 1)}\n`);
+    const a = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, ...ort });
+    if (!a) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
+    note(`moves: Practical depth ${depth} on ${items.length} position(s): node scripts/practical.ts ${a.join(' ')}`);
+    const status = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'practical.ts'), ...a], { stdio: ['ignore', 'ignore', 'inherit'] }).status;
+    if (status !== 0) note(`moves: Practical exited ${status}: the rows it did not answer say NOT RUN`);
+    return existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: PracticalPosition[] }).positions : undefined;
+  };
+  const report5 = runPractical('p5', positions, 5);
+  const close = report5 ? toDepth7(merged, report5) : [];
+  const report7 = runPractical('p7', practicalPositions(close), 7);
+
+  // 5. ChessDB's depth at each position to settle.
+  const depth = new Map<string, DepthRow[]>();
+  for (const f of merged.filter(toSettle)) {
+    const pos = positionAfter(f.before);
+    if (pos) depth.set(flagKey(f), await depthRows(look, pos, [f.ours, ...f.others], false));
+  }
+  look.close();
+
+  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth });
+  const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})`, moves: jobs.length, settings: [
+    `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
+    `ChessDB: its best 0.30 or more ahead of ours, at ${swept.asked} position(s) of ours, ${swept.unknown} with no answer${flags.has('chessdb-ask') ? '' : ' in the cache'}.`,
+    `Comment lines: ${checks.length} comment(s) checked by clickables (WEAK: an unmarked move of ours giving up more than 5 win%; MARK: a move shown as bad without its mark).`,
+    flags.has('no-practical') ? 'Practical: NOT RUN (--no-practical).' : `Practical: the study's flags (${(state.practical ?? []).join(' ')}), depth 5 on ${positions.length} position(s), depth 7 on ${close.length}.`,
+  ] };
+  const text = movesText(rows, head);
+  writeFileSync(join(dir, 'moves.txt'), `${text}\n`);
+  writeFileSync(join(dir, 'moves.md'), movesMarkdown(rows, head));
+  writeFileSync(join(dir, 'moves.json'), `${JSON.stringify({ chapter: chapter.id, line: lineOf(chapter, prefix), at: o.side.where, head, rows }, null, 1)}\n`);
+  say(text);
+  say(`\nwrote ${join(dir, 'moves.txt')}, moves.md and moves.json${positions.length && !flags.has('no-practical') ? ', and practical/' : ''}`);
+  return look.missing().explorer.length ? 1 : 0;
+}
+
+/** Where a batch's time went, from its step log (steps.ts). */
+function stepsCommand(): number {
+  const folder = plain[0] ?? fail('steps <batch folder>: the folder that holds steps.log');
+  const file = existsSync(join(folder, 'steps.log')) ? join(folder, 'steps.log') : folder;
+  say(stepsReport(parseSteps(existsSync(file) ? readFileSync(file, 'utf8') : '')));
   return 0;
 }
 
@@ -1466,9 +1649,9 @@ async function lint(): Promise<number> {
     }
     for (const n of notes) {
       if (!/^\s*1\.\s*[A-Za-z]/.test(n.moves)) show(`the note at ${n.moves}`, [{ kind: 'partial line', text: `"moves" must be the full line from move 1: ${n.moves}` }]);
-      show(`the note at ${n.moves}`, lintWords(n.text));
+      show(`the note at ${n.moves}`, [...lintWords(n.text), ...lintLength(n.text, 'note')]);
       // A summary is words to him too: a line in it from move 1 (the comparison of 2026-11-29: "2... e6 3. Bf4" in a summary passed).
-      if (n.summary) show(`the summary at ${n.moves}`, summaryWords(n.summary, sansOf(n.moves)));
+      if (n.summary) show(`the summary at ${n.moves}`, [...summaryWords(n.summary, sansOf(n.moves)), ...lintLength(n.summary, 'summary')]);
     }
   }
   if (flags.has('list') || flags.has('since')) {
@@ -1477,11 +1660,11 @@ async function lint(): Promise<number> {
       const text = o.side.tree.read(`${reviewDir(o.sid)}${flags.get('list')}.json`) ?? fail(`no list ${flags.get('list')}`);
       const r = parseReviewList(text);
       if (!r.ok) fail(r.error);
-      for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, lintWords(item.text));
+      for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, [...lintWords(item.text), ...lintLength(item.text, 'note')]);
       const summed = new Set<string>();
       for (const item of r.list.items) if (item.summary && !summed.has(item.summary)) {
         summed.add(item.summary);
-        show(`the summary at ${item.lead} ${item.part}`, summaryWords(item.summary, sansOf(`${item.lead} ${item.part}`)));
+        show(`the summary at ${item.lead} ${item.part}`, [...summaryWords(item.summary, sansOf(`${item.lead} ${item.part}`)), ...lintLength(item.summary, 'summary')]);
       }
       // The lines a summary names, against the chapter as it stands: its moves, and every line of its comments (one that starts with our move too) with all that leads to it.
       const inComments = new Map<string, Set<string>>();
@@ -1847,10 +2030,11 @@ function statusCommand(): number {
   const lock = lockStand(existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : undefined, now);
   const mine = rememberedLock(dir, o.sid);
   const all = explorations(state.explored ?? [], exploreStates(o));
-  const next: Next[] = todoOrder(ledgerRows(state, o.study.chapters).rows, state.order).map((r) => {
-    const line = r.path.length ? r.line : '';
-    const exploration = exploredLately(all, r.cid, line, now);
-    return { cid: r.cid, chapter: r.chapter, line, single: r.single, ...(exploration ? { exploration } : {}) };
+  // The two passes (§5.231): a chapter's moves first (its whole-chapter exploration, if one was asked), then its subtrees' structure.
+  const next: Next[] = nextItems(ledgerRows(state, o.study.chapters).rows, state).map((n) => {
+    const line = n.pass === 2 && n.line !== '(the whole chapter)' ? n.line : '';
+    const exploration = exploredLately(all, n.cid, line, now);
+    return { pass: n.pass, cid: n.cid, chapter: n.chapter, line, single: n.single, ...(n.moves ? { moves: n.moves } : {}), ...(exploration ? { exploration } : {}) };
   });
   const owner = ownerCommit(dir);
   const s = statusOf({
@@ -2136,7 +2320,7 @@ async function exploreRun(): Promise<number> {
   return 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.

@@ -286,7 +286,11 @@ test("the ledger's generated parts: counts from the chapters, states from audit.
     subtreeTable(rows.filter((r) => r.cid === 'chMain01')),
     ['| Subtree | Positions / replies / single-move | Status |', '|---|---|---|', '| 1. d4 d5 | 2 / 4 / 3 | **Audited, batch 1.** He kept his \\| deep lines. |', '| 1. d4 Nf6 | 1 / 2 / 2 | **Not audited.** |'].join('\n'),
   );
-  assert.equal(suggestedOrder(rows), '1. 1. d4 Nf6 (2)\n2. the chapter "Rare replies" (2)');
+  // The two passes (§5.231): every chapter's moves first, then the subtrees' structure.
+  const head = "Every chapter's moves (pass 1) first, then the subtrees' structure (pass 2), most single-move branches first.\n\n";
+  assert.equal(suggestedOrder(rows, undefined, state.chapters), `${head}1. Pass 1, the moves: the chapter "Main"\n2. Pass 1, the moves: the chapter "Rare replies"`);
+  const done = { chMain01: { depth: 2, moves: { state: 'done' as const } }, chRare01: { depth: 0, moves: { state: 'done' as const } } };
+  assert.equal(suggestedOrder(rows, undefined, done), `${head}1. Pass 2: 1. d4 Nf6 (2)\n2. Pass 2: the chapter "Rare replies" (2)`);
   assert.equal(listsTable([]), 'No review list is open.');
 
   const file = '# Ledger\n\nProse stays.\n\n<!-- audit:subtrees chMain01 -->\nold table\n<!-- /audit:subtrees chMain01 -->\n\n<!-- audit:order -->\n<!-- /audit:order -->\n\nMore prose.\n';
@@ -943,7 +947,8 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     file(a, `studies/${sid}/study.json`, `${JSON.stringify({ format: 1, id: sid, name: 'Test', kind: 'repertoire', chapters: ['chMain01', 'chRare01'] })}\n`);
     file(a, `studies/${sid}/chMain01.pgn`, chapterFileText(chapter('chMain01', 'Main', BASE)));
     file(a, `studies/${sid}/chRare01.pgn`, chapterFileText(chapter('chRare01', 'Rare', '1. d4 f5 2. Bg5')));
-    const state: AuditState = { v: 1, study: sid, chapters: { chMain01: { depth: 4 }, chRare01: { depth: 0 } }, subtrees: { chMain01: { '1. d4 d5 2. c4 e6': { state: 'closed', batch: 'batch 1' } } }, targets: {}, exceptions: [], flags: [] };
+    // The main chapter's moves (pass 1) are done, so its subtrees' structure (pass 2) is next (§5.231).
+    const state: AuditState = { v: 1, study: sid, chapters: { chMain01: { depth: 4, moves: { state: 'done' } }, chRare01: { depth: 0, moves: { state: 'done' } } }, subtrees: { chMain01: { '1. d4 d5 2. c4 e6': { state: 'closed', batch: 'batch 1' } } }, targets: {}, exceptions: [], flags: [] };
     file(a, `notes/${sid}/audit.json`, auditStateText(state));
     file(a, `notes/${sid}/ledger.md`, '# Ledger\n\n<!-- audit:batches -->\n<!-- /audit:batches -->\n\n<!-- audit:explored -->\n<!-- /audit:explored -->\n');
     const first = commit(a, 'session: the study', 600);
@@ -958,7 +963,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     git(a, 'push', '-q', '-f', 'origin', 'main');
     spawnSync('git', ['clone', '-q', origin, b], { env });
     const idle = run('status', a, '--study', sid);
-    assert.equal(line1(idle), 'Test: work: audit 1. d4 d5 2. c4 c6', idle.stdout + idle.stderr);
+    assert.equal(line1(idle), 'Test: work: pass 2 (the structure) of 1. d4 d5 2. c4 c6', idle.stdout + idle.stderr);
     assert.equal(idle.status, 0, 'work: exit 0');
     assert.ok(idle.stdout.includes('The owner: last commit 90 min ago ("desktop: 1 study file")\nThe lock: none\n'), idle.stdout);
     assert.equal((JSON.parse(run('status', a, '--study', sid, '--json').stdout) as { work: boolean }).work, true);
@@ -1025,7 +1030,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     const items = (JSON.parse(readFileSync(join(a, `review/${sid}/batch-2.json`), 'utf8')) as { items: { id: string; kind: string }[] }).items;
     file(a, 'progress/Phone001/2026-11-28.jsonl', items.map((i, n) => JSON.stringify({ v: 1, n: n + 1, t: `2026-11-28T10:00:0${n}.000Z`, k: 'answer', card: `v|${sid}|batch-2|${i.id}`, a: i.kind === 'comment' ? 'no' : 'ok', ...(i.kind === 'comment' ? { note: 'keep it drilled' } : {}) })).join('\n') + '\n');
     commit(a, 'phone: 1 log', 60);
-    assert.equal(line1(run('status', a, '--study', sid, '--no-fetch')), 'Test: work: merge the answers of batch-2 (2 position(s)), then audit 1. d4 d5 2. c4 c6');
+    assert.equal(line1(run('status', a, '--study', sid, '--no-fetch')), 'Test: work: merge the answers of batch-2 (2 position(s)), then pass 2 (the structure) of 1. d4 d5 2. c4 c6');
     const tallied = run('tally', a, '--study', sid, '--list', 'batch-2');
     assert.equal(tallied.status, 0, tallied.stdout + tallied.stderr);
     assert.ok(tallied.stdout.startsWith('batch-2: 2 position(s): 1 OK, 1 No, 0 with a note only, 0 he edited himself, 0 changed by a session since (not his correction), 0 not answered. Corrected: 1 of 2 (50%). "Look first": 1 marked, 1 of them corrected.'), tallied.stdout);
