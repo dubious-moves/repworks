@@ -14011,3 +14011,45 @@ its first (a reply below our plain recapture is one, the batch's third line); no
 inside a comment line (a line shows one continuation, as far as it is written); a reply at a line
 end that no line has is listed by the guide alone (the chapter has no move of ours there to
 measure); the old files refused with `NOT RUN` rather than judged without the comments.
+
+Tests: `test/unit/scripts/auditCommentLines.test.ts` (the lines put in: the opponent's moves, ours
+where nothing follows or the chapter plays it, not our other move, a plan or a move marked ?!; a
+line on the opponent's move from the position before it; a branch; the line ends without the
+"transposes to" note; the inventory's share and reach of a reply in a comment and inside a line,
+the line end with what no line has, a missing position said; the measure: a hard move in a
+clickable line does not make the drilled reply above it hard; the judge's rows and text; the two
+tools' words on one line; rejudge's mark, its list and the replies gone from the comments; six
+controls, each failing its test) and `test/unit/scripts/auditReplay.test.ts` (the line ends' games
+in the closed subtree's test; the judge command: `NOT RUN` with exit 1 on an old inventory and on
+an old difficulty file, and a whole run with `--out`).
+
+**Proved on the batch's own data** (a cloud container, 2026-11-29; the data repo at `dabe63e^`, the
+chapter as it stood before the batch's chapter commit; nothing in `studies/` or `review/` read
+otherwise or changed): `inventory`, `difficulty` and `judge` on 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6
+(100 replies in comments, 10 the judge would drill; 17 line ends) and 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6
+(62 in comments, 16 to drill; 11 line ends). The five lines the batch drilled by its own scan:
+1. 9... Qe7 (1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 c5 5. dxc5 Nc6 6. a3 e5 7. Bg5 Bxc5 8. Bxf6 gxf6
+   9. Qxd5 Qe7): `drill: hard to find`, 28%, 1 in 8,789, hard 11.0 on 10. Ne4 (found by 21%).
+2. 9... Qb6 in the same position: `drill: hard to find`, 18%, 1 in 13,705, hard 9.9 on 10. O-O-O
+   (found by 22%). The batch's line goes on 10... Be6 11. Na4: the comment stopped at 10. O-O-O,
+   and the judge sees a line as far as it is written.
+   Both carry `UNDER A CLICKABLE`: the judge itself would make the drilled 8... gxf6 a clickable
+   line (56%, 1 in 2,505, easy), so top down they would ride in it; it is drilled, so by the letter
+   they are judged alone.
+3. 6... Nxe5 (1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 Bf5 5. Nf3 Nc6 6. Ne5 Nxe5): `drill: mid`, 42%,
+   1 in 2,423, mid 4.1 on 8. Nxe4 (found by 17%); and 7... Ne4, the reply below our plain
+   recapture 7. dxe5: `drill: mid`, 59%, 1 in 4,079, the same 8. Nxe4.
+4. 6... Bb4 (1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3 Nbd7 5. Bd3 e6 6. g4 Bb4): `drill: hard to
+   find`, 18%, 1 in 6,828, hard 6.2 on 7. Qf3 (found by 8%); `UNDER A CLICKABLE` under 4... Nbd7,
+   which the judge would make a clickable line.
+5. 8... Qxb8 (1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3 Bg4 5. f3 Bh5 6. h4 h6 7. Bd3 g5 8. Bxb8 Qxb8):
+   `not in the chapter`, 29%, 1 in 17,374, `to measure: drilled if hard`. Out of the judge's reach
+   by one step: the chapter had no such reply, so no move of ours after it to measure; the batch
+   measured 9. g4 (hard, 7.0) and drilled it. The judge names it as the reply to measure.
+Every share and reach is the batch's own (its notes: 1 in 8,789; 1 in 13,705; 1 in 2,423 and
+1 in 4,080; 1 in 6,828; 29% and about 1 in 17,400), and the classes are its own too: one count, not
+two. `--clickables` with the study-wide sweep of 2026-11-28 (`clickables-2026-11-28.json`, commit
+79cc53a) named the line of every one of the 100 a6 rows in comments (92 ok, 6 UNLIKELY,
+2 CRITICAL).
+
+**Not checked**: `clickables --judge` on the owner's data (by tests: `test/unit/scripts/auditClickables.test.ts`, the command with a judge file).

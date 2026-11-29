@@ -479,6 +479,14 @@ test('the commands: clickables reads a study and writes nothing to it; whose tex
     // Only what the batch wrote or changed.
     const since = run('clickables', repo, '--study', sid, '--cache', cache, '--offline', '--nodes', '20000', '--since', first, '--findings');
     assert.ok(since.stdout.includes(`The clickable lines of 2 comment(s) new or changed since ${first}`), since.stdout);
+    // The judge's word on a line (PLAN.md §5.226), from its file: DRILL where it would drill a reply the line shows.
+    const judged = join(dir, 'j.json');
+    const reply = { line: '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6', share: 0.5, reachAll: 0.1, common: true, owner: false, single: true, verdict: 'drill: common', drill: true, carries: 0, practical: [] };
+    writeFileSync(judged, JSON.stringify({ chapter: 'chMain01', rows: [{ ...reply, path: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'], stand: 'in a comment' }, { ...reply, line: '1. e4 e5 2. Nf3 d6', path: ['e4', 'e5', 'Nf3', 'd6'], stand: 'in a comment', verdict: 'clickable', drill: false }] }));
+    const named = run('clickables', repo, '--study', sid, '--cache', cache, '--offline', '--nodes', '20000', '--judge', judged);
+    assert.ok(named.stdout.includes('(3... a6 4. Ba4) | 3... a6 not known | judge: DRILL'), named.stdout);
+    assert.ok(named.stdout.includes('(2... d6 3. d4) | 2... d6 not known | judge: clickable'), named.stdout);
+    assert.ok(named.stdout.includes('(3. Bc4 Nf6) | what not to play\n'), 'a line that shows none of the judge\'s replies gets no word');
     // lint --since: without a cache the rules were not checked, and that is a finding; with one, each broken rule is.
     const bare = run('lint', repo, '--study', sid, '--since', first);
     assert.equal(bare.status, 1, bare.stdout + bare.stderr);
