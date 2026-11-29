@@ -210,7 +210,7 @@ test('the measure over the comment lines, and the judge: where each reply stands
   assert.ok(text.includes('| in a comment       |'), text);
   assert.ok(text.includes('        IN A COMMENT on 1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5: (4... c6 5. e3 (5. Nf3 Be7) 5... Be7)'), text);
   assert.ok(text.includes('hardest e3 (found by 30%)'), text);
-  assert.ok(judgeRowText(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7')).includes("NOT IN THE CHAPTER, at the line's last move and in no comment line: before it is added anywhere"));
+  assert.ok(judgeRowText(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7')).includes("NOT IN THE CHAPTER (20.0% at its position), at the line's last move and in no comment line: before it is added anywhere"));
   // Top down: a reply inside a line whose first reply the judge makes a clickable line rides in it.
   assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 c6 5. e3 Be7').under, undefined);
   assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6 5. Bxf6 Qxf6').under, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6');

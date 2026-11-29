@@ -15,7 +15,9 @@ import { makeFen } from 'chessops/fen';
 import { playedLines } from '../../src/core/repertoire/lines.ts';
 import type { Origin } from './commentlines.ts';
 import { oneIn, type Inventory, type Row } from './inventory.ts';
+import { singlesText, type SinglesAt } from './singles.ts';
 import { sansOf } from './study.ts';
+import type { Chapter } from '../../src/core/study/model.ts';
 
 /** The screen's marks (audit.ts screen): ours 0.50 or more behind the engine's best is a FLAG, 0.25 to 0.50 NEAR. */
 export const FLAG_CP = 50;
@@ -83,9 +85,10 @@ export interface JudgeRow {
   single: boolean;
   /**
    * `drilled`: the reply is in the chapter. `not there`: the inventory has it and the chapter
-   * given doesn't (an inventory of another version). `not in the chapter`: a reply of 10% or more
-   * at a drilled position, or at a line's last move, that the study has nowhere (in no comment
-   * line either): judged by the guide alone, to be measured. `in a comment`: the reply stands only
+   * given doesn't (an inventory of another version). `not in the chapter`: a reply reached 1 in
+   * 20,000 games or more (by its own reach, §5.228; 10% at the position before) at a drilled
+   * position, or at a line's last move, that the study has nowhere (in no comment line either):
+   * judged by the guide alone, to be measured. `in a comment`: the reply stands only
    * in a comment, as a clickable line (or inside one), and is judged as a drilled one is
    * (commentlines.ts, PLAN.md §5.226).
    */
@@ -146,9 +149,18 @@ export function practicalGap(p: PracticalPosition, ours: string, line: string): 
 }
 
 /**
- * Every reply of the inventory judged, in the inventory's order, with the replies of 10% or more
- * the study doesn't have; then the replies in comments, judged the same way, and the replies of
- * 10% or more at a line's last move that no comment line has.
+ * The bar for a reply the study has nowhere to be listed as `not in the chapter` (§5.228): its own
+ * reach, 1 in 20,000 games or more (the lowest reach at which the measure drills a reply), whatever
+ * its share at the position. Until 2026-11-29 it was 10% at the position everywhere, and the
+ * comparison of two prepared batches found replies of 7.1% and 9.6% at common positions that no
+ * one measured. The inventory lists the replies of 2% or more; that floor stays.
+ */
+export const NOT_IN_CHAPTER_REACH = HARD_REACH;
+
+/**
+ * Every reply of the inventory judged, in the inventory's order, with the replies reached 1 in
+ * 20,000 or more that the study doesn't have; then the replies in comments, judged the same way,
+ * and those reached as often at a line's last move that no comment line has.
  */
 export function judgeRows(o: JudgeIn): JudgeRow[] {
   const rows: JudgeRow[] = [];
@@ -161,9 +173,9 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
       rows.push({ path, line: o.lineOf(path), share: x.share, reachAll: x.reachAll, common: x.common, owner: x.owner, single: x.single, stand: o.has(path) ? 'drilled' : 'not there', ...(h ? { hardest: h } : {}), ...(v ? { verdict: v } : {}), drill: v !== undefined && v !== 'clickable', carries: 0, practical: [] });
     }
     for (const m of r.uncovered) {
-      if (m.share < GUIDE_SHARE || m.elsewhere || inComments.has([...r.path, m.san].join(' '))) continue;
-      const path = [...r.path, m.san];
       const reach = r.reachAll * m.share;
+      if (!(reach >= NOT_IN_CHAPTER_REACH) || m.elsewhere || inComments.has([...r.path, m.san].join(' '))) continue;
+      const path = [...r.path, m.san];
       const v = guideVerdict(reach, m.share);
       rows.push({ path, line: o.lineOf(path), share: m.share, reachAll: reach, common: v === 'drill: common', owner: false, single: false, stand: 'not in the chapter', verdict: v, drill: v === 'drill: common', carries: 0, practical: [] });
     }
@@ -177,9 +189,9 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     }
     if (!r.end) continue;
     for (const m of r.uncovered) {
-      if (m.share < GUIDE_SHARE || m.elsewhere) continue;
-      const path = [...r.path, m.san];
       const reach = r.reachAll * m.share;
+      if (!(reach >= NOT_IN_CHAPTER_REACH) || m.elsewhere) continue;
+      const path = [...r.path, m.san];
       const v = guideVerdict(reach, m.share);
       rows.push({ path, line: o.lineOf(path), share: m.share, reachAll: reach, common: v === 'drill: common', owner: false, single: false, stand: 'not in the chapter', end: true, verdict: v, drill: v === 'drill: common', carries: 0, practical: [] });
     }
@@ -227,12 +239,66 @@ export function judgeRowText(r: JudgeRow): string {
   if (r.drill && r.under) out.push(`        UNDER A CLICKABLE: by the letter this is drilled; top down it rides in the clickable line at ${r.under}`);
   if (r.carries) out.push(`        CARRIES ${r.carries}: by the letter ${r.carries === 1 ? 'a reply' : `${r.carries} replies`} below would be drilled, and this one with ${r.carries === 1 ? 'it' : 'them'}; top down all of it is one clickable line`);
   if (r.comment) out.push(`        IN A COMMENT on ${r.comment.line}: ${r.comment.text.replace(/\s*\n\s*/g, ' ')}${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
-  if (r.stand === 'not in the chapter') out.push(`        NOT IN THE CHAPTER${r.end ? ", at the line's last move and in no comment line" : ''}: before it is added anywhere, audit.ts difficulty --moves "${r.line} <our move>" and judge it like any other reply${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
+  if (r.stand === 'not in the chapter') out.push(`        NOT IN THE CHAPTER (${(100 * r.share).toFixed(1)}% at its position)${r.end ? ", at the line's last move and in no comment line" : ''}: before it is added anywhere, audit.ts difficulty --moves "${r.line} <our move>" and judge it like any other reply${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
   if (r.test) out.push(`        TEST FIRST: ${r.test.ours} is ${r.test.behind.toFixed(2)} behind ${r.test.against[0]} at the screen: to Practical against ${r.test.against.join(' and ')} before this branch becomes a clickable line`);
   for (const g of r.practical) {
     const judgement = g.gap >= PRACTICAL_JUDGEMENT && h !== undefined && h.cls !== 'hard';
     out.push(`        Practical: ${g.ours} ${g.value.toFixed(1)} against ${g.other} ${g.otherValue.toFixed(1)} (${g.gap >= 0 ? '+' : ''}${g.gap.toFixed(1)}) at ${g.line}${judgement ? ` | A JUDGEMENT whatever the class: ${PRACTICAL_JUDGEMENT} or more above every other move asked` : ''}`);
   }
+  return out.join('\n');
+}
+
+/* ------------------------------------------------------------------ the judge as a check of a batch's result */
+
+/**
+ * `audit.ts judge --check` (§5.228): the judge on a batch's result, as a check with targets. The
+ * comparison of two prepared batches (2026-11-29) found that one side never ran the judge on its own
+ * result, and one command would have named five of its differences. A miss:
+ * - a reply in a comment that the judge would drill (target 0). A common reply under a reply that
+ *   is itself a clickable line is the top-down reading's while the owner has not chosen (rules.md
+ *   section 3); a hard or mid one is drilled under both readings, so it counts either way;
+ * - a reply the study has nowhere that the guide calls common (target 0);
+ * - a position with three or more single-move branches (target 0).
+ * To say why in the batch's report, not a miss: a reply not in the chapter that the measure would
+ * drill if hard or mid (measured? the note gives its numbers), a drilled reply the measure makes a
+ * clickable line (a cut it asks for: made, or the reason said; the owner's own lines and replies
+ * under a clickable are left out), and a position with two single-move branches.
+ */
+export interface JudgeCheck {
+  inComment: JudgeRow[];
+  notInChapter: JudgeRow[];
+  findings: SinglesAt[];
+  toMeasure: JudgeRow[];
+  cuts: JudgeRow[];
+  pairs: SinglesAt[];
+  ok: boolean;
+}
+
+export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesAt[]): JudgeCheck {
+  const inComment = rows.filter((r) => r.stand === 'in a comment' && r.drill && (!r.under || r.verdict !== 'drill: common'));
+  const notInChapter = rows.filter((r) => r.stand === 'not in the chapter' && r.verdict === 'drill: common');
+  const findings = singles.filter((s) => s.kind === 'FINDING');
+  const toMeasure = rows.filter((r) => r.stand === 'not in the chapter' && r.verdict !== 'drill: common' && r.verdict !== 'clickable');
+  const cuts = rows.filter((r) => r.stand === 'drilled' && r.verdict === 'clickable' && !r.owner && !r.under);
+  const pairs = singles.filter((s) => s.kind === 'JUDGEMENT');
+  return { inComment, notInChapter, findings, toMeasure, cuts, pairs, ok: inComment.length + notInChapter.length + findings.length === 0 };
+}
+
+export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
+  const out: string[] = [];
+  const row = (r: JudgeRow) => `        ${r.line} (${(100 * r.share).toFixed(1)}%, ${oneIn(r.reachAll)}): ${r.verdict ?? 'not measured'}${r.hardest ? `; ${r.hardest.cls}, expected loss ${r.hardest.expLoss.toFixed(1)}` : ''}${r.comment ? `; in the comment on ${r.comment.line}` : ''}`;
+  const part = (miss: boolean, name: string, target: string, list: readonly string[]) => {
+    out.push(`${miss ? (list.length ? 'MISS' : 'ok  ') : 'SAY '}  ${name}: ${list.length}${target}`);
+    for (const x of list) out.push(x);
+  };
+  out.push('== the judge as a check of the result (judge --check):');
+  part(true, 'replies in a comment the judge would drill', ' (target 0; a hard or mid one under a clickable line counts: drilled under both readings)', c.inComment.map(row));
+  part(true, 'replies not in the chapter the guide calls common', ' (target 0)', c.notInChapter.map(row));
+  part(true, 'positions with three or more single-move branches', ' (target 0)', c.findings.map((s) => `        ${singlesText(s, chapter)}`));
+  part(false, 'replies not in the chapter to measure (drilled if hard or mid)', ': the report gives each one its numbers, or it is measured now', c.toMeasure.map(row));
+  part(false, 'drilled replies the measure makes a clickable line', ': a cut it asks for, made or the reason said in the report (his own lines left out)', c.cuts.map(row));
+  part(false, 'positions with two single-move branches', ': a judgement, each named in the report with its reason', c.pairs.map((s) => `        ${singlesText(s, chapter)}`));
+  out.push(c.ok ? 'Every target of the judge is met.' : 'The judge MISSED a target: drill what it names, or explain each one to the owner in the report and the list ("look first").');
   return out.join('\n');
 }
 

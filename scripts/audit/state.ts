@@ -89,10 +89,17 @@ export interface AuditState {
   /** The study's id. */
   study: string;
   chapters: Record<string, ChapterState>;
+  /**
+   * The order in which chapters are audited, as chapter ids, the first first (the owner, 2026-11-29:
+   * "complete the main Jobava chapter before focusing on other chapters"). A later chapter's subtrees
+   * come only after every subtree of the earlier ones is no longer to do; a chapter not named comes
+   * after the named ones, in the study's order. Absent: every chapter's subtrees together (§5.228).
+   */
+  order?: string[];
   /** By chapter id, then by the subtree's line as the ledger writes it ("1. Nc3 d5 2. d4 Nf6 3. Bf4 c5"). */
   subtrees: Record<string, Record<string, SubtreeState>>;
   /** What every check must give; a check with no target here must give 0. */
-  targets: { parenProse?: number; continuedTwice?: number };
+  targets: { parenProse?: number; continuedTwice?: number; singlesMany?: number };
   /**
    * The idea deck checked against the study after every batch. `engine`: the Stockfish its moves
    * are graded with, `lite18` (the vendored build, the same file on every machine) unless the
@@ -154,6 +161,13 @@ export function parseAuditState(text: string): ReadState {
     }
   }
   if (!isMap(o.targets)) errors.push('targets must be an object');
+  if (o.order !== undefined) {
+    if (!Array.isArray(o.order) || !o.order.every((x) => typeof x === 'string')) errors.push('order must be a list of chapter ids, the first audited first');
+    else {
+      for (const cid of o.order) if (isMap(o.chapters) && !(cid in o.chapters)) errors.push(`order names ${cid}, which is not in chapters`);
+      if (new Set(o.order).size !== o.order.length) errors.push('order names a chapter twice');
+    }
+  }
   if (!Array.isArray(o.exceptions) || !o.exceptions.every((x) => typeof x === 'string')) errors.push('exceptions must be a list of lines');
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);

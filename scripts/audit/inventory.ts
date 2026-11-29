@@ -12,7 +12,7 @@ import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import type { Origin } from './commentlines.ts';
 import { GUIDE_REACH, GUIDE_SHARE } from './difficulty.ts';
-import { chapterName, lineOf, nodeAtSans, sideOf, visits, type TreeNode } from './study.ts';
+import { chapterName, isSingle, lineOf, nodeAtSans, sideOf, visits, type TreeNode } from './study.ts';
 
 /** The games at a position by its FEN, or undefined when they are not known. */
 export type Games = (fen: string) => CompactExplorer | undefined;
@@ -222,7 +222,7 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
         afterReplies.add(positionKeyOf(after));
       }
       const share = ex ? (ex.total ? gamesOfMove(ex, child.san) / ex.total : 0) : Number.NaN;
-      const single = child.children.length === 1 && child.children[0]!.children.length === 0;
+      const single = isSingle(child);
       return {
         san: child.san,
         share,

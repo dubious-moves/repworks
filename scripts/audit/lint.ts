@@ -21,7 +21,7 @@ export function linesIn(text: string): LineSeen[] {
 }
 
 export interface Lint {
-  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first' | 'summary';
+  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first' | 'summary' | 'list size' | 'summary line';
   text: string;
 }
 
@@ -58,6 +58,38 @@ export function lintWords(text: string): Lint[] {
   }
   for (const m of text.matchAll(new RegExp(`(?:…|(?<![\\d.])\\.\\.\\.)\\s*(?=\\d+\\.)`, 'g'))) out.push({ kind: 'cut with dots', text: text.slice(m.index, m.index + 30) });
   return out;
+}
+
+/** The ply a run of moves starts at (0 for 1. …, 1 for 1... …), from its first number. */
+const plyOf = (l: LineSeen) => 2 * (l.number - 1) + (/^\d+\.\.\./.test(l.text) ? 1 : 0);
+
+const sansIn = (l: LineSeen) => [...l.text.replace(/\d+\.(\.\.)?/g, ' ').matchAll(ONE)].map((m) => m[0].replace(/[+#!?]/g, ''));
+
+/**
+ * Whether a run in a summary at the position after `at` can be placed by a reader who sees the
+ * position's full line above it: it starts at move 1; or it follows that line (its moves are the
+ * line's own as far as both go, and it may go on past the position); or it branches off at the
+ * position's last two moves (another reply there, or another move of ours before it).
+ */
+function placed(l: LineSeen, at: readonly string[]): boolean {
+  const p = plyOf(l);
+  if (l.number === 1 || (p >= at.length - 2 && p <= at.length)) return true;
+  if (p > at.length) return false;
+  const sans = sansIn(l);
+  return sans.slice(0, at.length - p).every((s, k) => s === at[p + k]!.replace(/[+#!?]/g, ''));
+}
+
+/**
+ * A summary's words (§5.222). It is shown under the position's full line, so a line that follows
+ * that line or branches off at its last two moves ("8... h6 9. Bxf6 and 8... d4 9. exd4 are
+ * clickable lines now" at 8. b4) needs no line from move 1. A line of two moves or more that
+ * branches off earlier ("2... e6 3. Bf4", "7. Ne5 Bf5" at a later position: the comparison of
+ * 2026-11-29, when summaries were not linted at all) can't be placed: it is written from move 1.
+ * `at`: the line the reader sees above it (a list item's lead and part, a note's moves).
+ */
+export function summaryWords(text: string, at: readonly string[]): Lint[] {
+  const out: Lint[] = linesIn(text).filter((l) => l.moves >= 2 && !placed(l, at)).map((l) => ({ kind: 'partial line' as const, text: `${l.text} (it branches off this position's line before its last two moves: write it from move 1)` }));
+  return [...out, ...lintWords(text).filter((l) => l.kind === 'cut with dots')];
 }
 
 /**
@@ -100,7 +132,8 @@ export function lintMarks(items: readonly { cid: string; at: readonly string[]; 
   }
   const marked = [...positions.values()].filter(Boolean).length;
   if (positions.size && !marked) out.push({ kind: 'look first', text: `no position of ${positions.size} is marked "look first" ("first": true on a note): mark what he should read before the rest` });
-  if (positions.size >= 4 && marked > Math.ceil(positions.size / 3)) out.push({ kind: 'look first', text: `${marked} of ${positions.size} positions are marked "look first", more than about a third: a mark on most of them points to none` });
+  // More than a third, strictly: 12 of 35 passed while it was "more than a third rounded up" (the comparison of 2026-11-29).
+  if (positions.size >= 4 && marked * 3 > positions.size) out.push({ kind: 'look first', text: `${marked} of ${positions.size} positions are marked "look first", more than about a third: a mark on most of them points to none` });
   for (const i of items) if (i.kind === 'question' && !i.first) out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not marked: every question is` });
   return out;
 }
@@ -121,6 +154,52 @@ export function lintSummaries(items: readonly { cid: string; at: readonly string
   const bare = [...positions.values()].filter((p) => p.change && !p.summed);
   const changed = [...positions.values()].filter((p) => p.change).length;
   return bare.length ? [{ kind: 'summary', text: `${bare.length} of ${changed} position(s) with a change have no summary ("summary" on a note: one sentence, what changed and why); the first is at ${bare[0]!.line}` }] : [];
+}
+
+/** A review list's size (rules.md section 5): a batch's list covers at most about 25 positions. */
+export const LIST_POSITIONS = 25;
+
+/**
+ * A list over about 25 positions is said (the comparison of 2026-11-29: a list of 35 passed): it is
+ * to be split by position, not by item, with chapter-diff.ts --line (several for a few branches),
+ * and the list that should hold a shared position made last (PLAN.md §5.218).
+ */
+export function lintSize(items: readonly { cid: string; at: readonly string[] }[]): Lint[] {
+  const n = new Set(items.map((i) => `${i.cid}|${i.at.join(',')}`)).size;
+  return n > LIST_POSITIONS ? [{ kind: 'list size', text: `${n} positions, over about ${LIST_POSITIONS}: split it into lists by position, not by item (chapter-diff.ts --review with --line for a subtree, given several times for a few branches), the list that should hold a shared position made last` }] : [];
+}
+
+/**
+ * The lines a review list's summaries name against the chapter as it stands (the comparison of
+ * 2026-11-29: a summary built from an earlier table still named 6. Bb5+ after the comment had
+ * changed). Every line of two moves or more a summary names that starts at move 1 or follows the
+ * position's line must be in the chapter, as its moves or in a comment's clickable line (`has`), or be what an
+ * item at the same position shows (a removal, an old move, a line under "Details"). Anything else is
+ * a stale summary, or a line the summary should not name.
+ */
+export function lintSummaryLines(items: readonly { cid: string; at: readonly string[]; kind: string; lead: string; part: string; detail?: readonly string[]; summary?: string }[], has: (cid: string, sans: readonly string[]) => boolean, sansOf: (text: string) => string[]): Lint[] {
+  const out: Lint[] = [];
+  const key = (i: { cid: string; at: readonly string[] }) => `${i.cid}|${i.at.join(',')}`;
+  const bare = (s: string) => s.replace(/[+#!?]/g, '');
+  const prefixEither = (a: readonly string[], b: readonly string[]) => a.slice(0, Math.min(a.length, b.length)).every((s, k) => bare(s) === bare(b[k]!));
+  const seen = new Set<string>();
+  for (const i of items) {
+    if (!i.summary || seen.has(`${key(i)}|${i.summary}`)) continue;
+    seen.add(`${key(i)}|${i.summary}`);
+    // Every run of moves the items at the position show: their lines, and the texts under "Details" (an old comment's lines among them).
+    const shown = items.filter((x) => key(x) === key(i)).flatMap((x) => [`${x.lead} ${x.part}`, ...(x.detail ?? [])].flatMap((t) => linesIn(t).map((r) => ({ ply: plyOf(r), sans: sansIn(r) }))));
+    const line = sansOf(`${i.lead} ${i.part}`);
+    for (const l of linesIn(i.summary)) {
+      // A move named alone is often a reply named for what is not shown ("a sentence for the recapture after 6... Bxc3+"): lines only.
+      if (l.moves < 2 || !placed(l, line)) continue;
+      const p = plyOf(l);
+      const run = sansIn(l);
+      const sans = [...line.slice(0, p), ...sansOf(l.text)];
+      if (has(i.cid, sans) || shown.some((r) => r.ply <= p && r.sans.length - (p - r.ply) >= run.length && prefixEither(r.sans.slice(p - r.ply), run))) continue;
+      out.push({ kind: 'summary line', text: `the summary at ${i.lead} ${i.part} names ${l.text}, which the chapter has nowhere after this position's line (not as moves, not in a comment's line) and no item there shows: a stale summary? Take its moves from the result` });
+    }
+  }
+  return out;
 }
 
 /**

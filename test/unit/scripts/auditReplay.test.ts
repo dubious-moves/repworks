@@ -128,13 +128,15 @@ test('the judge: both readings of the guide, a reply the study does not have, th
   assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6').under, undefined, 'nothing above it is a clickable line');
   assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6')).includes('UNDER A CLICKABLE: by the letter this is drilled; top down it rides in the clickable line at 1. d4 d5 2. c4 c6'));
   assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes('CARRIES 1: by the letter a reply below would be drilled'));
-  // Replies of 10% or more at a drilled position that the study has nowhere: the guide alone.
+  // Replies reached 1 in 20,000 or more at a drilled position that the study has nowhere, whatever their share (§5.228): the guide alone.
+  // ...Nc6 is 3% at its position and reached often: under the old bar of 10% it was never listed.
   assert.deepEqual(rows.filter((r) => r.stand === 'not in the chapter').map((r) => [r.line, Math.round(100 * r.share), r.verdict, r.drill]), [
     ['1. d4 d5 2. c4 dxc4', 15, 'drill: common', true],
+    ['1. d4 d5 2. c4 Nc6', 3, 'to measure: drilled if hard or mid', false],
     ['1. d4 d5 2. c4 e6 3. Nc3 Be7', 20, 'drill: common', true],
     ['1. d4 d5 2. c4 c6 3. Nf3 e6', 10, 'to measure: drilled if hard', false],
   ]);
-  assert.ok(judgeRowText(by('1. d4 d5 2. c4 dxc4')).includes('NOT IN THE CHAPTER: before it is added anywhere, audit.ts difficulty --moves "1. d4 d5 2. c4 dxc4 <our move>"'));
+  assert.ok(judgeRowText(by('1. d4 d5 2. c4 dxc4')).includes('NOT IN THE CHAPTER (15.0% at its position): before it is added anywhere, audit.ts difficulty --moves "1. d4 d5 2. c4 dxc4 <our move>"'));
   assert.deepEqual([guideVerdict(1 / 1999, 0.1), guideVerdict(1 / 1999, 0.09), guideVerdict(1 / 5001, 0.5), guideVerdict(1 / 20001, 0.5)], ['drill: common', 'to measure: drilled if hard or mid', 'to measure: drilled if hard', 'clickable']);
   // The first move of ours in a branch about to become a clickable line, when the screen has it near: to Practical.
   assert.deepEqual(by('1. d4 d5 2. c4 c6').test, { ours: 'Nf3', behind: 0.29, against: ['e3', 'Nc3'] });

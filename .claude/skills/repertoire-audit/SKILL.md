@@ -151,7 +151,10 @@ node scripts/chapter-diff.ts ../repworks-data@<base> ../repworks-data --study <s
 
 ### 2. Choose the subtree
 
-The ledger's "What is next" (`audit.ts ledger` writes it: most single-move branches first). A batch
+The ledger's "What is next" (`audit.ts ledger` writes it, and `status` names the same first): by
+chapter in the order `audit.json`'s `order` gives (for the 1.Nc3 study "Jobava simplified" first,
+the owner on 2026-11-29), a later chapter's subtrees only when every subtree of the earlier ones
+is no longer to do, and within a chapter most single-move branches first. A batch
 covers at most about 25 positions where the opponent is to move; a larger subtree is two batches,
 split at a move. Make `notes/<sid>/batches/<name>/` and write `git -C ../repworks-data rev-parse
 HEAD` into its `base.txt`: the ops will be written against that commit.
@@ -161,7 +164,7 @@ HEAD` into its `base.txt`: the ops will be written against that commit.
 ```sh
 A="node scripts/audit/audit.ts"; D=../repworks-data; B=$D/notes/<sid>/batches/<name>
 $A inventory $D --study <sid> --chapter <cid> --line "<the subtree's moves>" --cache ~/cache/a --out $B/inventory.json > $B/inventory.txt
-$A screen    $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/screen.json --practical $B/practical/screen.json > $B/screen.txt
+$A screen    $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --inventory $B/inventory.json --out $B/screen.json --practical $B/practical/screen.json > $B/screen.txt
 $A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/difficulty.json > $B/difficulty.txt
 $A judge     $D --study <sid> --chapter <cid> --inventory $B/inventory.json --difficulty $B/difficulty.json --screen $B/screen.json --out $B/judge.json > $B/judge.txt
 $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the comments already there
@@ -177,7 +180,12 @@ $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the 
   from 0.25. A flag is a prompt for Practical, not a verdict; a `NEAR` is one too where the move
   heads a branch that becomes a clickable line (step 4). A flag with the evaluation beyond 1.5
   says what it needs before Practical. `--practical` writes the positions file for step 4: our
-  move, and every move the screen has 0.25 or more ahead of it.
+  move, and every move the screen has 0.25 or more ahead of it. Under every marked row it prints
+  **the system test** (`rules.md` section 2): for ours and each move ahead of it, how many of the
+  neighbouring lines (the opponent's other replies at the position before) we answer with it and
+  whether it transposes into a line the study plays; which is the system move; and the position's
+  reach (from `--inventory`) against about 1 in 1,000. `OURS IS NOT THE SYSTEM MOVE` says the
+  decision is marked "look first" whichever way it goes (step 4).
 - **difficulty**: per move of ours, how likely a player is to find it and what the natural moves
   cost; per reply, the hardest of our next three moves. The moves of ours in the comments' lines
   are rated too, marked `(in a comment)`: a drilled reply's hardest is over the drilled moves only. It runs the engine its class limits were
@@ -201,9 +209,15 @@ $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the 
     verdict to drill is a reply to drill instead (step 5). `--clickables c.json` (a run of `audit.ts
     clickables`) adds that tool's word on the line: whether it is shown at all (`UNLIKELY`,
     `CRITICAL`) is its question, whether a shown line is drilled instead the judge's.
-  - `not in the chapter`: a reply of 10% or more at a drilled position, or at a line's last move,
-    that the study has nowhere, in no comment line either, with the guide's verdict. It has no
-    measure yet (step 5).
+  - `not in the chapter`: a reply reached 1 in 20,000 games or more (by its own reach, whatever its
+    share: 7.1% and 9.6% at common positions went unmeasured while the bar was 10%) at a drilled
+    position, or at a line's last move, that the study has nowhere, in no comment line either, with
+    the guide's verdict and its share. It has no measure yet (step 5).
+  - **single-move branches**: every position of the subtree where two or more replies have one move
+    of ours and nothing drilled after it (a line that ends in a "transposes to" note is none), the
+    line in full, the replies, how many. Three or more at one position is always a finding
+    (`FINDING`), two a judgement (`JUDGEMENT`); step 5 gives each one an end. `check` counts the
+    study's positions with three or more against `audit.json`'s `targets.singlesMany`.
   - `NOT RUN`: an inventory or difficulty file made before 2026-11-29 holds no comment lines; run
     both again.
   - `TEST FIRST` (with `--screen`): the first move of ours in a branch about to become a clickable
@@ -239,6 +253,28 @@ line>", "candidates": ["ours", "other"] }]`; keep it and the report in `practica
 its settings). A flag is settled by Practical, then by the repertoire's
 own tests in `rules.md` (for the 1.Nc3 study: the system test, and no pure engine moves outside
 sharp only-move lines). A Practical edge that rests on no games is said to be so.
+
+From the comparison of two prepared batches (2026-11-29, `batches/prep-compare/report.md` in the
+1.Nc3 study's notes), each of these is done on every batch:
+
+- **The system test on every move you change, and on every flag you keep**, alike: the screen's
+  row prints it. A change away from the system move, or ours kept where it is not the system move,
+  is marked "look first" with its reason (one side changed 8. Bd2 against it where the other
+  asked). A move you change that no screen row tested gets the same test in its note: the system
+  move, the position's reach, and the gain at Practical depth 7.
+- **Practical's pick against the chapter's move, head to head.** Wherever Practical's pick (its best
+  value, in any report of the batch) is another move than the chapter's, the two go into one
+  positions file and are compared, at `--depth 7` when they are within about 3 points. The note
+  gives both numbers.
+- **A move of ours in a new clickable line** whose Practical pick is another goes to Practical
+  against the system move, as a line end does (the comparison's differences 12 and 13: a line's
+  move kept that the system test would have changed).
+- **An owner's rule that a move goes against is named in the note** (an idea card, a rule of
+  `rules.md`, such as "the b4 rule"), with why the move is played anyway.
+- **An engine claim at a depth keeps its file.** Every `cv.ts engine --depth N` (or `grade`, `look`)
+  output that a note or a comment relies on is saved as `$B/engine/<a short name>.txt`, the command
+  on its first line. A claim with no file is not written ("first at depth 24" had none, and did not
+  reproduce).
 
 **Two kinds of flag are not Practical's first** (the screen says which, on the row):
 - **The evaluation is beyond 1.5 either way**: a deep engine check before Practical, `node
@@ -319,7 +355,30 @@ otherwise.
   5. Nb5 e5 6. dxe5 Ne4: "found by 61%, expected loss 1.6", and Practical 82.0 against 71.0).
 - **The two readings of the guide** (`UNDER A CLICKABLE`, `CARRIES`): follow `rules.md`. While it
   has not decided, take the reading its "Rules proposed" entry recommends and mark the position
-  "look first".
+  "look first". **A hard continuation is drilled under both readings** (`rules.md` section 3): "top
+  down until he answers" covers a common reply under a clickable line, never a reply whose answer
+  is hard or mid by the measure.
+- **Single-move branches** (`rules.md` section 3, the owner on 2026-11-26 and 2026-11-29): each one
+  `judge` lists gets one of three ends. It **stays**, because its one move is an important move to
+  know (rare; the comment says why). It is **extended** by the extension rule until the plan shows
+  (splitting the end into two one-move branches is no extension). Or it **becomes a clickable line**
+  in the comment on our move before it, long enough to make sense and show the plan or idea (section
+  4 says which replies a comment may show). No position is left with three or more; each one left
+  (a position with two, or a branch kept) is named in the batch's report with its reason.
+- **A new drilled line is measured through.** After its last move, take the most played reply and
+  our answer, `$A difficulty --moves "<the full line>"`, and again, until our move is easy: a line
+  stops after an easy move, never before a hard one (both sides of the comparison stopped a new line
+  before an only move: 8. Nf3 in the rare replies, 11. Qxb7, 11. Qd6# and 10. Nxc8 in c5).
+- **A cut the measure asks for is made, or the reason is said**: a drilled reply that the measure
+  makes a clickable line (not one of his own lines) is cut, or the report says why it stays
+  (`judge --check` lists them under `SAY`).
+- **A sentence in place of a drilled first-level reply** (a reply at the subtree's first position,
+  or a chapter's first reply, turned into a plain sentence) is a kind of change he has not seen:
+  the first time, it is a question marked "look first" with your recommendation, and it stands only
+  when he says so (`corrections.md` records his answer).
+- **The second opinion never moves a class, and never takes a mark off.** A move's mark is rule 3's,
+  on Stockfish 19's win% (step 7, `clickables`); another engine that gives less is for the note,
+  and the mark stays.
 
 ### 6. Write and apply the ops
 
@@ -349,7 +408,23 @@ node scripts/validate-data.ts $D
   nothing is written. A base that is behind the session's own later commit is refused: use the
   commit it names.
 - `check` must meet every target, the deck check among them (`--deck`). A `MISS` is fixed, or
-  explained to the owner before a target in `audit.json` is changed; never changed quietly.
+  explained to the owner before a target in `audit.json` is changed; never changed quietly. A batch
+  that took out positions with three or more single-move branches lowers `targets.singlesMany` to
+  the count `check` now gives (it never raises it).
+- **The judge on the result, as a check** (the comparison of 2026-11-29: one command would have
+  named five of the differences the other side missed):
+
+  ```sh
+  $A inventory  $D --study <sid> --chapter <cid> --line "<moves>" --cache ~/cache/a --out $B/inventory-after.json > $B/inventory-after.txt
+  $A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/difficulty-after.json > $B/difficulty-after.txt
+  $A judge      $D --study <sid> --chapter <cid> --inventory $B/inventory-after.json --difficulty $B/difficulty-after.json --check --out $B/judge-after.json > $B/judge-after.txt
+  ```
+
+  Its targets: 0 replies in a comment that it would drill (a hard or mid one under a clickable line
+  counts), 0 common replies not in the chapter, 0 positions with three or more single-move branches.
+  A `MISS` is drilled, or explained to him in the report and the list, marked "look first". Each
+  `SAY` row (a reply not in the chapter still to measure, a cut the measure asks for, a position
+  with two single-move branches) gets its reason in the report. Run it again after every fix.
 - The deck check grades with the vendored Stockfish 18 lite on one thread, every search from a
   cleared hash, so its grades are the same on every run and machine (it prints their
   fingerprint); `STOCKFISH` and `STOCKFISH_THREADS` don't reach it. About 2 minutes on four cores
@@ -377,10 +452,14 @@ read as his answer to a question he never saw.
 (a note may hold a summary alone, `"text": ""`, when it is on a changed move). The panel shows it
 first, in place of the one it computes, with everything else folded under "Details". One sentence:
 what changed and why, every move with its number (the position's full line stands right above it,
-so the moves need no line from move 1 here), for example "8... h6 9. Bxf6 and 8... d4 9. exd4 are
-clickable lines now: each is reached about 1 in 14,000 games and easy to answer." Say what stands
-in the chapter after this batch, not what an earlier list did. `lint --list` (step 9) warns on a
-list where a position has none.
+so a line that follows it or branches off at its last two moves needs no line from move 1 here),
+for example "8... h6 9. Bxf6 and 8... d4 9. exd4 are clickable lines now: each is reached about 1
+in 14,000 games and easy to answer." A line that branches off earlier ("2... e6 3. Bf4" at a
+position of move 8) is written from move 1. Say what stands in the chapter after this batch, not
+what an earlier list did: **take the moves of a summary from the result**, never from an earlier
+table (one side's summary still named a move its comment no longer had). `lint --notes` and `lint
+--list` check the summaries' lines, and `lint --list` compares every line a summary names with
+the chapter as it stands (`summary line`); it warns too on a list where a position has none.
 
 ```sh
 $A lines $D --study <sid> --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $B/lines.txt   # every new comment's lines, with Stockfish
@@ -415,7 +494,7 @@ the study). A comment that is the owner's own text (the command says whose each 
 rewritten for a finding: the finding becomes a question in the list.
 
 `lint --notes` flags a numbered move named without its line ("9... Kd7", "10. Qb3 is found by
-3%"): he can't place it. A move may be named alone after its full line in the same sentence ("In
+3%"): he can't place it. It reads each note's summary too (by the rule above). A move may be named alone after its full line in the same sentence ("In
 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. e3 e6 5. Nf3 Nc6, 6. Bb5 scores 62.3 and 6. Nb5 57.4").
 
 ### 8. The second reader
@@ -491,8 +570,10 @@ $A lint $D --study <sid> --list <name>
   - a kind of change he has corrected before (`corrections.md`);
   - every question, a proposed rule among them.
 
-  Nothing else. `lint --list` warns on a list with no marked position, with more than about a
-  third marked, and on a question without the mark: a mark on everything points to nothing.
+  Nothing else. `lint --list` warns on a list with no marked position, with more than a third
+  marked (12 of 35 is more), and on a question without the mark: a mark on everything points to
+  nothing. It warns on a list over about 25 positions too (`list size`): split it by position, not
+  by item (`--line` for each branch), the list that should hold a shared position made last.
 - Update `audit.json` (the subtree is `open`, with the batch's name; new flags; flags dealt with
   removed), then `$A ledger $D --study <sid>` and `$A ledger $D --study <sid> --check`. Between
   two sessions `--check` says "behind" and exits 0 when only numbers that others wrote since
@@ -525,7 +606,9 @@ $A lint $D --study <sid> --list <name>
 To the owner, short. **Its first line is what he sees as a notification**: `<study>: <batch> is
 ready: N positions, M to look at first` (or, when nothing was done, the reason: `status`'s first
 line). Then: the subtree in full, what changed in numbers (positions, replies and single-move
-branches before and after), the positions marked "look first", each in full with why (the same
+branches before and after), every single-move branch left with its reason (`judge --check`'s
+positions with two, and each branch kept), what `judge --check` gave on the result, the positions
+marked "look first", each in full with why (the same
 ones the list marks: nothing is named here that is not marked there), every question (they are in
 the list too), what each check gave, what the second reader found, what ChessDB's exploration
 showed and whether one was started for the next subtrees (with its session's link), the
@@ -730,3 +813,14 @@ nothing.
   - A `lines --sf` file cut at 26 of 57 comments that looked whole. `--out`.
   - Notes naming "9... Kd7" and "10. Qb3" with no line. `lint --notes` flags them now.
   - A scratch copy's own commit named without `session:`, read as the owner's edit.
+- From the comparison of two prepared batches (2026-11-29; `notes/<sid>/batches/prep-compare/report.md`):
+  - The judge never run on the batch's own result: nine replies left in comments that the rules
+    drill, a mate in one among them. `judge --check` in step 6.
+  - Replies of 7.1% and 9.6% at common positions never measured: the judge's bar was 10% at the
+    position. It is the reply's own reach now (1 in 20,000).
+  - A new drilled line stopped before an only move, on both sides. Step 5: measured through.
+  - "Top down until he answers" read as covering hard continuations. It covers common ones only.
+  - A move changed against the system test, and marks taken off on the second opinion, without
+    asking. The screen prints the system test; step 5 says the second opinion takes no mark off.
+  - A summary that named a move its comment no longer had; a list of 35 positions with 12 marked.
+    `lint --list` says both.

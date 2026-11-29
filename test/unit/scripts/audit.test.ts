@@ -774,6 +774,7 @@ test('the commands: check, ledger, base, apply (and the base it refuses), scan',
     assert.equal(ok.status, 0, ok.stdout + ok.stderr);
     assert.ok(ok.stdout.includes("ok    the owner's owner.pgn: 1 of his 10 moves missing (accepted: 1), 0 of his 0 comments (accepted: 0)"), ok.stdout);
     assert.ok(ok.stdout.includes('ok    clickable lines: 0 of 0 play in full'), ok.stdout);
+    assert.ok(ok.stdout.includes('ok    single-move branches: 0 position(s) with 3 or more single-move branches (target at most 0:'), ok.stdout);
 
     // ledger: the regions written from the chapters and the state; then stale after a change.
     assert.equal(run('ledger', repo, '--study', sid, '--check').status, 1, 'not written yet');

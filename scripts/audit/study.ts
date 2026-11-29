@@ -91,7 +91,14 @@ export function nodeAtSans(chapter: Chapter, sans: readonly string[]): { node: T
   return { node, path, pos };
 }
 
-const isTransposeNote = (text: string) => /transpos/i.test(text);
+export const isTransposeNote = (text: string) => /transpos/i.test(text);
+
+/**
+ * A single-move branch (rules.md section 3, PLAN.md §5.228): the opponent's move with one move of
+ * ours after it and nothing drilled after that. A line that ends in a "transposes to" note goes on
+ * elsewhere and is none.
+ */
+export const isSingle = (reply: TreeNode): boolean => reply.children.length === 1 && reply.children[0]!.children.length === 0 && !reply.children[0]!.comments.some(isTransposeNote);
 const count = (n: TreeNode): number => n.children.reduce((s, c) => s + 1 + count(c), 0);
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -329,7 +336,7 @@ export function subtreeCounts(chapter: Chapter, depth: number): SubtreeCount[] {
       if (turnAt(p) !== side && n.children.length) {
         s.positions++;
         s.replies += n.children.length;
-        for (const c of n.children) if (c.children.length === 1 && c.children[0]!.children.length === 0) s.single++;
+        for (const c of n.children) if (isSingle(c)) s.single++;
       }
       if (turnAt(p) === side) s.ours += n.children.length;
       for (const c of n.children) walk(c, p + 1);

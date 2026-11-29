@@ -192,22 +192,28 @@ walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
 The repertoire audit's tools (PLAN.md §5.219 to §5.221; the skill says when each is used), on a study of a
 data repo checkout: `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`. `status`
-(is there work: the open lists, the owner's last commit, the lock, what is next; `--json`), `lock
+(is there work: the open lists, the owner's last commit, the lock, what is next, in `audit.json`'s
+`order` of chapters and within one by single-move branches, §5.228; `--json`), `lock
 --session <id> --for <batch>` and `unlock` (one session writes to a study at a time: `apply` and
 `chapter-diff.ts --review` refuse without the lock), `check`
-(every check against the study's targets; `--deck --cache <dir>` for the idea deck's too), `ledger`
-(the ledger's tables; `--check` exits 1 when the session's own state is missing and only says so
+(every check against the study's targets, the positions with three or more single-move branches
+against `targets.singlesMany` among them; `--deck --cache <dir>` for the idea deck's too), `ledger`
+(the ledger's tables, "What is next" in the same order as `status`; `--check` exits 1 when the session's own state is missing and only says so
 when numbers others wrote since differ), `base`, `practical --positions P.json --cache <dir> --out
 X.json` (Practical with the study's own flags, all of them), `inventory --chapter C --line
 "<moves>" --cache <dir>` (`--offline`), `screen` (`FLAG` at 0.50 behind, `NEAR` from 0.25;
-`--practical positions.json`), `difficulty` (`--moves "<a full line>"` without a study; `--engine
+`--practical positions.json`; `--inventory I.json` for the system test's reach, printed under every
+marked row with the system move, §5.228), `difficulty` (`--moves "<a full line>"` without a study; `--engine
 sf19` is a second opinion for the note and shows no class), `judge --inventory I.json --difficulty
 D.json` (`--screen S.json`, `--practical X.json,Y.json`: both readings of the guide, the replies
-the study doesn't have, the first moves to test, Practical's gap; the replies that stand only in
+the study doesn't have reached 1 in 20,000 games or more, the first moves to test, Practical's gap,
+every position with two or more single-move branches (three: a finding); the replies that stand only in
 comments as clickable lines, `IN A COMMENT` with the commented move, and what is played at every
 line end, judged as the drilled ones from the comment lines that `inventory` and `difficulty` count
 and rate too, PLAN.md §5.226; `--clickables c.json` names clickables' finding on each such line,
-`--out j.json`), `lines --since <rev> --sf
+`--out j.json`; `--check` on a batch's result is a check with targets, exit 1 on a miss: 0 replies
+in a comment it would drill, 0 common replies not in the chapter, 0 positions with three or more
+single-move branches, §5.228), `lines --since <rev> --sf
 --sf-cache <dir> --out lines.txt` (the file says `NOT COMPLETE` until it is whole), `clickables
 [--chapter C --line "<a subtree>" | --since <rev>] --cache <dir> --sf-cache <dir>` (every comment's
 clickable lines against the owner's three rules, PLAN.md §5.223: `UNLIKELY` for a reply under 5%
@@ -221,8 +227,10 @@ put back to a version; needs the lock), `rejudge --chapter C --line "<a subtree>
 file.pgn> --cache <dir> --sf-cache <dir>` (a subtree as it stood, judged by today's rules, against
 the chapter now: every reply the judge would drill that is not drilled, `IN A COMMENT today` where
 it stands in a comment now, then the replies in today's comments it would drill; it writes nothing
-to the study), `lint` (`--notes` flags a move named without its line; `--since <rev> --cache <dir>` holds every
-comment a batch wrote or changed to the clickable lines' rules), `scan` (before every push to the
+to the study), `lint` (`--notes` flags a move named without its line, and a summary's line that branches off
+before the position's last two moves; `--list <name>` the "look first" marks, a list over 25
+positions and a summary's lines against the chapter as it stands; `--since <rev> --cache <dir>`
+holds every comment a batch wrote or changed to the clickable lines' rules), `scan` (before every push to the
 data repo), `rep`, `close-calls`, `add-chapters`, `tally --list <name>` (a list's answers counted
 into `audit.json` before the list is removed; a position the chapter moved on from is his edit only
 when his commit did it, a session's is counted apart, §5.227; `--dry-run`). ChessDB explored with q_extension's

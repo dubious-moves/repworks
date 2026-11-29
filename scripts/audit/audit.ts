@@ -14,13 +14,18 @@
 //   base         the commit the next merge starts from: the session's last one to the study
 //   inventory    --chapter C --line "<moves>" --cache DIR [--offline] [--out inv.json]
 //   screen       --chapter C --line "<moves>" [--nodes N] [--sf-cache DIR] [--out screen.json] [--practical positions.json]
-//                  FLAG: ours 0.50 or more behind; NEAR: 0.25 to 0.50; --practical: those rows as a positions file
+//                  [--inventory inv.json]
+//                  FLAG: ours 0.50 or more behind; NEAR: 0.25 to 0.50; --practical: those rows as a positions file;
+//                  the system test under every marked row (the system move, the reach against about 1 in 1,000)
 //   difficulty   --chapter C --line "<moves>" [--nodes N] [--elo 2000,2200] [--sf-cache DIR] [--out d.json]
 //                  --moves "<a full line>": our moves along one line, no chapter needed
 //                  --engine sf19 (or --nodes): a second opinion, for the note only: no class is shown
 //   judge        --chapter C --inventory inv.json --difficulty d.json [--screen screen.json] [--practical X.json,Y.json]
-//                  [--clickables c.json] [--out j.json]
-//                  both readings of the guide, the replies of 10%+ the study doesn't have, the first moves to test, Practical's gap;
+//                  [--clickables c.json] [--out j.json] [--check]
+//                  both readings of the guide, the replies reached 1 in 20,000+ the study doesn't have, the first moves to test,
+//                  Practical's gap, the positions with two or more single-move branches (three or more: a finding);
+//                  --check: on a batch's result, a check with targets (exit 1 on a miss): 0 replies in a comment it would
+//                  drill, 0 common replies not in the chapter, 0 positions with three or more single-move branches;
 //                  the replies that stand only in comments (IN A COMMENT) judged as the drilled ones, and what is played at the
 //                  line ends; --clickables: clickables' word on each such line (shown at all?), beside the judge's (drilled instead?)
 //   rejudge      --chapter C --line "<a subtree>" --before REV|file.pgn --cache DIR [--offline] [--sf-cache DIR] [--out r.json]
@@ -40,6 +45,9 @@
 //                  --judge (audit.ts judge --out): the judge's word on each line, DRILL when it would drill a reply the line shows
 //   apply        --ops ops.json [--base REV] [--dry-run]
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
+//                  --notes and --list: every note's and summary's words (a line not from move 1, a move without its line);
+//                  --list: the "look first" marks (none, or more than a third), over about 25 positions, a summary's lines
+//                  against the chapter as it stands (a stale summary)
 //                  --since with --cache: the clickable lines' rules too, on every comment new or changed since
 //   scan         [--since REV]
 //   rep          --out rep.pgn --cache DIR [--offline]
@@ -112,15 +120,17 @@ import { commentInventory, commentPositions, measureWithComments } from './comme
 import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
 import { buildOf, cpOf, createEngines, pawns, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from './inventory.ts';
-import { flagAdvice, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
+import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
-import { linesStand, lintComment, lintMarks, lintSummaries, lintWords } from './lint.ts';
+import { linesStand, lintComment, lintMarks, lintSize, lintSummaries, lintSummaryLines, lintWords, summaryWords } from './lint.ts';
 import { createLookups, FILTER, type Lookups } from './lookups.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, rememberedLock, rememberLock, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
 import { rejudgeSubtree, withSubtree } from './rejudge.ts';
 import { scanText, stops } from './scan.ts';
+import { continuedAt, systemTest, systemTestText, type SystemTest } from './systemtest.ts';
+import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
 import { auditStatePath, auditStateText, deckStand, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
@@ -270,6 +280,11 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
 
   const leaves = theirLeaves(chapters);
   add("lines end on our move", leaves.length === 0, `${leaves.length} line(s) end on the opponent's move without a "transposes to" note`, leaves.map((l) => `${l.line} (${l.chapter})`));
+
+  // Single-move branches (rules.md section 3, PLAN.md §5.228): a position with three or more is always a finding; a batch leaves none in its subtree (judge --check) and adds none elsewhere.
+  const many = chapters.flatMap((c) => singleBranches(c).filter((s) => s.kind === 'FINDING').map((s) => ({ c, s })));
+  const manyTarget = state.targets.singlesMany ?? 0;
+  add('single-move branches', many.length <= manyTarget, `${many.length} position(s) with ${SINGLES_FINDING} or more single-move branches (target at most ${manyTarget}: a batch leaves none in its subtree, judge --check, and lowers the target in audit.json by those it took out)`, many.map(({ c, s }) => `${singlesText(s, c)} (${chapterName(c)})`));
 
   const notes = transposeNotes(chapters);
   add('transposition notes', notes.stale.length + notes.dead.length === 0, `${notes.notes} notes, ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere`, [...notes.stale.map((n) => `${n.line} (${n.chapter}): should be "${n.now}"`), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`)]);
@@ -483,7 +498,7 @@ function ledgerParts(o: Opened, state: AuditState): { parts: Map<string, string>
   const { rows, problems } = ledgerRows(state, o.study.chapters);
   const parts = new Map<string, string>();
   for (const c of o.study.chapters) parts.set(`subtrees ${c.id}`, subtreeTable(rows.filter((r) => r.cid === c.id)));
-  parts.set('order', suggestedOrder(rows));
+  parts.set('order', suggestedOrder(rows, state.order));
   parts.set('flags', flagsText(state));
   const read = listsOf(o);
   problems.push(...read.problems);
@@ -579,9 +594,21 @@ async function screen(): Promise<number> {
   );
   E.quit();
   note(`Stockfish: ${E.counts().searched} search(es) run, ${E.counts().cached} answered from --sf-cache`);
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await E.name(), nodes, rows }, null, 1)}\n`);
   say(`Stockfish screen: ${await E.name()}, ${nodes.toLocaleString('en')} nodes, one thread. Scores from White's side; FLAG: ours is 0.50 or more behind the best; NEAR: 0.25 to 0.50 behind (to Practical when it is the first move of ours in a branch that becomes a clickable line).`);
-  for (const r of rows) say(`${r.mark.padEnd(4)} ${r.behind.toFixed(2).padStart(5)} | ${r.line} | ours ${r.ours} | ${r.top.join(', ')}${r.advice ? ` | ${r.advice}` : ''}`);
+  // The system test with every marked row (rules.md section 2, PLAN.md §5.228): the reach from the inventory, when given.
+  const inv = flags.has('inventory') ? (JSON.parse(readFileSync(flags.get('inventory')!, 'utf8')) as Inventory) : undefined;
+  const reachOf = (path: readonly string[]): number | undefined => inv?.rows.find((r) => r.path.length === path.length - 2 && r.path.every((s, i) => s === path[i]))?.replies.find((x) => x.san === path.at(-2))?.reachAll;
+  const continued = continuedAt(o.study.chapters);
+  const tests = new Map(jobs.map((v, i) => [i, rows[i]!.mark ? systemTest(chapter, v.path, rows[i]!.ahead.length ? rows[i]!.ahead : [(rows[i]!.top[0] ?? '').split(' ')[0]!], continued, reachOf(v.path)) : undefined]));
+  rows.forEach((r, i) => {
+    const t = tests.get(i);
+    if (t) Object.assign(r, { system: t });
+  });
+  for (const r of rows as (typeof rows[number] & { system?: SystemTest })[]) {
+    say(`${r.mark.padEnd(4)} ${r.behind.toFixed(2).padStart(5)} | ${r.line} | ours ${r.ours} | ${r.top.join(', ')}${r.advice ? ` | ${r.advice}` : ''}`);
+    if (r.system) say(`           ${systemTestText(r.system)}`);
+  }
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await E.name(), nodes, rows }, null, 1)}\n`);
   say(`\n${rows.length} moves, ${rows.filter((r) => r.mark === 'FLAG').length} flagged, ${rows.filter((r) => r.mark === 'NEAR').length} near.`);
   if (flags.has('practical')) {
     // Our move first, the engine's best as the other candidate: the flags, and the near ones to keep where they head a branch that becomes a clickable line.
@@ -707,13 +734,19 @@ function judge(): number {
   say(`\n== in a comment: replies that stand only as clickable lines (or inside one), judged as the drilled ones are (${inComments.length}; ${inComments.filter((r) => r.drill).length} the judge would drill). Whether a line is shown at all is audit.ts clickables' question (the owner's rules for likely lines); this is whether a shown line should be drilled instead.`);
   for (const r of inComments) say(judgeRowText(r));
   const missing = rows.filter((r) => r.stand === 'not in the chapter').sort((a, b) => b.reachAll - a.reachAll);
-  say(`\n== not in the chapter: replies of 10% or more at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`);
+  say(`\n== not in the chapter: replies reached 1 in 20,000 games or more (by their own reach, whatever their share) at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`);
   for (const r of missing) say(judgeRowText(r));
+  // Single-move branches (rules.md section 3, PLAN.md §5.228): read from the chapter, the subtree the inventory was made for.
+  const singles = singleBranches(chapter, inv.prefix ?? []);
+  say(`\n== single-move branches: positions where two or more replies have one move of ours and nothing drilled after it (${singles.length}; ${singles.filter((s) => s.kind === 'FINDING').length} with ${SINGLES_FINDING} or more, always a finding). Each one gets an end: it stays (an important move, the comment says why), it is extended, or it becomes a clickable line long enough to show the plan; each one left is named in the batch's report.`);
+  for (const s of singles) say(singlesText(s, chapter));
   const under = there.filter((r) => r.drill && r.under).length;
   const tests = there.filter((r) => r.test).length;
-  say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled by the letter (${under} of them under a clickable line); ${notRun ? 'the replies in comments NOT RUN' : `${inComments.length} in comments, ${inComments.filter((r) => r.drill).length} of them drilled by the letter`}; ${missing.length} not in the chapter (${missing.filter((r) => r.end).length} at a line's last move)${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}.`);
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, ...(notRun ? { notRun } : {}), unknown, rows }, null, 1)}\n`);
-  return unknown || notRun ? 1 : 0;
+  say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled by the letter (${under} of them under a clickable line); ${notRun ? 'the replies in comments NOT RUN' : `${inComments.length} in comments, ${inComments.filter((r) => r.drill).length} of them drilled by the letter`}; ${missing.length} not in the chapter (${missing.filter((r) => r.end).length} at a line's last move)${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}; ${singles.length} position(s) with single-move branches.`);
+  const verdictOfCheck = flags.has('check') ? judgeCheck(rows, singles) : undefined;
+  if (verdictOfCheck) say(`\n${judgeCheckText(verdictOfCheck, chapter)}`);
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, ...(notRun ? { notRun } : {}), unknown, rows, singles }, null, 1)}\n`);
+  return unknown || notRun || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
 }
 
 /**
@@ -1295,16 +1328,18 @@ async function lint(): Promise<number> {
     }
   };
   if (flags.has('notes')) {
-    let notes: { moves: string; text: string; first?: boolean }[];
+    let notes: { moves: string; text: string; first?: boolean; summary?: string }[];
     try {
-      notes = JSON.parse(readFileSync(flags.get('notes')!, 'utf8')) as { moves: string; text: string; first?: boolean }[];
-      if (!Array.isArray(notes) || !notes.every((n) => n && typeof n.moves === 'string' && typeof n.text === 'string' && (n.first === undefined || typeof n.first === 'boolean'))) throw new Error('not a list of { "moves", "text", "first"?: true }');
+      notes = JSON.parse(readFileSync(flags.get('notes')!, 'utf8')) as { moves: string; text: string; first?: boolean; summary?: string }[];
+      if (!Array.isArray(notes) || !notes.every((n) => n && typeof n.moves === 'string' && typeof n.text === 'string' && (n.first === undefined || typeof n.first === 'boolean') && (n.summary === undefined || typeof n.summary === 'string'))) throw new Error('not a list of { "moves", "text", "first"?: true, "summary"?: "…" }');
     } catch (e) {
       fail(`--notes ${flags.get('notes')}: ${e instanceof Error ? e.message : String(e)}`);
     }
     for (const n of notes) {
       if (!/^\s*1\.\s*[A-Za-z]/.test(n.moves)) show(`the note at ${n.moves}`, [{ kind: 'partial line', text: `"moves" must be the full line from move 1: ${n.moves}` }]);
       show(`the note at ${n.moves}`, lintWords(n.text));
+      // A summary is words to him too: a line in it from move 1 (the comparison of 2026-11-29: "2... e6 3. Bf4" in a summary passed).
+      if (n.summary) show(`the summary at ${n.moves}`, summaryWords(n.summary, sansOf(n.moves)));
     }
   }
   if (flags.has('list') || flags.has('since')) {
@@ -1314,7 +1349,26 @@ async function lint(): Promise<number> {
       const r = parseReviewList(text);
       if (!r.ok) fail(r.error);
       for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, lintWords(item.text));
-      show(`the list ${r.list.name}`, [...lintMarks(r.list.items), ...lintSummaries(r.list.items)]);
+      const summed = new Set<string>();
+      for (const item of r.list.items) if (item.summary && !summed.has(item.summary)) {
+        summed.add(item.summary);
+        show(`the summary at ${item.lead} ${item.part}`, summaryWords(item.summary, sansOf(`${item.lead} ${item.part}`)));
+      }
+      // The lines a summary names, against the chapter as it stands: its moves, and every line of its comments (one that starts with our move too) with all that leads to it.
+      const inComments = new Map<string, Set<string>>();
+      const bareLine = (sans: readonly string[]) => sans.map((x) => x.replace(/[+#!?]/g, '')).join(' ');
+      const has = (cid: string, sans: readonly string[]) => {
+        const c = o.study.chapters.find((x) => x.id === cid);
+        if (!c) return false;
+        if (nodeAtSans(c, sans)) return true;
+        if (!inComments.has(cid)) {
+          const all = new Set<string>();
+          for (const v of visits(c)) for (const t of v.node.comments) for (const p of linePlaces(t, v.path, v.after, v.before)) for (let k = 1; k <= p.path.length; k++) all.add(bareLine(p.path.slice(0, k)));
+          inComments.set(cid, all);
+        }
+        return inComments.get(cid)!.has(bareLine(sans));
+      };
+      show(`the list ${r.list.name}`, [...lintMarks(r.list.items), ...lintSize(r.list.items), ...lintSummaries(r.list.items), ...lintSummaryLines(r.list.items, has, sansOf)]);
     }
     if (flags.has('since')) {
       for (const c of comments(o)) {
@@ -1652,7 +1706,7 @@ function statusCommand(): number {
   const lock = lockStand(existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : undefined, now);
   const mine = rememberedLock(dir, o.sid);
   const all = explorations(state.explored ?? [], exploreStates(o));
-  const next: Next[] = todoOrder(ledgerRows(state, o.study.chapters).rows).map((r) => {
+  const next: Next[] = todoOrder(ledgerRows(state, o.study.chapters).rows, state.order).map((r) => {
     const line = r.path.length ? r.line : '';
     const exploration = exploredLately(all, r.cid, line, now);
     return { cid: r.cid, chapter: r.chapter, line, single: r.single, ...(exploration ? { exploration } : {}) };

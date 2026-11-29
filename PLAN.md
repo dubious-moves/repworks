@@ -14123,3 +14123,97 @@ were. All five were `114ab23`, "session: Jobava, drill by difficulty": four item
 took lines out (it put them back as drilled) and a comment of `priority-low` at a move it took away. The
 four together: 6 of 55 positions corrected by the old count, 1 of 55 by the new. His `audit.json` is not
 rewritten. Tests in `test/unit/scripts/audit.test.ts`, two controls.
+
+#### 5.228 The main chapter first, single-move branches, and what the comparison of two prepared batches asked of the tools (the audit's coordinator's work order, 2026-11-29, built)
+
+Three things, from the owner's two instructions of 2026-11-29 and from the comparison of the prepared
+batches `c5-prep-a`/`-b` and `rare-prep-a`/`-b` (data repo, `notes/JX3v8kXM/batches/prep-compare/report.md`,
+its sections "The method" and "What would have prevented the errors found, on either side").
+
+**1. The order of chapters** (the owner: "I think we should complete the main Jobava chapter before
+focusing on other chapters"). `audit.json` takes `order`, a list of chapter ids, the first audited first;
+a chapter it does not name follows in the study's order; absent, every chapter's subtrees go together as
+before. `todoOrder` (`ledger.ts`) sorts by that rank first and by single-move branches within a
+chapter, so a later chapter's subtrees come only when every subtree of the earlier ones is no longer to
+do; `audit.ts ledger` ("What is next", whose rows now carry the chapter's name and whose head says the
+order) and `audit.ts status` ("Next", the first of which a dispatcher starts) both follow it. The reader
+refuses an order that names a chapter `chapters` lacks, or one twice. The 1.Nc3 study's `audit.json` has
+`"order": ["k2kyJU1R"]`: "Jobava simplified" first, then the three other chapters (before, "Jobava: rare
+replies" stood second).
+
+**2. Single-move branches** (`rules.md` section 3: "A single-move branch should be rare (to show an
+important move), and there shouldn't be positions with many single-move branches"). `singles.ts`
+names every position of a subtree (or a chapter) where two or more replies have one move of ours and
+nothing drilled after it: the line in full from move 1, each reply with our move ("6... Nc6 7. Ne5"),
+how many of how many. Three or more at one position is a `FINDING`, two a `JUDGEMENT` (the
+coordinator's reading of "many" until the owner gives a number). A line that ends in a "transposes to"
+note goes on elsewhere and is none; the ledger's and the inventory's counts now use the same test
+(`isSingle`, `study.ts`), which moved a few of the ledger's counts by one or two. Where a batch meets it:
+- before and after, in `audit.ts judge` (a section of its own, read from the chapter for the subtree
+  the inventory was made for);
+- on the result, as a target of `judge --check` (below): 0 positions with three or more;
+- over the study, in `audit.ts check`: the positions with three or more against `targets.singlesMany`
+  (24 on 2026-11-29: 15 in "Jobava simplified", 4 in "Jobava: 2...c5", 3 in "Jobava: ...g6 setups", 2
+  in "Jobava: rare replies"), which a batch lowers and never raises.
+
+The owner's example, on his study as it stands: 1. Nc3 d5 2. d4 e6 3. Bf4 Bd6 4. e3 Bxf4 5. exf4 Nf6
+6. Nf3 has 8 of its 9 replies as single-move branches and 1. Nc3 d5 2. d4 e6 3. Bf4 Bd6 4. e3 Bxf4
+5. exf4 Nf6 6. Nf3 O-O 7. Qd2 5 of 6, both `FINDING`s; so has 1. Nc3 d5 2. d4 e6 3. Bf4 Bd6 4. e3 Bxf4
+5. exf4 (5 of 8). The skill's step 5 gives each branch one of three ends (it stays, with the comment
+saying why; it is extended; it becomes a clickable line long enough to show the plan), and step 10
+names each one left with its reason.
+
+**3. The comparison's list.** Each item, and what was done:
+- *`judge` on the result as a check, 0 replies in a comment that it would drill as the target*: `judge
+  --check` (exit 1 on a miss). Misses: a reply in a comment it would drill (a common one under a
+  clickable line is the top-down reading's, a hard or mid one counts either way), a reply not in the
+  chapter it calls common, a position with three or more single-move branches. Said, for the report: a
+  reply not in the chapter still to measure, a drilled reply the measure makes a clickable line (a cut
+  it asks for; his own lines left out), a position with two single-move branches. The skill's step 6
+  runs inventory, difficulty and judge on the result. Measured on the two c5 results (read-only, a
+  scratch clone with each `result.pgn` at its `base.txt`; side A with its own `difficulty-after.json`,
+  side B's measured in this session, 360 searches): A meets every target; B misses one, with 9 replies
+  in a comment, the nine the comparison counted.
+- *`rules.md` section 3, a hard continuation drilled under both readings*: written there, marked "(from
+  the comparison of 2026-11-29; not the owner's words)", and in the skill's step 5.
+- *`judge`'s "not in the chapter" bar by the reply's own reach*: `NOT_IN_CHAPTER_REACH`, 1 in 20,000 games
+  (the measure's lowest drilling reach), whatever the share; the inventory's 2% floor stays. The row says
+  the share. On B's result the replies of 7.1% and 9.6% the comparison named are now listed (to measure).
+- *The system test printed with a flag's row*: `screen --inventory inv.json` prints it under every marked
+  row (`systemtest.ts`): for ours and each move ahead, how many of the neighbouring lines (the opponent's
+  other replies at the position before) play it and whether it transposes into a line the study
+  continues; the system move (the one that transposes, else the one the neighbouring lines play most,
+  else none); the reach against about 1 in 1,000 and what another move then needs; `OURS IS NOT THE
+  SYSTEM MOVE` when it is not, which the skill marks "look first" whichever way the decision goes. Its
+  `--out` rows carry it as `system`.
+- *A move of ours in a new clickable line tested against the system's move at Practical*: the skill's
+  step 4.
+- *The second opinion never takes a mark off*: the skill's step 5 and `rules.md` section 3.
+- *`lint --notes` for a line that starts at another move than 1*: summaries were not linted at all.
+  `lint --notes` and `lint --list` read them now (`summaryWords`), by the rule the skill's step 7 already
+  gave a summary (the position's line stands above it): a line that follows the position's line or
+  branches off at its last two moves stands ("8... h6 9. Bxf6 and 8... d4 9. exd4"), one that branches
+  off earlier ("2... e6 3. Bf4" at a position of move 8) is written from move 1. A move named alone
+  passes, as the panel shows it under its position. On the two lists open on 2026-11-29: 7 such lines in
+  `c6-again`, 3 in `a6-again` (move orders of a transposition, written from the move where they leave).
+- *`lint --list` for the share marked and a list over about 25 positions*: "more than a third" is strict
+  now (12 of 35 warns); `list size` over 25 positions, to split by position with `--line`.
+- *An engine claim at a depth keeps its file*: the skill's step 4 (`$B/engine/`, the command on the first
+  line).
+- *A new drilled line measured through the most played reply until our move is easy*: the skill's step 5;
+  `judge --check` on the result shows what is left.
+- *A sentence that replaces a drilled first-level reply is a marked question the first time*: the skill's
+  step 5.
+- *A summary's moves compared with the position's comment*: `lint --list` compares every line of two
+  moves or more a summary names (from move 1, or placed as above) with the chapter as it stands, its
+  moves and every comment line with what leads to it, and with what the items at the position show (a
+  removal, an old comment's lines under "Details"): `summary line` for one found nowhere. Single moves
+  are left out: summaries name replies for what is not shown ("a sentence for the recapture after 6...
+  Bxc3+"), and on the two open lists every single-move finding was such a sentence; with lines only,
+  neither list has a finding. A stale summary that names one move only is not caught.
+- *From "The method"*: Practical's pick put head to head with the chapter's move (depth 7 when close), an
+  owner's rule that a move goes against named in the note, a cut the measure asks for made or the reason
+  said: the skill's step 4 and step 5; the cuts are listed by `judge --check`.
+
+Tests (`test/unit/scripts/auditSingles.test.ts`, five, with eight controls named in its head; the judge's
+bar in `auditReplay.test.ts`, `check`'s new row in the commands test of `audit.test.ts`).

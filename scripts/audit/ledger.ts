@@ -53,14 +53,42 @@ export function subtreeTable(rows: readonly LedgerRow[]): string {
   return out.join('\n');
 }
 
-/** What is left to audit, most single-move branches first. */
-export const todoOrder = (rows: readonly LedgerRow[]): LedgerRow[] => rows.filter((r) => r.state.state === 'todo' && r.positions > 0).sort((a, b) => b.single - a.single || b.replies - a.replies);
+/**
+ * Each chapter's place in the audit (audit.json's `order`, §5.228): the chapters it names in its
+ * order, then the others in the order the rows have them (the study's). Without an order, one place
+ * for all: every chapter's subtrees together, as before.
+ */
+export function chapterRanks(rows: readonly LedgerRow[], order: readonly string[] | undefined): Map<string, number> {
+  const ranks = new Map<string, number>();
+  if (!order) return ranks;
+  for (const cid of order) if (!ranks.has(cid)) ranks.set(cid, ranks.size);
+  for (const r of rows) if (!ranks.has(r.cid)) ranks.set(r.cid, ranks.size);
+  return ranks;
+}
 
-/** What is left, most single-move branches first. */
-export function suggestedOrder(rows: readonly LedgerRow[]): string {
-  const todo = todoOrder(rows);
+/**
+ * What is left to audit: by chapter in audit.json's order (a later chapter's subtrees only after
+ * every subtree of the earlier ones is no longer to do), and within a chapter most single-move
+ * branches first.
+ */
+export function todoOrder(rows: readonly LedgerRow[], order?: readonly string[]): LedgerRow[] {
+  const ranks = chapterRanks(rows, order);
+  const rank = (r: LedgerRow) => ranks.get(r.cid) ?? 0;
+  return rows.filter((r) => r.state.state === 'todo' && r.positions > 0).sort((a, b) => rank(a) - rank(b) || b.single - a.single || b.replies - a.replies);
+}
+
+/** What is left, in the order of `todoOrder`, with the chapters' order said first when audit.json gives one. */
+export function suggestedOrder(rows: readonly LedgerRow[], order?: readonly string[]): string {
+  const todo = todoOrder(rows, order);
   if (!todo.length) return 'Nothing is left to audit.';
-  return todo.map((r, i) => `${i + 1}. ${r.line === WHOLE ? `the chapter "${r.chapter}"` : r.line} (${r.single})`).join('\n');
+  const out: string[] = [];
+  if (order?.length) {
+    const ranks = chapterRanks(rows, order);
+    const names = [...ranks.keys()].map((cid) => rows.find((r) => r.cid === cid)?.chapter ?? cid);
+    out.push(`By chapter in audit.json's order (${names.map((n) => `"${n}"`).join(', then ')}): a chapter's subtrees only when every subtree of the chapters before it is no longer to do; within a chapter, most single-move branches first.`, '');
+  }
+  out.push(...todo.map((r, i) => `${i + 1}. ${r.line === WHOLE ? `the chapter "${r.chapter}"` : r.line} (${r.single})${order?.length ? ` [${r.chapter}]` : ''}`));
+  return out.join('\n');
 }
 
 /**
@@ -173,7 +201,7 @@ const tableRows = (text: string): string[][] => text.split('\n').filter((l) => l
  */
 export function regionSkeleton(name: string, text: string): string {
   if (name.startsWith('subtrees ')) return [...tableRows(text).map((c) => `${c[0]} | ${c[2]}`), ...text.split('\n').filter((l) => l.startsWith('- '))].join('\n');
-  if (name === 'order') return text.split('\n').map((l) => l.replace(/^\d+\.\s*/, '').replace(/\s*\(\d+\)\s*$/, '')).sort().join('\n');
+  if (name === 'order') return text.split('\n').map((l) => l.replace(/^\d+\.\s*/, '').replace(/\s*\(\d+\)(\s*\[[^\]]*\])?\s*$/, '')).sort().join('\n');
   if (name === 'lists') return tableRows(text).map((c) => c[0]).join('\n') || text;
   if (name === 'explored') return tableRows(text).map((c) => c.slice(0, 3).join(' | ')).join('\n') || text;
   if (name === 'base') return /\*\*[0-9a-f]+\*\*/.exec(text)?.[0] ?? text;
