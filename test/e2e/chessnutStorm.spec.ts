@@ -179,7 +179,8 @@ async function setUp(page: Page, o: { board?: FakeMoveOptions; prefs?: Record<st
     // The recorded verdict sounds (PLAN.md §5.229), counted by file name: headless Chromium plays nothing.
     w['__played'] = [];
     HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
-      (w['__played'] as string[]).push(this.src.split('/').pop()!);
+      // Only the verdict files: the media keys' silent audio plays from a blob too.
+      if (this.src.includes('/sounds/')) (w['__played'] as string[]).push(this.src.split('/').pop()!);
       return Promise.resolve();
     };
     localStorage.setItem('repworks-board', JSON.stringify({ speak: true, ...prefs }));
