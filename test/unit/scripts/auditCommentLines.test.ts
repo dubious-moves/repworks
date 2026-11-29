@@ -68,6 +68,11 @@ const GAMES: Record<string, [number, Record<string, number>]> = {
   '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3': [5000, { 'O-O': 4000 }],
   '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6 5. Bxf6': [500, { Qxf6: 450 }],
   '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 c6 5. e3': [100, { Be7: 50 }],
+  // The comment lines' ends (PLAN.md §5.230): what is played after their last move of ours is asked for too.
+  '1. d4 d5 2. c4 e6 3. Nc3 dxc4 4. e4': [500, {}],
+  '1. d4 d5 2. c4 e6 3. Nc3 Be7 4. Nf3': [1500, {}],
+  '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3': [3000, {}],
+  '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 dxc4 5. e4': [100, {}],
 };
 const LOSS: Record<string, number> = { Nf3: 6, e4: 5.5, e3: 4, cxd5: 1, Bxf6: 2, Bg5: 0.5, Nc3: 0.2, c4: 0.1 };
 const measure: Measure = { engine: () => Promise.resolve('fake'), rate: (_pos, _before, ours) => Promise.resolve({ pFind: 0.3, expLoss: LOSS[ours] ?? 1, cls: classOf(LOSS[ours] ?? 1), ours: 50, behind: 0, natural: [] }) };
@@ -142,7 +147,7 @@ test('the inventory of the comments: shares and reach as for a drilled reply, th
   assert.deepEqual(ci.unknown, []);
   // Every position it reads is one it asks for.
   const asked = new Set(commentPositions([c], c, PREFIX));
-  for (const line of Object.keys(GAMES).filter((l) => l !== '1. d4' && !l.endsWith('5. Nf3'))) assert.ok(asked.has(fenAfter(line)), line);
+  for (const line of Object.keys(GAMES).filter((l) => l !== '1. d4' && !l.endsWith('dxc4 5. e4'))) assert.ok(asked.has(fenAfter(line)), line);
   const reply = (line: string) => {
     const path = sansOf(line);
     return ci.rows.find((r) => r.path.join(' ') === path.slice(0, -1).join(' '))?.replies.find((x) => x.san === path.at(-1));
@@ -154,15 +159,23 @@ test('the inventory of the comments: shares and reach as for a drilled reply, th
   // Only the replies in comments: the drilled 3...Nf6 is the inventory's own.
   assert.equal(reply('1. d4 d5 2. c4 e6 3. Nc3 Nf6'), undefined);
   assert.deepEqual(inventory([c], c, PREFIX, games).rows.flatMap((r) => r.replies.map((x) => x.san)), ['e6', 'c6', 'Nf6'], 'the inventory of the tree is as before');
-  // The line end keeps what no line has; a position inside a line keeps none (a line shows one continuation).
-  const end = ci.rows.find((r) => r.end)!;
+  // The line end keeps what no line has; so does every row now, for the walk past the study's moves (§5.230), and the comment lines' ends get rows of their own.
+  const end = ci.rows.find((r) => r.end && !r.commentEnd)!;
   assert.equal(end.line, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5');
   assert.deepEqual(end.uncovered.map((m) => m.san), ['Nbd7', 'dxc4']);
-  assert.ok(ci.rows.filter((r) => !r.end).every((r) => !r.uncovered.length));
+  assert.deepEqual(ci.rows.find((r) => r.line === '1. d4 d5 2. c4 e6 3. Nc3')?.uncovered.map((m) => m.san), ['a6'], 'a drilled position with a comment reply: what neither has');
+  assert.deepEqual(ci.rows.filter((r) => r.commentEnd).map((r) => r.line), [
+    '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3',
+    '1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 5. Nf3',
+    '1. d4 d5 2. c4 e6 3. Nc3 dxc4 4. e4',
+    '1. d4 d5 2. c4 e6 3. Nc3 Be7 4. Nf3',
+  ]);
   const text = commentsText({ rows: ci.rows, unknown: [] });
   assert.ok(text.includes('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 (a line end) | 10,000 games | 1 in 8'), text);
+  assert.ok(text.includes("1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 5. Nf3 (a comment line's end) | 1,000 games"), text);
   assert.ok(text.includes('in no line: Nbd7 20% 2000g, dxc4 12% 1200g'), text);
-  assert.ok(text.includes('in comments: 10 replies; line ends 1, 1 position(s) with a reply of 10% or more that no line has'), text);
+  assert.ok(!text.includes('in no line: a6'), 'inside the tree only the line ends say what no line has');
+  assert.ok(text.includes("in comments: 10 replies; line ends 1 and comment lines' ends 4, 2 position(s) with a reply of 10% or more that no line has"), text);
   // A position it can't see is said.
   const partial = { ...GAMES };
   delete partial['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5'];
@@ -205,6 +218,8 @@ test('the measure over the comment lines, and the judge: where each reply stands
     ['1. d4 d5 2. c4 e6 3. Nc3 a6', false, 'drill: common'],
     ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Nbd7', true, 'drill: common'],
     ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 dxc4', true, 'drill: common'],
+    // At a comment line's last move too (§5.230).
+    ['1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 5. Nf3 Nc6', true, 'drill: common'],
   ]);
   const text = judgeRowText(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 c6'));
   assert.ok(text.includes('| in a comment       |'), text);

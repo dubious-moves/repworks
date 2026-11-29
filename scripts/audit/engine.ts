@@ -280,5 +280,15 @@ export function pawns(score: Score): string {
   return v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2);
 }
 
+/**
+ * Our move scoring this much or more from our side at the tool's fixed node count (pawns x 100): the
+ * position stays won by a wide margin whatever the better move would add, and a gap to that move is
+ * read as no finding (`WON`, PLAN.md §5.230). At a million nodes two winning moves were three times
+ * apart by a flag or a WEAK and level, or nearly, at depth 22 (2026-11-29: 12. c3 and 12. Kf2,
+ * +3.61/+4.96 against 0.12 apart; 11. Qf3 and 11. Ne2, 5.2 win% against 3.1; 10. a3 and 10. c4, 7.7
+ * win% against +2.50/+2.60), and one of them cost a batch a round.
+ */
+export const WON_CP = 200;
+
 /** A score as centipawns from White's side, a mate as ±(10000 − moves), for telling which move is ahead. */
 export const cpOf = (score: Score): number => (score.mate !== undefined ? (score.mate === 0 ? 0 : Math.sign(score.mate) * (10000 - Math.abs(score.mate))) : score.cp);

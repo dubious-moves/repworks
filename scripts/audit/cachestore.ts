@@ -260,3 +260,18 @@ export function pushStockfish(storeDir: string, cacheDirs: readonly string[], no
   }
   return { builds, kept, added, dropped, bytes };
 }
+
+/**
+ * The folders of a comma list, each with a leading "~" made the home folder (PLAN.md §5.230): the
+ * shell expands "~" only at the start of a word, so `--sf-cache ~/a,~/b,~/c` reached cache-push as
+ * "/root/a,~/b,~/c", and two of three folders were pushed as empty without a word. `missing`: the
+ * folders that do not exist, which the command refuses.
+ */
+export function folderList(text: string, home: string, exists: (dir: string) => boolean): { dirs: string[]; missing: string[] } {
+  const dirs = text
+    .split(',')
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .map((d) => (d === '~' ? home : d.startsWith('~/') ? join(home, d.slice(2)) : d));
+  return { dirs, missing: dirs.filter((d) => d.startsWith('~') || !exists(d)) };
+}

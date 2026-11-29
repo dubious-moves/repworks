@@ -44,6 +44,10 @@ export interface Grafted {
   origin: Map<string, Origin>;
   /** The subtree's line ends: our last moves, with no "transposes to" note, as paths. */
   ends: string[][];
+  /** The comment lines' ends: a last move of ours added from a comment, with nothing after it (PLAN.md §5.230). */
+  commentEnds: string[][];
+  /** The replies added from a comment with no move of ours after them: our answer there is the walk's to find (beyond.ts). */
+  openReplies: string[][];
 }
 
 const isBelow = (path: readonly string[], prefix: readonly string[]) => prefix.length <= path.length && prefix.every((s, i) => path[i] === s);
@@ -104,7 +108,14 @@ export function graftComments(chapter: Chapter, prefix: readonly string[]): Graf
       }
     });
   }
-  return { chapter: copy, origin, ends };
+  const commentEnds: string[][] = [];
+  const openReplies: string[][] = [];
+  for (const v of visits(copy)) {
+    if (v.node.children.length || !origin.has(v.path.join(' '))) continue;
+    if (v.ours) commentEnds.push(v.path);
+    else openReplies.push(v.path);
+  }
+  return { chapter: copy, origin, ends, commentEnds, openReplies };
 }
 
 /** Whether a path's last move was added from a comment. */
@@ -116,19 +127,21 @@ export const withChapter = (chapters: readonly Chapter[], chapter: Chapter): Cha
 /** The positions whose games the comment inventory of a subtree needs (beside the subtree's own). */
 export function commentPositions(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[]): string[] {
   const g = graftComments(chapter, prefix);
-  return positionsNeeded(withChapter(chapters, g.chapter), g.chapter, prefix, g.ends);
+  return positionsNeeded(withChapter(chapters, g.chapter), g.chapter, prefix, [...g.ends, ...g.commentEnds]);
 }
 
 /**
  * The inventory of the replies that stand only in the subtree's comments, and of its line ends:
  * the inventory of the chapter with its comment lines put in, cut to the rows that hold such a
- * reply (only those replies kept: the drilled ones are the inventory's own) or are a line end
- * (with what no line has there, `uncovered`). The rows inside a comment line keep no `uncovered`:
- * a line shows one continuation, as far as it is written.
+ * reply (only those replies kept: the drilled ones are the inventory's own) or are a line end,
+ * the chapter's own or a comment line's (`commentEnd`). Every row keeps what neither the chapter nor
+ * a comment line has there (`uncovered`): the walk past the study's moves starts from it (beyond.ts,
+ * PLAN.md §5.230); the judge without the walk reads it at the line ends only, as before.
  */
 export function commentInventory(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[], games: Games, owner: readonly Chapter[] = []): { rows: Row[]; unknown: string[]; grafted: Grafted } {
   const g = graftComments(chapter, prefix);
-  const full = inventory(withChapter(chapters, g.chapter), g.chapter, prefix, games, owner, g.ends);
+  const full = inventory(withChapter(chapters, g.chapter), g.chapter, prefix, games, owner, [...g.ends, ...g.commentEnds]);
+  const commentEnd = new Set(g.commentEnds.map((e) => e.join(' ')));
   const rows: Row[] = [];
   for (const r of full.rows) {
     const replies = r.replies.flatMap((x) => {
@@ -136,7 +149,7 @@ export function commentInventory(chapters: readonly Chapter[], chapter: Chapter,
       return o ? [{ ...x, inComment: o }] : [];
     });
     if (!replies.length && !r.end) continue;
-    rows.push({ ...r, replies, uncovered: r.end ? r.uncovered : [] });
+    rows.push({ ...r, replies, ...(commentEnd.has(r.path.join(' ')) ? { commentEnd: true as const } : {}) });
   }
   return { rows, unknown: full.unknown, grafted: g };
 }

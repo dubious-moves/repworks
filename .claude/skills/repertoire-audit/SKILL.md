@@ -39,8 +39,10 @@ Where `rules.md` and this skill disagree, `rules.md` holds.
 ## Before the first command
 
 - The data repo beside repworks (`../repworks-data`): attach it with `add_repo` (push access) and
-  clone it. A shallow clone holds too little history for the base: `git -C ../repworks-data fetch
-  --depth=500 origin main`.
+  clone it. A shallow clone holds too little history for the base and for whose each comment is:
+  fetch it whole, `git -C ../repworks-data fetch --depth=20000 origin main` (about 5,000 commits and
+  24 MB on 2026-11-30, a few seconds). `clickables` says `held by the oldest commit … shallow
+  checkout` when the history it needs is cut (PLAN.md §5.230).
 - `npm ci` in repworks: it brings the audit's own engines (Stockfish 19 for the screens and the
   checks of comment lines, the vendored Stockfish 18 lite for the difficulty measure and the deck
   check). For `scripts/ideas/cv.ts` on single positions (`engine`, `grade`, `look`) a native
@@ -165,7 +167,7 @@ HEAD` into its `base.txt`: the ops will be written against that commit.
 A="node scripts/audit/audit.ts"; D=../repworks-data; B=$D/notes/<sid>/batches/<name>
 $A inventory $D --study <sid> --chapter <cid> --line "<the subtree's moves>" --cache ~/cache/a --out $B/inventory.json > $B/inventory.txt
 $A screen    $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --inventory $B/inventory.json --out $B/screen.json --practical $B/practical/screen.json > $B/screen.txt
-$A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/difficulty.json > $B/difficulty.txt
+$A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --inventory $B/inventory.json --cache ~/cache/a --out $B/difficulty.json > $B/difficulty.txt
 $A judge     $D --study <sid> --chapter <cid> --inventory $B/inventory.json --difficulty $B/difficulty.json --screen $B/screen.json --out $B/judge.json > $B/judge.txt
 $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the comments already there
 ```
@@ -175,9 +177,13 @@ $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the 
   2% or more that are not drilled. It must end without `NOT COMPLETE`. Its count line counts by
   line: a position that two move orders of the subtree reach is two replies there. After it, "in
   comments": the replies that stand only as clickable lines (and inside them, as far as a line is
-  written) and every line end with what is played there, counted the same way.
+  written) and every line end, the chapter's and a comment line's, with what is played there,
+  counted the same way.
 - **screen**: Stockfish 19 on every move of ours; `FLAG` when ours is 0.50 or more behind, `NEAR`
-  from 0.25. A flag is a prompt for Practical, not a verdict; a `NEAR` is one too where the move
+  from 0.25; `WON` instead of either when ours scores +2.00 or more itself: no finding (at a million
+  nodes two winning moves were three times apart by a flag and level, or nearly, at depth 22; one of
+  them cost a batch a round), looked at only if the choice matters, then with `cv.ts engine --depth
+  22`. A flag is a prompt for Practical, not a verdict; a `NEAR` is one too where the move
   heads a branch that becomes a clickable line (step 4). A flag with the evaluation beyond 1.5
   says what it needs before Practical. `--practical` writes the positions file for step 4: our
   move, and every move the screen has 0.25 or more ahead of it. Under every marked row it prints
@@ -188,7 +194,13 @@ $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the 
   decision is marked "look first" whichever way it goes (step 4).
 - **difficulty**: per move of ours, how likely a player is to find it and what the natural moves
   cost; per reply, the hardest of our next three moves. The moves of ours in the comments' lines
-  are rated too, marked `(in a comment)`: a drilled reply's hardest is over the drilled moves only. It runs the engine its class limits were
+  are rated too, marked `(in a comment)`. With `--inventory` and `--cache` it then walks **past the
+  study's moves** (`(past the study)`): from every place the study stops (a drilled position, inside
+  a comment line, a line's or a comment line's last move) each reply it lacks that is reached 1 in
+  20,000 games or more (or played 10% or more at a line's last move), with our move after it (the
+  measure's engine's best), rated, and below it while the line is still to judge, through to where
+  our move is easy (PLAN.md §5.230). Without them, `judge` says the walk was `NOT RUN`, and
+  `judge --check` misses. It runs the engine its class limits were
   set for, at a fixed node count, so its numbers are the same on every run; give them in notes as
   "found by x% of 2000 players, the natural move y costs z win%". A number within about 1 of a
   class limit is a judgement: for such a move run the line again with `--moves "<the full line>"
@@ -203,23 +215,29 @@ $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the 
   - `UNDER A CLICKABLE` and `CARRIES`: the two readings of the guide. By the letter each reply is
     judged alone; top down a reply that is a clickable line carries everything below it. `rules.md`
     section 3 says which holds; where it does not, the row is a question for the list.
+  - **One verdict wherever a reply stands**: its hardest of our next three moves counts each move at
+    the reach where it is met (the reach of the reply just before it): a hard move from 1 in 20,000,
+    a mid one from 1 in 5,000. `COUNTED AT ITS OWN REACH` names a harder move below that is too rare
+    to drill for (PLAN.md §5.230: 8... Qb2 was drilled for 10. Qc1 behind 9... Kd8 at 1 in 25,742).
   - `IN A COMMENT on <the commented move's line>: (<the line>)`: a reply that stands only in a
     comment, as a clickable line or inside one, judged as a drilled reply is (its share and reach by
-    the inventory's count, the hardest of our next three moves in its line, the same verdict). A
+    the inventory's count, the hardest of our next three moves, the same verdict). A
     verdict to drill is a reply to drill instead (step 5). `--clickables c.json` (a run of `audit.ts
     clickables`) adds that tool's word on the line: whether it is shown at all (`UNLIKELY`,
     `CRITICAL`) is its question, whether a shown line is drilled instead the judge's.
-  - `not in the chapter`: a reply reached 1 in 20,000 games or more (by its own reach, whatever its
-    share: 7.1% and 9.6% at common positions went unmeasured while the bar was 10%) at a drilled
-    position, or at a line's last move, that the study has nowhere, in no comment line either, with
-    the guide's verdict and its share. It has no measure yet (step 5).
+  - `not in the chapter`: the walk's replies (difficulty `--inventory`), in its order: each reply the
+    study has nowhere, where it met it, our move after it and the measure's verdict: `DRILL <the
+    line with our move>`, a likely reply at a line's last move to show in the comment there (with
+    the clickable line to write), or a clickable line at most. Every drill it names is named in one
+    run, deeper ones included: step 5 takes them all at once, and the result's `judge --check`
+    should then pass in one round. Without the walk: the guide alone, `to measure` (the old rows).
   - **single-move branches**: every position of the subtree where two or more replies have one move
     of ours and nothing drilled after it (a line that ends in a "transposes to" note is none), the
     line in full, the replies, how many. Three or more at one position is always a finding
     (`FINDING`), two a judgement (`JUDGEMENT`); step 5 gives each one an end. `check` counts the
     study's positions with three or more against `audit.json`'s `targets.singlesMany`.
-  - `NOT RUN`: an inventory or difficulty file made before 2026-11-29 holds no comment lines; run
-    both again.
+  - `NOT RUN`: an inventory or difficulty file made before 2026-11-29 holds no comment lines, or a
+    difficulty file was made without `--inventory` (the walk); run them again.
   - `TEST FIRST` (with `--screen`): the first move of ours in a branch about to become a clickable
     line that the screen has `NEAR` or flagged (step 4).
   - `Practical: ours x against other y` (with `--practical <report.json,…>`, once step 4 has run):
@@ -344,9 +362,10 @@ otherwise.
     branch) must be marked, or the trainer asks it as the answer. A move shown as bad that gives
     up 5 or less has no mark to get: then the comment's claim is wrong, and that is what to fix.
 - **A reply you add is judged like any other, before it is written anywhere**, a comment's
-  clickable line too: one from Practical's replies, or one `judge` lists as `not in the chapter`.
-  Its measure: `$A difficulty --moves "<the full line to our answer>"`; its share and reach: the
-  inventory's "not drilled" list and `judge`'s row. (The replay wrote 8... Ne4 9. f3 into a
+  clickable line too: one from Practical's replies, or one `judge` lists as `not in the chapter`
+  (the walk has measured those: its row gives the verdict and our move). Any other: its measure,
+  `$A difficulty --moves "<the full line to our answer>"`; its share and reach, the inventory's
+  "not drilled" list. (The replay wrote 8... Ne4 9. f3 into a
   comment from Practical's replies: 34% there, and 9. f3 is found by 2%.)
 - **A move Practical rates 5 points or more above every natural move is a judgement whatever its
   class** (`judge --practical` marks it). The measure calls a move easy when the natural
@@ -365,10 +384,14 @@ otherwise.
   in the comment on our move before it, long enough to make sense and show the plan or idea (section
   4 says which replies a comment may show). No position is left with three or more; each one left
   (a position with two, or a branch kept) is named in the batch's report with its reason.
-- **A new drilled line is measured through.** After its last move, take the most played reply and
-  our answer, `$A difficulty --moves "<the full line>"`, and again, until our move is easy: a line
-  stops after an easy move, never before a hard one (both sides of the comparison stopped a new line
-  before an only move: 8. Nf3 in the rare replies, 11. Qxb7, 11. Qd6# and 10. Nxc8 in c5).
+- **A new drilled line is measured through.** A line stops after an easy move, never before a hard
+  one (both sides of the comparison stopped a new line before an only move: 8. Nf3 in the rare
+  replies, 11. Qxb7, 11. Qd6# and 10. Nxc8 in c5). The walk past the study's moves does this for you
+  (difficulty `--inventory`, PLAN.md §5.230): on the result it follows every new line's end and
+  every new drilled position's other replies, through to where our move is easy, and `judge
+  --check` names each one left in one run. Before it, each new line took 3 to 5 rounds of apply and
+  check, and both second readers of 2026-11-29 still found an only move it never listed. Take all
+  it names at once, then apply and check once more.
 - **A cut the measure asks for is made, or the reason is said**: a drilled reply that the measure
   makes a clickable line (not one of his own lines) is cut, or the report says why it stays
   (`judge --check` lists them under `SAY`).
@@ -416,19 +439,23 @@ node scripts/validate-data.ts $D
 
   ```sh
   $A inventory  $D --study <sid> --chapter <cid> --line "<moves>" --cache ~/cache/a --out $B/inventory-after.json > $B/inventory-after.txt
-  $A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/difficulty-after.json > $B/difficulty-after.txt
+  $A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --inventory $B/inventory-after.json --cache ~/cache/a --out $B/difficulty-after.json > $B/difficulty-after.txt
   $A judge      $D --study <sid> --chapter <cid> --inventory $B/inventory-after.json --difficulty $B/difficulty-after.json --check --out $B/judge-after.json > $B/judge-after.txt
   ```
 
   Its targets: 0 replies in a comment that it would drill (a hard or mid one under a clickable line
-  counts), 0 common replies not in the chapter, 0 positions with three or more single-move branches.
-  A `MISS` is drilled, or explained to him in the report and the list, marked "look first". Each
-  `SAY` row (a reply not in the chapter still to measure, a cut the measure asks for, a position
-  with two single-move branches) gets its reason in the report. Run it again after every fix.
+  counts), 0 replies not in the chapter that it would drill (the walk's, measured: common, hard or
+  mid), 0 positions with three or more single-move branches, and the walk run (a difficulty file
+  without `--inventory` is a `MISS`). A `MISS` is drilled, or explained to him in the report and
+  the list, marked "look first". Each `SAY` row (a reply not in the chapter still to measure, a
+  likely reply at a line's last move to show in the comment there, a cut the measure asks for, a
+  position with two single-move branches) gets its reason in the report. One round should be
+  enough: if a second names something new, say in the report what the first missed (a tool fault).
 - The deck check grades with the vendored Stockfish 18 lite on one thread, every search from a
   cleared hash, so its grades are the same on every run and machine (it prints their
   fingerprint); `STOCKFISH` and `STOCKFISH_THREADS` don't reach it. About 2 minutes on four cores
-  from a cold engine cache. It names what is open with the owner about a card (`audit.json`,
+  from a cold engine cache. Every error and warning that fails it stands right under its `MISS` line,
+  whatever the number of cards before it (`--all` lists every card and grade too). It names what is open with the owner about a card (`audit.json`,
   `deck.questions`): those go into the list (step 9). A mark of a card that sits at its limit is the owner's to decide: a
   question in the list, not a "known" you add to `audit.json`.
 - A whole chapter put back to an earlier version (a batch he rejects whole; the start of a
@@ -482,7 +509,9 @@ lines** (step 5; `rules.md` section 4): `UNLIKELY` (a line for a reply under 5% 
 critical), `ORDER`, `MARK` (a move shown as what not to play that gives up more than 5 win%, with
 no mark or another one), `CLAIM` (shown as what not to play, and it gives up 5 or less), `WEAK`
 (any other move of ours in a line that gives up more than 5: mark it if the line shows what not to
-play, and look at the answer if it is ours), each with the comment's lines as they should stand. Fix each before the second reader sees the batch. `CRITICAL` is no
+play, and look at the answer if it is ours; `WON`, no finding, when that move still scores +2.00 or
+more itself: at the fixed node count two winning moves were three times apart and level, or nearly,
+at depth 22, so change nothing for it unless the choice matters, and then on a deep search), each with the comment's lines as they should stand. Fix each before the second reader sees the batch. `CRITICAL` is no
 fault: it names a line under 5% that may stay, with the reason to write into the comment, and its
 position gets the "look first" mark. Without `--cache` the rules are `NOT RUN`, which is a finding;
 `NOT KNOWN` (a position's games missing offline) is one too. It takes minutes for a batch (the
@@ -596,7 +625,7 @@ $A lint $D --study <sid> --list <name>
   conflicts, take his (`git checkout --theirs`, or reset your commit) and run `apply` again with the
   same `--base`: it merges his new edits.
 - Leave your answers for the next session: `$A cache-push --store ../<testing repo>/audit-cache
-  --cache ~/cache/a --sf-cache ~/cache/sf` (every cache folder you used, comma-separated), then commit and push that repo
+  --cache ~/cache/a --sf-cache ~/cache/sf` (every cache folder you used, comma-separated; `~/` is expanded in each, and a folder that is not there is refused), then commit and push that repo
   (`session: audit cache`). Rejected: `git fetch`, `git reset --hard origin/main`, `cache-push`
   again; the store is a union by key, so nothing is lost. Do it after a long warm-up too, not only
   at the end.

@@ -51,6 +51,8 @@ export interface Row {
   uncovered: { san: string; share: number; games: number; elsewhere: boolean }[];
   /** A line's last move: our move with nothing after it (and no "transposes to" note). */
   end?: true;
+  /** That last move is a comment line's, not the chapter's (PLAN.md §5.230). */
+  commentEnd?: true;
 }
 
 export interface Inventory {
@@ -320,10 +322,10 @@ export function commentsText(c: NonNullable<Inventory['comments']>): string {
   let ends = 0;
   let open = 0;
   for (const r of c.rows) {
-    const wide = r.uncovered.filter((m) => !m.elsewhere && m.share >= GUIDE_SHARE);
+    const wide = r.end ? r.uncovered.filter((m) => !m.elsewhere && m.share >= GUIDE_SHARE) : [];
     if (r.end) ends++;
     if (!r.replies.length && !wide.length) continue;
-    out.push('', `${r.line}${r.end ? ' (a line end)' : ''} | ${r.games.toLocaleString('en')} games | ${oneIn(r.reachAll)}`);
+    out.push('', `${r.line}${r.commentEnd ? " (a comment line's end)" : r.end ? ' (a line end)' : ''} | ${r.games.toLocaleString('en')} games | ${oneIn(r.reachAll)}`);
     for (const x of r.replies) {
       replies++;
       const share = Number.isNaN(x.share) ? '  ?' : (100 * x.share).toFixed(0).padStart(3);
@@ -334,7 +336,8 @@ export function commentsText(c: NonNullable<Inventory['comments']>): string {
       out.push(`   in no line: ${wide.map((m) => `${m.san} ${(100 * m.share).toFixed(0)}% ${m.games}g`).join(', ')}`);
     }
   }
-  out.push('', `in comments: ${replies} replies; line ends ${ends}, ${open} position(s) with a reply of 10% or more that no line has (audit.ts judge judges them all)`);
+  const commentEnds = c.rows.filter((r) => r.commentEnd).length;
+  out.push('', `in comments: ${replies} replies; line ends ${ends - commentEnds}${commentEnds ? ` and comment lines' ends ${commentEnds}` : ''}, ${open} position(s) with a reply of 10% or more that no line has (audit.ts judge judges them all)`);
   if (c.unknown.length) out.push(`NOT COMPLETE: the explorer's answer is missing for ${c.unknown.length} position(s) of the comments and line ends. Run without --offline (LICHESS_TOKEN) to fetch them.`);
   return out.join('\n');
 }

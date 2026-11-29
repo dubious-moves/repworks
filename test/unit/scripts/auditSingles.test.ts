@@ -116,7 +116,7 @@ test('the judge as a check of a batch’s result: its targets, and what the repo
   assert.deepEqual(check.cuts.map((r) => r.line), ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6']);
   const text = judgeCheckText(check, c);
   assert.ok(text.includes('MISS  replies in a comment the judge would drill: 1 (target 0;'), text);
-  assert.ok(text.includes('        1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 (20.0%, 1 in 3,000): drill: hard to find; hard, expected loss 6.2; in the comment on 1. d4 d5 2. c4 e6 3. Nc3'), text);
+  assert.ok(text.includes('        1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 (20.0%, 1 in 3,000): drill: hard to find; hard, expected loss 6.2 on x; in the comment on 1. d4 d5 2. c4 e6 3. Nc3'), text);
   assert.ok(text.includes('MISS  positions with three or more single-move branches: 1 (target 0)'), text);
   assert.ok(text.includes('SAY   drilled replies the measure makes a clickable line: 1'), text);
   assert.ok(text.endsWith('The judge MISSED a target: drill what it names, or explain each one to the owner in the report and the list ("look first").'), text);

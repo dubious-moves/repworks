@@ -197,29 +197,37 @@ data repo checkout: `node scripts/audit/audit.ts <command> ../repworks-data --st
 --session <id> --for <batch>` and `unlock` (one session writes to a study at a time: `apply` and
 `chapter-diff.ts --review` refuse without the lock), `check`
 (every check against the study's targets, the positions with three or more single-move branches
-against `targets.singlesMany` among them; `--deck --cache <dir>` for the idea deck's too), `ledger`
+against `targets.singlesMany` among them; `--deck --cache <dir>` for the idea deck's too, every failing card named under its `MISS`), `ledger`
 (the ledger's tables, "What is next" in the same order as `status`; `--check` exits 1 when the session's own state is missing and only says so
 when numbers others wrote since differ), `base`, `practical --positions P.json --cache <dir> --out
 X.json` (Practical with the study's own flags, all of them), `inventory --chapter C --line
-"<moves>" --cache <dir>` (`--offline`), `screen` (`FLAG` at 0.50 behind, `NEAR` from 0.25;
+"<moves>" --cache <dir>` (`--offline`), `screen` (`FLAG` at 0.50 behind, `NEAR` from 0.25, `WON` instead, no finding, when ours scores +2.00 or more itself, §5.230;
 `--practical positions.json`; `--inventory I.json` for the system test's reach, printed under every
 marked row with the system move, §5.228), `difficulty` (`--moves "<a full line>"` without a study; `--engine
-sf19` is a second opinion for the note and shows no class), `judge --inventory I.json --difficulty
+sf19` is a second opinion for the note and shows no class; `--inventory I.json --cache <dir>` walks past the
+study's moves: from every place the study stops, each reply it lacks reached 1 in 20,000 or more (10% or more
+at a line's last move) with our move after it, the measure's engine's best, rated, and on down to where our
+move is easy, PLAN.md §5.230), `judge --inventory I.json --difficulty
 D.json` (`--screen S.json`, `--practical X.json,Y.json`: both readings of the guide, the replies
 the study doesn't have reached 1 in 20,000 games or more, the first moves to test, Practical's gap,
 every position with two or more single-move branches (three: a finding); the replies that stand only in
 comments as clickable lines, `IN A COMMENT` with the commented move, and what is played at every
 line end, judged as the drilled ones from the comment lines that `inventory` and `difficulty` count
 and rate too, PLAN.md §5.226; `--clickables c.json` names clickables' finding on each such line,
-`--out j.json`; `--check` on a batch's result is a check with targets, exit 1 on a miss: 0 replies
-in a comment it would drill, 0 common replies not in the chapter, 0 positions with three or more
-single-move branches, §5.228), `lines --since <rev> --sf
+`--out j.json`; each move of ours counted at the reach where it is met, so a reply has one verdict wherever it
+stands, `COUNTED AT ITS OWN REACH`; with the walk, `not in the chapter` is its replies, each measured, `DRILL`
+with our move; `--check` on a batch's result is a check with targets, exit 1 on a miss: 0 replies
+in a comment it would drill, 0 replies not in the chapter it would drill, 0 positions with three or more
+single-move branches, the walk run, §5.228 and §5.230), `lines --since <rev> --sf
 --sf-cache <dir> --out lines.txt` (the file says `NOT COMPLETE` until it is whole), `clickables
 [--chapter C --line "<a subtree>" | --since <rev>] --cache <dir> --sf-cache <dir>` (every comment's
 clickable lines against the owner's three rules, PLAN.md §5.223: `UNLIKELY` for a reply under 5%
 that nothing makes critical, `CRITICAL` with the reason for one that is, `ORDER`, `MARK`, `CLAIM`
-and `WEAK` for a bad move of ours and its mark, the lines as they should stand, whose text each
-comment is;
+and `WEAK` for a bad move of ours and its mark (`WON`, no finding, for a `WEAK` answer that still scores +2.00),
+the lines as they should stand, whose text each
+comment is (his original file, a sentence of it kept in a session's comment, the commit that wrote it, a
+session's ops under `notes/`; `unknown` with the reason, a shallow checkout among them: fetch the data repo
+whole, `--depth=20000`);
 `--out c.json --md c.md` for the whole study as a report; `--judge j.json` names the judge's
 finding on each line, `DRILL` when it would drill a reply the line shows; it writes nothing to the study), `apply --ops
 ops.json --base <rev>` (`--dry-run`), `put-chapter --chapter C --from <rev | file.pgn>` (a chapter
@@ -243,7 +251,7 @@ its report after each; a background command, again until it prints `NOTHING LEFT
 on). `--cache` is a `scripts/practical.ts`
 cache folder; the answers are kept between sessions in the testing data repo's `audit-cache/`
 (`cache-pull --store <that folder> --cache <dir> --sf-cache <dir>` at the start, `cache-push` with the
-same flags and a push of that repo at the end; `--sf-cache` carries Stockfish's answers, keyed by the
+same flags (comma lists; `~/` expanded in each, a missing folder refused) and a push of that repo at the end; `--sf-cache` carries Stockfish's answers, keyed by the
 engine build, the position, the nodes and the lines asked, and pulls only this checkout's builds, PLAN.md §5.227). Stockfish runs at a fixed node count on one thread: for `screen` and `lines` the repo's
 Stockfish 19 (`node_modules`), for `difficulty` the vendored Stockfish 18 lite its class limits were
 set for (`--engine` asks another). The deck check (`check --deck`) grades with the vendored

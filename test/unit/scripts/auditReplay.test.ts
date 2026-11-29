@@ -483,6 +483,12 @@ test('the commands: a second opinion says what it is for, and the judge refuses 
     writeFileSync(inv, JSON.stringify({ rows: [], unknown: [], comments: { rows: [], unknown: [] } }));
     assert.ok(run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', inv, '--difficulty', diff).stdout.includes('NOT RUN: the replies that stand only in comments (clickable lines) and what is played at the line ends: the difficulty file was made without them'));
     writeFileSync(diff, JSON.stringify({ engine: 'Stockfish 18 Lite', nodes: 1500000, replies: [], commentReplies: [] }));
+    // Made without the walk past the study's moves (PLAN.md §5.230): said, and a check that cannot name every reply is a miss.
+    const unwalked = run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', inv, '--difficulty', diff, '--check');
+    assert.equal(unwalked.status, 1, unwalked.stdout + unwalked.stderr);
+    assert.ok(unwalked.stdout.includes("NOT RUN: the walk past the study's moves (the difficulty file was made without --inventory)"), unwalked.stdout);
+    assert.ok(unwalked.stdout.includes("MISS  the walk past the study's moves: NOT RUN"), unwalked.stdout);
+    writeFileSync(diff, JSON.stringify({ engine: 'Stockfish 18 Lite', nodes: 1500000, replies: [], commentReplies: [], beyond: { replies: [], rows: [], unknown: [], answered: [] } }));
     const whole = run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', inv, '--difficulty', diff, '--out', join(dir, 'j.json'));
     assert.equal(whole.status, 0, whole.stdout + whole.stderr);
     assert.ok(whole.stdout.includes('== not in the chapter') && whole.stdout.includes('== in a comment') && !whole.stdout.includes('NOT RUN'), whole.stdout);

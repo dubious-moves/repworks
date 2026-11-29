@@ -33,7 +33,7 @@ import { moveKey, PE_DEFAULTS } from '../../src/core/explorer/search.ts';
 import { classifyWpDrop, judgeMove, moverScore } from '../../src/core/games/grade.ts';
 import { NULL_SAN, playedLines, type CommentMove, type PlayedLine } from '../../src/core/repertoire/lines.ts';
 import { MID, type Rated } from './difficulty.ts';
-import { pawns, winPct, type Ask, type FoundLine } from './engine.ts';
+import { pawns, winPct, WON_CP, type Ask, type FoundLine } from './engine.ts';
 import type { Colour } from './study.ts';
 
 /** Under this likelihood a line is shown only when it is critical (the owner: "for a <5% likely"). */
@@ -167,6 +167,8 @@ export interface MoveFacts {
   /** Scores from White's side, as text: the best move's and the played one's. */
   bestScore: string;
   playedScore: string;
+  /** The move played's score from the mover's side, in centipawns (a mate ±10,000): `WON` from WON_CP (§5.230). */
+  playedCp?: number;
 }
 
 /**
@@ -202,15 +204,16 @@ export async function moveFacts(search: (a: Ask) => Promise<FoundLine[]>, pos: P
     dropReview: judged.exactBest ? 0 : judged.wpDrop,
     bestScore: pawns(best.score),
     playedScore: pawns(mine.score),
+    playedCp: moverScore(mine.score, mover),
   };
 }
 
 /* ------------------------------------------------------------------ one comment */
 
-export type Kind = 'UNLIKELY' | 'CRITICAL' | 'ORDER' | 'MARK' | 'WEAK' | 'CLAIM' | 'ABSENT' | 'LATER' | 'NOT KNOWN';
-/** The kinds that break one of the three rules, or may (WEAK); CRITICAL is a judgement to look at, ABSENT and LATER are information. */
+export type Kind = 'UNLIKELY' | 'CRITICAL' | 'ORDER' | 'MARK' | 'WEAK' | 'CLAIM' | 'ABSENT' | 'LATER' | 'NOT KNOWN' | 'WON';
+/** The kinds that break one of the three rules, or may (WEAK); CRITICAL is a judgement to look at, ABSENT, LATER and WON are information. */
 export const RULE_KINDS: readonly Kind[] = ['UNLIKELY', 'ORDER', 'MARK', 'WEAK', 'CLAIM'];
-export const KINDS: readonly Kind[] = ['UNLIKELY', 'CRITICAL', 'ORDER', 'MARK', 'WEAK', 'CLAIM', 'ABSENT', 'LATER', 'NOT KNOWN'];
+export const KINDS: readonly Kind[] = ['UNLIKELY', 'CRITICAL', 'ORDER', 'MARK', 'WEAK', 'CLAIM', 'ABSENT', 'LATER', 'NOT KNOWN', 'WON'];
 
 export interface Finding {
   kind: Kind;
@@ -537,6 +540,9 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
           fixes.set(move, own.needs);
           const which = has ? '' : asked ? ' As it stands the trainer may ask this move as the answer.' : line.starts === 'ours' && line.parent === undefined ? ' The trainer never quizzes a line that starts with our own move: here the mark is for the reader.' : '';
           findings.push({ kind: 'MARK', line: line.index, text: `${own.label} ${how} and ${numbers}: ${own.needs}.${which}`, ...(asked ? { asked: true as const } : {}) });
+        } else if ((f.playedCp ?? -Infinity) >= WON_CP) {
+          // Our move wins by a wide margin too: at the fixed node count the gap between two winning moves is no finding (§5.230).
+          findings.push({ kind: 'WON', line: line.index, text: `${own.label} ${how} and ${numbers}; but it wins too (${f.playedScore}, ${(WON_CP / 100).toFixed(2)} or more for us): NOT A FINDING. At a fixed node count the gap between two winning moves is often the search's noise (three times on 2026-11-29, each level or nearly at depth 22). Look only if the choice between them matters (the system test, the move players find), and then with a deep search (cv.ts engine --depth 22).` });
         } else {
           // Nothing but the words can say whether the move is shown as bad or meant as our answer.
           findings.push({ kind: 'WEAK', line: line.index, text: `${own.label} ${how} and ${numbers}: ${own.needs} by the bands. If the line shows what not to play, the move needs that mark${asked ? ' (as it stands the trainer may ask it as the answer)' : ''}; if it is our answer there, the answer is what to look at.`, ...(asked ? { asked: true as const } : {}) });
@@ -644,19 +650,19 @@ export function checkText(head: string, text: string, check: CommentCheck): stri
 
 export type Counts = Record<Kind, number> & { comments: number; lines: number; withFinding: number };
 
-export const noCounts = (): Counts => ({ comments: 0, lines: 0, withFinding: 0, UNLIKELY: 0, CRITICAL: 0, ORDER: 0, MARK: 0, WEAK: 0, CLAIM: 0, ABSENT: 0, LATER: 0, 'NOT KNOWN': 0 });
+export const noCounts = (): Counts => ({ comments: 0, lines: 0, withFinding: 0, UNLIKELY: 0, CRITICAL: 0, ORDER: 0, MARK: 0, WEAK: 0, CLAIM: 0, ABSENT: 0, LATER: 0, 'NOT KNOWN': 0, WON: 0 });
 
 /** A comment's findings counted; `withFinding` counts it when a rule is broken or a judgement is to be looked at. */
 export function count(into: Counts, check: CommentCheck): Counts {
   into.comments++;
   into.lines += check.lines.length;
   for (const f of check.findings) into[f.kind]++;
-  if (check.findings.some((f) => f.kind !== 'LATER' && f.kind !== 'ABSENT')) into.withFinding++;
+  if (check.findings.some((f) => f.kind !== 'LATER' && f.kind !== 'ABSENT' && f.kind !== 'WON')) into.withFinding++;
   return into;
 }
 
 export const countsText = (c: Counts): string =>
-  `${c.comments} comment(s) with ${c.lines} clickable line(s): ${c.UNLIKELY} UNLIKELY, ${c.CRITICAL} CRITICAL (a judgement each), ${c.ORDER} ORDER, ${c.MARK} MARK, ${c.WEAK} WEAK, ${c.CLAIM} CLAIM${c['NOT KNOWN'] ? `, ${c['NOT KNOWN']} NOT KNOWN` : ''}; ${c.withFinding} comment(s) to look at. Information: ${c.ABSENT} likely repl${c.ABSENT === 1 ? 'y' : 'ies'} with no line at a line's last move, ${c.LATER} later move(s) of the opponent's under ${100 * UNLIKELY}% by Maia.`;
+  `${c.comments} comment(s) with ${c.lines} clickable line(s): ${c.UNLIKELY} UNLIKELY, ${c.CRITICAL} CRITICAL (a judgement each), ${c.ORDER} ORDER, ${c.MARK} MARK, ${c.WEAK} WEAK, ${c.CLAIM} CLAIM${c['NOT KNOWN'] ? `, ${c['NOT KNOWN']} NOT KNOWN` : ''}; ${c.withFinding} comment(s) to look at. Information: ${c.ABSENT} likely repl${c.ABSENT === 1 ? 'y' : 'ies'} with no line at a line's last move, ${c.LATER} later move(s) of the opponent's under ${100 * UNLIKELY}% by Maia${c.WON ? `, ${c.WON} WON (a move of ours behind another while both win by ${WON_CP / 100} or more: not a finding)` : ''}.`;
 
 /** What the check stands on, for the head of its output. */
 export function settingsText(o: { engine: string; nodes: number; measure: string; measureNodes: number; maiaElo: number }): string {
@@ -726,7 +732,7 @@ export function sweepReport(o: { title: string; intro: string[]; settings: strin
   const mine = (c: SweepComment) => c.check.findings.some((f) => f.kind !== 'LATER' && f.kind !== 'ABSENT');
   const owner = o.comments.filter((c) => mine(c) && c.whose.by === 'owner').length;
   const unknown = o.comments.filter((c) => mine(c) && c.whose.by === 'unknown').length;
-  out.push(`Of the ${total.withFinding} comments to look at, ${owner} are the owner's own text (a change there is only ever a proposal to him)${unknown ? `, ${unknown} have no known writer (as old as the chapter's file in the data repo and not in his original file: his later writing or an earlier session's; treated as his)` : ''} and ${total.withFinding - owner - unknown} a session's.`, '');
+  out.push(`Of the ${total.withFinding} comments to look at, ${owner} are the owner's own text (a change there is only ever a proposal to him)${unknown ? `, ${unknown} have no known writer (the reason with each: a shallow checkout, or a text from before the data repo in neither his original file nor a session's kept ops; treated as his)` : ''} and ${total.withFinding - owner - unknown} a session's.`, '');
   out.push('## The comments to look at', '');
   chapter = '';
   let subtree = '';

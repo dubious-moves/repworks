@@ -15,11 +15,15 @@
 //   inventory    --chapter C --line "<moves>" --cache DIR [--offline] [--out inv.json]
 //   screen       --chapter C --line "<moves>" [--nodes N] [--sf-cache DIR] [--out screen.json] [--practical positions.json]
 //                  [--inventory inv.json]
-//                  FLAG: ours 0.50 or more behind; NEAR: 0.25 to 0.50; --practical: those rows as a positions file;
+//                  FLAG: ours 0.50 or more behind; NEAR: 0.25 to 0.50; WON instead when ours scores +2.00 or more
+//                  itself (no finding: two winning moves at a million nodes); --practical: the FLAG and NEAR rows as a positions file;
 //                  the system test under every marked row (the system move, the reach against about 1 in 1,000)
 //   difficulty   --chapter C --line "<moves>" [--nodes N] [--elo 2000,2200] [--sf-cache DIR] [--out d.json]
 //                  --moves "<a full line>": our moves along one line, no chapter needed
 //                  --engine sf19 (or --nodes): a second opinion, for the note only: no class is shown
+//                  --inventory inv.json --cache DIR [--offline]: the walk past the study's moves (PLAN.md §5.230): from every
+//                  place the study stops, each reply it lacks reached 1 in 20,000+ (10%+ at a line's last move), our move
+//                  after it (the measure's engine's best) rated, and on down to where our move is easy
 //   judge        --chapter C --inventory inv.json --difficulty d.json [--screen screen.json] [--practical X.json,Y.json]
 //                  [--clickables c.json] [--out j.json] [--check]
 //                  both readings of the guide, the replies reached 1 in 20,000+ the study doesn't have, the first moves to test,
@@ -27,7 +31,9 @@
 //                  --check: on a batch's result, a check with targets (exit 1 on a miss): 0 replies in a comment it would
 //                  drill, 0 common replies not in the chapter, 0 positions with three or more single-move branches;
 //                  the replies that stand only in comments (IN A COMMENT) judged as the drilled ones, and what is played at the
-//                  line ends; --clickables: clickables' word on each such line (shown at all?), beside the judge's (drilled instead?)
+//                  line ends; --clickables: clickables' word on each such line (shown at all?), beside the judge's (drilled instead?);
+//                  each move of ours counted at the reach where it is met (one verdict wherever a reply stands); with the walk
+//                  (difficulty --inventory) the replies not in the chapter are measured, and --check misses on each it would drill
 //   rejudge      --chapter C --line "<a subtree>" --before REV|file.pgn --cache DIR [--offline] [--sf-cache DIR] [--out r.json]
 //                  the subtree as it stood, judged by today's rules, against the chapter now; it writes nothing to the study;
 //                  a reply it lists that stands in a comment today is marked IN A COMMENT, and the replies in today's comments
@@ -41,7 +47,8 @@
 //                  [--out c.json] [--md c.md [--title T]] [--findings] [--judge j.json]: every comment's clickable lines against the
 //                  owner's three rules: UNLIKELY (under 5% and not critical), CRITICAL (a judgement), ORDER, MARK and CLAIM
 //                  (a move shown as what not to play, by the win% it gives up), WEAK (another move of ours that gives up
-//                  more than 5), the lines as they should stand, whose text each comment is. It reads; nothing of the study is written.
+//                  more than 5; WON, no finding, when that move still scores +2.00), the lines as they should stand, whose text
+//                  each comment is (unknown only when the history and notes/<sid>/'s ops cannot tell). It reads; nothing is written.
 //                  --judge (audit.ts judge --out): the judge's word on each line, DRILL when it would drill a reply the line shows
 //   apply        --ops ops.json [--base REV] [--dry-run]
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
@@ -88,8 +95,8 @@
 // the cache folder before they ask. (PLAN.md §5.220.)
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, randomInt } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { availableParallelism, tmpdir } from 'node:os';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -113,14 +120,16 @@ import { gitSources, movedBy, type ChapterHistory } from '../chapter-diff-net.ts
 import { git, openSide, readStudy, revParse, worktree, type Side, type StudyAt } from '../data-repo.ts';
 import { maia as askMaia, useModel } from '../ideas/maia.ts';
 import { readTree } from '../read-tree.ts';
-import { KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
+import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { checkComment, checkText, count, countsText, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
 import { commentInventory, commentPositions, measureWithComments } from './commentlines.ts';
+import { frontiersOf, walkBeyond, type Beyond } from './beyond.ts';
+import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
-import { buildOf, cpOf, createEngines, pawns, type EngineKind } from './engine.ts';
+import { buildOf, cpOf, createEngines, pawns, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from './inventory.ts';
-import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
+import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, WON_TEXT, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
 import { linesStand, lintComment, lintMarks, lintSize, lintSummaries, lintSummaryLines, lintWords, summaryWords } from './lint.ts';
@@ -131,7 +140,7 @@ import { rejudgeSubtree, withSubtree } from './rejudge.ts';
 import { scanText, stops } from './scan.ts';
 import { continuedAt, systemTest, systemTestText, type SystemTest } from './systemtest.ts';
 import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
-import { auditStatePath, auditStateText, deckStand, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
+import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
@@ -238,13 +247,6 @@ function engines(fallback: EngineKind = 'sf19') {
 
 /* ------------------------------------------------------------------ check */
 
-interface Result {
-  name: string;
-  ok: boolean;
-  text: string;
-  details?: string[];
-}
-
 function ownerFiles(o: Opened, state: AuditState): { cid: string; file: string; chapter: Chapter; missingMoves: number; missingComments: number }[] {
   const out = [];
   for (const [cid, c] of Object.entries(state.chapters)) {
@@ -307,11 +309,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
 }
 
 function printResults(results: readonly Result[]): boolean {
-  for (const r of results) {
-    say(`${r.ok ? 'ok  ' : 'MISS'}  ${r.name}: ${r.text}`);
-    for (const d of (r.details ?? []).slice(0, flags.has('all') ? undefined : 25)) say(`        ${d}`);
-    if (!flags.has('all') && (r.details?.length ?? 0) > 25) say(`        … ${r.details!.length - 25} more (--all)`);
-  }
+  say(resultsText(results, flags.has('all')));
   return results.every((r) => r.ok);
 }
 
@@ -406,8 +404,10 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   const grades = out.filter((l) => /gives up [\d.]+%/.test(l));
   const mark = createHash('sha1').update(grades.join('\n')).digest('hex').slice(0, 8);
   const rest = out.slice(0, -1).filter((l) => !grades.includes(l) && !stand.open.some((q) => q.warning === l));
+  // Every error and every warning that is no open question: each card that fails, named whole (the cards' list is only details).
+  const failing = stand.misses.map((l) => l.trim());
   const open = stand.open.length ? ` ${stand.open.length} open question(s) for the owner about the deck${stand.open.some((q) => q.warning) ? ` (${stand.open.filter((q) => q.warning).length} of the warnings are among them: not a miss)` : ''}.` : '';
-  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}. Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, marked "look first")'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest)] };
+  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}. Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, findings: failing, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, marked "look first")'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest).filter((l) => !failing.includes(l.trim()))] };
 }
 
 async function check(): Promise<number> {
@@ -586,7 +586,7 @@ async function screen(): Promise<number> {
       }
       const sign = side === 'white' ? 1 : -1;
       const behindBy = top[0] ? sign * (cpOf(top[0].score) - cpOf(ours.score)) : 0;
-      const mark = screenMark(behindBy);
+      const mark = screenMark(behindBy, sign * cpOf(ours.score));
       const advice = mark === 'FLAG' && top[0] ? flagAdvice(sign * cpOf(ours.score), sign * cpOf(top[0].score)) : '';
       const ahead = movesAhead(sign * cpOf(ours.score), top.map((t) => ({ san: t.san, cp: sign * cpOf(t.score) })));
       return { line: lineOf(chapter, v.path), before: lineOf(chapter, v.path.slice(0, -1)), san: v.node.san, ours: pawns(ours.score), behind: behindBy / 100, flag: mark === 'FLAG', mark, ahead, ...(advice ? { advice } : {}), top: top.map((t) => `${t.san} ${pawns(t.score)}`) };
@@ -606,13 +606,14 @@ async function screen(): Promise<number> {
   });
   for (const r of rows as (typeof rows[number] & { system?: SystemTest })[]) {
     say(`${r.mark.padEnd(4)} ${r.behind.toFixed(2).padStart(5)} | ${r.line} | ours ${r.ours} | ${r.top.join(', ')}${r.advice ? ` | ${r.advice}` : ''}`);
+    if (r.mark === 'WON') say(`           ${WON_TEXT}`);
     if (r.system) say(`           ${systemTestText(r.system)}`);
   }
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await E.name(), nodes, rows }, null, 1)}\n`);
-  say(`\n${rows.length} moves, ${rows.filter((r) => r.mark === 'FLAG').length} flagged, ${rows.filter((r) => r.mark === 'NEAR').length} near.`);
+  say(`\n${rows.length} moves, ${rows.filter((r) => r.mark === 'FLAG').length} flagged, ${rows.filter((r) => r.mark === 'NEAR').length} near${rows.some((r) => r.mark === 'WON') ? `, ${rows.filter((r) => r.mark === 'WON').length} WON (behind while both win by ${WON_CP / 100} or more: no finding)` : ''}.`);
   if (flags.has('practical')) {
     // Our move first, the engine's best as the other candidate: the flags, and the near ones to keep where they head a branch that becomes a clickable line.
-    const positions = rows.filter((r) => r.mark).map((r) => ({ moves: r.before, candidates: [r.san, ...r.ahead], label: `screen ${r.mark} ${r.behind.toFixed(2)}: ${r.line}` }));
+    const positions = rows.filter((r) => r.mark && r.mark !== 'WON').map((r) => ({ moves: r.before, candidates: [r.san, ...r.ahead], label: `screen ${r.mark} ${r.behind.toFixed(2)}: ${r.line}` }));
     mkdirSync(join(flags.get('practical')!, '..'), { recursive: true });
     writeFileSync(flags.get('practical')!, `${JSON.stringify(positions, null, 1)}\n`);
     say(`wrote ${flags.get('practical')}: ${positions.length} positions for audit.ts practical (our move first, then every move the screen has 0.25 or more ahead of it). Keep every FLAG; keep a NEAR where it is the first move of ours in a branch that becomes a clickable line (audit.ts judge --screen names them: TEST FIRST).`);
@@ -646,7 +647,41 @@ async function difficulty(): Promise<number> {
   const prefix = prefixOf(chapter);
   say(head);
   // The comment lines' moves too (PLAN.md §5.226): the judge reads the replies in comments as it reads the drilled ones.
-  const { rows, replies, commentReplies } = await measureWithComments(M, chapter, prefix, (row) => say(`${row.line}${row.inComment ? '  (in a comment)' : ''}\n   ${ratedText(row, own)}`));
+  const { rows, replies, commentReplies, grafted } = await measureWithComments(M, chapter, prefix, (row) => say(`${row.line}${row.inComment ? '  (in a comment)' : ''}\n   ${ratedText(row, own)}`));
+  // The walk past the study's moves (PLAN.md §5.230): from every place the study stops, the replies it lacks, measured through to where our move is easy.
+  let beyond: Beyond | undefined;
+  if (flags.has('inventory')) {
+    const inv = JSON.parse(readFileSync(flags.get('inventory')!, 'utf8')) as Inventory;
+    if (!inv.comments) fail(`--inventory ${flags.get('inventory')}: made without the comments (before 2026-11-29): run audit.ts inventory again`);
+    if ((inv.prefix ?? []).join(' ') !== prefix.join(' ')) fail(`--inventory ${flags.get('inventory')} was made for another line (${(inv.prefix ?? []).join(' ') || 'none'}): give the same --line`);
+    const look = lookups();
+    const continued = continuedAt(o.study.chapters);
+    const inComment = (path: readonly string[]) => path.some((_, i) => grafted.origin.has(path.slice(0, i + 1).join(' ')));
+    const has = (path: readonly string[]) => nodeAtSans(grafted.chapter, path) !== undefined;
+    const frontiers = frontiersOf([...inv.rows, ...inv.comments.rows], has, inComment);
+    const reachOfReply = new Map(inv.comments.rows.flatMap((r) => r.replies.map((x) => [[...r.path, x.san].join(' '), { reachAll: x.reachAll, share: x.share }] as const)));
+    const open = grafted.openReplies.flatMap((path) => {
+      const got = reachOfReply.get(path.join(' '));
+      return got ? [{ path, ...got }] : [];
+    });
+    say(`\n== past the study's moves: ${frontiers.length} place(s) where it stops with replies it lacks, ${open.length} comment repl(y/ies) with no move of ours after it (our move: ${await M.engine()}'s best at ${nodes.toLocaleString('en')} nodes, rated by the measure)`);
+    beyond = await walkBeyond({
+      chapter: grafted.chapter,
+      frontiers,
+      open,
+      games: (fen) => look.explorer(fen),
+      best: async (pos) => {
+        const found = await E.search({ fen: makeFen(pos.toSetup()), nodes, lines: 1 });
+        const move = found[0]?.pv[0] ? parseUciMove(pos, found[0].pv[0]) : undefined;
+        return move ? makeSan(pos, move) : undefined;
+      },
+      measure: M,
+      continued: (pos) => continued.has(positionKeyOf(pos)),
+      each: (row) => say(`${row.line}  (past the study)\n   ${ratedText(row, own)}`),
+    });
+    look.close();
+    if (beyond.unknown.length) say(`NOT COMPLETE: the explorer's answer is missing for ${beyond.unknown.length} position(s) past the study: the walk did not go on below them (run without --offline).`);
+  }
   const each = (r: { line: string; hardest: MoveRow }) => say(`${r.line} | hardest: ${r.hardest.path.at(-1)}${own ? ` ${r.hardest.cls}` : ''}, expLoss ${r.hardest.expLoss.toFixed(1)}, found by ${(100 * r.hardest.pFind).toFixed(0)}%`);
   say('\n== per reply: the hardest of our next three moves');
   replies.forEach(each);
@@ -655,8 +690,8 @@ async function difficulty(): Promise<number> {
   E.quit();
   note(`Stockfish: ${E.counts().searched} search(es) run, ${E.counts().cached} answered from --sf-cache`);
   if (!own) say(`\n${second}`);
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await M.engine(), nodes, elos, ...(own ? {} : { secondOpinion: true }), rows, replies, commentReplies }, null, 1)}\n`);
-  return 0;
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await M.engine(), nodes, elos, ...(own ? {} : { secondOpinion: true }), rows, replies, commentReplies, ...(beyond ? { beyond } : {}) }, null, 1)}\n`);
+  return beyond?.unknown.length ? 1 : 0;
 }
 
 /** The files a flag names, comma-separated, each read as JSON. */
@@ -675,6 +710,8 @@ interface DifficultyFile {
   nodes: number;
   secondOpinion?: boolean;
   rows?: MoveRow[];
+  /** The walk past the study's moves (PLAN.md §5.230); absent: difficulty was run without --inventory. */
+  beyond?: Beyond;
   replies: { path: string[]; hardest: MoveRow }[];
   /** The replies in comments (PLAN.md §5.226); absent in a file made before 2026-11-29. */
   commentReplies?: { path: string[]; hardest: MoveRow }[];
@@ -695,6 +732,9 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile): JudgeRo
     inv,
     ...(inv.comments ? { comments: inv.comments.rows } : {}),
     hardest: new Map([...diff.replies, ...(diff.commentReplies ?? [])].map((r) => [r.path.join(' '), r.hardest])),
+    // Every move counted at the reach where it is met (§5.230), the walk's too.
+    ...(diff.rows ? { moves: [...diff.rows, ...(diff.beyond?.rows ?? [])] } : {}),
+    ...(diff.beyond ? { beyond: diff.beyond.replies } : {}),
     has: (path) => nodeAtSans(chapter, path) !== undefined,
     next: (path) => nodeAtSans(chapter, path)?.node.children[0]?.san,
     lineOf: (path) => lineOf(chapter, path),
@@ -724,6 +764,11 @@ function judge(): number {
   // The replies in comments and at the line ends (PLAN.md §5.226): files made before them hold none, and that is said, never read as none.
   const notRun = !inv.comments ? 'the inventory file' : !diff.commentReplies ? 'the difficulty file' : undefined;
   if (notRun) say(`NOT RUN: the replies that stand only in comments (clickable lines) and what is played at the line ends: ${notRun} was made without them (before 2026-11-29). Run audit.ts inventory and difficulty again.`);
+  // The walk past the study's moves (PLAN.md §5.230): without it the replies the study lacks are named by the guide alone, and a round is not enough.
+  const walkNotRun = diff.beyond ? undefined : 'the difficulty file was made without --inventory';
+  if (walkNotRun) say(`NOT RUN: the walk past the study's moves (${walkNotRun}): the replies the study has nowhere are named by the guide alone, "to measure". Run audit.ts difficulty --inventory inv.json --cache DIR, then judge again.`);
+  if (diff.beyond?.unknown.length) say(`NOT COMPLETE: the walk past the study's moves lacked the explorer's answer at ${diff.beyond.unknown.length} position(s) and did not go on below them.`);
+  if ((inv.prefix ?? []).join(' ') && diff.rows && diff.rows.length && !diff.rows.every((r) => (inv.prefix ?? []).every((x, i) => r.path[i] === x))) fail('the inventory and the difficulty file are of different lines: run both with the same --line');
   say(`What the guide and the measure say about each reply (${diff.engine}, ${diff.nodes.toLocaleString('en')} nodes). A suggestion: sharp lines, key ideas and the owner's own lines are judged by hand.`);
   say('Two readings where they differ: by the letter each reply is judged alone (the verdict shown); top down a reply that is a clickable line carries everything below it (UNDER A CLICKABLE, CARRIES). rules.md says which holds; where it does not, ask.');
   const rows = judged(chapter, inv, diff);
@@ -733,8 +778,13 @@ function judge(): number {
   const inComments = rows.filter((r) => r.stand === 'in a comment').sort((a, b) => Number(b.drill) - Number(a.drill) || (b.hardest?.expLoss ?? -1) - (a.hardest?.expLoss ?? -1));
   say(`\n== in a comment: replies that stand only as clickable lines (or inside one), judged as the drilled ones are (${inComments.length}; ${inComments.filter((r) => r.drill).length} the judge would drill). Whether a line is shown at all is audit.ts clickables' question (the owner's rules for likely lines); this is whether a shown line should be drilled instead.`);
   for (const r of inComments) say(judgeRowText(r));
-  const missing = rows.filter((r) => r.stand === 'not in the chapter').sort((a, b) => b.reachAll - a.reachAll);
-  say(`\n== not in the chapter: replies reached 1 in 20,000 games or more (by their own reach, whatever their share) at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`);
+  const missing = rows.filter((r) => r.stand === 'not in the chapter');
+  if (!diff.beyond) missing.sort((a, b) => b.reachAll - a.reachAll);
+  say(
+    diff.beyond
+      ? `\n== not in the chapter: the walk past the study's moves (${missing.length}; ${missing.filter((r) => r.drill).length} the judge would drill). From every place the study stops (a drilled position, inside a comment line, a line's or a comment line's last move): each reply it lacks reached 1 in 20,000 games or more (or 10% or more at a last move), with our move after it (the measure's engine's best), measured, and below it while the line is still to be judged, through to where our move is easy. In the walk's order: a reply, then what was found below it.`
+      : `\n== not in the chapter: replies reached 1 in 20,000 games or more (by their own reach, whatever their share) at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`,
+  );
   for (const r of missing) say(judgeRowText(r));
   // Single-move branches (rules.md section 3, PLAN.md §5.228): read from the chapter, the subtree the inventory was made for.
   const singles = singleBranches(chapter, inv.prefix ?? []);
@@ -743,10 +793,10 @@ function judge(): number {
   const under = there.filter((r) => r.drill && r.under).length;
   const tests = there.filter((r) => r.test).length;
   say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled by the letter (${under} of them under a clickable line); ${notRun ? 'the replies in comments NOT RUN' : `${inComments.length} in comments, ${inComments.filter((r) => r.drill).length} of them drilled by the letter`}; ${missing.length} not in the chapter (${missing.filter((r) => r.end).length} at a line's last move)${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}; ${singles.length} position(s) with single-move branches.`);
-  const verdictOfCheck = flags.has('check') ? judgeCheck(rows, singles) : undefined;
+  const verdictOfCheck = flags.has('check') ? judgeCheck(rows, singles, walkNotRun) : undefined;
   if (verdictOfCheck) say(`\n${judgeCheckText(verdictOfCheck, chapter)}`);
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, ...(notRun ? { notRun } : {}), unknown, rows, singles }, null, 1)}\n`);
-  return unknown || notRun || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
+  return unknown || notRun || walkNotRun || diff.beyond?.unknown.length || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
 }
 
 /**
@@ -1110,9 +1160,20 @@ async function linesCommand(): Promise<number> {
 type CommentAt = ReturnType<typeof comments>[number];
 
 /**
- * Whose text a comment and each of its lines is (rules.md: his lines and words are his): the
- * owner's when it stands in his original file or his device's commit wrote it last, a session's
- * when a session's commit did. Read from the history of the chapter's file that the checkout holds.
+ * Whose text a comment and each of its lines is (rules.md: his lines and words are his), as well as
+ * the data repo's history tells (PLAN.md §5.230):
+ * - his own when it stands in his original file; a comment that keeps a sentence of his original
+ *   comment there is his too, whatever a session added to it (a session's op that rewrote such a
+ *   comment holds his sentence word for word, and a script once took it for the session's);
+ * - else the commit that last wrote it, the oldest of the newest run of the chapter's versions that
+ *   hold it at this move: a session's commit (`isSessionCommit`, as tally and chapter-diff.ts --net
+ *   read it) makes it a session's, his device's commit his;
+ * - a text that came in with his device's commit and stands word for word in a session's ops kept
+ *   under notes/<sid>/ (the batches' and the archive's `ops*.json`) is that session's: the texts the
+ *   first sessions wrote reached the repo with his device's first upload of the chapters;
+ * - `unknown` only when nothing tells: held by the oldest commit of a shallow checkout (the history
+ *   is cut: the reason says so and how to fetch it), or there since the chapter's first commit and in
+ *   neither his file nor any session's ops.
  */
 function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; text: string }[]) => { whose: Whose; lines: Record<number, Whose> } {
   const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
@@ -1124,6 +1185,8 @@ function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; tex
   } catch {
     history = [];
   }
+  const shallow = tryGit(o.side.dir, 'rev-parse', '--is-shallow-repository').out.trim() === 'true';
+  const ops = sessionOpsTexts(join(o.side.dir, 'notes', o.sid));
   const versions = new Map<string, Chapter | undefined>();
   const at = (hash: string, cid: string): Chapter | undefined => {
     const key = `${hash}:${cid}`;
@@ -1145,7 +1208,7 @@ function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; tex
     const commits = history.filter((h) => h.files.includes(file));
     const original = owners.filter((f) => f.cid === cid).flatMap((f) => nodeAtSans(f.chapter, c.v.path)?.node.comments ?? []).map(flat);
     // The commit that wrote a text: the oldest of the newest run of versions that hold it at this move.
-    const wrote = (holds: (comments: readonly string[]) => boolean): Whose => {
+    const wrote = (holds: (comments: readonly string[]) => boolean, inOps: (texts: readonly string[]) => string | undefined): Whose => {
       let first: CommitInfo | undefined;
       let whole = true;
       for (const h of commits) {
@@ -1159,19 +1222,85 @@ function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; tex
       }
       if (!first) return { by: 'unknown', how: 'not in any commit of the chapter that the checkout holds: an edit not yet committed' };
       const short = first.hash.slice(0, 7);
-      // Held by every version at hand: written with, or before, the oldest commit of the chapter's file here.
-      if (whole && !isSessionCommit(first)) return { by: 'unknown', how: `as old as the chapter's file in the history at hand (${short})` };
-      return isSessionCommit(first) ? { by: 'session', how: `${short}, "${first.subject.slice(0, 70)}"` } : { by: 'owner', how: `his device's commit ${short}` };
+      // Held back to where a shallow history is cut: the oldest commit at hand need not be the one that wrote it.
+      if (whole && shallow) return { by: 'unknown', how: `held by the oldest commit of the chapter that this shallow checkout has (${short}): the history is cut there; fetch it whole (git fetch --depth=20000 origin main) and run again` };
+      if (isSessionCommit(first)) return { by: 'session', how: `${short}, "${first.subject.slice(0, 70)}"` };
+      const opsFile = inOps(ops.texts);
+      if (opsFile) return { by: 'session', how: `word for word in a session's ops (${opsFile}); it reached the repo with his device's commit ${short}` };
+      if (whole) return { by: 'unknown', how: `there since the chapter's first commit (${short}, his device's: "${first.subject.slice(0, 50)}"), and in neither his original file nor any session's ops under notes/${o.sid}/ (${ops.files} file(s)): written before the data repo, by him or an earlier session; treated as his` };
+      return { by: 'owner', how: `his device's commit ${short}` };
     };
     const text = flat(c.text);
-    const whose: Whose = original.includes(text) ? { by: 'owner', how: 'in his original file' } : wrote((list) => list.includes(c.text));
+    const mine = original.flatMap(sentencesOf).filter((x) => text.includes(x));
+    // In a session's ops: the comment inside one op's text (a later cut keeps the session's words), or each of its paragraphs inside one.
+    const paragraphs = c.text.split(/\n+/).map(flat).filter(Boolean);
+    const whole = wrote(
+      (list) => list.includes(c.text),
+      (texts) => ops.fileOf(texts.findIndex((t) => t.includes(text))) ?? (paragraphs.length > 1 && paragraphs.every((x) => texts.some((t) => t.includes(x))) ? ops.fileOf(texts.findIndex((t) => t.includes(paragraphs[0]!))) : undefined),
+    );
+    const whose: Whose = original.includes(text)
+      ? { by: 'owner', how: 'in his original file' }
+      : mine.length
+        ? { by: 'owner', how: `his sentence from his original file is in it ("${mine[0]!.slice(0, 60)}${mine[0]!.length > 60 ? '…' : ''}"); the rest is ${whole.by === 'unknown' ? 'of no known writer' : whole.by === 'session' ? "a session's" : 'his'} (${whole.how})` }
+        : whole;
     const byLine: Record<number, Whose> = {};
     for (const l of lines) {
       const t = flat(l.text);
-      byLine[l.index] = original.some((u) => u.includes(t)) ? { by: 'owner', how: 'in his original file' } : wrote((list) => list.some((u) => flat(u).includes(t)));
+      byLine[l.index] = original.some((u) => u.includes(t)) ? { by: 'owner', how: 'in his original file' } : wrote((list) => list.some((u) => flat(u).includes(t)), (texts) => ops.fileOf(texts.findIndex((u) => u.includes(t))));
     }
     return { whose, lines: byLine };
   };
+}
+
+/**
+ * The texts the sessions' ops kept under a study's notes folder hold (`ops*.json` in its batches and
+ * its archive, at any depth): every string of each file, its whitespace made single, and which file
+ * each came from.
+ */
+function sessionOpsTexts(dir: string): { texts: string[]; files: number; fileOf(i: number): string | undefined } {
+  const texts: string[] = [];
+  const from: string[] = [];
+  let files = 0;
+  const strings = (v: unknown, into: string[]): void => {
+    if (typeof v === 'string') into.push(v.replace(/\s+/g, ' ').trim());
+    else if (Array.isArray(v)) for (const x of v) strings(x, into);
+    else if (v && typeof v === 'object') for (const x of Object.values(v)) strings(x, into);
+  };
+  const walk = (d: string): void => {
+    let names: string[];
+    try {
+      names = readdirSync(d);
+    } catch {
+      return;
+    }
+    for (const n of names) {
+      const p = join(d, n);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/^ops[^/]*\.json$/.test(n)) {
+        try {
+          const got: string[] = [];
+          strings(JSON.parse(readFileSync(p, 'utf8')), got);
+          files++;
+          for (const t of got) {
+            texts.push(t);
+            from.push(p.slice(dir.length + 1));
+          }
+        } catch {
+          // A file that is no JSON holds no op.
+        }
+      }
+    }
+  };
+  walk(dir);
+  return { texts, files, fileOf: (i) => (i >= 0 ? from[i] : undefined) };
+}
+
+/** A comment's sentences of four words or more: what of his may stand inside a comment a session rewrote. */
+function sentencesOf(text: string): string[] {
+  return text
+    .split(/(?<=[.!?])\s+/)
+    .map((x) => x.trim())
+    .filter((x) => x.split(' ').length >= 4);
 }
 
 /** The comments' clickable lines checked against the three rules, side by side; `each` as each is done. */
@@ -1387,7 +1516,9 @@ async function lint(): Promise<number> {
         run.close();
         withLines.forEach((c, i) => {
           const check = run.checks[i]!;
-          const mine = check.findings.filter((f) => f.kind !== 'ABSENT' && f.kind !== 'LATER');
+          const mine = check.findings.filter((f) => f.kind !== 'ABSENT' && f.kind !== 'LATER' && f.kind !== 'WON');
+          // Two winning moves at the fixed node count (§5.230): said, as no finding, and not counted.
+          for (const f of check.findings.filter((x) => x.kind === 'WON')) say(`WON (not a finding): ${f.text}\n     in the comment at ${lineOf(c.chapter, c.v.path)}`);
           if (!mine.length) return;
           const stand = [...check.stand.map((x) => x.text), ...check.out.map((x) => `out: ${x.text}`)].join('  ');
           show(`the comment at ${lineOf(c.chapter, c.v.path)}`, mine.map((f) => ({ kind: f.kind === 'CRITICAL' ? 'CRITICAL (a judgement: "look first", and the comment says why)' : f.kind, text: f.text })));
@@ -1605,24 +1736,34 @@ function localBuilds(): string[] {
   });
 }
 
-const dirsOf = (flag: string) => (flags.get(flag) ?? '').split(',').map((d) => d.trim()).filter(Boolean);
+/** A flag's folders, comma-separated, "~" expanded; a folder that does not exist (or a "~user" the shell left) is refused, never pushed as empty (§5.230). */
+function dirsOf(flag: string): string[] {
+  const { dirs, missing } = folderList(flags.get(flag) ?? '', homedir(), existsSync);
+  if (missing.length) fail(`--${flag}: no such folder: ${missing.join(', ')} (a "~" inside a comma list is not expanded by the shell; this command expands "~/" itself, so write the folders as they are, or give each in full)`);
+  return dirs;
+}
 
 function cachePull(): number {
-  const store = need('store');
+  const store = home(need('store'));
   if (!flags.has('cache') && !flags.has('sf-cache')) fail(`--cache or --sf-cache is needed\n${USAGE}`);
   if (flags.has('cache')) {
-    const got = pull(store, flags.get('cache')!);
-    say(`pulled into ${flags.get('cache')}: ${got.explorer} explorer answer(s), ${got.chessdb} ChessDB answer(s) it lacked or had older.`);
+    const dir = home(flags.get('cache')!);
+    const got = pull(store, dir);
+    say(`pulled into ${dir}: ${got.explorer} explorer answer(s), ${got.chessdb} ChessDB answer(s) it lacked or had older.`);
   }
   if (flags.has('sf-cache')) {
-    const got = pullStockfish(store, flags.get('sf-cache')!, localBuilds());
-    say(`pulled into ${flags.get('sf-cache')}: ${Object.entries(got).map(([b, n]) => `${n} Stockfish answer(s) of ${b}`).join(', ') || 'no Stockfish answer'} it lacked (only this checkout's own engine builds).`);
+    const dir = home(flags.get('sf-cache')!);
+    const got = pullStockfish(store, dir, localBuilds());
+    say(`pulled into ${dir}: ${Object.entries(got).map(([b, n]) => `${n} Stockfish answer(s) of ${b}`).join(', ') || 'no Stockfish answer'} it lacked (only this checkout's own engine builds).`);
   }
   return 0;
 }
 
+/** One folder with a leading "~/" made the home folder (a value the shell did not expand, quoted). */
+const home = (dir: string): string => folderList(dir, homedir(), () => true).dirs[0] ?? dir;
+
 function cachePush(): number {
-  const store = need('store');
+  const store = home(need('store'));
   if (!flags.has('cache') && !flags.has('sf-cache')) fail(`--cache or --sf-cache is needed\n${USAGE}`);
   if (flags.has('cache')) {
     const got = push(store, dirsOf('cache'), Date.now());

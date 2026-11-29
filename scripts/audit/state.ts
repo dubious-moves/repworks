@@ -209,3 +209,25 @@ export function deckStand(lines: readonly string[], questions: readonly DeckQues
     return { ...q, ...(warning ? { warning } : {}) };
   }) };
 }
+
+/** One check of `audit.ts check`: its name, whether it meets its target, a line of text, what fails and what else to read. */
+export interface Result {
+  name: string;
+  ok: boolean;
+  text: string;
+  /** What fails, line by line: printed whole, before the details, whatever their number (§5.230: the deck's failing card stood after 34 lines of cards and was cut). */
+  findings?: string[];
+  details?: string[];
+}
+
+/** The checks as text: a line each, every finding under it, then up to 25 details (all with `all`). */
+export function resultsText(results: readonly Result[], all = false): string {
+  const out: string[] = [];
+  for (const r of results) {
+    out.push(`${r.ok ? 'ok  ' : 'MISS'}  ${r.name}: ${r.text}`);
+    for (const f of r.findings ?? []) out.push(`        ${f}`);
+    for (const d of (r.details ?? []).slice(0, all ? undefined : 25)) out.push(`        ${d}`);
+    if (!all && (r.details?.length ?? 0) > 25) out.push(`        … ${r.details!.length - 25} more (--all)`);
+  }
+  return out.join('\n');
+}

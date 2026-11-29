@@ -14254,3 +14254,114 @@ Tests: `test/unit/core/board/verdictSound.test.ts` (the mapping, three controls 
 best move, a held card's mistake, show and grade's good move, a puzzle's steps and solutions, and the
 setting off). Not tested: the sounds out of a speaker, and a blunder on the board (the mapping is
 tested; the e2e's ladder reaches only a mistake).
+
+#### 5.230 One round of the judge, one verdict for a reply, and four smaller faults the batches of 2026-11-29 found in the audit's tools (the audit's coordinator's work order, 2026-11-30, built)
+
+The session that prepared four batches on 2026-11-29 for the 1.Nc3 study (the data repo's
+`notes/JX3v8kXM/batches/c5-final`, `catchup-nf6-e6`, `catchup-nf6-bf5`, `catchup-bf5-f3-e6`) listed
+six faults of the tools in its reports and second readers' files. What was done with each:
+
+**1. The walk past the study's moves** (`scripts/audit/beyond.ts`, the costly one). The judge read a
+comment's line only as far as it was written, and the replies at a newly drilled position that no
+comment showed only as `to measure`: each new drilled line took 3 to 5 rounds of apply and check, and
+both second readers still found a hard only move the judge never listed (catchup-nf6-bf5: 11... g5
+12. Bxg5 at a drilled position, 7%, 1 in 13,116; catchup-bf5-f3-e6: 10... Nxd5 11. Bxd7+ at a position
+the batch had just made drilled). Now `audit.ts difficulty --inventory inv.json --cache DIR` walks,
+after the measure: from every place the study stops with the opponent to move (a drilled position,
+inside a comment line, the chapter's line ends, and the comment lines' ends, which the inventory now
+gives rows of their own, `commentEnd`), each reply of 2% or more that neither the chapter nor a comment
+line has and that does not lead into a position the study continues from, when it is reached 1 in
+20,000 games or more, or (at the chapter's line ends only) played 10% or more there; and after a comment
+reply with no move of ours after it. Our move after each is the measure's engine's best (one search at
+the measure's nodes), rated by the measure itself; the walk goes on below it (the explorer's replies
+at the next position, the same bar) while the reply is reached 1 in 20,000 or more and either fewer
+than three of our moves stand between it and where the study stopped, or our move was not easy, or the
+reply is common; at most eight moves deep. Reach only falls along a line, so nothing below a reply
+under the bar can be drilled. Its replies and rated moves go into the difficulty file (`beyond`); the
+judge shows them in the walk's order as `not in the chapter`, each with where it was met, our move and
+the measure's verdict (`DRILL <the line with our move>`, a likely reply at a line's last move to show
+in the comment there with the clickable line to write, or a clickable line at most), and `judge
+--check` misses on every one it would drill (before: only on a common one) and on a difficulty file
+made without the walk (`NOT RUN`). A likely reply under the bar is listed at the chapter's own line
+ends only: a comment line shows one continuation, as far as it is written (on the first real run,
+the comment lines' ends gave sixteen such rows, easy recaptures most rarer than 1 in 50,000).
+
+Proved on the owner's data, read-only (a local scratch clone of his data repo with each batch's
+`result.pgn` at its `base.txt` and the reader's line taken out; the caches pulled from the testing
+repo; nothing pushed anywhere): on catchup-nf6-bf5's `... 11. f3` (inventory, difficulty with the
+walk, judge `--check`; 2 minutes, 79 searches), the one miss is **11... g5 12. Bxg5, hard 5.9, found
+by 60%, 1 in 13,116**, the reader's own numbers; on catchup-bf5-f3-e6's `... 10. Nxd5`, the one miss
+is **10... Nxd5 11. Bxd7+, hard 15.9, 1 in 15,020**, the reader's own expected loss. The other two
+readers' moves (c5-final: 7... Qa6 8. dxc5, 1 in 39,000; catchup-nf6-e6: 10... Nh6 11. Nxd5, about
+1 in 22,600) are under the bar, so no drill: the first stands at a line's last move and is now listed
+as a likely reply to show; the second is at a comment's position, clickables' question. Not measured
+here: the cost of the walk over a whole subtree (more places, deeper replies; every answer is kept by
+`--sf-cache` and the explorer's cache).
+
+**2. One verdict wherever a reply stands** (`countedHardest`, `judge.ts`). catchup-nf6-bf5's 9... Kd8
+in the new 8... Qb2 line: the judge asked for it while the line stood in a comment and called it a
+cut once drilled (1 in 25,742). The reach was the same both times; what flipped was 8... Qb2 above it
+(1 in 10,297), drilled for 10. Qc1 (hard 14.2), our move behind 9... Kd8. A reply's hardest of our
+next three moves counted every move at the reply's own reach, though a move further down is met only
+as often as the reply just before it. **The right count is that one: a move of ours is counted at the
+reach where it has to be found, the reach of the reply just before it**, since what drilling saves is
+that move found at the board, and the guide's bars (hard from 1 in 20,000, mid from 1 in 5,000) are
+bars on how often a player meets a move. A hard move met under 1 in 20,000 (a mid one under 1 in 5,000)
+no longer makes the replies above it hard; the judge names it (`COUNTED AT ITS OWN REACH`). And every
+move counts so, drilled, in a comment or found by the walk: the verdict no longer depends on where a
+reply stands (before, a drilled reply's hardest was over the drilled moves only and a comment reply's
+over all; the walk's rows count the same way). `rejudge` counts so too. On the result (read-only, the
+subtree `... 8. c3`): 8... Qb2 stays drilled, now for 9... Kd7 10. Bb5+ (hard 9.6, met 1 in 19,306);
+9... Kd8 is a clickable line, its 10. Qc1 counted at 1 in 25,742. The same run named one more reply
+the tools had not: 8... Qa5 9. Nc7+ Kd7 in a comment, for 10. Nxa8 cxd4 11. Ne5+ Kc8 12. Bd3 (hard
+22.4, met 1 in 19,614, at the bar), which the walk found below the comment line's end.
+
+**3. Two winning moves** (`WON_CP`, `engine.ts`). `lint`'s `WEAK` and the screen at their fixed node
+count contradicted a depth-22 search three times on winning positions: 12. c3 against 12. Kf2
+(+3.61/+4.96 at a million nodes, 0.12 apart at depth 22; the session changed the move on it and its
+reader turned it back), 11. Qf3 against 11. Ne2 (5.2 win% against 3.1), 10. a3 against 10. c4 (7.7 win%,
+level at depth 22). Decided: when our move scores +2.00 or more itself at the tool's count, the
+position stays won by a wide margin either way, and the gap is no finding: the screen marks the row
+`WON` (not `FLAG` or `NEAR`; not in `--practical`'s positions, no `TEST FIRST`), and clickables
+writes `WON` for what would be a `WEAK` answer, as information (not counted, `lint --since` prints it
+and exits 0 on it), each saying why and that a deep search decides if the choice matters. Between +1.5
+and +2.0 the screen's flag stays, with its advice of a deep check first. A move shown as what not to
+play keeps its `MARK`.
+
+**4. Whose a comment is** (`whoseOf`, `audit.ts`). `clickables` said "no known writer" for every
+comment of these subtrees, because the batches' clones held 500 commits of a history of about 5,000
+(the exploring sessions commit often), and the comments the first sessions wrote reached the repo with
+his device's first upload. And a batch's own script took a comment that kept his sentence for a
+session's. Now: his when it stands in his original file, or when it holds a sentence (four words or
+more) of his original comment at that move, whatever a session added (the rest said apart); else the
+commit that wrote it, a session's or his device's (`isSessionCommit`, as `tally` and `chapter-diff.ts
+--net` read it); a text that came in with his device's commit and stands in a session's ops kept under
+`notes/<sid>/` (`ops*.json` in the batches and the archive, the comment inside one op's text or each of
+its paragraphs) is that session's; `unknown` only when the text runs back to where a shallow checkout's
+history is cut (said so, with the fetch to run; checked first, since the oldest commit at hand need not
+be the writer) or has been there since the chapter's first commit and is in neither his file nor any
+session's ops. The skill now fetches the data repo whole (`--depth=20000`: 24 MB, seconds). On his
+study (the whole history fetched), the 3... e6 subtree's 40 comments: 4 his own (in his original file,
+or by his device's commit), 1 his with a session's words after his sentence (the comment of the slip),
+26 a session's by the archived ops, 9 unknown (each one the batch's own script called "mixed or
+edited"); the 3... Bf5 4. e3 c6 subtree's 7: all a
+session's by the archived ops.
+
+**5. `check --deck` names every failing card.** The failing card stood after 34 lines of the cards'
+list and `check` printed 25 details: the deck's errors and warnings that fail it (`deckStand`'s misses)
+are findings now, printed whole under the `MISS` line before the details (`resultsText`, `state.ts`).
+
+**6. `cache-push` with "~" in a comma list.** The shell expands "~" only at the start of a word, so
+`--sf-cache ~/a,~/b,~/c` pushed one folder of three. `folderList` (`cachestore.ts`) expands a leading
+"~/" in each folder, and a folder that is not there (a "~user" the shell left among them) is refused
+with the reason; `cache-pull` expands a quoted "~/" too.
+
+Tests: `test/unit/scripts/auditOneRound.test.ts` (the walk on catchup-nf6-bf5's line with made-up games
+and measures: the reader's move, a hard move two moves down, a likely reply at the line's end, the
+check's misses at once and met after one round of drilling; one verdict for 8... Qb2 and 9... Kd8
+drilled and in a comment, with the old count as the control; `WON` on the screen; the deck's failing
+card after 34 cards; the comma list; eight controls named in its head, each run and failing its test),
+`auditClickables.test.ts` (11. Qf3 as `WON` and, under +2.00, `WEAK`; whose: his sentence kept in a
+session's comment, a session's ops for a text from his device's first commit, a shallow clone said as
+one), `auditCommentLines.test.ts` (the comment lines' ends and every row's uncovered replies),
+`auditReplay.test.ts` (judge `--check` without the walk: `NOT RUN` and a miss).

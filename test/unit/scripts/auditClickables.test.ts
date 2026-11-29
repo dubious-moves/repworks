@@ -343,6 +343,22 @@ test('a bad move of ours the trainer may ask: unmarked in a line that starts wit
   assert.deepEqual(branch.stand.map((s) => s.text), ['(2... Nc6 3. Bb5 (3. Ng5?? Qxg5) 3... a6 4. Ba4)'], 'the fix shows in the line the branch is written in');
 });
 
+test('two winning moves: our answer behind the best while both win by two pawns or more is WON, no finding (PLAN.md §5.230)', async () => {
+  // catchup-nf6-bf5's lint: 11. Qf3 +2.25 against 11. Ne2 +2.95 at the tool's node count, 3.1 win% apart at depth 22.
+  const at = '1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. e3 c6 5. Nf3 e6 6. Ne5 Bd6 7. g4 Bg6 8. h4 h6 9. Nxg6 fxg6 10. Bd3';
+  const games: Fake['games'] = { [at]: { total: 1000, moves: [{ san: 'Kf7', games: 800 }, { san: 'Bxf4', games: 200 }] } };
+  const won = await checkComment(commentAt(at, '(10... Kf7 11. Qf3)', ['Kf7']), fake({ games, engine: { [`${at} Kf7`]: [['Ne2', 295], ['Qf3', 225]] } }));
+  assert.deepEqual(kinds(won), ['WON Kf7']);
+  assert.match(won.findings[0]!.text, /^11\. Qf3 has no mark and gives up 5\.\d win% .*; but it wins too \(\+2\.25, 2\.00 or more for us\): NOT A FINDING\./);
+  const total = noCounts();
+  count(total, won);
+  assert.equal(total.withFinding, 0, 'no comment to look at');
+  assert.ok(countsText(total).includes('1 WON (a move of ours behind another while both win by 2 or more: not a finding)'), countsText(total));
+  // Ours under two pawns: the same gap is WEAK, as before.
+  const weak = await checkComment(commentAt(at, '(10... Kf7 11. Qf3)', ['Kf7']), fake({ games, engine: { [`${at} Kf7`]: [['Ne2', 250], ['Qf3', 150]] } }));
+  assert.deepEqual(kinds(weak), ['WEAK Kf7']);
+});
+
 /* ---- what the check could not see, and what it adds ---- */
 
 test('a position the cache lacks is said, never guessed; a likely reply with no line at a line’s end is named', async () => {
@@ -471,7 +487,7 @@ test('the commands: clickables reads a study and writes nothing to it; whose tex
     const bb5 = data.comments.find((c) => c.line === '1. e4 e5 2. Nf3 Nc6 3. Bb5')!;
     assert.equal(bb5.whose.by, 'session');
     assert.deepEqual(Object.values(bb5.lineWhose).map((w) => w.by), ['unknown', 'session']);
-    assert.equal(bb5.lineWhose['0']!.how, `as old as the chapter's file in the history at hand (${first})`);
+    assert.equal(bb5.lineWhose['0']!.how, `there since the chapter's first commit (${first}, his device's: "desktop: 1 study file"), and in neither his original file nor any session's ops under notes/${sid}/ (0 file(s)): written before the data repo, by him or an earlier session; treated as his`);
     const report = readFileSync(md, 'utf8');
     assert.ok(report.includes('**NOT COMPLETE**'), report);
     assert.ok(report.includes('**1. e4 e5 2. Nf3**'), report);
@@ -499,6 +515,31 @@ test('the commands: clickables reads a study and writes nothing to it; whose tex
     // Nothing new since the batch: nothing to hold.
     const clean = run('lint', repo, '--study', sid, '--since', batch);
     assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+
+    // Whose text, as far as the history and the notes tell (PLAN.md §5.230). His original file has a sentence that a
+    // session's later commit kept inside its own comment; a session's ops kept under notes/ hold the line that came in
+    // with his device's first commit.
+    file(`notes/${sid}/audit.json`, `${JSON.stringify({ v: 1, study: sid, chapters: { chMain01: { depth: 0, owner: [{ file: 'orig.pgn', missingMoves: 0, missingComments: 0 }] } }, subtrees: {}, targets: {}, exceptions: [], flags: [] })}\n`);
+    file(`notes/${sid}/orig.pgn`, '[Event "Test: Main"]\n\n1. e4 e5 2. Nf3 { The knight comes first here. } 2... Nc6 3. Bb5 *\n');
+    file(`notes/${sid}/batches/old/ops.json`, `${JSON.stringify([{ op: 'comment', at: '1. e4 e5 2. Nf3 Nc6 3. Bb5', text: 'His own words: (3... a6 4. Ba4)' }])}\n`);
+    write('1. e4 e5 2. Nf3 { The knight comes first here. A session added this: (2... d6 3. d4) } 2... Nc6 3. Bb5 { His own words: (3... a6 4. Ba4) Not the bishop to c4: (3. Bc4 Nf6) }');
+    const second = commit('session: batch 2');
+    const whoseOut = join(dir, 'w.json');
+    run('clickables', repo, '--study', sid, '--cache', cache, '--offline', '--nodes', '20000', '--out', whoseOut);
+    type WhoseFile = { comments: { line: string; whose: { by: string; how: string }; lineWhose: Record<string, { by: string; how: string }> }[] };
+    const w = JSON.parse(readFileSync(whoseOut, 'utf8')) as WhoseFile;
+    const nf3 = w.comments.find((c) => c.line === '1. e4 e5 2. Nf3')!;
+    assert.equal(nf3.whose.by, 'owner', 'his sentence is in it, whatever a session added');
+    assert.equal(nf3.whose.how, `his sentence from his original file is in it ("The knight comes first here."); the rest is a session's (${second}, "session: batch 2")`);
+    const bb5Now = w.comments.find((c) => c.line === '1. e4 e5 2. Nf3 Nc6 3. Bb5')!;
+    assert.deepEqual(bb5Now.lineWhose['0'], { by: 'session', how: `word for word in a session's ops (batches/old/ops.json); it reached the repo with his device's commit ${first}` });
+    // A shallow checkout cuts the history: said so, and how to fetch it, rather than guessed.
+    const shallow = join(dir, 'shallow');
+    spawnSync('git', ['clone', '-q', '--depth', '1', `file://${repo}`, shallow], { env });
+    run('clickables', shallow, '--study', sid, '--cache', cache, '--offline', '--nodes', '20000', '--out', whoseOut);
+    const cut = (JSON.parse(readFileSync(whoseOut, 'utf8')) as WhoseFile).comments.find((c) => c.line === '1. e4 e5 2. Nf3 Nc6 3. Bb5')!;
+    assert.equal(cut.lineWhose['0']!.by, 'unknown');
+    assert.match(cut.lineWhose['0']!.how, /^held by the oldest commit of the chapter that this shallow checkout has \([0-9a-f]{7}\): the history is cut there; fetch it whole/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
