@@ -14,6 +14,8 @@ export interface BoardPrefs {
   settleMs: number;
   /** How long a wrong position stays before the robot puts it back (ms); also a held storm card's Try again. */
   putBackMs: number;
+  /** A recorded sound for each verdict (the best move, a good one, a mistake, a blunder), PLAN.md §5.229. */
+  verdictSounds: boolean;
   /** Verdicts and the moves played for the user said (the opponent's; in training, own moves not asked too). */
   speak: boolean;
   /** A set's next card comes by itself after a verdict while the board is linked. */
@@ -30,6 +32,7 @@ export const DEFAULT_BOARD_PREFS: BoardPrefs = {
   turnForBlack: true,
   settleMs: 600,
   putBackMs: 2000,
+  verdictSounds: true,
   speak: false,
   autoNext: true,
   autoRetry: true,
@@ -62,6 +65,7 @@ export function parseBoardPrefs(raw: string | null): BoardPrefs {
     turnForBlack: flag('turnForBlack'),
     settleMs: ms('settleMs', SETTLE_RANGE),
     putBackMs: ms('putBackMs', PUT_BACK_RANGE),
+    verdictSounds: flag('verdictSounds'),
     speak: flag('speak'),
     autoNext: flag('autoNext'),
     autoRetry: flag('autoRetry'),

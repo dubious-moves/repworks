@@ -36,6 +36,7 @@ import { say, stopSpeaking } from '../platform/speech.ts';
 import { sessionSpeech } from '../core/board/speech.ts';
 import { boardLink } from './boardLink.ts';
 import { boardPrefs } from './boardPrefs.ts';
+import { verdictSound } from './sound.ts';
 import { moveMs, pausesOf, paceSettings, savePaceSettings, type Pace } from './pace.ts';
 import { decidingNow } from './time.ts';
 import { trainPrefs, type TrainPrefs } from './trainPrefs.ts';
@@ -823,7 +824,11 @@ function apply(t: Trainer, effects: readonly ShowGradeEffect[], always = false):
   if (v.wrongMove) next.wrongMove = v.wrongMove.san;
   else delete next.wrongMove;
   // Marked only by the move that was wrong, not by what the wrong move leaves in the view after.
-  if (v.wrongMove && movePlayed === v.wrongMove.uci) next.miss = { uci: movePlayed, n: ++misses };
+  if (v.wrongMove && movePlayed === v.wrongMove.uci) {
+    next.miss = { uci: movePlayed, n: ++misses };
+    // On the Chessnut Move (PLAN.md §5.229): the mistake's recorded sound. A right move stays quiet, as its speech does.
+    if (boardPrefs.peek().verdictSounds && boardLink.linked() && boardLink.mirrored.peek()) verdictSound('mistake');
+  }
   else if (!v.wrongMove) delete next.miss;
   if (v.savedAlt) next.savedAlt = v.savedAlt.san;
   else delete next.savedAlt;

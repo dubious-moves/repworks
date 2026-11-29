@@ -1,7 +1,35 @@
-// Sounds and a buzz (PLAN.md §5.159): made with Web Audio, no files and no licences. A move is a
+// Sounds and a buzz (PLAN.md §5.159): made with Web Audio, no files and no licences (the board's
+// four recorded verdict sounds, §5.229, are the exception). A move is a
 // short knock, a capture a lower and longer one; a right answer (the best move found) two rising
 // notes; a wrong one a low buzz, with a short vibration where the device has one.
+import type { VerdictSound } from '../core/board/verdictSound.ts';
+
 export type Sound = 'move' | 'capture' | 'right' | 'wrong';
+
+/** The recorded sounds of a verdict on the board (PLAN.md §5.229), in public/sounds/. */
+const VERDICT_FILES: Record<VerdictSound, string> = {
+  best: 'puzzle-correct-best-move.mp3',
+  good: 'puzzle-correct.mp3',
+  mistake: 'puzzle-mistake.mp3',
+  blunder: 'puzzle-blunder.mp3',
+};
+const files = new Map<VerdictSound, HTMLAudioElement>();
+
+/** A recorded verdict sound from its start, whatever is still playing of it. The page is the site's root (hash routes), so the file is beside it. */
+export function playVerdict(s: VerdictSound): void {
+  try {
+    let el = files.get(s);
+    if (!el) {
+      el = new Audio(new URL(`sounds/${VERDICT_FILES[s]}`, document.baseURI).href);
+      el.preload = 'auto';
+      files.set(s, el);
+    }
+    el.currentTime = 0;
+    void el.play().catch(() => undefined);
+  } catch {
+    // no sound here
+  }
+}
 
 let ctx: AudioContext | undefined;
 function audio(): AudioContext | undefined {

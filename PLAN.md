@@ -14217,3 +14217,40 @@ names each one left with its reason.
 
 Tests (`test/unit/scripts/auditSingles.test.ts`, five, with eight controls named in its head; the judge's
 bar in `auditReplay.test.ts`, `check`'s new row in the commands test of `audit.test.ts`).
+
+#### 5.229 Recorded sounds for a verdict on the Chessnut Move (the owner's request, 2026-11-29, built)
+
+The owner sent four sounds for the storm's verdicts on a connected board, and asked for them in
+the storm, in puzzles and in a mistake's retry, "and similar situations".
+
+- **The files**: `public/sounds/`, shipped with the shell (14 KB in all, precached):
+  `puzzle-correct-best-move.mp3`, `puzzle-correct.mp3`, `puzzle-mistake.mp3` and
+  `puzzle-blunder.mp3`, as the owner named them. They are the first recorded sounds in the app;
+  §5.159's knocks stay made with Web Audio. Played through an `Audio` element of each file
+  (`playVerdict` in `platform/sound.ts`), from its start each time.
+- **Which sound** (`core/board/verdictSound.ts`, pure), by the storm's bands: great or the top move →
+  the best move's; good → "good enough" (`puzzle-correct`); ok (the inaccuracy) and bad (the
+  mistake) → the mistake's, one sound for the two; blunder → the blunder's. A puzzle: its
+  solution is a great move, a miss a blunder, and a right move with more to find the "good enough"
+  sound, so a long puzzle sounds at every step.
+- **Where**: a move read from the board (`answerMove`'s `board` flag), in the storm's timed and
+  untimed sessions, a set's held card and its tries, show and grade, puzzles, and the review's
+  retry: everywhere the verdict is said (`sayVerdict` in `app/storm.ts`). On the screen's board
+  with no board linked nothing is played. In repertoire training with the board mirrored, a wrong
+  move (the one marked red) plays the mistake's sound; a right move stays quiet there, as its
+  speech does, because the opponent's reply follows it. Endgames and practice games have no
+  verdict and no sound.
+- **The setting**: `verdictSounds` among the board's own settings (the ♞ dialog's "On this device",
+  `repworks-board`), **on by default**, whatever the Settings' sounds switch (§5.159's knocks, off
+  until ticked) says: the board is a deliberate act, and hands moving pieces aren't on the
+  screen. The 1.5 s after a recorded sound, the screen's own burst and buzz (§5.159) are silent, so
+  the two never play over each other when both are on.
+- **Not built**: a volume control (the device's), a sound for the show-and-grade's self-graded
+  "found/missed", and a different sound for an inaccuracy than for a mistake (the owner listed
+  them as one).
+
+Tests: `test/unit/core/board/verdictSound.test.ts` (the mapping, three controls named in its head);
+`chessnutStorm.spec.ts` (the recorded files counted by name through the simulated board: a set's
+best move, a held card's mistake, show and grade's good move, a puzzle's steps and solutions, and the
+setting off). Not tested: the sounds out of a speaker, and a blunder on the board (the mapping is
+tested; the e2e's ladder reaches only a mistake).

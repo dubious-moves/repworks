@@ -153,6 +153,10 @@ const move = (page: Page) => ({
   lights: () => page.evaluate(() => (window as unknown as { __move: Move }).__move.lights()),
   drives: () => page.evaluate(() => (window as unknown as { __move: Move }).__move.drives()),
 });
+const played = (page: Page) => page.evaluate(() => (window as unknown as { __played: string[] }).__played);
+const BEST_SOUND = 'puzzle-correct-best-move.mp3';
+const GOOD_SOUND = 'puzzle-correct.mp3';
+const MISTAKE_SOUND = 'puzzle-mistake.mp3';
 const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken);
 /** A square's index on the board's lights (a1 = 0). */
 const sq = (name: string) => (name.charCodeAt(1) - 49) * 8 + (name.charCodeAt(0) - 97);
@@ -172,6 +176,12 @@ async function setUp(page: Page, o: { board?: FakeMoveOptions; prefs?: Record<st
       this.text = t;
     };
     Object.defineProperty(window, 'speechSynthesis', { value: { speak: (u: { text: string }) => (w['__spoken'] as string[]).push(u.text), cancel() {} } });
+    // The recorded verdict sounds (PLAN.md §5.229), counted by file name: headless Chromium plays nothing.
+    w['__played'] = [];
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      (w['__played'] as string[]).push(this.src.split('/').pop()!);
+      return Promise.resolve();
+    };
     localStorage.setItem('repworks-board', JSON.stringify({ speak: true, ...prefs }));
     localStorage.getItem('repworks-storm') ?? localStorage.setItem('repworks-storm', JSON.stringify({ deepen: false }));
   }, o.prefs ?? {});
@@ -249,6 +259,7 @@ test('a set on the board: each card set up before it is asked, the arrival lit; 
   await expect(page.getByTestId('storm-verdict')).toContainText('Best move!');
   await expect.poll(() => litOn(page, best)).toEqual([LIGHT.brightGreen, LIGHT.brightGreen]);
   await expect.poll(() => spoken(page)).toContain('Best move.');
+  expect(await played(page)).toEqual([BEST_SOUND]);
   await expect(page.locator('.storm-next')).toBeVisible();
   const second = cards.find((c) => c !== first)!;
   await expect(stormCard(page)).toHaveAttribute('data-card', second.card, { timeout: 4000 });
@@ -280,6 +291,7 @@ test('a held card on the board: taken back by the robot and tried again; taken b
   await expect.poll(() => litOn(page, worst)).toEqual([LIGHT.orange, LIGHT.orange]);
   await expect(page.locator('.storm-next')).toBeVisible();
   await expect.poll(() => spoken(page)).toContain('Mistake.');
+  expect(await played(page)).toEqual([MISTAKE_SOUND]);
   await page.waitForTimeout(2500);
   await expect(stormCard(page)).toHaveAttribute('data-phase', 'held');
   await expect(stormCard(page)).toHaveAttribute('data-phase', 'solving', { timeout: 3000 });
@@ -327,6 +339,7 @@ test('show and grade on the board: the top move lit once the moves are shown; a 
   await expect(page.getByTestId('storm-verdict')).toContainText(/Good move.*#3 of 12/);
   await expect.poll(() => litOn(page, third)).toEqual([LIGHT.darkGreen, LIGHT.darkGreen]);
   await expect.poll(() => spoken(page)).toContain(`Good. The best move was ${spokenSan(QGD.fen, best)}.`);
+  expect(await played(page)).toEqual([GOOD_SOUND]);
   // The screen keeps the card's position with every move: the board follows; then the session goes on by itself.
   await expect.poll(b.position).toBe(boardOf(QGD.fen));
   await expect(page.getByTestId('storm-summary')).toBeVisible({ timeout: 5000 });
@@ -467,6 +480,23 @@ test('a puzzle on the board: the right move by hand, the reply driven before the
     if (n < 2) await expect(stormCard(page)).not.toHaveAttribute('data-card', `z|${id}`, { timeout: 5000 });
   }
   expect(replied).toBe(true);
+  // Each puzzle's right moves with more to find the good-enough sound, each solution the best move's.
+  const sounds = await played(page);
+  expect(sounds.filter((x) => x === BEST_SOUND)).toHaveLength(3);
+  expect(sounds.filter((x) => x === GOOD_SOUND).length).toBeGreaterThan(0);
+  expect(sounds.every((x) => x === BEST_SOUND || x === GOOD_SOUND)).toBe(true);
+});
+
+test('the verdict sounds are the board’s own setting: off, a mistake by hand is said but not played', async ({ page }) => {
+  await setUp(page, { prefs: { verdictSounds: false } });
+  const b = move(page);
+  await seed(page, [QGD]);
+  await page.getByRole('button', { name: /^Set of/ }).click();
+  await asked(page, QGD);
+  await b.hand(boardOf(afterUci(QGD.fen, QGD.list[LADDER.length - 1]!)));
+  await expect(page.getByTestId('storm-verdict')).toContainText('Mistake');
+  await expect.poll(() => spoken(page)).toContain('Mistake.');
+  expect(await played(page)).toEqual([]);
 });
 
 /* ------------------------------------------------------------------ the timed storm and the review (part (f)) */

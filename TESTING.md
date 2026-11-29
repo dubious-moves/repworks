@@ -2116,6 +2116,24 @@ does. Start with the spike: its log decides what the later parts change (CHESSNU
   driven; since 2026-11-25 the review stepped through and shown with nothing driven and the
   lights off, a retry set up and by hand graded, lit and said). Nothing on a real board.
 
+### Sounds for a verdict on the Chessnut Move (PLAN.md §5.229, 2026-11-29)
+- With the board connected (♞ chip), a storm set, a timed storm, show and grade, puzzles and the
+  review's Try again: each move you make on the board plays a sound: the best move (or a great
+  one), good enough, an inaccuracy or a mistake (one sound), a blunder. A puzzle: a right move with
+  more to find plays the good-enough sound, the solution the best move's, a wrong move the
+  blunder's. In repertoire training a wrong move plays the mistake's sound; a right move is quiet.
+- Is it the right sound for each? Loud enough beside the robot's motors, and not over the spoken
+  verdict ("Say verdicts…") in a way that hides it? Is "an inaccuracy" being the mistake's sound
+  fine, or should it be the good-enough one? Should a right move in training be quiet?
+- The ♞ dialog's "A sound for each verdict" turns them off (on by default); Settings' Sounds
+  (knocks) is separate and still off until ticked. With both on, the burst's notes stay silent for
+  1.5 s after a recorded sound.
+- The files are the ones you sent; say where they come from if they need a licence note.
+- **Checked**: unit tests (the mapping); Playwright on a desktop and an emulated phone with the
+  simulated board (the files counted by name: a set's best move, a held card's mistake, show and
+  grade's good move, a puzzle's steps and solutions, the setting off). Not a blunder on the board,
+  and no sound out of a speaker.
+
 ### The Chessnut Move: a scan of the build (PLAN.md §5.153's last note, 2026-11-16)
 - With the board, in a practice game: play a move on the screen and press Take back while the
   robot is still carrying it out: the robot should bring the piece home and the move must not be

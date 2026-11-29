@@ -3013,3 +3013,16 @@ The technical calls, each with its reason:
 - **The closed subtrees are judged again by a command that reads** (`audit.ts rejudge`), with
   reach over every move order of today's study and the subtree as it stood put back in its place.
   What it lists is the owner's to decide; no session applies it.
+
+## Revision of 2026-11-29 (recorded sounds for a verdict on the board: PLAN.md §5.229)
+
+- **Four recorded sounds, the owner's, for a verdict read from the Chessnut Move**: the best or a
+  great move, a good-enough one, an inaccuracy or a mistake (one sound), a blunder. They are in
+  `public/sounds/`; §5.159's "no files" holds for the knocks and the burst.
+- **On by default, as a board setting** (`verdictSounds`), apart from Settings' sounds switch (off
+  until ticked, §5.159). Why: connecting the board is the choice that makes a sound wanted, and a
+  user moving pieces by hand isn't looking at the screen; the switch is one tick in the ♞ dialog.
+- **Training's wrong move plays the mistake's sound on the board; its right move stays quiet.**
+  A technical call, easy to change: the opponent's reply follows a right move, and its speech is
+  silent too.
+- No data format changed.

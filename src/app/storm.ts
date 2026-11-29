@@ -45,6 +45,8 @@ import { boardLink, boardLinked } from './boardLink.ts';
 import { boardPrefs } from './boardPrefs.ts';
 import { missingPieces, squaresOfFen } from '../core/board/read.ts';
 import { verdictSpeech } from '../core/board/speech.ts';
+import { verdictSoundFor, type VerdictSound } from '../core/board/verdictSound.ts';
+import { verdictSound } from './sound.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import { say } from '../platform/speech.ts';
 import { cleanSideChoice, onSide, type SideChoice } from '../core/chess/sideChoice.ts';
@@ -1129,8 +1131,14 @@ function nextAfter(wait: number): void {
   verdictTimer = setTimeout(() => deal(), wait);
 }
 
-/** Says a verdict reached by a move read from the board (CHESSNUT.md §5.2), with `speak` on. */
+/** A recorded sound for a move read from the board, with the board's `verdictSounds` on (PLAN.md §5.229). */
+function soundVerdict(sound: VerdictSound | undefined): void {
+  if (sound && boardLinked() && boardPrefs.peek().verdictSounds) verdictSound(sound);
+}
+
+/** Says a verdict reached by a move read from the board (CHESSNUT.md §5.2), with `speak` on; its sound with `verdictSounds`. */
 function sayVerdict(v: StormAnswer): void {
+  soundVerdict(verdictSoundFor({ band: v.band, top: isTopMove(v) }));
   const s = stormSession.peek();
   if (!s || !boardPrefs.peek().speak || !boardLinked()) return;
   // The best move only where the screen names it: a held set card, or one whose tries go on, keeps it hidden.
@@ -1274,6 +1282,8 @@ async function answerPuzzle(item: StormItem, uci: string, retry: boolean, seq: n
   };
   if (!right) return solved('blunder');
   if (mates || step + 1 >= p.plies.length) return solved('great');
+  // A right move with more to find: the good-enough sound (a move read from the board).
+  if (board) soundVerdict('good');
   // The reply, after a moment; the clock waits.
   if (!retry) setPhase('grading');
   put({ ...item, step: step + 1 });

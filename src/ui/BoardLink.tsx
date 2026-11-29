@@ -229,6 +229,7 @@ const SWITCHES: readonly [keyof BoardPrefs, string][] = [
   ['autoNext', 'The next card by itself after a verdict (a set, show and grade)'],
   ['autoRetry', 'A held card’s move taken back by itself'],
   ['playArrival', 'A card set up one move early, then that move played'],
+  ['verdictSounds', 'A sound for each verdict: best move, good, mistake, blunder'],
   ['speak', 'Say verdicts and the moves played for you'],
 ];
 
