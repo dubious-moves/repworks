@@ -50,6 +50,13 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   reading, his to change). His usage limit is shared by every session, and he doesn't want to
   reach it early where quality doesn't pay for it. The container's hardware is the same whatever
   the model.
+- Sessions are started one heavy one at a time (owner, 2026-11-29: "I want you to be a little bit
+  more careful before starting a bunch of sessions simultaneously - they often hit the session
+  limit early"). Six at once used up a five-hour window of his usage limit in about two hours. So:
+  one heavy session (a batch, a comparison, an implementation task) with at most one light one
+  beside it (scripts run and waited on), and the next heavy one when the one before has pushed. A
+  session whose turn stopped at the limit does not go on by itself after the reset: it goes on
+  when someone sends it a message.
 - puzzle-explorer, mistake-lab, q_extension and lichessable are read-only references.
 - Qchess (qchess.net) is read live on the owner's test account, user `Testers`, whose password
   is in the environment variable `QCHESS_PASSWORD` (set in the cloud environment, never in this
@@ -65,7 +72,10 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   `corrections.md`, `batches/`, `cdbexplore/`): read them first. Only one session writes to a study
   at a time (the lock, `notes/<study id>/lock.json`), and none while the owner is reviewing its
   lists: `audit.ts status` says whether there is work, and a session a scheduled task started
-  runs it first and stops on a no (the skill's "An unattended run"). A session never creates,
+  runs it first and stops on a no (the skill's "An unattended run"). The audit has a coordinator, the
+  session the owner talks to: it starts the audit's sessions, checks what they report, and keeps
+  the state, his decisions with their dates, the sessions and scheduled tasks that exist and what
+  is next in `notes/<study id>/coordination.md`, where the next coordinator starts. A session never creates,
   changes or fires a scheduled task. PLAN.md §5.219 to §5.221.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
