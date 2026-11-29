@@ -258,6 +258,10 @@ const AGAIN_GAMES: Record<string, [number, Record<string, number>]> = {
   '1. Nf3 d5 2. d4': [100, { c6: 50 }],
   '1. c4': [1000, { c6: 100 }],
   '1. c4 c6 2. d4': [100, { d5: 50 }],
+  // The line ends: what is played after our last move is judged too (PLAN.md §5.226); nothing of 10% here.
+  '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 dxc4 5. a4': [100, {}],
+  '1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5': [100, {}],
+  '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5': [100, {}],
 };
 
 test('a closed subtree judged again: what the judge would drill that is not drilled now, with reach over today’s move orders', async () => {
@@ -471,8 +475,16 @@ test('the commands: a second opinion says what it is for, and the judge refuses 
     assert.ok(refused.stderr.includes('REFUSED:') && refused.stderr.includes('never move a class'), refused.stderr);
     writeFileSync(diff, JSON.stringify({ engine: 'Stockfish 18 Lite', nodes: 1500000, replies: [] }));
     const judged = run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', inv, '--difficulty', diff);
-    assert.equal(judged.status, 0, judged.stdout + judged.stderr);
-    assert.ok(judged.stdout.includes('== not in the chapter'), judged.stdout);
+    // Files made before the replies in comments were judged: said, never read as none.
+    assert.equal(judged.status, 1, judged.stdout + judged.stderr);
+    assert.ok(judged.stdout.includes('NOT RUN: the replies that stand only in comments (clickable lines) and what is played at the line ends: the inventory file was made without them'), judged.stdout);
+    writeFileSync(inv, JSON.stringify({ rows: [], unknown: [], comments: { rows: [], unknown: [] } }));
+    assert.ok(run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', inv, '--difficulty', diff).stdout.includes('NOT RUN: the replies that stand only in comments (clickable lines) and what is played at the line ends: the difficulty file was made without them'));
+    writeFileSync(diff, JSON.stringify({ engine: 'Stockfish 18 Lite', nodes: 1500000, replies: [], commentReplies: [] }));
+    const whole = run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', inv, '--difficulty', diff, '--out', join(dir, 'j.json'));
+    assert.equal(whole.status, 0, whole.stdout + whole.stderr);
+    assert.ok(whole.stdout.includes('== not in the chapter') && whole.stdout.includes('== in a comment') && !whole.stdout.includes('NOT RUN'), whole.stdout);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'j.json'), 'utf8')).rows, []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -192,19 +192,25 @@ X.json` (Practical with the study's own flags, all of them), `inventory --chapte
 `--practical positions.json`), `difficulty` (`--moves "<a full line>"` without a study; `--engine
 sf19` is a second opinion for the note and shows no class), `judge --inventory I.json --difficulty
 D.json` (`--screen S.json`, `--practical X.json,Y.json`: both readings of the guide, the replies
-the study doesn't have, the first moves to test, Practical's gap), `lines --since <rev> --sf
+the study doesn't have, the first moves to test, Practical's gap; the replies that stand only in
+comments as clickable lines, `IN A COMMENT` with the commented move, and what is played at every
+line end, judged as the drilled ones from the comment lines that `inventory` and `difficulty` count
+and rate too, PLAN.md §5.226; `--clickables c.json` names clickables' finding on each such line,
+`--out j.json`), `lines --since <rev> --sf
 --sf-cache <dir> --out lines.txt` (the file says `NOT COMPLETE` until it is whole), `clickables
 [--chapter C --line "<a subtree>" | --since <rev>] --cache <dir> --sf-cache <dir>` (every comment's
 clickable lines against the owner's three rules, PLAN.md §5.223: `UNLIKELY` for a reply under 5%
 that nothing makes critical, `CRITICAL` with the reason for one that is, `ORDER`, `MARK`, `CLAIM`
 and `WEAK` for a bad move of ours and its mark, the lines as they should stand, whose text each
 comment is;
-`--out c.json --md c.md` for the whole study as a report; it writes nothing to the study), `apply --ops
+`--out c.json --md c.md` for the whole study as a report; `--judge j.json` names the judge's
+finding on each line, `DRILL` when it would drill a reply the line shows; it writes nothing to the study), `apply --ops
 ops.json --base <rev>` (`--dry-run`), `put-chapter --chapter C --from <rev | file.pgn>` (a chapter
 put back to a version; needs the lock), `rejudge --chapter C --line "<a subtree>" --before <rev |
 file.pgn> --cache <dir> --sf-cache <dir>` (a subtree as it stood, judged by today's rules, against
-the chapter now: every reply the judge would drill that is not drilled; it writes nothing to the
-study), `lint` (`--notes` flags a move named without its line; `--since <rev> --cache <dir>` holds every
+the chapter now: every reply the judge would drill that is not drilled, `IN A COMMENT today` where
+it stands in a comment now, then the replies in today's comments it would drill; it writes nothing
+to the study), `lint` (`--notes` flags a move named without its line; `--since <rev> --cache <dir>` holds every
 comment a batch wrote or changed to the clickable lines' rules), `scan` (before every push to the
 data repo), `rep`, `close-calls`, `add-chapters`, `tally --list <name>` (a list's answers counted
 into `audit.json` before the list is removed). ChessDB explored with q_extension's

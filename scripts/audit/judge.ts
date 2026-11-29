@@ -10,7 +10,11 @@
 // everything below it in that line. A row that the letter would drill and that sits under such a
 // reply is marked, and so is the reply that would have to be drilled to carry it.
 import { GUIDE_REACH, GUIDE_SHARE, HARD_REACH, MID_REACH, verdict, type MoveRow } from './difficulty.ts';
-import { oneIn, type Inventory } from './inventory.ts';
+import type { Position } from 'chessops/chess';
+import { makeFen } from 'chessops/fen';
+import { playedLines } from '../../src/core/repertoire/lines.ts';
+import type { Origin } from './commentlines.ts';
+import { oneIn, type Inventory, type Row } from './inventory.ts';
 import { sansOf } from './study.ts';
 
 /** The screen's marks (audit.ts screen): ours 0.50 or more behind the engine's best is a FLAG, 0.25 to 0.50 NEAR. */
@@ -80,9 +84,18 @@ export interface JudgeRow {
   /**
    * `drilled`: the reply is in the chapter. `not there`: the inventory has it and the chapter
    * given doesn't (an inventory of another version). `not in the chapter`: a reply of 10% or more
-   * at a drilled position that the study has nowhere: judged by the guide alone, to be measured.
+   * at a drilled position, or at a line's last move, that the study has nowhere (in no comment
+   * line either): judged by the guide alone, to be measured. `in a comment`: the reply stands only
+   * in a comment, as a clickable line (or inside one), and is judged as a drilled one is
+   * (commentlines.ts, PLAN.md §5.226).
    */
-  stand: 'drilled' | 'not there' | 'not in the chapter';
+  stand: 'drilled' | 'not there' | 'not in the chapter' | 'in a comment';
+  /** For a reply in a comment: the commented move and the line as written. */
+  comment?: Origin;
+  /** For a reply not in the chapter: it is played at a line's last move. */
+  end?: true;
+  /** What audit.ts clickables says of the line it stands in, in a word (UNLIKELY, CRITICAL, ABSENT, ok), when its file was given. */
+  clickables?: string;
   hardest?: MoveRow;
   /** By the letter: this reply alone. Undefined when the measure has no row for it and it is not common. */
   verdict?: string;
@@ -99,6 +112,8 @@ export interface JudgeRow {
 
 export interface JudgeIn {
   inv: Inventory;
+  /** The inventory's replies in comments and line ends (`Inventory.comments`); their hardest moves are in `hardest` too. */
+  comments?: readonly Row[];
   /** The measure's hardest of our next three moves, by the reply's path joined with spaces. */
   hardest: ReadonlyMap<string, MoveRow>;
   /** Whether the chapter has the line. */
@@ -130,9 +145,14 @@ export function practicalGap(p: PracticalPosition, ours: string, line: string): 
   return { line, ours: mine.san, value: mine.value!, other: best.san, otherValue: best.value!, gap: mine.value! - best.value! };
 }
 
-/** Every reply of the inventory judged, in the inventory's order, and after them the replies of 10% or more the study doesn't have. */
+/**
+ * Every reply of the inventory judged, in the inventory's order, with the replies of 10% or more
+ * the study doesn't have; then the replies in comments, judged the same way, and the replies of
+ * 10% or more at a line's last move that no comment line has.
+ */
 export function judgeRows(o: JudgeIn): JudgeRow[] {
   const rows: JudgeRow[] = [];
+  const inComments = new Set((o.comments ?? []).flatMap((r) => r.replies.map((x) => [...r.path, x.san].join(' '))));
   for (const r of o.inv.rows) {
     for (const x of r.replies) {
       const path = [...r.path, x.san];
@@ -141,11 +161,27 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
       rows.push({ path, line: o.lineOf(path), share: x.share, reachAll: x.reachAll, common: x.common, owner: x.owner, single: x.single, stand: o.has(path) ? 'drilled' : 'not there', ...(h ? { hardest: h } : {}), ...(v ? { verdict: v } : {}), drill: v !== undefined && v !== 'clickable', carries: 0, practical: [] });
     }
     for (const m of r.uncovered) {
-      if (m.share < GUIDE_SHARE || m.elsewhere) continue;
+      if (m.share < GUIDE_SHARE || m.elsewhere || inComments.has([...r.path, m.san].join(' '))) continue;
       const path = [...r.path, m.san];
       const reach = r.reachAll * m.share;
       const v = guideVerdict(reach, m.share);
       rows.push({ path, line: o.lineOf(path), share: m.share, reachAll: reach, common: v === 'drill: common', owner: false, single: false, stand: 'not in the chapter', verdict: v, drill: v === 'drill: common', carries: 0, practical: [] });
+    }
+  }
+  for (const r of o.comments ?? []) {
+    for (const x of r.replies) {
+      const path = [...r.path, x.san];
+      const h = o.hardest.get(path.join(' '));
+      const v = h ? verdict(x.reachAll, x.share, h.cls) : x.common ? 'drill: common' : undefined;
+      rows.push({ path, line: o.lineOf(path), share: x.share, reachAll: x.reachAll, common: x.common, owner: x.owner, single: x.single, stand: 'in a comment', ...(x.inComment ? { comment: x.inComment } : {}), ...(h ? { hardest: h } : {}), ...(v ? { verdict: v } : {}), drill: v !== undefined && v !== 'clickable', carries: 0, practical: [] });
+    }
+    if (!r.end) continue;
+    for (const m of r.uncovered) {
+      if (m.share < GUIDE_SHARE || m.elsewhere) continue;
+      const path = [...r.path, m.san];
+      const reach = r.reachAll * m.share;
+      const v = guideVerdict(reach, m.share);
+      rows.push({ path, line: o.lineOf(path), share: m.share, reachAll: reach, common: v === 'drill: common', owner: false, single: false, stand: 'not in the chapter', end: true, verdict: v, drill: v === 'drill: common', carries: 0, practical: [] });
     }
   }
   // Top down: the topmost reply above a row that is itself a clickable line.
@@ -190,7 +226,8 @@ export function judgeRowText(r: JudgeRow): string {
   const out = [`${(h?.cls ?? '?').padEnd(4)} ${(h ? h.expLoss.toFixed(1) : '?').padStart(5)} | ${r.stand.padEnd(18)} | ${tags} ${pct(r.share)}% ${oneIn(r.reachAll).padStart(13)} | ${(r.verdict ?? 'not measured').padEnd(34)} | ${r.line}${h ? ` | hardest ${h.path.at(-1)} (found by ${(100 * h.pFind).toFixed(0)}%)` : ''}`];
   if (r.drill && r.under) out.push(`        UNDER A CLICKABLE: by the letter this is drilled; top down it rides in the clickable line at ${r.under}`);
   if (r.carries) out.push(`        CARRIES ${r.carries}: by the letter ${r.carries === 1 ? 'a reply' : `${r.carries} replies`} below would be drilled, and this one with ${r.carries === 1 ? 'it' : 'them'}; top down all of it is one clickable line`);
-  if (r.stand === 'not in the chapter') out.push(`        NOT IN THE CHAPTER: before it is added anywhere, audit.ts difficulty --moves "${r.line} <our move>" and judge it like any other reply`);
+  if (r.comment) out.push(`        IN A COMMENT on ${r.comment.line}: ${r.comment.text.replace(/\s*\n\s*/g, ' ')}${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
+  if (r.stand === 'not in the chapter') out.push(`        NOT IN THE CHAPTER${r.end ? ", at the line's last move and in no comment line" : ''}: before it is added anywhere, audit.ts difficulty --moves "${r.line} <our move>" and judge it like any other reply${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
   if (r.test) out.push(`        TEST FIRST: ${r.test.ours} is ${r.test.behind.toFixed(2)} behind ${r.test.against[0]} at the screen: to Practical against ${r.test.against.join(' and ')} before this branch becomes a clickable line`);
   for (const g of r.practical) {
     const judgement = g.gap >= PRACTICAL_JUDGEMENT && h !== undefined && h.cls !== 'hard';
@@ -214,6 +251,8 @@ export interface RejudgedReply {
   below?: string;
   /** What the batch said when it took it out, when a review list still holds the removal: of this reply, or of the part it stood in. */
   words?: { list: string; text: string; of: string };
+  /** It stands in a comment of the chapter now, as a clickable line (or inside one): where. */
+  comment?: Origin;
 }
 
 export interface Rejudged {
@@ -229,6 +268,15 @@ export interface Rejudged {
   otherWay: number;
   /** Replies drilled in the subtree now. */
   now: number;
+  /**
+   * The replies that stand only in the chapter's comments now (PLAN.md §5.226), how many, and
+   * those the judge would drill that the study does not continue after (by any move order), not
+   * already in `missing`, in the tree's order. Undefined when the judge's rows have none (made
+   * without the comments).
+   */
+  inComments?: { replies: number; drills: RejudgedReply[] };
+  /** Replies in a comment before the batch that the judge would drill and that are neither drilled nor in a comment now (with `withComments` only). */
+  goneFromComments?: RejudgedReply[];
 }
 
 /**
@@ -238,8 +286,9 @@ export interface Rejudged {
  * `before` and `now` are the judge's rows for the two versions; `drilledNow` says whether the
  * study still continues after a reply, by any move order.
  */
-export function rejudged(o: { before: readonly JudgeRow[]; now: readonly JudgeRow[]; drilledNow(path: readonly string[]): boolean; removals?: readonly Removal[]; lineOf(path: readonly string[]): string }): Rejudged {
-  const were = o.before.filter((r) => r.stand !== 'not in the chapter');
+export function rejudged(o: { before: readonly JudgeRow[]; now: readonly JudgeRow[]; drilledNow(path: readonly string[]): boolean; removals?: readonly Removal[]; lineOf(path: readonly string[]): string; withComments?: boolean }): Rejudged {
+  const inCommentNow = new Map(o.now.filter((r) => r.stand === 'in a comment' && r.comment).map((r) => [r.path.join(' '), r.comment!]));
+  const were = o.before.filter((r) => r.stand === 'drilled' || r.stand === 'not there');
   const drills = were.filter((r) => r.drill);
   const gone = drills.filter((r) => !o.drilledNow(r.path));
   const starts = (path: readonly string[], head: readonly string[]) => head.length <= path.length && head.every((s, i) => path[i] === s);
@@ -247,10 +296,17 @@ export function rejudged(o: { before: readonly JudgeRow[]; now: readonly JudgeRo
     const above = gone.filter((g) => g !== row && g.path.length < row.path.length && starts(row.path, g.path)).sort((a, b) => a.path.length - b.path.length)[0];
     // The removal of the reply itself, or else the deepest removed part it stood in.
     const held = (o.removals ?? []).filter((x) => x.text && starts(row.path, x.path)).sort((a, b) => b.path.length - a.path.length)[0];
-    return { row, ...(above ? { below: above.line } : {}), ...(held ? { words: { list: held.list, text: held.text!, of: o.lineOf(held.path) } } : {}) };
+    const comment = inCommentNow.get(row.path.join(' '));
+    return { row, ...(above ? { below: above.line } : {}), ...(held ? { words: { list: held.list, text: held.text!, of: o.lineOf(held.path) } } : {}), ...(comment ? { comment } : {}) };
   });
   const drilledRows = o.now.filter((r) => r.stand === 'drilled');
-  return { replies: were.length, unmeasured: were.filter((r) => !r.hardest).length, drills: drills.length, missing, otherWay: drilledRows.filter((r) => r.verdict === 'clickable').length, now: drilledRows.length };
+  const listed = new Set(missing.map((m) => m.row.path.join(' ')));
+  const commentRows = o.now.filter((r) => r.stand === 'in a comment');
+  const inComments = o.withComments
+    ? { replies: commentRows.length, drills: commentRows.filter((r) => r.drill && !listed.has(r.path.join(' ')) && !o.drilledNow(r.path)).map((row): RejudgedReply => ({ row, ...(row.comment ? { comment: row.comment } : {}) })) }
+    : undefined;
+  const lost = o.withComments ? o.before.filter((r) => r.stand === 'in a comment' && r.drill && !inCommentNow.has(r.path.join(' ')) && !o.drilledNow(r.path)).map((row): RejudgedReply => ({ row })) : [];
+  return { replies: were.length, unmeasured: were.filter((r) => !r.hardest).length, drills: drills.length, missing, otherWay: drilledRows.filter((r) => r.verdict === 'clickable').length, now: drilledRows.length, ...(inComments ? { inComments } : {}), ...(lost.length ? { goneFromComments: lost } : {}) };
 }
 
 /** One reply of the list as the owner reads it: the full line, its share and reach today, the class, the hardest of our next moves. */
@@ -262,5 +318,79 @@ export function rejudgedText(m: RejudgedReply): string {
   if (r.under) out.push(`   top down it rides in the clickable line at ${r.under}: drilled by the letter only`);
   if (m.below) out.push(`   below ${m.below}, which is in this list too`);
   if (m.words) out.push(`   the batch's words${m.words.of === r.line ? '' : ` (on ${m.words.of}, the part it stood in)`}, list ${m.words.list}: ${m.words.text}`);
+  if (m.comment) out.push(`   IN A COMMENT today, on ${m.comment.line}: ${m.comment.text.replace(/\s*\n\s*/g, ' ')}`);
   return out.join('\n');
+}
+
+/* ------------------------------------------------------------------ the judge and clickables on one line */
+
+/**
+ * Where a comment's lines stand in the chapter: per line (by its index in the comment), the moves
+ * from the chapter's start to its first move (`start`) and to its last (`path`). `at` is the
+ * commented move's path, `after` and `before` the positions after and before it.
+ */
+export interface LinePlace {
+  index: number;
+  start: string[];
+  path: string[];
+}
+
+export function linePlaces(text: string, at: readonly string[], after: Position, before: Position | undefined): LinePlace[] {
+  const fen = (p: Position) => makeFen(p.toSetup());
+  return playedLines(text, after, before).flatMap((p, index) => {
+    if (!p.placed || !p.positions.length) return [];
+    const outer = p.lead?.positions[0] ?? p.positions[0]!;
+    const start = [...(fen(outer) === fen(after) ? at : at.slice(0, -1)), ...(p.lead?.sans ?? [])];
+    return [{ index, start, path: [...start, ...p.sans] }];
+  });
+}
+
+/** Whether a reply (its path) is one of the opponent's moves a line shows. */
+const inLine = (place: LinePlace, reply: readonly string[]) => reply.length > place.start.length && reply.length <= place.path.length && reply.every((s, i) => place.path[i] === s);
+
+/** A comment as audit.ts clickables checked it, as far as the judge reads it: where it is, its lines' places, its findings. */
+export interface CheckedComment {
+  at: string[];
+  places: readonly LinePlace[];
+  findings: readonly { kind: string; line?: number; san?: string }[];
+}
+
+/**
+ * The judge's rows with what audit.ts clickables says of the line each stands in, in a word: for a
+ * reply in a comment, UNLIKELY or CRITICAL (the line's first move is under 5% likely) or NOT KNOWN,
+ * else "ok"; for a reply of 10% or more at a line's last move that no line has, ABSENT when
+ * clickables says so. Two tools, one line: whether it is shown at all is clickables', whether it is
+ * drilled instead the judge's.
+ */
+export function nameClickables(rows: JudgeRow[], comments: readonly CheckedComment[]): void {
+  for (const r of rows) {
+    if (r.stand === 'in a comment') {
+      const words = new Set<string>();
+      for (const c of comments) {
+        for (const p of c.places) {
+          if (!inLine(p, r.path)) continue;
+          const kinds = c.findings.filter((f) => f.line === p.index && ['UNLIKELY', 'CRITICAL', 'NOT KNOWN'].includes(f.kind)).map((f) => f.kind);
+          words.add(kinds.length ? [...new Set(kinds)].join(' ') : 'ok');
+        }
+      }
+      if (words.size) r.clickables = [...words].join(', ');
+    } else if (r.stand === 'not in the chapter' && r.end) {
+      const at = r.path.slice(0, -1).join(' ');
+      const san = r.path.at(-1);
+      if (comments.some((c) => c.at.join(' ') === at && c.findings.some((f) => f.kind === 'ABSENT' && f.san === san))) r.clickables = 'ABSENT';
+    }
+  }
+}
+
+/**
+ * What the judge says of a comment's line, in a word, for audit.ts clickables: DRILL when it would
+ * drill a reply the line shows, "clickable (top down)" when it would only by the letter (every such
+ * reply sits under one the judge makes a clickable line), else "clickable"; undefined when it has no
+ * row for one.
+ */
+export function judgeWord(rows: readonly JudgeRow[], place: LinePlace): string | undefined {
+  const mine = rows.filter((r) => r.stand === 'in a comment' && inLine(place, r.path));
+  if (!mine.length) return undefined;
+  const drilled = mine.filter((r) => r.drill);
+  return drilled.some((r) => !r.under) ? 'DRILL' : drilled.length ? 'clickable (top down)' : 'clickable';
 }

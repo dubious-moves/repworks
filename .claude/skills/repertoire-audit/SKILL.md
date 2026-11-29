@@ -160,21 +160,24 @@ A="node scripts/audit/audit.ts"; D=../repworks-data; B=$D/notes/<sid>/batches/<n
 $A inventory $D --study <sid> --chapter <cid> --line "<the subtree's moves>" --cache ~/cache/a --out $B/inventory.json > $B/inventory.txt
 $A screen    $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/screen.json --practical $B/practical/screen.json > $B/screen.txt
 $A difficulty $D --study <sid> --chapter <cid> --line "<moves>" --sf-cache ~/cache/sf --out $B/difficulty.json > $B/difficulty.txt
-$A judge     $D --study <sid> --chapter <cid> --inventory $B/inventory.json --difficulty $B/difficulty.json --screen $B/screen.json > $B/judge.txt
+$A judge     $D --study <sid> --chapter <cid> --inventory $B/inventory.json --difficulty $B/difficulty.json --screen $B/screen.json --out $B/judge.json > $B/judge.txt
 $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the comments already there
 ```
 
 - **inventory**: every position with its drilled replies: share, games, reach over all move orders,
   our answer, and tags C (common), O (in his own file), S (a single-move branch), and the replies of
-  2% or more that are not drilled. It must end without `NOT COMPLETE`. Its last line counts by
-  line: a position that two move orders of the subtree reach is two replies there.
+  2% or more that are not drilled. It must end without `NOT COMPLETE`. Its count line counts by
+  line: a position that two move orders of the subtree reach is two replies there. After it, "in
+  comments": the replies that stand only as clickable lines (and inside them, as far as a line is
+  written) and every line end with what is played there, counted the same way.
 - **screen**: Stockfish 19 on every move of ours; `FLAG` when ours is 0.50 or more behind, `NEAR`
   from 0.25. A flag is a prompt for Practical, not a verdict; a `NEAR` is one too where the move
   heads a branch that becomes a clickable line (step 4). A flag with the evaluation beyond 1.5
   says what it needs before Practical. `--practical` writes the positions file for step 4: our
   move, and every move the screen has 0.25 or more ahead of it.
 - **difficulty**: per move of ours, how likely a player is to find it and what the natural moves
-  cost; per reply, the hardest of our next three moves. It runs the engine its class limits were
+  cost; per reply, the hardest of our next three moves. The moves of ours in the comments' lines
+  are rated too, marked `(in a comment)`: a drilled reply's hardest is over the drilled moves only. It runs the engine its class limits were
   set for, at a fixed node count, so its numbers are the same on every run; give them in notes as
   "found by x% of 2000 players, the natural move y costs z win%". A number within about 1 of a
   class limit is a judgement: for such a move run the line again with `--moves "<the full line>"
@@ -189,8 +192,17 @@ $A lines     $D --study <sid> --chapter <cid> --line "<moves>"            # the 
   - `UNDER A CLICKABLE` and `CARRIES`: the two readings of the guide. By the letter each reply is
     judged alone; top down a reply that is a clickable line carries everything below it. `rules.md`
     section 3 says which holds; where it does not, the row is a question for the list.
-  - `not in the chapter`: a reply of 10% or more at a drilled position that the study has nowhere,
-    with the guide's verdict. It has no measure yet (step 5).
+  - `IN A COMMENT on <the commented move's line>: (<the line>)`: a reply that stands only in a
+    comment, as a clickable line or inside one, judged as a drilled reply is (its share and reach by
+    the inventory's count, the hardest of our next three moves in its line, the same verdict). A
+    verdict to drill is a reply to drill instead (step 5). `--clickables c.json` (a run of `audit.ts
+    clickables`) adds that tool's word on the line: whether it is shown at all (`UNLIKELY`,
+    `CRITICAL`) is its question, whether a shown line is drilled instead the judge's.
+  - `not in the chapter`: a reply of 10% or more at a drilled position, or at a line's last move,
+    that the study has nowhere, in no comment line either, with the guide's verdict. It has no
+    measure yet (step 5).
+  - `NOT RUN`: an inventory or difficulty file made before 2026-11-29 holds no comment lines; run
+    both again.
   - `TEST FIRST` (with `--screen`): the first move of ours in a branch about to become a clickable
     line that the screen has `NEAR` or flagged (step 4).
   - `Practical: ours x against other y` (with `--practical <report.json,…>`, once step 4 has run):
@@ -258,7 +270,10 @@ ChessDB had no deep line there. The files stay in `cdbexplore/` as the batch's e
 
 By `rules.md`, reply by reply: drilled, a clickable line in the comment on our move before it, a
 plain sentence, or dropped. The tools give the numbers; the judgement is yours, in the owner's
-terms. For each position write down the reason in a sentence: it becomes the note he reads.
+terms. `judge` covers the replies that stand only in comments (and what follows them in their
+lines, and what is played at every line end) as it covers the drilled ones, so no session scans the
+clickable lines by hand any more (the batch "a6-c6-again" did, with a script of its own, after its
+second reader found two). For each position write down the reason in a sentence: it becomes the note he reads.
 A drilled line ends on our move, with the likely replies as clickables in its last comment
 (Practical `--replies` names them). Lines of his that fall under the guide stay unless he said
 otherwise.
@@ -672,8 +687,11 @@ $A rejudge $D --study <sid> --chapter <cid> --line "<the subtree's moves>" --bef
 It runs today's inventory, measure and judge on the subtree as it stood, with reach over every
 move order of today's study, and prints every reply the judge would drill (by the letter) that is
 not drilled now, whether it sits below another of them, the batch's own words when a review list
-still holds its removal, and the number the other way. Whether such replies come back, and how,
-is the owner's decision: report them, apply nothing.
+still holds its removal, `IN A COMMENT today` when it stands in a comment of the chapter now, and
+the number the other way. Then the replies that stand in today's comments that the judge would
+drill (PLAN.md §5.226), and those that stood in a comment before the batch, would be drilled, and
+are gone. Whether such replies come back, and how, is the owner's decision: report them, apply
+nothing.
 
 ## Mistakes already made (don't repeat them)
 

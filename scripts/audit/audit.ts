@@ -19,19 +19,25 @@
 //                  --moves "<a full line>": our moves along one line, no chapter needed
 //                  --engine sf19 (or --nodes): a second opinion, for the note only: no class is shown
 //   judge        --chapter C --inventory inv.json --difficulty d.json [--screen screen.json] [--practical X.json,Y.json]
-//                  both readings of the guide, the replies of 10%+ the study doesn't have, the first moves to test, Practical's gap
+//                  [--clickables c.json] [--out j.json]
+//                  both readings of the guide, the replies of 10%+ the study doesn't have, the first moves to test, Practical's gap;
+//                  the replies that stand only in comments (IN A COMMENT) judged as the drilled ones, and what is played at the
+//                  line ends; --clickables: clickables' word on each such line (shown at all?), beside the judge's (drilled instead?)
 //   rejudge      --chapter C --line "<a subtree>" --before REV|file.pgn --cache DIR [--offline] [--sf-cache DIR] [--out r.json]
-//                  the subtree as it stood, judged by today's rules, against the chapter now; it writes nothing to the study
+//                  the subtree as it stood, judged by today's rules, against the chapter now; it writes nothing to the study;
+//                  a reply it lists that stands in a comment today is marked IN A COMMENT, and the replies in today's comments
+//                  that the judge would drill are listed after them
 //   put-chapter  --chapter C --from REV|file.pgn [--dry-run]: the chapter put back to that version (needs the lock)
 //   lines        [--chapter C] [--line "<moves>"] [--since REV] [--sf [--nodes N] [--sf-cache DIR]] [--out lines.txt]
 //                  --out: the file says NOT COMPLETE until the last comment is in (a cut-off run can't pass for whole)
 //   practical    --positions P.json --cache DIR --out X.json [--depth 7] [--ort-node DIR]
 //                  scripts/practical.ts with the study's own flags (audit.json's "practical"), all of them
 //   clickables   [--chapter C] [--line "<moves>"] [--since REV] --cache DIR [--offline] [--sf-cache DIR] [--nodes N]
-//                  [--out c.json] [--md c.md [--title T]] [--findings]: every comment's clickable lines against the
+//                  [--out c.json] [--md c.md [--title T]] [--findings] [--judge j.json]: every comment's clickable lines against the
 //                  owner's three rules: UNLIKELY (under 5% and not critical), CRITICAL (a judgement), ORDER, MARK and CLAIM
 //                  (a move shown as what not to play, by the win% it gives up), WEAK (another move of ours that gives up
-//                  more than 5), the lines as they should stand, whose text each comment is. It reads; nothing of the study is written
+//                  more than 5), the lines as they should stand, whose text each comment is. It reads; nothing of the study is written.
+//                  --judge (audit.ts judge --out): the judge's word on each line, DRILL when it would drill a reply the line shows
 //   apply        --ops ops.json [--base REV] [--dry-run]
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
 //                  --since with --cache: the clickable lines' rules too, on every comment new or changed since
@@ -98,10 +104,11 @@ import { readTree } from '../read-tree.ts';
 import { KEEP_DAYS, pull, push, STORES } from './cachestore.ts';
 import { checkComment, checkText, count, countsText, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
+import { commentInventory, commentPositions, measureWithComments } from './commentlines.ts';
 import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
 import { cpOf, createEngines, pawns, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from './inventory.ts';
-import { flagAdvice, judgeRows, movesAhead, judgeRowText, rejudgedText, screenMark, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
+import { flagAdvice, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, todoOrder, writeRegions } from './ledger.ts';
 import { linesStand, lintComment, lintMarks, lintSummaries, lintWords } from './lint.ts';
@@ -521,18 +528,21 @@ async function inventoryCommand(): Promise<number> {
   const chapter = chapterOf(o);
   const prefix = prefixOf(chapter);
   const look = lookups();
-  const fens = positionsNeeded(o.study.chapters, chapter, prefix);
+  // The subtree's own positions, and those of the replies in its comments and of its line ends (PLAN.md §5.226).
+  const fens = [...new Set([...positionsNeeded(o.study.chapters, chapter, prefix), ...commentPositions(o.study.chapters, chapter, prefix)])];
   note(`inventory: ${fens.length} positions' games`);
   const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
   look.close();
   const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
   const owners = state ? ownerFiles(o, state).map((f) => f.chapter) : [];
   const inv = inventory(o.study.chapters, chapter, prefix, (fen) => games.get(fen), owners);
+  const ci = commentInventory(o.study.chapters, chapter, prefix, (fen) => games.get(fen), owners);
+  inv.comments = { rows: ci.rows, unknown: ci.unknown };
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify(inv, null, 1)}\n`);
   say(inventoryText(inv, state?.exceptions ?? []));
   const s = look.stats();
   note(`explorer requests ${s.explorerRequests ?? 0}${s.explorer429 ? `, refused ${s.explorer429}` : ''}`);
-  return inv.unknown.length ? 1 : 0;
+  return inv.unknown.length || ci.unknown.length ? 1 : 0;
 }
 
 async function screen(): Promise<number> {
@@ -602,14 +612,16 @@ async function difficulty(): Promise<number> {
   const chapter = chapterOf(o);
   const prefix = prefixOf(chapter);
   say(head);
-  const rows = await rateSubtree(M, chapter, prefix, (row) => say(`${row.line}\n   ${ratedText(row, own)}`));
-  const firstTurn = startPosition(chapter)?.turn ?? 'white';
-  const replies = hardestAfter(rows, prefix.length, sideOf(chapter), firstTurn).map((r) => ({ ...r, line: lineOf(chapter, r.path) }));
+  // The comment lines' moves too (PLAN.md §5.226): the judge reads the replies in comments as it reads the drilled ones.
+  const { rows, replies, commentReplies } = await measureWithComments(M, chapter, prefix, (row) => say(`${row.line}${row.inComment ? '  (in a comment)' : ''}\n   ${ratedText(row, own)}`));
+  const each = (r: { line: string; hardest: MoveRow }) => say(`${r.line} | hardest: ${r.hardest.path.at(-1)}${own ? ` ${r.hardest.cls}` : ''}, expLoss ${r.hardest.expLoss.toFixed(1)}, found by ${(100 * r.hardest.pFind).toFixed(0)}%`);
   say('\n== per reply: the hardest of our next three moves');
-  for (const r of replies) say(`${r.line} | hardest: ${r.hardest.path.at(-1)}${own ? ` ${r.hardest.cls}` : ''}, expLoss ${r.hardest.expLoss.toFixed(1)}, found by ${(100 * r.hardest.pFind).toFixed(0)}%`);
+  replies.forEach(each);
+  say(`\n== per reply in a comment (a clickable line): the hardest of our next three moves in its line (${commentReplies.length})`);
+  commentReplies.forEach(each);
   E.quit();
   if (!own) say(`\n${second}`);
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await M.engine(), nodes, elos, ...(own ? {} : { secondOpinion: true }), rows, replies }, null, 1)}\n`);
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await M.engine(), nodes, elos, ...(own ? {} : { secondOpinion: true }), rows, replies, commentReplies }, null, 1)}\n`);
   return 0;
 }
 
@@ -630,6 +642,8 @@ interface DifficultyFile {
   secondOpinion?: boolean;
   rows?: MoveRow[];
   replies: { path: string[]; hardest: MoveRow }[];
+  /** The replies in comments (PLAN.md §5.226); absent in a file made before 2026-11-29. */
+  commentReplies?: { path: string[]; hardest: MoveRow }[];
 }
 
 /** A difficulty file as the judge may use it: the measure's own engine and nodes, never a second opinion (its numbers are for the note). */
@@ -645,7 +659,8 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile): JudgeRo
   const reports = jsonFiles<{ positions: PracticalPosition[] }>('practical').flatMap((x) => x.positions ?? []);
   return judgeRows({
     inv,
-    hardest: new Map(diff.replies.map((r) => [r.path.join(' '), r.hardest])),
+    ...(inv.comments ? { comments: inv.comments.rows } : {}),
+    hardest: new Map([...diff.replies, ...(diff.commentReplies ?? [])].map((r) => [r.path.join(' '), r.hardest])),
     has: (path) => nodeAtSans(chapter, path) !== undefined,
     next: (path) => nodeAtSans(chapter, path)?.node.children[0]?.san,
     lineOf: (path) => lineOf(chapter, path),
@@ -654,24 +669,44 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile): JudgeRo
   });
 }
 
+/** A clickables file's comments of one chapter with their lines' places in it (a comment at a move the chapter no longer has is left out). */
+function checkedComments(chapter: Chapter, comments: readonly SweepComment[]): CheckedComment[] {
+  return comments.flatMap((c) => {
+    if (c.cid !== chapter.id) return [];
+    const at = nodeAtSans(chapter, c.path);
+    const up = nodeAtSans(chapter, c.path.slice(0, -1));
+    if (!at || !up) return [];
+    return [{ at: at.path, places: linePlaces(c.text, at.path, at.pos, up.pos), findings: c.check.findings }];
+  });
+}
+
 function judge(): number {
   const o = open();
   const chapter = chapterOf(o);
   const inv = JSON.parse(readFileSync(need('inventory'), 'utf8')) as Inventory;
   const diff = difficultyFile(need('difficulty'));
-  if (inv.unknown.length) say(`NOT COMPLETE: the inventory lacks the explorer's answer for ${inv.unknown.length} position(s); the rows that depend on them show "?".`);
+  const unknown = inv.unknown.length + (inv.comments?.unknown.length ?? 0);
+  if (unknown) say(`NOT COMPLETE: the inventory lacks the explorer's answer for ${unknown} position(s); the rows that depend on them show "?".`);
+  // The replies in comments and at the line ends (PLAN.md §5.226): files made before them hold none, and that is said, never read as none.
+  const notRun = !inv.comments ? 'the inventory file' : !diff.commentReplies ? 'the difficulty file' : undefined;
+  if (notRun) say(`NOT RUN: the replies that stand only in comments (clickable lines) and what is played at the line ends: ${notRun} was made without them (before 2026-11-29). Run audit.ts inventory and difficulty again.`);
   say(`What the guide and the measure say about each reply (${diff.engine}, ${diff.nodes.toLocaleString('en')} nodes). A suggestion: sharp lines, key ideas and the owner's own lines are judged by hand.`);
   say('Two readings where they differ: by the letter each reply is judged alone (the verdict shown); top down a reply that is a clickable line carries everything below it (UNDER A CLICKABLE, CARRIES). rules.md says which holds; where it does not, ask.');
   const rows = judged(chapter, inv, diff);
-  const there = rows.filter((r) => r.stand !== 'not in the chapter').sort((a, b) => (b.hardest?.expLoss ?? -1) - (a.hardest?.expLoss ?? -1));
+  if (flags.has('clickables')) nameClickables(rows, checkedComments(chapter, jsonFiles<{ comments: SweepComment[] }>('clickables').flatMap((x) => x.comments ?? [])));
+  const there = rows.filter((r) => r.stand === 'drilled' || r.stand === 'not there').sort((a, b) => (b.hardest?.expLoss ?? -1) - (a.hardest?.expLoss ?? -1));
   for (const r of there) say(judgeRowText(r));
+  const inComments = rows.filter((r) => r.stand === 'in a comment').sort((a, b) => Number(b.drill) - Number(a.drill) || (b.hardest?.expLoss ?? -1) - (a.hardest?.expLoss ?? -1));
+  say(`\n== in a comment: replies that stand only as clickable lines (or inside one), judged as the drilled ones are (${inComments.length}; ${inComments.filter((r) => r.drill).length} the judge would drill). Whether a line is shown at all is audit.ts clickables' question (the owner's rules for likely lines); this is whether a shown line should be drilled instead.`);
+  for (const r of inComments) say(judgeRowText(r));
   const missing = rows.filter((r) => r.stand === 'not in the chapter').sort((a, b) => b.reachAll - a.reachAll);
-  say(`\n== not in the chapter: replies of 10% or more at a drilled position that the study has nowhere (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`);
+  say(`\n== not in the chapter: replies of 10% or more at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`);
   for (const r of missing) say(judgeRowText(r));
   const under = there.filter((r) => r.drill && r.under).length;
   const tests = there.filter((r) => r.test).length;
-  say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled by the letter (${under} of them under a clickable line), ${missing.length} not in the chapter${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}.`);
-  return inv.unknown.length ? 1 : 0;
+  say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled by the letter (${under} of them under a clickable line); ${notRun ? 'the replies in comments NOT RUN' : `${inComments.length} in comments, ${inComments.filter((r) => r.drill).length} of them drilled by the letter`}; ${missing.length} not in the chapter (${missing.filter((r) => r.end).length} at a line's last move)${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}.`);
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, ...(notRun ? { notRun } : {}), unknown, rows }, null, 1)}\n`);
+  return unknown || notRun ? 1 : 0;
 }
 
 /**
@@ -745,7 +780,8 @@ async function rejudgeCommand(): Promise<number> {
   const prefix = nodeAtSans(was, sans)!.path;
   if ((flags.get('engine') ?? ENGINE) !== ENGINE || flags.has('nodes')) fail('rejudge runs the measure on its own engine and nodes: the classes are the judge\'s');
   const look = lookups();
-  const fens = [...new Set([...positionsNeeded(o.study.chapters.map((c) => (c.id === chapter.id ? was : c)), was, prefix), ...positionsNeeded(o.study.chapters, chapter, prefix)])];
+  const then = o.study.chapters.map((c) => (c.id === chapter.id ? was : c));
+  const fens = [...new Set([...positionsNeeded(then, was, prefix), ...positionsNeeded(o.study.chapters, chapter, prefix), ...commentPositions(then, was, prefix), ...commentPositions(o.study.chapters, chapter, prefix)])];
   note(`rejudge: ${fens.length} positions' games`);
   const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
   look.close();
@@ -771,6 +807,17 @@ async function rejudgeCommand(): Promise<number> {
   say(`${made.line} (${chapterName(chapter)}): as it stood at ${version.where}, judged by today's rules, against the chapter now. Reach: every move order of today's study, with the subtree as it stood in its place. ${await M.engine()}, ${NODES.toLocaleString('en')} nodes.`);
   say(`Before its batch: ${made.replies} replies drilled${made.unmeasured ? ` (${made.unmeasured === 1 ? '1 of them ends' : `${made.unmeasured} of them end`} at once in a "transposes to" note, with no measure: judged by the guide alone, drilled where the position continues)` : ''}; the judge drills ${made.drills} of them by the letter; ${made.missing.length} of those are not drilled now${made.missing.length ? ` (${made.missing.filter((m) => m.below).length} below another of them; ${made.missing.filter((m) => m.row.under).length} under a reply the judge makes a clickable line, which top down stay in that line)` : ''}.`);
   for (const m of made.missing) say(`\n${rejudgedText(m)}`);
+  const marked = made.missing.filter((m) => m.comment).length;
+  if (marked) say(`\n${marked} of the ${made.missing.length} stand in a comment today, as a clickable line (IN A COMMENT above).`);
+  const ic = made.inComments;
+  if (ic) {
+    say(`\n== in a comment today: ${ic.replies} replies stand only in the chapter's comments, as clickable lines or inside one; the judge would drill ${ic.drills.length} of them that the study does not continue after (by any move order), beside the list above (PLAN.md §5.226).`);
+    for (const m of ic.drills) say(`\n${rejudgedText(m)}`);
+  }
+  if (made.goneFromComments?.length) {
+    say(`\n== gone from the comments: ${made.goneFromComments.length} replies stood in a comment before the batch, the judge would drill them, and today they are neither drilled nor in a comment.`);
+    for (const m of made.goneFromComments) say(`\n${rejudgedText(m)}`);
+  }
   say(`\nThe other way: ${made.otherWay} of the ${made.now} replies drilled now are a clickable line by the judge (a number only: the owner's own lines and decisions are among them).`);
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, before: version.where, engine: await M.engine(), nodes: NODES, ...made }, null, 1)}\n`);
   return made.unknown ? 1 : 0;
@@ -1182,6 +1229,23 @@ async function clickablesCommand(): Promise<number> {
     const w = whose(c, check.lines.map((l) => ({ index: l.index, text: l.text })));
     return { cid: c.chapter.id, chapter: chapterName(c.chapter), subtree: subtree(c), line: lineOf(c.chapter, c.v.path), path: c.v.path, text: c.text, whose: w.whose, lineWhose: w.lines, check };
   });
+  // The judge's word on each line, when its file was given (PLAN.md §5.226): whether a shown line is drilled instead.
+  if (flags.has('judge')) {
+    const judgeRows = jsonFiles<{ chapter: string; rows: JudgeRow[] }>('judge');
+    list.forEach((c, i) => {
+      const mine = judgeRows.filter((j) => j.chapter === c.chapter.id).flatMap((j) => j.rows);
+      for (const place of linePlaces(c.text, c.v.path, c.v.after, c.v.before)) {
+        const word = judgeWord(mine, place);
+        const line = rows[i]!.check.lines.find((l) => l.index === place.index);
+        if (word && line) line.judge = word;
+      }
+      for (const f of rows[i]!.check.findings) {
+        if (f.kind !== 'ABSENT' || !f.san) continue;
+        const r = mine.find((x) => x.stand === 'not in the chapter' && x.end && x.path.join(' ') === [...c.v.path, f.san].join(' '));
+        if (r?.verdict) f.judge = r.verdict;
+      }
+    });
+  }
   const total = noCounts();
   for (const r of rows) count(total, r.check);
   say(`The clickable lines of ${list.length} comment(s)${since} against the owner's three rules (rules.md section 4), ${o.side.where}.`);

@@ -10,8 +10,9 @@ import { parseSan } from 'chessops/san';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
+import type { Origin } from './commentlines.ts';
 import { GUIDE_REACH, GUIDE_SHARE } from './difficulty.ts';
-import { chapterName, lineOf, nodeAtSans, visits, type TreeNode } from './study.ts';
+import { chapterName, lineOf, nodeAtSans, sideOf, visits, type TreeNode } from './study.ts';
 
 /** The games at a position by its FEN, or undefined when they are not known. */
 export type Games = (fen: string) => CompactExplorer | undefined;
@@ -34,6 +35,8 @@ export interface Reply {
   owner: boolean;
   /** The first words of the comment on our move after it. */
   comment: string;
+  /** Not in the chapter's moves: it stands only in a comment, as a clickable line (commentlines.ts). */
+  inComment?: Origin;
 }
 
 export interface Row {
@@ -46,6 +49,8 @@ export interface Row {
   replies: Reply[];
   /** Replies played in 2% of the games or more that the study doesn't drill here; `elsewhere` when the position after them continues somewhere in the study. */
   uncovered: { san: string; share: number; games: number; elsewhere: boolean }[];
+  /** A line's last move: our move with nothing after it (and no "transposes to" note). */
+  end?: true;
 }
 
 export interface Inventory {
@@ -57,6 +62,15 @@ export interface Inventory {
   distinct?: number;
   /** Positions the explorer's answer was missing for: the counts above them are not to be trusted. */
   unknown: string[];
+  /** The subtree's first moves. */
+  prefix?: string[];
+  /**
+   * The replies that stand only in the comments of the subtree, as clickable lines, and the
+   * subtree's line ends (commentlines.ts): counted as above, on the chapter with its comment lines
+   * put in as moves. Its rows hold only those replies (`inComment`), and the line ends (`end`) with
+   * what no line has. Absent: an inventory made before 2026-11-29, or without them.
+   */
+  comments?: { rows: Row[]; unknown: string[] };
 }
 
 const isBelow = (path: readonly string[], prefix: readonly string[]) => prefix.every((s, i) => path[i] === s);
@@ -109,11 +123,15 @@ function insideOf(chapter: Chapter, prefix: readonly string[]): Set<PositionKey>
  * the opponent is to move), and every position with the opponent to move on any way into them, by
  * any chapter and move order.
  */
-export function positionsNeeded(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[]): string[] {
+export function positionsNeeded(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[], ends: readonly (readonly string[])[] = []): string[] {
   const at = nodeAtSans(chapter, prefix);
   if (!at) throw new Error(`no such line in ${chapterName(chapter)}: ${prefix.join(' ')}`);
   const { into } = graph(chapters);
   const fens = new Set<string>();
+  for (const end of ends) {
+    const e = nodeAtSans(chapter, end);
+    if (e) fens.add(makeFen(e.pos.toSetup()));
+  }
   for (const v of visits(chapter)) if (!v.ours && isBelow(v.path.slice(0, -1), at.path)) fens.add(makeFen(v.before.toSetup()));
   const seen = new Set<PositionKey>();
   const back = (key: PositionKey) => {
@@ -128,8 +146,11 @@ export function positionsNeeded(chapters: readonly Chapter[], chapter: Chapter, 
   return [...fens];
 }
 
-/** The inventory of the subtree below `prefix` (SANs from the chapter's start). */
-export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[], games: Games, owner: readonly Chapter[] = []): Inventory {
+/**
+ * The inventory of the subtree below `prefix` (SANs from the chapter's start). `ends`: line ends to
+ * give a row each, with what is played there (`end`), whether the study has a reply there or not.
+ */
+export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[], games: Games, owner: readonly Chapter[] = [], ends: readonly (readonly string[])[] = []): Inventory {
   const at = nodeAtSans(chapter, prefix);
   if (!at) throw new Error(`no such line in ${chapterName(chapter)}: ${prefix.join(' ')}`);
   const unknown = new Set<string>();
@@ -165,6 +186,8 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
 
   const rows: Row[] = [];
   const seen = new Set<string>();
+  const endKeys = new Set(ends.map((e) => e.join(' ')));
+  const sideOfChapter = sideOf(chapter);
   const afterReplies = new Set<PositionKey>();
   // Reach by this line's own order: the product of the opponent's shares along it.
   const along: number[] = [1];
@@ -216,9 +239,38 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
         return { san: m.san, share: ex!.total ? n / ex!.total : 0, games: n, elsewhere: move !== undefined && continued.has(positionKeyOf(after)) };
       })
       .filter((m) => m.share >= 0.02);
-    rows.push({ chapter: chapterName(chapter), path: here, line: lineOf(chapter, here), games: ex?.total ?? 0, reach, reachAll: all, replies, uncovered });
+    rows.push({ chapter: chapterName(chapter), path: here, line: lineOf(chapter, here), games: ex?.total ?? 0, reach, reachAll: all, replies, uncovered, ...(endKeys.has(id) ? { end: true as const } : {}) });
   }
-  return { rows, distinct: afterReplies.size, unknown: [...unknown] };
+  // The line ends with no reply in the study: what is played there, and nothing drilled.
+  for (const end of ends) {
+    const id = end.join(' ');
+    if (seen.has(id) || !isBelow(end, at.path)) continue;
+    seen.add(id);
+    const e = nodeAtSans(chapter, end);
+    if (!e) continue;
+    const fen = makeFen(e.pos.toSetup());
+    const ex = games(fen);
+    if (!ex) unknown.add(fen);
+    // Reach along the line's own order: the opponent's shares from the start.
+    const start = nodeAtSans(chapter, [])!.pos;
+    let reach = 1;
+    for (const san of end) {
+      const move = parseSan(start, san)!;
+      if (start.turn !== sideOfChapter) reach *= shareAt(makeFen(start.toSetup()), san);
+      start.play(move);
+    }
+    const uncovered = (ex?.moves ?? [])
+      .map((m) => {
+        const n = gamesOfMove(ex!, m.san);
+        const after = e.pos.clone();
+        const move = parseSan(after, m.san);
+        if (move) after.play(move);
+        return { san: m.san, share: ex!.total ? n / ex!.total : 0, games: n, elsewhere: move !== undefined && continued.has(positionKeyOf(after)) };
+      })
+      .filter((m) => m.share >= 0.02);
+    rows.push({ chapter: chapterName(chapter), path: e.path, line: lineOf(chapter, e.path), games: ex?.total ?? 0, reach, reachAll: reachOf(positionKeyOf(e.pos)), replies: [], uncovered, end: true });
+  }
+  return { rows, distinct: afterReplies.size, unknown: [...unknown], prefix: at.path };
 }
 
 /** "1 in 2,113", "-" for every game, "0" for none, "?" when it is not known. */
@@ -249,5 +301,32 @@ export function inventoryText(inv: Inventory, exceptions: readonly string[] = []
   const twice = inv.distinct === undefined ? 0 : replies - inv.distinct;
   out.push('', `positions ${inv.rows.length}, replies ${replies}, single-move ${single} (by line${twice > 0 ? `: ${twice} of the replies lead to a position another line of the subtree also reaches, so ${inv.distinct} different positions after a reply` : ''})`);
   if (inv.unknown.length) out.push(`NOT COMPLETE: the explorer's answer is missing for ${inv.unknown.length} position(s); shares and reach above them are not known. Run without --offline (LICHESS_TOKEN) to fetch them.`);
+  if (inv.comments) out.push('', commentsText(inv.comments));
   return out.join('\n').replace(/^\n/, '');
+}
+
+/** The inventory's replies in comments and its line ends (`Inventory.comments`) as a table, after the drilled ones. */
+export function commentsText(c: NonNullable<Inventory['comments']>): string {
+  const out = ["== in comments (the replies that stand only as clickable lines) and at the line ends (what is played after our last move)"];
+  let replies = 0;
+  let ends = 0;
+  let open = 0;
+  for (const r of c.rows) {
+    const wide = r.uncovered.filter((m) => !m.elsewhere && m.share >= GUIDE_SHARE);
+    if (r.end) ends++;
+    if (!r.replies.length && !wide.length) continue;
+    out.push('', `${r.line}${r.end ? ' (a line end)' : ''} | ${r.games.toLocaleString('en')} games | ${oneIn(r.reachAll)}`);
+    for (const x of r.replies) {
+      replies++;
+      const share = Number.isNaN(x.share) ? '  ?' : (100 * x.share).toFixed(0).padStart(3);
+      out.push(`   ${x.common ? 'C' : ' '}  ${x.san.padEnd(7)} ${share}% ${x.games.toLocaleString('en').padStart(9)}g ${oneIn(x.reachAll).padStart(14)}  in a comment on ${x.inComment?.line ?? '?'}`);
+    }
+    if (wide.length) {
+      open++;
+      out.push(`   in no line: ${wide.map((m) => `${m.san} ${(100 * m.share).toFixed(0)}% ${m.games}g`).join(', ')}`);
+    }
+  }
+  out.push('', `in comments: ${replies} replies; line ends ${ends}, ${open} position(s) with a reply of 10% or more that no line has (audit.ts judge judges them all)`);
+  if (c.unknown.length) out.push(`NOT COMPLETE: the explorer's answer is missing for ${c.unknown.length} position(s) of the comments and line ends. Run without --offline (LICHESS_TOKEN) to fetch them.`);
+  return out.join('\n');
 }

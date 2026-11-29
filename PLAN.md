@@ -13943,3 +13943,71 @@ wording." (8. g4), and "OK takes the rule top down and leaves the three as they 
 letter, and I drill all three." (5. Bd3); each a single note, so not named.
 
 **Not checked**: on the owner's devices (TESTING.md).
+
+#### 5.226 The judge reads the comments: the replies that stand only as clickable lines, and what is played at a line's last move (the hand-over session's work order, 2026-11-29, built)
+
+The first whole batch of the audit (the data repo's `notes/JX3v8kXM/batches/a6-c6-again/`,
+2026-11-28) found a gap in `audit.ts judge`: it judged the replies in the tree, and not the ones
+that stand only in a comment as clickable lines, nor what follows a line's last move. Its second
+reader found two clickable lines whose answers the measure calls hard; the session then scanned
+every clickable line of both subtrees with a script of its own (`linescan.py`: the reply's share
+by the clickables check's likelihood, its reach as the commented position's times the share, and
+the class of the hardest of our moves in the line) and drilled five lines the rule of `rules.md`
+section 3 drills. `rejudge` uses the judge, so the subtrees closed earlier had the same gap.
+
+- **The comment lines put in as moves** (`scripts/audit/commentlines.ts`, `graftComments`, pure):
+  a copy of the chapter with every clickable line of the subtree's comments added to the tree, as
+  far as it is ours to drill. The opponent's moves are followed or added; a move of ours is taken
+  where nothing of the chapter follows yet, or where it is the chapter's own move there; another
+  move of ours (what not to play, or a second choice) ends the line, and so does one marked ?!, ?
+  or ?? (shown as bad); a plan (passes) is no line of moves and is left out with its branches. A
+  move the chapter already has stays the chapter's: only the moves added are "in a comment", each
+  with where it was written first (the commented move, its line from move 1, the line as written).
+  The subtree's **line ends** (our last moves with no "transposes to" note) are listed too.
+- **Counted and measured by the audit's own tools, not a second way**: `inventory` runs on that
+  copy and keeps, beside its rows as before, `comments`: the rows that hold a reply in a comment
+  (only those replies) and a row per line end (`end`), with what is played there that no line has.
+  A reply's share is the explorer's games at its position, its reach the inventory's over every
+  move order of the study to the commented position and then along the line as written. The
+  positions it needs are fetched with the rest (`NOT COMPLETE` when one is missing, never a
+  guess). `difficulty` rates the moves of ours in the lines too (`(in a comment)`), and keeps two
+  lists: the hardest of our next three moves per drilled reply over the drilled moves only (a hard
+  move in a clickable line does not make the reply above it hard), and per reply in a comment over
+  the moves below it in its line (`commentReplies`).
+- **The judge's rows** (`judgeRows`): a reply in a comment gets the same verdict as a drilled one,
+  with `stand: 'in a comment'` and a line under it, `IN A COMMENT on <the commented move's line
+  from move 1>: (<the line as written>)`. The top-down reading reaches into the lines (a reply
+  inside a line whose first reply is a clickable one is `UNDER A CLICKABLE`). `not in the chapter`
+  now holds the replies of 10% or more at a line's last move that no comment line has (`, at the
+  line's last move and in no comment line`), and no longer a reply that stands in a comment. A file
+  made before (no `comments` in the inventory, no `commentReplies` in the difficulty file) makes
+  `NOT RUN` and exit 1: never read as none. `--out j.json` writes the rows.
+- **`rejudge`** runs the same on both versions: a reply it lists that stands in a comment today is
+  marked `IN A COMMENT today, on …`; after the list, the replies in today's comments that the judge
+  would drill and that the study does not continue after (by any move order); then those that stood
+  in a comment before the batch, would be drilled, and are neither drilled nor in a comment now.
+  The count of replies drilled before is the tree's, as before.
+- **`clickables` and `judge` kept apart, each naming the other in a word** where both speak of one
+  line: clickables says whether a line should be shown at all (the owner's rules for likely
+  lines), the judge whether a shown line should be drilled instead. `judge --clickables c.json`
+  adds clickables' word to a row in a comment (`UNLIKELY`, `CRITICAL`, `NOT KNOWN`, or `ok`, for
+  the line it stands in) and `ABSENT` to a reply at a line's last move that clickables lists;
+  `clickables --judge j.json` adds the judge's to each line (`DRILL` when it would drill a reply
+  the line shows, `clickable (top down)` when only by the letter, under a reply it makes a
+  clickable line, else `clickable`) and the guide's verdict to an `ABSENT`. Matched by place, not
+  by text: a line's moves from the chapter's start (`linePlaces`), so a reply shown in two lines
+  is found in both.
+- **The skill** (step 3: the marks; step 5: `judge` covers the replies in comments, so no session
+  scans them by hand; "A closed subtree judged again": the marks and the new list), and CLAUDE.md's
+  command paragraph.
+
+Decisions (Claude's): one inventory and one measure, run on the chapter with the lines put in,
+rather than a count beside them, so a comment's reply is counted exactly as a drilled one (the
+brief's "not a second way of counting"; the share is the explorer's games, the inventory's, where
+`linescan.py` used the clickables check's likelihood, which weighs Maia in under 100 games); the
+tree's own rows and their numbers unchanged (the comments in their own part of the inventory
+file, the drilled replies' hardest over the drilled moves); every reply of a line judged, not only
+its first (a reply below our plain recapture is one, the batch's third line); no `uncovered`
+inside a comment line (a line shows one continuation, as far as it is written); a reply at a line
+end that no line has is listed by the guide alone (the chapter has no move of ours there to
+measure); the old files refused with `NOT RUN` rather than judged without the comments.

@@ -13,10 +13,11 @@ import { parseSan } from 'chessops/san';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
-import { hardestAfter, rateSubtree, type Measure } from './difficulty.ts';
+import { commentInventory, measureWithComments } from './commentlines.ts';
+import type { Measure } from './difficulty.ts';
 import { inventory, type Games, type Inventory } from './inventory.ts';
 import { judgeRows, rejudged, type JudgeRow, type Rejudged, type Removal } from './judge.ts';
-import { lineOf, nodeAtSans, sideOf, visits } from './study.ts';
+import { lineOf, nodeAtSans, visits } from './study.ts';
 
 /** The chapter with its subtree below a line as another version has it: today's chapter, the subtree as it stood. Undefined when either lacks the line. */
 export function withSubtree(now: Chapter, before: Chapter, prefix: readonly string[]): Chapter | undefined {
@@ -76,18 +77,19 @@ export async function rejudgeSubtree(o: RejudgeIn): Promise<RejudgeOut | undefin
   const was = withSubtree(o.chapter, o.before, o.line);
   if (!was) return undefined;
   const prefix = nodeAtSans(was, o.line)!.path;
-  const side = sideOf(o.chapter);
-  const firstTurn = startPosition(o.chapter)?.turn ?? 'white';
+  // The replies in comments and at the line ends too (PLAN.md §5.226), counted and measured as the drilled ones.
   const judgedOf = async (c: Chapter, chapters: readonly Chapter[], what: 'before' | 'now'): Promise<{ inv: Inventory; rows: JudgeRow[] }> => {
     const inv = inventory(chapters, c, prefix, o.games, o.owners ?? []);
+    const ci = commentInventory(chapters, c, prefix, o.games, o.owners ?? []);
+    inv.comments = { rows: ci.rows, unknown: ci.unknown };
     let n = 0;
-    const rated = await rateSubtree(o.measure, c, prefix, () => o.progress?.(what, ++n));
-    const hardest = new Map(hardestAfter(rated, prefix.length, side, firstTurn).map((r) => [r.path.join(' '), r.hardest]));
-    return { inv, rows: judgeRows({ inv, hardest, has: (path) => nodeAtSans(c, path) !== undefined, next: (path) => nodeAtSans(c, path)?.node.children[0]?.san, lineOf: (path) => lineOf(c, path) }) };
+    const m = await measureWithComments(o.measure, c, prefix, () => o.progress?.(what, ++n));
+    const hardest = new Map([...m.replies, ...m.commentReplies].map((r) => [r.path.join(' '), r.hardest]));
+    return { inv, rows: judgeRows({ inv, comments: ci.rows, hardest, has: (path) => nodeAtSans(c, path) !== undefined, next: (path) => nodeAtSans(c, path)?.node.children[0]?.san, lineOf: (path) => lineOf(c, path) }) };
   };
   const before = await judgedOf(was, o.chapters.map((c) => (c.id === o.chapter.id ? was : c)), 'before');
   const now = await judgedOf(o.chapter, o.chapters, 'now');
   const continues = continuesIn(o.chapters);
-  const made = rejudged({ before: before.rows, now: now.rows, drilledNow: (path) => continues(was, path), ...(o.removals ? { removals: o.removals } : {}), lineOf: (path) => lineOf(was, path) });
-  return { ...made, line: lineOf(was, prefix), unknown: new Set([...before.inv.unknown, ...now.inv.unknown]).size, rowsBefore: before.rows, rowsNow: now.rows };
+  const made = rejudged({ before: before.rows, now: now.rows, drilledNow: (path) => continues(was, path), withComments: true, ...(o.removals ? { removals: o.removals } : {}), lineOf: (path) => lineOf(was, path) });
+  return { ...made, line: lineOf(was, prefix), unknown: new Set([...before.inv.unknown, ...now.inv.unknown, ...(before.inv.comments?.unknown ?? []), ...(now.inv.comments?.unknown ?? [])]).size, rowsBefore: before.rows, rowsNow: now.rows };
 }

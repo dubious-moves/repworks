@@ -219,6 +219,10 @@ export interface Finding {
   text: string;
   /** A MARK or WEAK on a move the trainer may ask as the answer today: the line is quizzed and the move has no mark. */
   asked?: true;
+  /** For ABSENT: the reply. */
+  san?: string;
+  /** What audit.ts judge says of the reply, in a word, when its file was given (ABSENT: the guide's verdict). */
+  judge?: string;
 }
 
 export interface OwnMove {
@@ -268,6 +272,12 @@ export interface LineCheck {
   own: OwnMove[];
   /** The line as it should stand: its marks put right. Undefined: as it is. */
   fixed?: string;
+  /**
+   * What audit.ts judge says of the replies the line shows, in a word, when its file was given
+   * (PLAN.md §5.226): DRILL when it would drill one of them instead, else "clickable". This tool
+   * says whether the line is shown at all; the judge whether a shown line is drilled instead.
+   */
+  judge?: string;
 }
 
 export interface CommentCheck {
@@ -571,7 +581,7 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
       const got = await weights(c.after, c.trail);
       for (const m of got.weights?.moves ?? []) {
         if (m.share < ABSENT_SHARE || here.some((l) => moveKey(l.first!.san) === moveKey(m.san))) continue;
-        findings.push({ kind: 'ABSENT', text: `${numbered(c.after, m.san)} is ${weightText(got.weights!, m)} at this line's last move and the comment has no line for it (a plain recapture or castling may have its sentence instead).` });
+        findings.push({ kind: 'ABSENT', san: m.san, text: `${numbered(c.after, m.san)} is ${weightText(got.weights!, m)} at this line's last move and the comment has no line for it (a plain recapture or castling may have its sentence instead).` });
       }
     }
   }
@@ -620,10 +630,10 @@ export function checkText(head: string, text: string, check: CommentCheck): stri
     const mine = check.findings.filter((f) => f.line === l.index);
     const tag = mine.filter((f) => f.kind !== 'LATER').map((f) => f.kind).join(' ') || (mine.length ? 'LATER' : 'ok');
     const about = l.plan ? 'a plan (passes): not judged' : l.first ? `${l.first.label} ${l.first.words}` : l.notToPlay ? 'what not to play' : 'starts with our move';
-    out.push(`   ${tag.padEnd(9)} ${l.parent !== undefined ? 'branch ' : ''}${l.text.replace(/\s*\n\s*/g, ' ')} | ${about}${l.plays ? '' : ' | DOES NOT PLAY IN FULL'}`);
+    out.push(`   ${tag.padEnd(9)} ${l.parent !== undefined ? 'branch ' : ''}${l.text.replace(/\s*\n\s*/g, ' ')} | ${about}${l.plays ? '' : ' | DOES NOT PLAY IN FULL'}${l.judge ? ` | judge: ${l.judge}` : ''}`);
     for (const f of mine) out.push(`      ${f.kind}: ${f.text}`);
   }
-  for (const f of check.findings.filter((x) => x.line === undefined)) out.push(`   ${f.kind}: ${f.text}`);
+  for (const f of check.findings.filter((x) => x.line === undefined)) out.push(`   ${f.kind}: ${f.text}${f.judge ? ` (judge: ${f.judge})` : ''}`);
   if (!standsAsIs(check)) {
     out.push('   as they should stand:');
     for (const s of check.stand) out.push(`      ${s.text.replace(/\s*\n\s*/g, ' ')}   [${s.note}]`);
@@ -735,10 +745,10 @@ export function sweepReport(o: { title: string; intro: string[]; settings: strin
       const fs = c.check.findings.filter((f) => f.line === l.index);
       const about = l.plan ? 'a plan: not judged' : l.first ? `${l.first.label} ${l.first.words}` : l.notToPlay ? 'what not to play' : 'starts with our move';
       const w = c.lineWhose[l.index];
-      out.push(`- ${l.parent !== undefined ? 'Branch ' : ''}\`${l.text.replace(/\s*\n\s*/g, ' ')}\`: ${about}${fs.length ? '' : '. No finding'}${w && w.by !== c.whose.by ? `. This line is ${whoseText(w)}` : ''}.`);
+      out.push(`- ${l.parent !== undefined ? 'Branch ' : ''}\`${l.text.replace(/\s*\n\s*/g, ' ')}\`: ${about}${fs.length ? '' : '. No finding'}${w && w.by !== c.whose.by ? `. This line is ${whoseText(w)}` : ''}${l.judge ? `. The judge: ${l.judge}` : ''}.`);
       for (const f of fs) out.push(`  - **${f.kind}**: ${f.text}`);
     }
-    for (const f of c.check.findings.filter((x) => x.line === undefined)) out.push(`- **${f.kind}**: ${f.text}`);
+    for (const f of c.check.findings.filter((x) => x.line === undefined)) out.push(`- **${f.kind}**: ${f.text}${f.judge ? ` The judge: ${f.judge}.` : ''}`);
     if (!standsAsIs(c.check)) {
       out.push('- As the lines should stand:');
       c.check.stand.forEach((s, i) => out.push(`  ${i + 1}. \`${s.text.replace(/\s*\n\s*/g, ' ')}\` (${s.note})`));
