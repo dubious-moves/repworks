@@ -12,7 +12,9 @@
 //   --old-study S  another study on the old side (a review copy against the study it came from)
 //   --chapter C    only this chapter: its name (any case) or its id
 //   --line MOVES   only the items at or below that line ("1. Nc3 d5 2. d4 Nf6 3. Bf4 a6"): a
-//                  list for one subtree. Headers and chapters new or gone are no line's.
+//                  list for one subtree. Given several times, the items at or below any of the
+//                  lines: a list for a few branches of a subtree (PLAN.md §5.227). Headers and
+//                  chapters new or gone are no line's.
 //   --net          for two commits of one checkout (<dir>@<rev> and <dir> or <dir>@<rev>) with
 //                  many commits between them (PLAN.md §5.224): leaves out what the owner has
 //                  settled. His own: the last commit between the sides that changed what an
@@ -66,16 +68,19 @@ import { markdown, report, reviewList, SITE, versionChapters, type Note, type Re
 import { gitSources, leftMarkdown, netFilter, onLine, type NetResult } from './chapter-diff-net.ts';
 import { queryPosition } from '../src/core/study/search.ts';
 
-const USAGE = 'usage: node scripts/chapter-diff.ts <old> <new> [--study S] [--old-study S] [--chapter C] [--line MOVES] [--net] [--mark TEXT] [--wraps] [--max-lines N] [--site URL] [--no-links] [--json] [--out FILE] [--review NAME [--title TEXT] [--notes FILE]]\n  each side a PGN file, a data repo checkout <dir>, or <dir>@<rev>';
+const USAGE = 'usage: node scripts/chapter-diff.ts <old> <new> [--study S] [--old-study S] [--chapter C] [--line MOVES]… [--net] [--mark TEXT] [--wraps] [--max-lines N] [--site URL] [--no-links] [--json] [--out FILE] [--review NAME [--title TEXT] [--notes FILE]]\n  each side a PGN file, a data repo checkout <dir>, or <dir>@<rev>';
 const BOOLEAN = new Set(['wraps', 'no-links', 'json', 'help', 'net']);
 const args = process.argv.slice(2);
 const flags = new Map<string, string>();
 const sides: string[] = [];
+/** Every --line given: it may be given several times. */
+const lines: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
   if (!a.startsWith('--')) sides.push(a);
   else if (BOOLEAN.has(a.slice(2))) flags.set(a.slice(2), 'true');
   else if (args[i + 1] === undefined) fail(`${a} takes a value`);
+  else if (a === '--line') lines.push(args[++i]!);
   else flags.set(a.slice(2), args[++i]!);
 }
 
@@ -131,10 +136,13 @@ if (only !== undefined) {
 const maxLines = Number(flags.get('max-lines') ?? 8);
 if (!Number.isInteger(maxLines) || maxLines < 0) fail('--max-lines takes a whole number');
 let r: Report = report(old, now, { site: flags.has('no-links') ? '' : (flags.get('site') ?? SITE).replace(/\/?$/, '/'), wraps: flags.has('wraps'), ...(flags.has('mark') ? { mark: flags.get('mark')! } : {}) });
-if (flags.has('line')) {
-  const sans = queryPosition(flags.get('line')!)?.sans;
-  if (!sans?.length) fail(`--line takes a line from the start ("1. Nc3 d5 2. d4"): ${flags.get('line')}`);
-  r = onLine(r, now, sans);
+if (lines.length) {
+  const asked = lines.map((line) => {
+    const sans = queryPosition(line)?.sans;
+    if (!sans?.length) fail(`--line takes a line from the start ("1. Nc3 d5 2. d4"): ${line}`);
+    return sans;
+  });
+  r = onLine(r, now, asked);
 }
 let net: NetResult | undefined;
 if (flags.has('net')) {

@@ -13,7 +13,8 @@
 // - one answer of the latest moment taken for all → the same test (the tie);
 // - an answer's `no` taken as `ok` → "answered";
 // - removed lists not read → "answered";
-// - `onLine` taking the items of the line's last position's parent → "--line".
+// - `onLine` taking the items of the line's last position's parent → "--line";
+// - `onLine` taking the first line only, or every line's items for each line (twice) → "--line" (2026-11-29).
 // (`lastChange` walking the commits oldest first passes: in a line of commits the first change that
 // leaves the value as it ends is the last change but where a value comes back, and that history
 // is not built here.)
@@ -169,6 +170,18 @@ test('--line: the items at or below a line; the new side at a commit, or with a 
     const c6 = JSON.parse(run(`${s.repo}@${s.before}`, `${s.repo}@HEAD`, '--study', SID, '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 c6', '--net', '--json').stdout) as Net;
     assert.deepEqual([c6.chapters.length, c6.left.map((l) => l.reason), c6.kept.items], [1, ['answered'], 0]);
     assert.equal(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--line', '1. Nc3 Zz9').status, 1);
+    // Several lines (§5.227): the items at or below any of them, once each, in the plain and the net mode, and with --review.
+    const both = JSON.parse(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 a6', '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 c6', '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3', '--json').stdout) as Net;
+    assert.deepEqual(both.chapters[0]!.items.map((i) => `${i.kind} ${i.line}`).sort(), [...a6.chapters[0]!.items.map((i) => `${i.kind} ${i.line}`), 'comment 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3'].sort());
+    assert.equal(both.chapters[0]!.items.length, 3, 'the a6 line\'s two and the c6 line\'s comment; nothing twice for a line below another');
+    const bothNet = JSON.parse(run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 a6', '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 c6', '--net', '--json').stdout) as Net;
+    assert.deepEqual([bothNet.left.map((l) => `${l.reason} ${l.line}`), bothNet.kept.items], [['answered 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3'], 2]);
+    const wrote = run(`${s.repo}@${s.before}`, s.repo, '--study', SID, '--line', '1. Nc3 d5 2. d4 Bf5', '--line', '1. Nc3 d5 2. d4 Nf6 3. Bf4 a6', '--net', '--review', 'two-lines');
+    assert.equal(wrote.status, 0, wrote.stderr);
+    const list = parseReviewList(readFileSync(join(s.repo, 'review', SID, 'two-lines.json'), 'utf8'));
+    assert.ok(list.ok);
+    assert.deepEqual(list.list.items.map((i) => `${i.kind} ${i.lead} ${i.part}`).sort(), ['added 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 Bf5 5. Nf3', 'comment 1. Nc3 d5 2. d4 Bf5 3. f3', 'comment 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6']);
+    rmSync(join(s.repo, 'review', SID, 'two-lines.json'));
 
     // The session's own work, not committed yet: listed, whoever last committed there.
     writeFileSync(join(s.repo, 'studies', SID, `${CID}.pgn`), pgn(AFTER.replace('{ Main line. }', '{ Main line, and the plan. }')));

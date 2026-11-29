@@ -6,10 +6,12 @@
 // a key (the newest), sorted by key in sixteen files by the key's hash, so two sessions' additions
 // merge as a union, a file stays far under GitHub's size limit, and a commit holds only what is
 // new. `pull` adds the store's records to a cache folder; `push` adds a folder's to the store and
-// drops what is too old to be read again.
+// drops what is too old to be read again. Stockfish's answers (a --sf-cache folder) are kept
+// beside them, in a form of their own (below, §5.227).
 import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { FoundLine, KeptAnswer } from './engine.ts';
 
 export const STORES = ['explorer', 'chessdb'] as const;
 export type Store = (typeof STORES)[number];
@@ -111,4 +113,150 @@ export function push(storeDir: string, cacheDirs: readonly string[], now: number
     out[store] = { kept: keep.length, added: keep.filter((r) => (before.get(r.k)?.t ?? -Infinity) < r.t).length, dropped: all.size - keep.length };
   }
   return out;
+}
+
+// ---- Stockfish's answers (§5.227) ----
+//
+// A `--sf-cache` folder holds one file an answer, `<key>.json` holding `{ b, t, v }` (engine.ts:
+// `answerKey`, `KeptAnswer`). The store keeps them under `audit-cache/stockfish/<build>/<0-f>.tsv`,
+// a build's folder by the build that searched them (so a session pulls only its own builds', and an
+// old build's go as they age), sixteen files by the key's first digit, each sorted by key, one line
+// an answer: `<key>\t<day>\t<line>\t<line>…`, a line `<depth> <score> <pv…>` with the score `c35`
+// (centipawns) or `m-3` (a mate), from White's side as kept: about two thirds of the folder's JSON,
+// some 200 bytes an answer, so a sweep of a study (a few thousand searches) is about a megabyte,
+// which git stores compressed and as deltas from one push to the next (PLAN.md §5.227). An answer never changes for its key, so the store keeps the first
+// it got and only adds; it drops what was searched more than SF_KEEP_DAYS ago, which a run that
+// needs it again searches and pushes again.
+
+/** How long a Stockfish answer is kept in the store: by then the build or the questions have moved on. */
+export const SF_KEEP_DAYS = 180;
+export const SF_STORE = 'stockfish';
+
+/** An answer's lines as the store writes them (tab-separated). */
+export function encodeLines(lines: readonly FoundLine[]): string {
+  return lines.map((l) => [l.depth, l.score.mate !== undefined ? `m${l.score.mate}` : `c${l.score.cp}`, ...l.pv].join(' ')).join('\t');
+}
+
+/** The lines of a store record's tail; undefined for text that is not one. */
+export function decodeLines(fields: readonly string[]): FoundLine[] | undefined {
+  const out: FoundLine[] = [];
+  for (const f of fields) {
+    const [depth, score, ...pv] = f.split(' ');
+    const n = Number(score?.slice(1));
+    if (!/^\d+$/.test(depth ?? '') || !/^[cm]-?\d+$/.test(score ?? '') || !pv.length) return undefined;
+    out.push({ score: score![0] === 'm' ? { mate: n } : { cp: n }, pv, depth: Number(depth) });
+  }
+  return out;
+}
+
+interface SfRec {
+  key: string;
+  day: number;
+  /** The line as written: `<key>\t<day>\t<lines>`. */
+  line: string;
+}
+
+const KEY = /^[0-9a-f]{40}$/;
+
+function readSfShards(dir: string): Map<string, SfRec> {
+  const out = new Map<string, SfRec>();
+  if (!existsSync(dir)) return out;
+  for (const f of readdirSync(dir).filter((x) => /^[0-9a-f]\.tsv$/.test(x))) {
+    for (const line of readFileSync(join(dir, f), 'utf8').split('\n')) {
+      const [key, day, ...rest] = line.split('\t');
+      if (!key || !KEY.test(key) || !/^\d+$/.test(day ?? '') || !decodeLines(rest)) continue;
+      const had = out.get(key);
+      if (!had || Number(day) < had.day) out.set(key, { key, day: Number(day), line });
+    }
+  }
+  return out;
+}
+
+const BUILD = /^[a-z0-9]+-[0-9a-f]{16}-[a-z0-9]+$/;
+
+/**
+ * The store's answers of these builds (engine.ts `buildOf`) that a `--sf-cache` folder lacks,
+ * written into it. Returns how many, by build.
+ */
+export function pullStockfish(storeDir: string, cacheDir: string, builds: readonly string[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  mkdirSync(cacheDir, { recursive: true });
+  for (const b of builds) {
+    out[b] = 0;
+    for (const r of readSfShards(join(storeDir, SF_STORE, b)).values()) {
+      const file = join(cacheDir, `${r.key}.json`);
+      if (existsSync(file)) continue;
+      const [, , ...rest] = r.line.split('\t');
+      writeFileSync(file, JSON.stringify({ b, t: r.day, v: decodeLines(rest)! } satisfies KeptAnswer));
+      out[b]++;
+    }
+  }
+  return out;
+}
+
+export interface SfPushed {
+  /** Builds in the store after the push. */
+  builds: number;
+  kept: number;
+  added: number;
+  dropped: number;
+  /** The store's size on disk, in bytes. */
+  bytes: number;
+}
+
+/** The store with the `--sf-cache` folders' answers added, one a key (the first kept), what is too old dropped. */
+export function pushStockfish(storeDir: string, cacheDirs: readonly string[], now: number): SfPushed {
+  const root = join(storeDir, SF_STORE);
+  const byBuild = new Map<string, Map<string, SfRec>>();
+  if (existsSync(root)) for (const b of readdirSync(root).filter((x) => BUILD.test(x))) byBuild.set(b, readSfShards(join(root, b)));
+  let added = 0;
+  for (const dir of cacheDirs) {
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) {
+      const key = f.slice(0, -'.json'.length);
+      if (!f.endsWith('.json') || !KEY.test(key)) continue;
+      let a: KeptAnswer;
+      try {
+        a = JSON.parse(readFileSync(join(dir, f), 'utf8')) as KeptAnswer;
+      } catch {
+        continue; // half written by a stopped run
+      }
+      // An answer kept before builds were in the key (a bare list) is no build's: left out.
+      if (!a || typeof a !== 'object' || Array.isArray(a) || typeof a.b !== 'string' || !BUILD.test(a.b) || !Number.isInteger(a.t) || !Array.isArray(a.v)) continue;
+      const recs = byBuild.get(a.b) ?? new Map<string, SfRec>();
+      byBuild.set(a.b, recs);
+      if (recs.has(key)) continue;
+      recs.set(key, { key, day: a.t, line: [key, a.t, encodeLines(a.v)].join('\t').replace(/\t$/, '') });
+      added++;
+    }
+  }
+  const floor = Math.floor(now / DAY) - SF_KEEP_DAYS;
+  let kept = 0;
+  let dropped = 0;
+  let bytes = 0;
+  let builds = 0;
+  for (const [b, recs] of byBuild) {
+    const keep = [...recs.values()].filter((r) => r.day > floor);
+    dropped += recs.size - keep.length;
+    kept += keep.length;
+    const dir = join(root, b);
+    if (!keep.length) {
+      rmSync(dir, { recursive: true, force: true });
+      continue;
+    }
+    builds++;
+    mkdirSync(dir, { recursive: true });
+    for (const hex of '0123456789abcdef') {
+      const file = join(dir, `${hex}.tsv`);
+      const lines = keep.filter((r) => r.key[0] === hex).sort((x, y) => (x.key < y.key ? -1 : 1));
+      if (!lines.length) {
+        rmSync(file, { force: true });
+        continue;
+      }
+      const text = lines.map((r) => `${r.line}\n`).join('');
+      writeFileSync(file, text);
+      bytes += Buffer.byteLength(text);
+    }
+  }
+  return { builds, kept, added, dropped, bytes };
 }

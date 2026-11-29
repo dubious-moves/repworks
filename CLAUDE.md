@@ -163,7 +163,8 @@ a shared position last. Each position opens with a summary of what changed there
 stands, the rest folded under "Details" (PLAN.md §5.222): the app computes it, and a note's
 `"summary": "…"` (one sentence, what changed and why, every move with its number) is shown in its
 place; a note on a changed move may hold a summary alone (`"text": ""`). `--line "<moves>"` keeps
-the items at or below a line (one subtree). Over many commits of one checkout, his and sessions'
+the items at or below a line (one subtree); given several times, those at or below any of them (a
+few branches, §5.227). Over many commits of one checkout, his and sessions'
 interleaved, `--net` (PLAN.md §5.224; `<checkout>@<rev> <checkout>`) leaves out his own edits (the
 last commit that changed an item's thing was not a session's) and what he answered OK in any list
 that is or was in the repo, while what he accepted still holds of the chapter now, and prints what it left out after the list (`left`
@@ -213,7 +214,8 @@ it stands in a comment now, then the replies in today's comments it would drill;
 to the study), `lint` (`--notes` flags a move named without its line; `--since <rev> --cache <dir>` holds every
 comment a batch wrote or changed to the clickable lines' rules), `scan` (before every push to the
 data repo), `rep`, `close-calls`, `add-chapters`, `tally --list <name>` (a list's answers counted
-into `audit.json` before the list is removed). ChessDB explored with q_extension's
+into `audit.json` before the list is removed; a position the chapter moved on from is his edit only
+when his commit did it, a session's is counted apart, §5.227; `--dry-run`). ChessDB explored with q_extension's
 cdbexplore (beside repworks at commit a396b4d of its branch `claude/gifted-cori-2whjds`, read-only):
 `explore-start --chapter C [--line "<moves>"] --cache <dir>` (the file it wants, into
 `notes/<sid>/cdbexplore/`), `explore-run --names a,b --hours 1.9 --push` (the tool on each file,
@@ -222,8 +224,9 @@ its report after each; a background command, again until it prints `NOTHING LEFT
 [--fresh] [--sf]` (ChessDB at one position, `SHALLOW` when its eval is not deep enough to decide
 on). `--cache` is a `scripts/practical.ts`
 cache folder; the answers are kept between sessions in the testing data repo's `audit-cache/`
-(`cache-pull --store <that folder> --cache <dir>` at the start, `cache-push` and a push of that repo
-at the end). Stockfish runs at a fixed node count on one thread: for `screen` and `lines` the repo's
+(`cache-pull --store <that folder> --cache <dir> --sf-cache <dir>` at the start, `cache-push` with the
+same flags and a push of that repo at the end; `--sf-cache` carries Stockfish's answers, keyed by the
+engine build, the position, the nodes and the lines asked, and pulls only this checkout's builds, PLAN.md §5.227). Stockfish runs at a fixed node count on one thread: for `screen` and `lines` the repo's
 Stockfish 19 (`node_modules`), for `difficulty` the vendored Stockfish 18 lite its class limits were
 set for (`--engine` asks another). The deck check (`check --deck`) grades with the vendored
 Stockfish 18 lite too, at the deck's depth, every search from a cleared hash: the same grades on

@@ -11,7 +11,8 @@
 //   comment's text, a part's lines, the move first, arrows, glyphs and order as they are now; not
 //   the "was:" text or what it said of the old side). A No, or a note alone, never leaves an item out.
 //
-// And `--line`: only the items at or below a line, so a list can cover one subtree.
+// And `--line`: only the items at or below a line (or any of several), so a list can cover one
+// subtree, or a few of its branches.
 //
 // The rules (`netFilter`, `onLine`) read the history through `NetSources`; `gitSources` gives them
 // a checkout's, read with git and never written.
@@ -23,7 +24,7 @@ import { readProgress } from '../src/core/progress/files.ts';
 import type { DeviceEvent } from '../src/core/progress/replay.ts';
 import { countChanges } from '../src/core/study/diff.ts';
 import { header, type Chapter, type NodeData, type Shape } from '../src/core/study/model.ts';
-import { answerOf, parseReviewList, positionKey, reviewCard, type Answer, type ReviewItem, type ReviewList } from '../src/core/study/reviewList.ts';
+import { answerOf, movedOn, parseReviewList, positionKey, reviewCard, type Answer, type ReviewItem, type ReviewList } from '../src/core/study/reviewList.ts';
 import { lineText } from '../src/core/study/search.ts';
 import { nodeAt, startPosition, type Path } from '../src/core/study/tree.ts';
 import { isSessionCommit } from './audit/ops.ts';
@@ -152,6 +153,18 @@ export function lastChange(h: ChapterHistory, value: (c: Chapter | undefined) =>
     fallback ??= c;
   }
   return fallback ? { session: isSessionCommit(fallback), commit: fallback } : undefined;
+}
+
+/**
+ * Who moved a chapter on from a list's item (§5.227), so the item no longer describes it (the
+ * panel's "changed in the chapter since", `movedOn`): the last commit after the list was written
+ * that made it so, by `lastChange` and the audit's own test, `isSessionCommit`. `h` is the
+ * chapter's history from the commit that last wrote the list. `unknown` when no commit in that
+ * history did (the list not committed, or the history not at hand).
+ */
+export function movedBy(h: ChapterHistory, item: ReviewItem): 'session' | 'his' | 'unknown' {
+  const by = lastChange(h, (c) => (movedOn(item, c) ? 'moved' : 'stands'));
+  return by === undefined ? 'unknown' : by.session ? 'session' : 'his';
 }
 
 /** An item of the report as the review list writes it (the list's own rules, one item at a time); undefined for a header. */
@@ -306,20 +319,21 @@ export function netFilter(r: Report, old: Version, now: Version, sources: NetSou
 }
 
 /**
- * The items at or below a line (its SANs from the start): a part whose first move is there, a move
- * now first there, a comment, arrows, glyphs or order of a move there. Headers and chapters new or
- * gone are no line's, and a chapter with nothing left on the line is dropped; the open questions
- * (`--mark`) on the line stay.
+ * The items at or below any of the lines (each its SANs from the start): a part whose first move is
+ * there, a move now first there, a comment, arrows, glyphs or order of a move there. Headers and
+ * chapters new or gone are no line's, and a chapter with nothing left on the lines is dropped; the
+ * open questions (`--mark`) on the lines stay. An item on two of the lines (one below the other) is
+ * listed once.
  */
-export function onLine(r: Report, now: Version, sans: readonly string[]): Report {
-  const below = (path: Path | undefined) => path !== undefined && path.length >= sans.length && sans.every((s, k) => path[k] === s);
+export function onLine(r: Report, now: Version, lines: readonly (readonly string[])[]): Report {
+  const below = (path: Path | undefined) => path !== undefined && lines.some((sans) => path.length >= sans.length && sans.every((s, k) => path[k] === s));
   const chapters: ChapterReport[] = [];
   for (const c of r.chapters) {
     if (c.state !== 'changed' && c.state !== 'same') continue;
     const items = c.items.filter((i) => below(ownPath(i)));
     const chapter = now.chapters.find((v) => v.cid === c.cid || (c.cid === undefined && v.name === c.name))?.chapter;
-    const text = lineTo(chapter, [...sans]);
-    const marked = c.marked.filter((m) => m.line === text || m.line.startsWith(`${text} `));
+    const texts = lines.map((sans) => lineTo(chapter, [...sans]));
+    const marked = c.marked.filter((m) => texts.some((text) => m.line === text || m.line.startsWith(`${text} `)));
     if (!items.length && !marked.length) continue;
     chapters.push({ ...c, state: items.length ? 'changed' : 'same', items, marked, counts: countChanges({ changes: items.map((i) => i.change), start: undefined, mine: c.mine ?? 'white' }) });
   }

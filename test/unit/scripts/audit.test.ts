@@ -512,10 +512,10 @@ test("a batch's tally: the share he corrected, a number that is not known, audit
   assert.equal(
     batchesTable([old, counted]),
     [
-      '| Batch | Merged | Positions | OK | No | A note only | Edited by him | Not answered | Corrected | “Look first”: marked, corrected |',
-      '|---|---|---|---|---|---|---|---|---|---|',
-      '| batch 3 *(from the journal)* | 2026-11-27 | 11 | 11 | ? | ? | ? | ? | ? | ? |',
-      '| batch-6 (Jobava: batch 6) | 2026-11-29 | 25 | 19 | 2 | 1 | 2 | 1 | 5 of 25 (20%) | 5, 3 |',
+      '| Batch | Merged | Positions | OK | No | A note only | Edited by him | Changed by a session | Not answered | Corrected | “Look first”: marked, corrected |',
+      '|---|---|---|---|---|---|---|---|---|---|---|',
+      '| batch 3 *(from the journal)* | 2026-11-27 | 11 | 11 | ? | ? | ? | ? | ? | ? | ? |',
+      '| batch-6 (Jobava: batch 6) | 2026-11-29 | 25 | 19 | 2 | 1 | 2 | ? | 1 | 5 of 25 (20%) | 5, 3 |',
       '',
       '- batch 3: Counted in items: all 11 OK.',
     ].join('\n'),
@@ -528,7 +528,7 @@ test("a batch's tally: the share he corrected, a number that is not known, audit
   const read = parseAuditState(JSON.stringify({ ...base, batches: [old, counted], explored: [{ name: 'd4-f5', chapter: 'chRare01', line: '', started: '2026-11-28T12:00:00.000Z' }] }));
   assert.ok(read.ok);
   assert.equal(auditStateText(read.state), `${JSON.stringify(read.state, null, 2)}\n`);
-  assert.deepEqual(parseAuditState(JSON.stringify({ ...base, batches: [{ name: 'x', date: 'yesterday' }], explored: [{ name: 'x', chapter: 'c', line: '', started: 'soon' }] })), { ok: false, errors: ['batches must be a list of { name, date (YYYY-MM-DD), and whole numbers for positions, ok, no, notes, edited, open, first, firstCorrected where known }', 'explored must be a list of { name, chapter, line, started (a time) }'] });
+  assert.deepEqual(parseAuditState(JSON.stringify({ ...base, batches: [{ name: 'x', date: 'yesterday' }], explored: [{ name: 'x', chapter: 'c', line: '', started: 'soon' }] })), { ok: false, errors: ['batches must be a list of { name, date (YYYY-MM-DD), and whole numbers for positions, ok, no, notes, edited, sessionEdited, open, first, firstCorrected where known }', 'explored must be a list of { name, chapter, line, started (a time) }'] });
 });
 
 const EXPLORE_GAMES: Record<string, [number, Record<string, number>]> = { ...GAMES, '1. d4 d5 2. c4 c6 3. Nf3': [80, { Nf6: 60, e6: 20 }] };
@@ -848,6 +848,74 @@ test('the commands: check, ledger, base, apply (and the base it refuses), scan',
   }
 });
 
+test("the tally (§5.227): a position the chapter moved on from is his edit only when his commit did it; a later batch's is a session's", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-audit-tally-'));
+  try {
+    const sid = 'Study001';
+    const a = join(dir, 'a');
+    const write = (path: string, text: string) => {
+      mkdirSync(join(a, path, '..'), { recursive: true });
+      writeFileSync(join(a, path), text);
+    };
+    const main = (moves: string) => write(`studies/${sid}/chMain01.pgn`, chapterFileText(chapter('chMain01', 'Main', moves)));
+    const commit = (message: string, author = 't') => {
+      spawnSync('git', ['-C', a, 'add', '-A'], { env });
+      spawnSync('git', ['-C', a, 'commit', '-q', '-m', message], { env: { ...env, GIT_AUTHOR_NAME: author } });
+      return git(a, 'rev-parse', 'HEAD');
+    };
+    spawnSync('git', ['init', '-q', '-b', 'main', a], { env });
+    write('repworks.json', '{ "format": 1 }\n');
+    write(`studies/${sid}/study.json`, `${JSON.stringify({ format: 1, id: sid, name: 'Test', kind: 'repertoire', chapters: ['chMain01'] })}\n`);
+    main('1. d4 d5 2. c4 e6 (2... c6 3. Nf3) 3. Nc3 Nf6 4. Bg5');
+    const start = commit('desktop: 1 study file', 'skAeglund');
+    // The session's batch-1: a comment at 3. Nc3, 4... Be7 added after 4. Bg5, and 3. Nc3 for 3. Nf3 against 2... c6.
+    main('1. d4 d5 2. c4 e6 (2... c6 3. Nc3) 3. Nc3 { The main line. } 3... Nf6 4. Bg5 Be7 5. e3');
+    commit('session: Test, batch-1');
+    const notes = join(dir, 'notes.json');
+    writeFileSync(notes, JSON.stringify([{ moves: '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5', text: 'Look at 4... Be7.', first: true }]));
+    const diff = new URL('../../../scripts/chapter-diff.ts', import.meta.url).pathname;
+    const listed = spawnSync(process.execPath, [diff, `${a}@${start}`, a, '--study', sid, '--review', 'batch-1', '--notes', notes], { encoding: 'utf8', env });
+    assert.equal(listed.status, 0, listed.stderr);
+    assert.ok(listed.stderr.includes('6 item(s) at 5 position(s)'), listed.stderr);
+    write(`notes/${sid}/audit.json`, auditStateText({ v: 1, study: sid, chapters: { chMain01: { depth: 4 } }, subtrees: {}, targets: {}, exceptions: [], flags: [] }));
+    commit('session: Test, batch-1, review list');
+    // The list's positions: the comment at 3. Nc3; 4... Be7 added; the question at 4. Bg5 (marked); 3. Nc3 first against 2... c6; 3. Nf3 gone there.
+    // batch-2 stacked on it, before he answered: 4. Bg5 goes (4. Bf4 for it), so the list's 4... Be7 and its question no longer stand.
+    main('1. d4 d5 2. c4 e6 (2... c6 3. Nc3) 3. Nc3 { The main line. } 3... Nf6 4. Bf4');
+    commit('Batch 2', 'Claude');
+    // His device: 3. Nf3 back against 2... c6, where the list said it was taken out.
+    main('1. d4 d5 2. c4 e6 (2... c6 3. Nc3 (3. Nf3)) 3. Nc3 { The main line. } 3... Nf6 4. Bf4');
+    commit('desktop: 1 study file', 'skAeglund');
+    // He answered the comment OK.
+    const items = (JSON.parse(readFileSync(join(a, `review/${sid}/batch-1.json`), 'utf8')) as { items: { id: string; kind: string }[] }).items;
+    const ok = items.find((i) => i.kind === 'comment')!;
+    write('progress/Phone001/2026-11-29.jsonl', `${JSON.stringify({ v: 1, n: 1, t: '2026-11-29T10:00:00.000Z', k: 'answer', card: `v|${sid}|batch-1|${ok.id}`, a: 'ok' })}\n`);
+    commit('phone: 1 log', 'skAeglund');
+
+    const dry = run('tally', a, '--study', sid, '--list', 'batch-1', '--dry-run');
+    assert.equal(dry.status, 0, dry.stdout + dry.stderr);
+    assert.ok(dry.stdout.startsWith('batch-1: 5 position(s): 1 OK, 0 No, 0 with a note only, 1 he edited himself, 2 changed by a session since (not his correction), 1 not answered. Corrected: 1 of 5 (20%). "Look first": 1 marked, 0 of them corrected.\nDry run'), dry.stdout);
+    assert.equal(parseAuditState(readFileSync(join(a, `notes/${sid}/audit.json`), 'utf8')).ok && (JSON.parse(readFileSync(join(a, `notes/${sid}/audit.json`), 'utf8')) as AuditState).batches, undefined, 'a dry run writes nothing');
+    assert.equal(run('tally', a, '--study', sid, '--list', 'batch-1').status, 0);
+    const after = parseAuditState(readFileSync(join(a, `notes/${sid}/audit.json`), 'utf8'));
+    assert.ok(after.ok);
+    assert.deepEqual(after.state.batches?.map(({ date: _, ...b }) => b), [{ name: 'batch-1', title: 'batch-1', positions: 5, ok: 1, no: 0, notes: 0, edited: 1, sessionEdited: 2, open: 1, first: 1, firstCorrected: 0 }]);
+
+    // Work not committed yet in the checkout is a session's own: 3. Nf3 first again against 2... c6.
+    main('1. d4 d5 2. c4 e6 (2... c6 3. Nf3 (3. Nc3)) 3. Nc3 { The main line. } 3... Nf6 4. Bf4');
+    assert.ok(run('tally', a, '--study', sid, '--list', 'batch-1', '--dry-run').stdout.includes('1 he edited himself, 3 changed by a session since (not his correction), 0 not answered'));
+    git(a, 'checkout', '-q', '--', '.');
+    // A list never committed: no commit to read, so the old count (his), and said.
+    const listText = readFileSync(join(a, `review/${sid}/batch-1.json`), 'utf8');
+    rmSync(join(a, `review/${sid}/batch-1.json`));
+    write(`review/${sid}/batch-9.json`, listText.replace('"name":"batch-1"', '"name":"batch-9"'));
+    const untracked = run('tally', a, '--study', sid, '--list', 'batch-9', '--dry-run');
+    assert.ok(untracked.stdout.includes('3 he edited himself, 0 changed by a session since (not his correction), 2 not answered') && untracked.stdout.includes('\n3 position(s) changed in the chapter since with no commit found that did it'), untracked.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the commands: the lock between two checkouts, status, a list by its holder only, the tally, an exploration\'s files and what it makes stale', () => {
   const dir = mkdtempSync(join(tmpdir(), 'repworks-audit-flow-'));
   try {
@@ -959,10 +1027,10 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.equal(line1(run('status', a, '--study', sid, '--no-fetch')), 'Test: work: merge the answers of batch-2 (2 position(s)), then audit 1. d4 d5 2. c4 c6');
     const tallied = run('tally', a, '--study', sid, '--list', 'batch-2');
     assert.equal(tallied.status, 0, tallied.stdout + tallied.stderr);
-    assert.ok(tallied.stdout.startsWith('batch-2: 2 position(s): 1 OK, 1 No, 0 with a note only, 0 he edited himself, 0 not answered. Corrected: 1 of 2 (50%). "Look first": 1 marked, 1 of them corrected.'), tallied.stdout);
+    assert.ok(tallied.stdout.startsWith('batch-2: 2 position(s): 1 OK, 1 No, 0 with a note only, 0 he edited himself, 0 changed by a session since (not his correction), 0 not answered. Corrected: 1 of 2 (50%). "Look first": 1 marked, 1 of them corrected.'), tallied.stdout);
     const after = parseAuditState(readFileSync(join(a, `notes/${sid}/audit.json`), 'utf8'));
     assert.ok(after.ok);
-    assert.deepEqual(after.state.batches, [{ name: 'batch-2', title: 'Test: batch 2', date: new Date().toISOString().slice(0, 10), positions: 2, ok: 1, no: 1, notes: 0, edited: 0, open: 0, first: 1, firstCorrected: 1 }]);
+    assert.deepEqual(after.state.batches, [{ name: 'batch-2', title: 'Test: batch 2', date: new Date().toISOString().slice(0, 10), positions: 2, ok: 1, no: 1, notes: 0, edited: 0, sessionEdited: 0, open: 0, first: 1, firstCorrected: 1 }]);
     assert.equal(run('tally', a, '--study', sid, '--list', 'nope').status, 2);
 
     // An exploration asked for: its PGN and its start. Asked again within 7 days: not started.
@@ -1002,7 +1070,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.equal(run('ledger', a, '--study', sid).status, 0);
     const ledger = readFileSync(join(a, `notes/${sid}/ledger.md`), 'utf8');
     assert.ok(ledger.includes('| batch-2 (Test: batch 2) | '), ledger);
-    assert.ok(ledger.includes('| 2 | 1 | 1 | 0 | 0 | 0 | 1 of 2 (50%) | 1, 1 |'), ledger);
+    assert.ok(ledger.includes('| 2 | 1 | 1 | 0 | 0 | 0 | 0 | 1 of 2 (50%) | 1, 1 |'), ledger);
     assert.ok(/\| d4-d5-c4-c6 \| 1\. d4 d5 2\. c4 c6 \| [\d-]+ [\d:]+ \(session_x\) \| [\d-]+ [\d:]+ \| finished: 1 explored, 0 left \| 1 \/ 1 \| `cdbexplore\/d4-d5-c4-c6\.md` \|/.test(ledger), ledger);
 
     // A ChessDB answer cached before the exploration's last position is dropped by the command that would decide on it.

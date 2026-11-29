@@ -55,8 +55,9 @@ Where `rules.md` and this skill disagree, `rules.md` holds.
   close calls and the deck check. Fill it from the store earlier sessions left: attach the testing
   data repo (its name is in `REPWORKS_TESTING_DATA`) with `add_repo` (push access), clone it beside
   repworks, and `node scripts/audit/audit.ts cache-pull --store ../<testing repo>/audit-cache --cache
-  ~/cache/a`. What the store lacks is fetched as you go (the explorer answers 16 requests a
-  minute); a missing answer is slow, never wrong.
+  ~/cache/a --sf-cache ~/cache/sf`. What the store lacks is fetched as you go (the explorer answers 16 requests a
+  minute); a missing answer is slow, never wrong. `--sf-cache` brings Stockfish's answers too, only
+  those of this checkout's own engine builds (PLAN.md §5.227), so a sweep someone ran is not paid again.
 - For a run of cdbexplore on demand (step 4): q_extension beside repworks, at the commit that logs
   ChessDB's refusals, read-only (change and push nothing there): `git clone --branch
   claude/gifted-cori-2whjds https://github.com/skAeglund/q_extension ../q_extension && git -C
@@ -140,7 +141,9 @@ node scripts/chapter-diff.ts ../repworks-data@<base> ../repworks-data --study <s
 - **The tally, before a list is removed:** `node scripts/audit/audit.ts tally ../repworks-data
   --study <sid> --list <name>` for each list. It writes into `audit.json` how the review came out
   (positions, OK, No, notes, positions he edited himself, how many were marked "look first" and
-  how many of those he corrected); `audit.ts ledger` writes the "Batches" table from it. Read the
+  how many of those he corrected); `audit.ts ledger` writes the "Batches" table from it. A position
+  the chapter moved on from counts as his edit only when the commit that did it was his; a later
+  batch's change is "changed by a session", not his correction (§5.227; `--dry-run` to read it first). Read the
   table: a share of corrections that does not fall, or marks he mostly waves through, says the
   judgement or the marks are off, and the report says so.
 - Then `git rm` each list whose answers are merged, update `audit.json` (a subtree he accepted is
@@ -466,7 +469,8 @@ $A lint $D --study <sid> --list <name>
 ```
 
 - A list that replaces others, or whose two sides have his edits between them, is written in net
-  mode: `--net` (with `--line "<the subtree>"` for one subtree), so his own edits and what he
+  mode: `--net` (with `--line "<the subtree>"` for one subtree; `--line` again for each further
+  branch, to split a subtree of forty positions into lists of about 25 by branch), so his own edits and what he
   already answered OK stay out; read what it left out (printed after the list) before the notes
   (PLAN.md §5.224).
 - One review list a batch, the lock held (step 0). The app shows the items at one move as one position, answered once
@@ -511,7 +515,7 @@ $A lint $D --study <sid> --list <name>
   conflicts, take his (`git checkout --theirs`, or reset your commit) and run `apply` again with the
   same `--base`: it merges his new edits.
 - Leave your answers for the next session: `$A cache-push --store ../<testing repo>/audit-cache
-  --cache ~/cache/a` (every cache folder you used, comma-separated), then commit and push that repo
+  --cache ~/cache/a --sf-cache ~/cache/sf` (every cache folder you used, comma-separated), then commit and push that repo
   (`session: audit cache`). Rejected: `git fetch`, `git reset --hard origin/main`, `cache-push`
   again; the store is a union by key, so nothing is lost. Do it after a long warm-up too, not only
   at the end.

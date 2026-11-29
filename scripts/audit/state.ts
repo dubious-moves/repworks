@@ -41,8 +41,14 @@ export interface BatchTally {
   no?: number;
   /** A note alone. */
   notes?: number;
-  /** Positions he edited himself in the chapter. */
+  /** Positions he edited himself in the chapter: the commit that moved the chapter on from them was not a session's (§5.227). */
   edited?: number;
+  /**
+   * Positions a session moved the chapter on from before he answered (a later batch stacked on
+   * the list): not his correction, and not counted in `edited` (§5.227). Absent from tallies made
+   * before 2026-11-29, whose `edited` counted them too.
+   */
+  sessionEdited?: number;
   /** Not answered when merged. */
   open?: number;
   /** Positions marked "look first", and those of them he corrected (a No, a note, his own edit). */
@@ -155,7 +161,7 @@ export function parseAuditState(text: string): ReadState {
   else if (o.deck?.engine !== undefined && !['lite18', 'sf19', 'native'].includes(o.deck.engine)) errors.push('deck.engine is lite18, sf19 or native');
   if (isMap(o.deck) && o.deck['questions'] !== undefined && (!Array.isArray(o.deck['questions']) || !(o.deck['questions'] as unknown[]).every((q) => isMap(q) && typeof q['match'] === 'string' && q['match'].trim() !== '' && typeof q['text'] === 'string' && (q['asked'] === undefined || typeof q['asked'] === 'string')))) errors.push('deck.questions must be a list of { match, text, asked? }');
   const count = (x: unknown) => x === undefined || (Number.isInteger(x) && (x as number) >= 0);
-  if (o.batches !== undefined && (!Array.isArray(o.batches) || !o.batches.every((b) => isMap(b) && typeof b['name'] === 'string' && /^\d{4}-\d\d-\d\d$/.test(String(b['date'])) && ['positions', 'ok', 'no', 'notes', 'edited', 'open', 'first', 'firstCorrected'].every((k) => count(b[k]))))) errors.push('batches must be a list of { name, date (YYYY-MM-DD), and whole numbers for positions, ok, no, notes, edited, open, first, firstCorrected where known }');
+  if (o.batches !== undefined && (!Array.isArray(o.batches) || !o.batches.every((b) => isMap(b) && typeof b['name'] === 'string' && /^\d{4}-\d\d-\d\d$/.test(String(b['date'])) && ['positions', 'ok', 'no', 'notes', 'edited', 'sessionEdited', 'open', 'first', 'firstCorrected'].every((k) => count(b[k]))))) errors.push('batches must be a list of { name, date (YYYY-MM-DD), and whole numbers for positions, ok, no, notes, edited, sessionEdited, open, first, firstCorrected where known }');
   if (o.explored !== undefined && (!Array.isArray(o.explored) || !o.explored.every((e) => isMap(e) && typeof e['name'] === 'string' && typeof e['chapter'] === 'string' && typeof e['line'] === 'string' && Number.isFinite(Date.parse(String(e['started'])))))) errors.push('explored must be a list of { name, chapter, line, started (a time) }');
   return errors.length ? { ok: false, errors } : { ok: true, state: o as AuditState };
 }

@@ -14057,3 +14057,69 @@ two. `--clickables` with the study-wide sweep of 2026-11-28 (`clickables-2026-11
 2 CRITICAL).
 
 **Not checked**: `clickables --judge` on the owner's data (by tests: `test/unit/scripts/auditClickables.test.ts`, the command with a judge file).
+
+#### 5.227 Three fixes the first whole batch asked for: Stockfish's answers kept between sessions, a list for several lines, a tally that knows whose edit it was (the hand-over session's work order, 2026-11-29, built)
+
+**1. Stockfish's answers in the store.** `screen`, `difficulty`, `lines --sf`, `clickables`, `lint --since`
+and `rejudge` keep their engine answers in a `--sf-cache` folder, which went with the container, so every
+session's first run paid again (a sweep of the study: about 35 minutes on four cores). `cache-pull` and
+`cache-push` now take `--sf-cache DIR` (push: several, comma-separated) beside `--cache`, either or both.
+
+- The key (`engine.ts` `answerKey`): the SHA-1 of the search setup (`threads1-hash64-ucinewgame`, a
+  constant to change with `One`), the engine build, the whole FEN, the node count, the lines asked
+  (MultiPV) and the root moves allowed. The build (`buildOf`) is the engine's kind, the SHA-256 of the
+  files it runs from (wrapper and wasm with its embedded net, or the native binary) and the machine's
+  architecture: `sf19-0558ed0e3c9396fc-x64`. Why it is safe: one thread, a cleared state before every
+  search (`ucinewgame`: hash and history tables), a fixed node count, so no clock and no randomness;
+  the evaluation is integer arithmetic, the same at any SIMD width (Stockfish's own `bench` check). What
+  could still differ (another file, even one named the same; relaxed SIMD on ARM) is in the key. A
+  folder file now holds `{ b, t, v }` (build, day searched, the lines); files of the old format are
+  another key's, never read, never pushed.
+- The store: `audit-cache/stockfish/<build>/<0-f>.tsv`, sorted by key, one line an answer
+  (`<key>\t<day>\t<depth> <score> <pv…>\t…`, score `c35` or `m-3`). A pull takes only the builds this
+  checkout runs (its Stockfish 19 and 18 lite, and STOCKFISH's when set). An answer never changes for
+  its key, so a push only adds (a second push leaves the files byte for byte), and drops what was
+  searched more than 180 days ago (a run that needs it searches and pushes it again).
+- Size, measured on a made-up 8-move chapter at the audit's own nodes in a cloud container: about
+  470 bytes an answer as the folder's JSON with Stockfish 19 (MultiPV 3), 235 with the 18 lite; the
+  store's lines about two thirds of that (some 200 bytes an answer on average). A sweep (35 minutes on
+  four cores, 2 to 3 seconds a search) is a few thousand answers: about a megabyte, kept as text that
+  git compresses and stores as deltas. Not measured on a whole sweep of his study.
+- Evidence across machines: the difficulty test's fixture (`test/fixtures/audit/sf`, 51 searches of
+  the 18 lite at 1,500,000 nodes) was cached by another container on 2026-11-28; searched again in
+  this one on 2026-11-29 under the new keys, all 51 answers were byte for byte the same. The fixture
+  is now written under the new keys (the build is the x64 one CI runs).
+- `screen` and `difficulty` now say how many searches they ran and how many the folder answered, as
+  `lines` and `clickables` did.
+
+Tests (`test/unit/scripts/auditSfStore.test.ts`): `lines --sf`, `screen` and `difficulty` run cold in one
+folder and in another give the same output; pushed and pulled into an empty folder they print it again
+with no search; another build's answers in the store are not pulled; an old-format file and a half
+written one are not pushed; the store is under 0.7 of the folder; a second push adds nothing and
+changes no file; the lines' format round-trips mates, negative scores and no line. Four controls.
+
+**2. Several lines.** `chapter-diff.ts --line` may be given several times: the items at or below any of
+the lines, each once, in the plain mode, with `--net` and with `--review`. On his study (read only,
+2026-11-29): the net list from `bb9b630` for the a6 subtree's `4. e3 c5` branch is 13 positions, for
+its `4. e3 Bf5` branch 15, and for both lines together 28 (49 items, 10 left out: the two added up).
+Tests in `test/unit/scripts/chapterDiffNet.test.ts`, two controls.
+
+**3. The tally.** A position the panel shows as "changed in the chapter since" counted as his edit. With
+lists stacked on one another, most such changes were a later batch's. Now (`chapter-diff-net.ts`
+`movedBy`) each item the chapter moved on from is given to the last commit after the list that holds
+it was last written that made it so (`lastChange`, the net mode's own walk), judged by `isSessionCommit`;
+a position is his edit when one of its items was moved by his commit, else `sessionEdited`, "changed by
+a session", which is not his correction and not a "look first" position he corrected. Work not
+committed yet is the session's; a list never committed has no commit to read: the old count (his), and
+said. `tally --dry-run` prints without writing. The ledger's "Batches" table has a column "Changed by
+a session" (`?` for tallies made before).
+
+The four tallies of 2026-11-28 by the new count (`tally --dry-run` on a local worktree of his data repo
+at `132d21b^`, the checkout they were counted on; nothing written there, the worktree removed): the
+same positions, OK, No and open, but none of the five edits was his. `difficulty`: 4 "edited by him"
+become 0, changed by a session 4, corrected 4 of 10 → 0 of 10. `priority-low`: 1 → 0, a session 1,
+corrected 1 of 26 → 0 of 26. `priority-medium` (1 of 14, his No) and `brought-back` (0 of 5) as they
+were. All five were `114ab23`, "session: Jobava, drill by difficulty": four items of `priority-low` that
+took lines out (it put them back as drilled) and a comment of `priority-low` at a move it took away. The
+four together: 6 of 55 positions corrected by the old count, 1 of 55 by the new. His `audit.json` is not
+rewritten. Tests in `test/unit/scripts/audit.test.ts`, two controls.

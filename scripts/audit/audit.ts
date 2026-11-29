@@ -45,13 +45,15 @@
 //   rep          --out rep.pgn --cache DIR [--offline]
 //   close-calls  --chapter C --cache DIR [--offline] [--out cc.json] [--practical positions.json]
 //   add-chapters --from study.pgn [--names "A,B"]
-//   cache-pull   --store DIR --cache DIR          (no checkout: the store is a folder of a repo for sessions)
-//   cache-push   --store DIR --cache DIR[,DIR…]
+//   cache-pull   --store DIR [--cache DIR] [--sf-cache DIR]   (no checkout: the store is a folder of a repo for sessions)
+//   cache-push   --store DIR [--cache DIR[,DIR…]] [--sf-cache DIR[,DIR…]]
+//                  --sf-cache: Stockfish's answers too, by engine build (pulled: this checkout's builds only; §5.227)
 //   status       [--json] [--no-fetch]: is there work? the open lists, the owner's last commit, the lock, what is next
 //                  its first line says "work" or "nothing done" and why; exit 0: work, 3: nothing to do
 //   lock         --session ID --for WHAT [--no-push]: take the study's lock (committed and pushed); again to renew it
 //   unlock       [--no-push]: release it
-//   tally        --list NAME [--note TEXT]: a list's answers counted into audit.json's batches, before the list is removed
+//   tally        --list NAME [--note TEXT] [--dry-run]: a list's answers counted into audit.json's batches, before the list is removed;
+//                a position the chapter moved on from counts as his edit only when the commit that did it was not a session's (§5.227)
 //   explore-pgn  --chapter C [--line "<moves>"] --cache DIR --out x.pgn: the PGN cdbexplore wants
 //                  --moves "<a full line>" [--candidates "a,b"] --out x.pgn: one position, for a run on demand
 //   explore-start --chapter C [--line "<moves>"] --cache DIR [--session ID] [--again]: that PGN into
@@ -69,7 +71,8 @@
 // and lines --sf the repo's own Stockfish 19 with its full net (node_modules, after npm ci); for
 // difficulty the vendored Stockfish 18 lite, whose scores the owner's class limits were set for.
 // --engine sf19|lite18|native asks another (native: the binary STOCKFISH names); --sf-cache DIR
-// keeps the answers.
+// keeps the answers, by the engine's build, the position, the nodes and the lines asked
+// (engine.ts `answerKey`), and cache-pull/cache-push --sf-cache keep them between sessions.
 //
 // One session writes to a study at a time: `apply` (and chapter-diff.ts --review) refuse without
 // the lock this checkout took. After an exploration of ChessDB (cdbexplore, q_extension), a cached
@@ -86,7 +89,7 @@ import { makeSan, parseSan } from 'chessops/san';
 import { isNormal } from 'chessops/types';
 import { parseUciMove, standardUci } from '../../src/core/chess/uci.ts';
 import { maiaEloFor } from '../../src/core/maia/encode.ts';
-import { chapterPath, classifyPath, reviewDir } from '../../src/core/data/layout.ts';
+import { chapterPath, classifyPath, reviewDir, reviewListPath } from '../../src/core/data/layout.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import type { ChessdbAnswer } from '../../src/core/explorer/search.ts';
 import { parseChapterFile, parseGames } from '../../src/core/pgn/parse.ts';
@@ -94,19 +97,20 @@ import { chapterFileText } from '../../src/core/pgn/write.ts';
 import { playedLines } from '../../src/core/repertoire/lines.ts';
 import { freshId } from '../../src/core/study/ids.ts';
 import { header, type Chapter, type MoveNode, type RootNode } from '../../src/core/study/model.ts';
-import { newestFirst, parseReviewList, type ReviewList } from '../../src/core/study/reviewList.ts';
+import { newestFirst, parseReviewList, positionKey, type ReviewList } from '../../src/core/study/reviewList.ts';
 import { writeStudyMeta } from '../../src/core/study/studyMeta.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { answered, type AnsweredList } from '../chapter-diff-lib.ts';
+import { gitSources, movedBy, type ChapterHistory } from '../chapter-diff-net.ts';
 import { git, openSide, readStudy, revParse, worktree, type Side, type StudyAt } from '../data-repo.ts';
 import { maia as askMaia, useModel } from '../ideas/maia.ts';
 import { readTree } from '../read-tree.ts';
-import { KEEP_DAYS, pull, push, STORES } from './cachestore.ts';
+import { KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { checkComment, checkText, count, countsText, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
 import { commentInventory, commentPositions, measureWithComments } from './commentlines.ts';
 import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
-import { cpOf, createEngines, pawns, type EngineKind } from './engine.ts';
+import { buildOf, cpOf, createEngines, pawns, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, oneIn, positionsNeeded, type Inventory } from './inventory.ts';
 import { flagAdvice, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, chessdbFloor, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, type DepthRow, type ExploreState } from './explore.ts';
@@ -574,6 +578,7 @@ async function screen(): Promise<number> {
     }),
   );
   E.quit();
+  note(`Stockfish: ${E.counts().searched} search(es) run, ${E.counts().cached} answered from --sf-cache`);
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await E.name(), nodes, rows }, null, 1)}\n`);
   say(`Stockfish screen: ${await E.name()}, ${nodes.toLocaleString('en')} nodes, one thread. Scores from White's side; FLAG: ours is 0.50 or more behind the best; NEAR: 0.25 to 0.50 behind (to Practical when it is the first move of ours in a branch that becomes a clickable line).`);
   for (const r of rows) say(`${r.mark.padEnd(4)} ${r.behind.toFixed(2).padStart(5)} | ${r.line} | ours ${r.ours} | ${r.top.join(', ')}${r.advice ? ` | ${r.advice}` : ''}`);
@@ -605,6 +610,7 @@ async function difficulty(): Promise<number> {
     say(head);
     for (const r of await rateLine(M, Chess.default(), sans, side)) say(`${r.sans.map((s, i) => (i % 2 ? s : `${i / 2 + 1}. ${s}`)).join(' ')}\n   ${ratedText(r.rated, own)}`);
     E.quit();
+    note(`Stockfish: ${E.counts().searched} search(es) run, ${E.counts().cached} answered from --sf-cache`);
     if (!own) say(`\n${second}`);
     return 0;
   }
@@ -620,6 +626,7 @@ async function difficulty(): Promise<number> {
   say(`\n== per reply in a comment (a clickable line): the hardest of our next three moves in its line (${commentReplies.length})`);
   commentReplies.forEach(each);
   E.quit();
+  note(`Stockfish: ${E.counts().searched} search(es) run, ${E.counts().cached} answered from --sf-cache`);
   if (!own) say(`\n${second}`);
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ engine: await M.engine(), nodes, elos, ...(own ? {} : { secondOpinion: true }), rows, replies, commentReplies }, null, 1)}\n`);
   return 0;
@@ -1531,16 +1538,47 @@ function addChapters(): number {
 }
 
 /** The caches between sessions: the store's records into a cache folder, or cache folders' records into the store. */
+/** The engine builds this checkout runs (engine.ts `buildOf`): the repo's two, and STOCKFISH's when it names one. */
+function localBuilds(): string[] {
+  const kinds: EngineKind[] = ['sf19', 'lite18', ...(process.env['STOCKFISH'] ? (['native'] as const) : [])];
+  return kinds.flatMap((k) => {
+    try {
+      return [buildOf(k)];
+    } catch (e) {
+      note(`${k}: ${e instanceof Error ? e.message : String(e)}: its answers are not pulled`);
+      return [];
+    }
+  });
+}
+
+const dirsOf = (flag: string) => (flags.get(flag) ?? '').split(',').map((d) => d.trim()).filter(Boolean);
+
 function cachePull(): number {
-  const got = pull(need('store'), need('cache'));
-  say(`pulled into ${flags.get('cache')}: ${got.explorer} explorer answer(s), ${got.chessdb} ChessDB answer(s) it lacked or had older.`);
+  const store = need('store');
+  if (!flags.has('cache') && !flags.has('sf-cache')) fail(`--cache or --sf-cache is needed\n${USAGE}`);
+  if (flags.has('cache')) {
+    const got = pull(store, flags.get('cache')!);
+    say(`pulled into ${flags.get('cache')}: ${got.explorer} explorer answer(s), ${got.chessdb} ChessDB answer(s) it lacked or had older.`);
+  }
+  if (flags.has('sf-cache')) {
+    const got = pullStockfish(store, flags.get('sf-cache')!, localBuilds());
+    say(`pulled into ${flags.get('sf-cache')}: ${Object.entries(got).map(([b, n]) => `${n} Stockfish answer(s) of ${b}`).join(', ') || 'no Stockfish answer'} it lacked (only this checkout's own engine builds).`);
+  }
   return 0;
 }
 
 function cachePush(): number {
-  const got = push(need('store'), need('cache').split(',').map((d) => d.trim()).filter(Boolean), Date.now());
-  for (const store of STORES) say(`${store}: ${got[store].kept} in the store (${got[store].added} new or newer, ${got[store].dropped} dropped as older than ${KEEP_DAYS[store]} days).`);
-  say(`Commit and push the store's repo (git add ${flags.get('store')}; a session's commit: "session: audit cache"). Rejected: fetch, reset to origin, cache-push again: the store is a union, nothing is lost.`);
+  const store = need('store');
+  if (!flags.has('cache') && !flags.has('sf-cache')) fail(`--cache or --sf-cache is needed\n${USAGE}`);
+  if (flags.has('cache')) {
+    const got = push(store, dirsOf('cache'), Date.now());
+    for (const s of STORES) say(`${s}: ${got[s].kept} in the store (${got[s].added} new or newer, ${got[s].dropped} dropped as older than ${KEEP_DAYS[s]} days).`);
+  }
+  if (flags.has('sf-cache')) {
+    const got = pushStockfish(store, dirsOf('sf-cache'), Date.now());
+    say(`stockfish: ${got.kept} answer(s) of ${got.builds} engine build(s) in the store, ${(got.bytes / 1e6).toFixed(1)} MB (${got.added} new, ${got.dropped} dropped as searched more than ${SF_KEEP_DAYS} days ago).`);
+  }
+  say(`Commit and push the store's repo (git add ${store}; a session's commit: "session: audit cache"). Rejected: fetch, reset to origin, cache-push again: the store is a union, nothing is lost.`);
   return 0;
 }
 
@@ -1697,17 +1735,56 @@ function unlockCommand(): number {
 
 /* ------------------------------------------------------------------ a batch's tally */
 
+/**
+ * Of a list's positions shown as changed in the chapter since, those a session changed (§5.227):
+ * every item there that the chapter moved on from was moved on by a session's commit after the
+ * list holding it was last written (`movedBy`). One of his, or one no commit is found for (a list
+ * not committed: the old count's reading), keeps the position his.
+ */
+function movedBySessions(o: Opened, l: AnsweredList): { theirs: Set<string>; unknown: number } {
+  const theirs = new Set<string>();
+  let unknown = 0;
+  const moved = l.positions.filter((p) => p.state === 'moved');
+  if (!moved.length) return { theirs, unknown };
+  const since = new Map<string, string>();
+  const sinceOf = (list: string) => {
+    if (!since.has(list)) since.set(list, git(o.side.dir, 'log', '-1', '--format=%H', '--', reviewListPath(o.sid, list)).trim());
+    return since.get(list)!;
+  };
+  const histories = new Map<string, ChapterHistory>();
+  for (const p of moved) {
+    const by = p.items
+      .filter((i) => i.state === 'moved')
+      .map((i) => {
+        const from = sinceOf(i.list ?? l.list.name);
+        if (!from) return 'unknown';
+        const key = `${from}|${i.item.cid}`;
+        if (!histories.has(key)) histories.set(key, gitSources(o.side.dir, from, undefined, o.sid).history(i.item.cid));
+        return movedBy(histories.get(key)!, i.item);
+      });
+    if (by.length && by.every((b) => b === 'session')) theirs.add(positionKey(p));
+    else if (!by.includes('his')) unknown++;
+  }
+  return { theirs, unknown };
+}
+
 function tally(): number {
   const o = open();
   if (o.side.rev) fail('tally writes audit.json in the checkout: give the folder');
   const state = stateOf(o);
   const name = need('list');
   const l = listsOf(o).lists.find((x) => x.list.name === name) ?? fail(`no list ${name} in ${reviewDir(o.sid)} (tally comes before the list is removed)`);
-  const t = { ...tallyOf(l, new Date().toISOString().slice(0, 10)), ...(flags.has('note') ? { note: flags.get('note')! } : {}) };
+  const { theirs, unknown } = movedBySessions(o, l);
+  const t = { ...tallyOf(l, new Date().toISOString().slice(0, 10), (p) => theirs.has(positionKey(p))), ...(flags.has('note') ? { note: flags.get('note')! } : {}) };
+  const corrected = correctedOf(t)!;
+  say(`${t.name}: ${t.positions} position(s): ${t.ok} OK, ${t.no} No, ${t.notes} with a note only, ${t.edited} he edited himself, ${t.sessionEdited} changed by a session since (not his correction), ${t.open} not answered. Corrected: ${corrected} of ${t.positions}${t.positions ? ` (${Math.round((100 * corrected) / t.positions)}%)` : ''}. "Look first": ${t.first} marked, ${t.firstCorrected} of them corrected.`);
+  if (unknown) say(`${unknown} position(s) changed in the chapter since with no commit found that did it (a list not committed, or the history not at hand): counted as his.`);
+  if (flags.has('dry-run')) {
+    say('Dry run: audit.json not written.');
+    return 0;
+  }
   state.batches = [...(state.batches ?? []).filter((b) => b.name !== t.name), t];
   writeFileSync(join(o.side.dir, auditStatePath(o.sid)), auditStateText(state));
-  const corrected = correctedOf(t)!;
-  say(`${t.name}: ${t.positions} position(s): ${t.ok} OK, ${t.no} No, ${t.notes} with a note only, ${t.edited} he edited himself, ${t.open} not answered. Corrected: ${corrected} of ${t.positions}${t.positions ? ` (${Math.round((100 * corrected) / t.positions)}%)` : ''}. "Look first": ${t.first} marked, ${t.firstCorrected} of them corrected.`);
   say(`Recorded in ${auditStatePath(o.sid)}; audit.ts ledger writes the "Batches" table. The list can be removed now (git rm).`);
   return 0;
 }

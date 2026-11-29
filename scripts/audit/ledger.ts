@@ -4,7 +4,7 @@
 // parts between `<!-- audit:NAME -->` and `<!-- /audit:NAME -->` are written by the script, so a
 // number in them is never typed by hand. Pure: the state, the counts and the file's text in.
 import type { Chapter } from '../../src/core/study/model.ts';
-import type { AnsweredList } from '../chapter-diff-lib.ts';
+import type { AnsweredList, AnsweredPosition } from '../chapter-diff-lib.ts';
 import type { AuditState, BatchTally, SubtreeState } from './state.ts';
 import { chapterName, subtreeCounts, type SubtreeCount } from './study.ts';
 
@@ -84,9 +84,15 @@ export function listsTable(lists: readonly AnsweredList[]): string {
 }
 
 /** A list as it stands when its answers are merged: the batch's tally (§5.220). Positions as the panel counts them. */
-export function tallyOf(l: AnsweredList, date: string): BatchTally {
+/**
+ * A list's answers as a batch's tally. `bySession`: the positions shown as changed in the chapter
+ * since that a session's commit changed, not his (§5.227): counted as `sessionEdited`, not as his
+ * edit, and not as a "look first" position he corrected.
+ */
+export function tallyOf(l: AnsweredList, date: string, bySession: (p: AnsweredPosition) => boolean = () => false): BatchTally {
   const c = l.positionCounts;
-  return { name: l.list.name, title: l.list.title, date, positions: l.positions.length, ok: c.ok, no: c.no, notes: c.noted, edited: c.moved, open: c.open, first: l.first.positions, firstCorrected: l.first.corrected };
+  const theirs = l.positions.filter((p) => p.state === 'moved' && bySession(p));
+  return { name: l.list.name, title: l.list.title, date, positions: l.positions.length, ok: c.ok, no: c.no, notes: c.noted, edited: c.moved - theirs.length, sessionEdited: theirs.length, open: c.open, first: l.first.positions, firstCorrected: l.first.corrected - theirs.filter((p) => p.first).length };
 }
 
 /** The positions of a batch he corrected: a No, a note alone, or his own edit. Undefined when a number is not known. */
@@ -103,12 +109,12 @@ export function batchesTable(batches: readonly BatchTally[]): string {
   // A batch nobody counted (from before the tally) is told in words, not as a row of question marks.
   const counted = batches.filter((b) => b.positions !== undefined);
   const told = batches.filter((b) => b.positions === undefined);
-  const out = counted.length ? ['| Batch | Merged | Positions | OK | No | A note only | Edited by him | Not answered | Corrected | “Look first”: marked, corrected |', '|---|---|---|---|---|---|---|---|---|---|'] : ['No batch has been tallied yet (`audit.ts tally` when a list’s answers are merged).'];
+  const out = counted.length ? ['| Batch | Merged | Positions | OK | No | A note only | Edited by him | Changed by a session | Not answered | Corrected | “Look first”: marked, corrected |', '|---|---|---|---|---|---|---|---|---|---|---|'] : ['No batch has been tallied yet (`audit.ts tally` when a list’s answers are merged).'];
   for (const b of counted) {
     const corrected = correctedOf(b);
     const share = corrected === undefined || !b.positions ? '?' : `${corrected} of ${b.positions} (${Math.round((100 * corrected) / b.positions)}%)`;
     const first = b.first === undefined ? '?' : b.first === 0 ? 'none marked' : `${b.first}, ${n(b.firstCorrected)}`;
-    out.push(`| ${cell(b.title && b.title !== b.name ? `${b.name} (${b.title})` : b.name)}${b.source === 'journal' ? ' *(from the journal)*' : ''} | ${b.date} | ${n(b.positions)} | ${n(b.ok)} | ${n(b.no)} | ${n(b.notes)} | ${n(b.edited)} | ${n(b.open)} | ${share} | ${first} |`);
+    out.push(`| ${cell(b.title && b.title !== b.name ? `${b.name} (${b.title})` : b.name)}${b.source === 'journal' ? ' *(from the journal)*' : ''} | ${b.date} | ${n(b.positions)} | ${n(b.ok)} | ${n(b.no)} | ${n(b.notes)} | ${n(b.edited)} | ${n(b.sessionEdited)} | ${n(b.open)} | ${share} | ${first} |`);
   }
   const notes = counted.filter((b) => b.note);
   if (notes.length) out.push('', ...notes.map((b) => `- ${b.name}: ${b.note}`));

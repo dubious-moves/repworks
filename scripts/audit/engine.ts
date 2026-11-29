@@ -15,9 +15,9 @@
 // - `native`: the binary STOCKFISH names (a container's `apt-get install stockfish` gives 16).
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { parseBestmove, parseInfo, type Score } from '../../src/core/engine/uci.ts';
 import { whiteShare } from '../../src/core/engine/winning.ts';
@@ -47,6 +47,75 @@ function command(kind: EngineKind): { cmd: string; args: string[] } {
   }
   return { cmd: process.execPath, args: [join(dir, 'sf.cjs')] };
 }
+
+/**
+ * The files an engine is run from: what decides its answers. For `native` the binary STOCKFISH
+ * names, found on PATH when it is a bare name.
+ */
+function filesOf(kind: EngineKind): string[] {
+  if (kind === 'sf19') return [SF19, SF19.replace(/\.js$/, '.wasm')];
+  if (kind === 'lite18') return ['js', 'wasm'].map((x) => join(ROOT, 'vendor', 'stockfish', `stockfish-18-lite-single.${x}`));
+  const native = process.env['STOCKFISH'];
+  if (!native) throw new Error('STOCKFISH names no binary: set it, or use the repo\'s own engines');
+  if (native.includes('/')) return [native];
+  const found = (process.env['PATH'] ?? '').split(delimiter).map((d) => join(d, native)).find((f) => existsSync(f) && statSync(f).isFile());
+  if (!found) throw new Error(`STOCKFISH names ${native}, which is not on PATH`);
+  return [found];
+}
+
+const builds = new Map<EngineKind, string>();
+
+/**
+ * The engine build an answer belongs to: its kind, the SHA-256 of the files it runs from (the
+ * wrapper and the wasm with its embedded net, or the native binary), and the machine's
+ * architecture: "sf19-991bede2f253ebb0-x64". Two machines with the same build give the same
+ * answer to the same question (see `answerKey`); any other file, even one named Stockfish 19 the
+ * same, is another build, whose answers are never mixed with these.
+ */
+export function buildOf(kind: EngineKind): string {
+  let b = builds.get(kind);
+  if (!b) {
+    const h = createHash('sha256');
+    for (const f of filesOf(kind)) h.update(readFileSync(f));
+    b = `${kind}-${h.digest('hex').slice(0, 16)}-${process.arch}`;
+    builds.set(kind, b);
+  }
+  return b;
+}
+
+/**
+ * How a search is run, the part of the key that is not the question: a change to `One` (threads,
+ * hash, what is cleared before a search) must change this, and every answer kept before is then
+ * another key's.
+ */
+export const SEARCH_SETUP = 'threads1-hash64-ucinewgame';
+
+/**
+ * The key an answer is kept under, here and in the store between sessions (§5.227): the SHA-1 of
+ * the setup, the build, the position (the whole FEN: the move counters reach the 50-move rule), the
+ * node count, the lines asked (MultiPV) and the root moves allowed. Why one answer is good on every
+ * machine: Stockfish on one thread, from a cleared state (`ucinewgame` clears the hash and the
+ * history tables before every search here), stopped at a fixed node count, is deterministic; its
+ * search has no clock or randomness in it once time is not the limit, and its evaluation is integer
+ * arithmetic (the NNUE), so it does not depend on the processor's SIMD width (the check Stockfish's
+ * developers rely on: `bench` gives one node count for a version whatever instruction set it was
+ * compiled for). What could still differ is in the key: the build (the exact files) and the
+ * architecture (a wasm build's relaxed SIMD may round otherwise on ARM than on x86).
+ */
+export function answerKey(build: string, a: Ask): string {
+  return createHash('sha1').update(JSON.stringify([SEARCH_SETUP, build, a.fen, a.nodes, a.lines ?? 1, a.moves ?? []])).digest('hex');
+}
+
+/** An answer as kept in a cache folder: `<key>.json`. */
+export interface KeptAnswer {
+  /** Its build (`buildOf`). */
+  b: string;
+  /** The day it was searched, in days since 1970 (the store drops what is too old). */
+  t: number;
+  v: FoundLine[];
+}
+
+export const today = (now = Date.now()): number => Math.floor(now / 86_400_000);
 
 export interface FoundLine {
   /** From White's side. */
@@ -169,13 +238,15 @@ export function createEngines(o: { size?: number; cacheDir?: string; engine?: En
     name,
     counts: () => ({ ...counts }),
     async search(a) {
-      const engine = await name();
-      const file = o.cacheDir ? join(o.cacheDir, `${createHash('sha1').update(JSON.stringify([engine, a.fen, a.nodes, a.lines ?? 1, a.moves ?? []])).digest('hex')}.json`) : undefined;
+      const build = buildOf(o.engine ?? 'sf19');
+      const file = o.cacheDir ? join(o.cacheDir, `${answerKey(build, a)}.json`) : undefined;
       if (file && existsSync(file)) {
         try {
-          const hit = JSON.parse(readFileSync(file, 'utf8')) as FoundLine[];
-          counts.cached++;
-          return hit;
+          const hit = JSON.parse(readFileSync(file, 'utf8')) as KeptAnswer;
+          if (hit.b === build && Array.isArray(hit.v)) {
+            counts.cached++;
+            return hit.v;
+          }
         } catch {
           // A file half written by a stopped run: search again.
         }
@@ -187,7 +258,7 @@ export function createEngines(o: { size?: number; cacheDir?: string; engine?: En
         if (file) {
           mkdirSync(o.cacheDir!, { recursive: true });
           const tmp = `${file}.${process.pid}.tmp`;
-          writeFileSync(tmp, JSON.stringify(found));
+          writeFileSync(tmp, JSON.stringify({ b: build, t: today(), v: found } satisfies KeptAnswer));
           renameSync(tmp, file);
         }
         return found;

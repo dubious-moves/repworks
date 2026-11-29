@@ -9,7 +9,10 @@
 // by this test with the same engine and nodes: 51 searches of 1,500,000 nodes, about 40 seconds on
 // four cores); Maia runs live. A search the folder lacks is run and written there, so after a
 // change of the node count, the natural moves or the engine the test is slow once and the new files
-// are committed. AUDIT_LIVE=1 ignores the folder and searches everything again.
+// are committed. AUDIT_LIVE=1 ignores the folder and searches everything again. Its files are keyed
+// by the engine's build (PLAN.md §5.227: an x64 build's answers); written again under those keys on
+// 2026-11-29, each of the 51 searched anew in another container was byte for byte the answer kept
+// on 2026-11-28.
 //
 // Controls run on this file (2026-11-28), each undone after it failed the test named:
 // - a natural move better than ours counted as a gain (no floor at 0) → "the measure's arithmetic";
