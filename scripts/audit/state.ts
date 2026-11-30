@@ -137,6 +137,13 @@ export interface AuditState {
    * ("localhost:9337", q_extension's `explorerdb serve`) or "lichess". Absent: Lichess's.
    */
   explorer?: string;
+  /**
+   * The width rule's numbers (rules.md section 3, PLAN.md §5.238), read by `audit.ts judge`: under
+   * `narrow`% at its position a reply is never drilled for difficulty alone; `narrow`% to under
+   * `wide`% only where reached 1 in `oneIn` games or more. Absent, 5, 10 and 5000. `keep`: lines from
+   * move 1 (a reply or a move of ours) he keeps drilled whatever the rule says, with all below them.
+   */
+  width?: { narrow?: number; wide?: number; oneIn?: number; keep?: string[] };
   /** Replies the owner decided not to drill, as full lines: a gap scan skips them. */
   exceptions: string[];
   /** Lines to examine when their subtree is audited, each with why. */
@@ -194,6 +201,13 @@ export function parseAuditState(text: string): ReadState {
     }
   }
   if (!Array.isArray(o.exceptions) || !o.exceptions.every((x) => typeof x === 'string')) errors.push('exceptions must be a list of lines');
+  if (o.width !== undefined) {
+    const w = o.width as Record<string, unknown>;
+    const pct = (k: string) => w[k] === undefined || (typeof w[k] === 'number' && (w[k] as number) >= 0 && (w[k] as number) <= 100);
+    if (!isMap(o.width) || !pct('narrow') || !pct('wide') || !(w['oneIn'] === undefined || (typeof w['oneIn'] === 'number' && (w['oneIn'] as number) > 0))) errors.push('width must be { narrow, wide (percent), oneIn (1 in this many games), keep (lines) }, each optional');
+    else if ((w['narrow'] as number | undefined ?? 5) > (w['wide'] as number | undefined ?? 10)) errors.push('width.narrow must not be above width.wide');
+    if (isMap(o.width) && w['keep'] !== undefined && (!Array.isArray(w['keep']) || !(w['keep'] as unknown[]).every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('width.keep must be a list of lines from move 1');
+  }
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);
   if (o.explorer !== undefined && (typeof o.explorer !== 'string' || !o.explorer.trim())) errors.push('explorer must be a local explorer\'s address ("localhost:9337") or "lichess"');

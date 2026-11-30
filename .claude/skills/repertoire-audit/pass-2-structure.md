@@ -41,6 +41,18 @@ few minutes a subtree). `judge` then gives every reply one verdict:
   (a reply the letter drills under one that is a clickable line: both are drilled); Practical (when
   given, `--practical`) 5 or more above every other move where the measure says easy or mid. **No
   second opinion runs** (`difficulty --engine sf19` is not pass 2's), and nothing is argued.
+- **The width rule** (`rules.md` section 3, PLAN.md §5.238; its numbers in `audit.json`'s `width`, which
+  `judge`'s head names): a reply **under 5%** at its position is never drilled for difficulty alone
+  (hard, mid or unclear) and reads `clickable: narrow, N% at its position (the width rule)`; one of
+  **5% to under 10%** is drilled for difficulty only where reached **1 in 5,000** or more; **10% or
+  more** as above. Top down: what stands below such a reply goes into its clickable line with it
+  (`UNDER A CLICKABLE (the width rule)`, not counted as drilled by `judge --check`). The line shows our
+  move, and the `THE WIDTH RULE` line under the row gives our move's difficulty: the comment marks a
+  natural move that loses. Kept whatever it says: his own lines (`O`), his `exceptions`, the lines in
+  `width.keep`, read `drilled: his own` / `kept by name`. **A narrow reply you find sharp** (a trap,
+  only moves, a key idea) is not drilled by you: name it in the report's head, with its share and
+  reach, as his to keep drilled (he adds it to `width.keep`). To try other numbers without writing
+  the file: `judge --width 5,10,5000`.
 - **`clickable`**: a clickable line in the comment on our move before it, when `rules.md` section 4
   lets it be shown (5% or more likely, or `CRITICAL` with the reason in the comment's words), in
   order of importance, a bad move of ours marked. `clickables` prints the lines as they should
@@ -60,7 +72,9 @@ sentence of the comment, not a round of measuring.
 Kept whatever the judge says: his own lines and words (`O` in the inventory; `clickables` says whose
 each comment is), his `exceptions`, a reply he decided (`corrections.md`). A finding on any of them
 is a question for the list (step 4), never an edit. A cut the measure asks for on a session's line
-(`SAY … drilled replies the measure makes a clickable line`) is made.
+(`SAY … drilled replies the measure makes a clickable line`) is made, and so is one the width rule asks
+for (`SAY … drilled replies the width rule makes a clickable line`: the reply with everything below
+it, into the comment on our move before it).
 
 ## 3. Write, apply, check
 
@@ -72,10 +86,14 @@ t check  $A check $D --study $S --deck --cache ~/cache/a > $B/checks.txt
 # for each subtree, on the result:
 t after  sh -c "$A inventory $D --study $S --chapter <cid> --line \"$L\" --cache ~/cache/a --out $W/inv2.json > /dev/null && \
   $A difficulty $D --study $S --chapter <cid> --line \"$L\" --sf-cache ~/cache/sf --inventory $W/inv2.json --cache ~/cache/a --out $W/diff2.json > /dev/null && \
-  $A judge $D --study $S --chapter <cid> --inventory $W/inv2.json --difficulty $W/diff2.json --check >> $B/judge-check.txt"
+  $A judge $D --study $S --chapter <cid> --inventory $W/inv2.json --difficulty $W/diff2.json --check --from $W/judge.json >> $B/judge-check.txt"
 t lint   $A lint $D --study $S --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf > $B/lint.txt
 t lines  $A lines $D --study $S --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $W/lines.txt
 ```
+
+`--from $W/judge.json` (the judge's `--out` before the ops) gives `--check` the Practical files that
+judge read, so a reply it called unclear on Practical's gap is judged the same way; without it (or
+`--practical`), or with a file gone, `--check` exits 1 and says so.
 
 **The gate is the tools**: `check` meets every target (a batch that removed positions with three or
 more single-move branches lowers `targets.singlesMany` in `audit.json` to the new count, never

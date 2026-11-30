@@ -16,7 +16,7 @@ import { startPosition } from '../../src/core/study/tree.ts';
 import { commentInventory, measureWithComments } from './commentlines.ts';
 import type { Measure } from './difficulty.ts';
 import { inventory, type Games, type Inventory } from './inventory.ts';
-import { judgeRows, rejudged, type JudgeRow, type Rejudged, type Removal } from './judge.ts';
+import { judgeRows, rejudged, type JudgeRow, type Rejudged, type Removal, type WidthRule } from './judge.ts';
 import { lineOf, nodeAtSans, visits } from './study.ts';
 
 /** The chapter with its subtree below a line as another version has it: today's chapter, the subtree as it stood. Undefined when either lacks the line. */
@@ -59,6 +59,8 @@ export interface RejudgeIn {
   owners?: readonly Chapter[];
   /** The removals the open review lists hold for this chapter. */
   removals?: readonly Removal[];
+  /** The width rule (PLAN.md §5.238), today's rule for both versions. */
+  width?: WidthRule;
   /** Called as the measure goes on. */
   progress?(what: 'before' | 'now', moves: number): void;
 }
@@ -86,7 +88,7 @@ export async function rejudgeSubtree(o: RejudgeIn): Promise<RejudgeOut | undefin
     const m = await measureWithComments(o.measure, c, prefix, () => o.progress?.(what, ++n));
     const hardest = new Map([...m.replies, ...m.commentReplies].map((r) => [r.path.join(' '), r.hardest]));
     // Each move of ours counted at the reach where it is met (PLAN.md §5.230), as the judge counts it.
-    return { inv, rows: judgeRows({ inv, comments: ci.rows, hardest, moves: m.rows, has: (path) => nodeAtSans(c, path) !== undefined, next: (path) => nodeAtSans(c, path)?.node.children[0]?.san, lineOf: (path) => lineOf(c, path) }) };
+    return { inv, rows: judgeRows({ inv, comments: ci.rows, hardest, moves: m.rows, ...(o.width ? { width: o.width } : {}), has: (path) => nodeAtSans(c, path) !== undefined, next: (path) => nodeAtSans(c, path)?.node.children[0]?.san, lineOf: (path) => lineOf(c, path) }) };
   };
   const before = await judgedOf(was, o.chapters.map((c) => (c.id === o.chapter.id ? was : c)), 'before');
   const now = await judgedOf(o.chapter, o.chapters, 'now');

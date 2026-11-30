@@ -3026,3 +3026,13 @@ The technical calls, each with its reason:
   A technical call, easy to change: the opponent's reply follows a right move, and its speech is
   silent too.
 - No data format changed.
+
+## Revision of 2026-11-30 (the width rule in the audit's judge: PLAN.md §5.238)
+
+- **The audit no longer drills narrow replies for difficulty alone** (the owner, 2026-11-30, after the
+  first pass 2 batch tripled a rare chapter: "it's definitely too 'wide' drilling 2-4% variations in an
+  already rare sideline"). Under 5% at its position: a clickable line; 5% to under 10%: drilled for
+  difficulty only from 1 in 5,000 games; read top down; his own lines and the lines he names kept. The
+  numbers are the study's (`audit.json` `width`), his to change, and a chapter is recut to new numbers
+  mechanically ("I assume this is easy to adjust later too"). Replaces, for those replies, "drilled
+  whenever unclear" (2026-11-29) and the measure's bars of 1 in 5,000 and 1 in 20,000.

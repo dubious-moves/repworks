@@ -14875,3 +14875,48 @@ reads `moves.json` back (a session's script that does finds the fields it had, `
 and the new files without it); an old `moves.md` keeps its marks as written. Test:
 `test/unit/scripts/auditLocal.test.ts` ("results beside Practical"): the prepared score, prior and
 games in the text and the table, no `mean` in either or in a row.
+
+#### 5.238 The width rule in the judge, and the first pass 2 batch's faults (the audit's coordinator's work order at the owner's word, 2026-11-30, built)
+
+**His words** (2026-11-30), after the first pass 2 batch took "Jobava: 2...c5" from 23 positions with
+a drilled reply to 90: "I like the depth of many of the important/common branches, but it's
+definitely too 'wide' drilling 2-4% variations in an already rare sideline." On the rule below: "Yes,
+put the rule in and recut the chapter. I assume this is easy to adjust later too." The rule's text is
+the data repo's `rules.md` section 3, "The width rule".
+
+**Part 1, the rule** (`scripts/audit/judge.ts`: `WidthRule`, `widthReason`, `applyWidth`, `topDown`,
+`shownVerdict`, `widthCount`). A reply played **under 5%** at its position is never drilled for
+difficulty alone (the measure's hard or mid at its reach, or `UNCLEAR, SO DRILLED`): its verdict reads
+`clickable: narrow, N% at its position (the width rule)`, and a `THE WIDTH RULE` line under it gives
+what the judge said without the rule and our move's difficulty (class, expected loss, the share of
+2000 players who find it), so the comment can mark where a natural move loses. A reply of **5% to
+under 10%** is drilled for difficulty only where its position is reached **1 in 5,000** games or more
+(all orders): `clickable: N% at its position, reached 1 in X, under 1 in 5,000 (the width rule)`. **10%
+or more**, and a common reply whatever its share: as before. **Top down**: every row below a reply the
+rule makes a clickable line is not drilled and carries nothing (`UNDER A CLICKABLE (the width rule)`);
+the rule runs after the letter and the near misses and before the two readings are weighed, so a
+narrow reply is never drilled for carrying a reply below it. A share not known (past the local index's
+plies) is not narrow. **Kept whatever it says**: his own rows (the inventory's `O`) and his
+`exceptions`, `drilled: his own (the width rule would make it a clickable line)`; the lines he names in
+`audit.json`'s `width.keep` (a reply or a move of ours, from move 1, and everything below it), `kept by
+name`; and the replies above a kept line that carry it. A reply above a cut inventory's line (a whole
+chapter's inventory cut with `--line`) that is narrow makes the whole subtree ride in it. **The
+numbers** are the study's: `audit.json` `"width": { "narrow": 5, "wide": 10, "oneIn": 5000, "keep":
+[…] }`, each optional (5, 10 and 5000 when absent); `judge --width N,M,K` tries others for one run
+without writing the file; `rejudge` judges by the same rule. `judge`'s head names the numbers and where
+they came from, and counts what the rule did: the replies it made clickable lines (how many drilled in
+the chapter now), the replies below them it took (how many drilled now), those kept, the chapter's
+drilled replies it leaves, and the judge's drills with and without it. **`judge --check`** judges a
+result by the same rule (what rides below a narrow reply is no miss) and lists, as `SAY`, the drilled
+replies the rule makes clickable lines, apart from the measure's own cuts: each is cut with everything
+below it, into the comment on our move before it. `clickables --judge` follows (its `DRILL` word reads
+the judge's drill; an `ABSENT` reply's verdict is the shown one); `inventory` and `cost` are untouched.
+**A narrow reply a session finds sharp** (a trap, only moves, a key idea) is not drilled by the session:
+it is named in the report's head, with its share and reach, as his to keep drilled (`width.keep`).
+
+**The check** on the chapter as the first batch left it (the rows of its `judge-check.txt`, parsed back
+and run through `topDown`; no index in the cloud, so its shares are the printed whole percents): of its
+147 drilled rows the rule takes 29 and leaves 118, in 15 branches (the first 3... c4, already a
+clickable line by the letter, and 3... Bf5, 2%). The coordinator counted 114 of 143 and 15 from the
+same file; the four rows between are the four 0% replies below his 6... Bb4 (named in `width.keep`),
+which his count left out: 118 − 4 = 114. Tests: `test/unit/scripts/auditWidth.test.ts`.

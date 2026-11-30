@@ -243,7 +243,11 @@ changing a move costs: the lines below it, its positions of ours once, those ano
 left out, his own among them); `moves` reads whose a move is from his original file's moves and comment lines, else the
 commit that brought it (unknown reads as his), and marks `MODEL ONLY` where both priors are 0.9 or more; `lines --sf`
 puts no `FLAG` on a move marked `?!`/`?`/`??`, and `--line` without `--chapter` reads every chapter that has it;
-`scratch --to DIR` makes a clone with no remote where `apply` needs no lock and `lock` refuses.
+`scratch --to DIR` makes a clone with no remote where `apply` needs no lock and `lock` refuses. Since §5.238: the width rule in
+`judge` (under 5% at its position never drilled for difficulty alone, 5% to under 10% only from 1 in 5,000, top down; his own
+lines and `audit.json`'s `width.keep` kept; the numbers in `audit.json`'s `width`, `--width N,M,K` for one run; `judge --check`
+by the same rule, its cuts listed apart); `judge --out` keeps the Practical files it read and `judge --check --from <that file>`
+reads them (exit 1 when missing or not given).
 
 ## Rules the code keeps
 
