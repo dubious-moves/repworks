@@ -80,7 +80,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
   what they report, and keeps his decisions with their dates, the sessions and what is next in
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
-  (the dispatcher is not in use). PLAN.md §5.219 to §5.233.
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.236.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -196,7 +196,7 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.233; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.236; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
@@ -234,7 +234,16 @@ rate-limit refusal (HTTP 429 or `{"status":"rate limit exceeded"}`) is never cac
 after a growing pause, at most 5 times more, then the command stops (`practical.ts` exit 4, an audit command 2); every
 run ends with `ChessDB rate limit: N refusal(s)` (0 in a clean run); refusals already in a cache folder are skipped,
 and `cache-pull`/`cache-push` drop them and say how many. One process that asks ChessDB at a time: each keeps its own
-three lookups in flight, and two side by side meet the limit.
+three lookups in flight, and two side by side meet the limit. Since §5.236: answers are kept by position (another move
+order into a line is no longer `unknown`); `inventory` without `--line` is the whole chapter's, which `difficulty --line
+--inventory` and `judge` cut to their line; a position past the local index's plies is `PAST THE INDEX` (exit 0, named
+with the most it can be reached: under 1 in 26,667 it decides nothing, above it `HANGS ON IT` and `judge` exits 1);
+`check --deck` runs with those moves carrying no share; `cost --line "<moves to and with a move>" [--json]` (what
+changing a move costs: the lines below it, its positions of ours once, those another order or a note still reaches
+left out, his own among them); `moves` reads whose a move is from his original file's moves and comment lines, else the
+commit that brought it (unknown reads as his), and marks `MODEL ONLY` where both priors are 0.9 or more; `lines --sf`
+puts no `FLAG` on a move marked `?!`/`?`/`??`, and `--line` without `--chapter` reads every chapter that has it;
+`scratch --to DIR` makes a clone with no remote where `apply` needs no lock and `lock` refuses.
 
 ## Rules the code keeps
 

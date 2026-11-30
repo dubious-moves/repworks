@@ -200,7 +200,7 @@ test("pass 1's table: flags put together, Practical head to head, depth 7 when c
   const rows = moveRows([f, lead, mark], { report5, report7: [rep(P, [['Nb5', 58], ['e3', 62]])] });
   assert.equal(readingCounts(rows), '1 CHANGE?, 1 KEEP, 1 MARK');
   const text = movesText(rows, { chapter: '"Main"', moves: 40, settings: ['The screen: test.'] });
-  assert.ok(text.startsWith('Pass 1, the moves: "Main". 40 move(s) of ours screened; 3 flagged: 1 CHANGE?, 1 KEEP, 1 MARK.\nThe screen: test.\n\nCHANGE? | 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 Nb5\n'), text);
+  assert.ok(text.startsWith('Pass 1, the moves: "Main". 40 move(s) of ours screened; 3 flagged: 1 CHANGE?, 1 KEEP, 1 MARK.\nThe screen: test.\nModel only: 0 row(s) MODEL ONLY (ours and the other both with a prior of 0.9 or more: Practical\'s gap rests on the model alone; the readings stay as they are).\n\nCHANGE? | 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 Nb5\n'), text);
   assert.ok(text.includes('        Practical: depth 5 61.2 vs e3 63.0 (-1.8; games 900 / 400); depth 7 58.0 vs e3 62.0 (-4.0; games ? / ?)'), text);
   assert.ok(text.indexOf('\nCHANGE? |') < text.indexOf('\nKEEP    |') && text.indexOf('\nKEEP    |') < text.indexOf('\nMARK    |'), 'the rows that want a judgement first');
   assert.ok(movesMarkdown(rows, { chapter: '"Main"', moves: 40, settings: [] }).includes('| CHANGE? | 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 **Nb5** |'));

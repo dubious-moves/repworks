@@ -24,7 +24,12 @@ t judge      $A judge      $D --study $S --chapter <cid> --inventory $W/inv.json
 t clickables $A clickables $D --study $S --chapter <cid> --line "$L" --cache ~/cache/a --sf-cache ~/cache/sf --judge $W/judge.json > $W/click.txt
 ```
 
-`inventory` must end without `NOT COMPLETE`; `difficulty --inventory --cache` walks past the study's
+`inventory` must end without `NOT COMPLETE` (exit 1: an answer is missing). A position past the
+local index's 40 plies is no fault (`PAST THE INDEX`, exit 0): reached less than 1 in 26,667 at
+most it decides nothing and its replies are clickable by reach; one reached more says `HANGS ON IT`
+(and `judge` exits 1): judge it by hand with `--explorer lichess`, and say so in the report. A
+line's inventory counts every move order the study has into it; an inventory of the whole chapter
+(no `--line`) also serves `difficulty --line` and `judge`, cut to the line. `difficulty --inventory --cache` walks past the study's
 moves through every reply it lacks, reached 1 in 20,000 or more, down to where our move is easy (a
 few minutes a subtree). `judge` then gives every reply one verdict:
 

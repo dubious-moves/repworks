@@ -22,6 +22,8 @@ import { SYSTEM_GAIN, SYSTEM_REACH, type SystemTest } from './systemtest.ts';
 import { practicalGap, type PracticalPosition } from './judge.ts';
 import type { DepthRow } from './explore.ts';
 import { depthText } from './explore.ts';
+import { writerWords, type Whose } from './clickables.ts';
+import { isSessionCommit, type CommitInfo } from './ops.ts';
 import { oneIn } from './inventory.ts';
 
 /** Where a flag comes from: the screen, ChessDB's sweep, or clickables on a comment line. */
@@ -57,7 +59,7 @@ export interface MoveFlag {
   system?: SystemTest;
   /** Why it is not to be changed unasked: his own move, a decision of his. */
   his?: string;
-  /** For a comment line: whose the comment is, in words ("his (…)", "a session's (…)", "unknown writer (…)"). */
+  /** Whose the comment is (a comment line), or the move (a move of the tree, §5.236), in words ("his (…)", "a session's (…)", "unknown writer (…)"). */
   writer?: string;
 }
 
@@ -268,6 +270,34 @@ export function meanCounts(rows: readonly MoveRow[]): string {
   return `the mean of Practical and the prepared score read on ${read.length} row(s): ${differ.length} would read differently (MEAN), the readings stay on Practical`;
 }
 
+/**
+ * A Practical gap that rests on the model alone (PLAN.md §5.236): at the depth the reading used, our
+ * move and the other it is read against both carry a prior of MODEL_PRIOR or more, so their prepared
+ * scores are the model's and the games behind them weigh next to nothing. The reading stays as it
+ * is (rules.md section 2); the row says what it rests on, in a word nobody misses.
+ */
+export const MODEL_PRIOR = 0.9;
+
+export function modelOnly(r: Pick<MoveRow, 'p5' | 'p7'>): { ours: CandidateRead; other: CandidateRead } | undefined {
+  const x = r.p7 ?? r.p5;
+  const cs = x?.candidates ?? [];
+  const ours = cs[0];
+  const other = cs.slice(1).find((c) => bare(c.san) === bare(x?.other ?? ''));
+  if (!ours || !other || ours.prior === undefined || other.prior === undefined) return undefined;
+  return ours.prior >= MODEL_PRIOR && other.prior >= MODEL_PRIOR ? { ours, other } : undefined;
+}
+
+/** The row's MODEL ONLY words: both sides' prior and games, and that the games do not carry the gap. */
+export function modelOnlyText(r: Pick<MoveRow, 'p5' | 'p7'>): string | undefined {
+  const m = modelOnly(r);
+  if (!m) return undefined;
+  const side = (c: CandidateRead) => `${c.san} prior ${(c.prior ?? 0).toFixed(2)}, ${c.games === undefined ? '? games' : `${c.games.toLocaleString('en')} games`}${c.prep === undefined ? '' : `, prepared ${c.prep.toFixed(1)}%`}`;
+  return `MODEL ONLY: the gap rests on the model alone (${side(m.ours)}; ${side(m.other)}): the games behind it weigh next to nothing; read the games and the prepared scores before the gap`;
+}
+
+/** How many rows MODEL ONLY marks, said once in the head. */
+export const modelOnlyCount = (rows: readonly MoveRow[]): string => `${rows.filter((r) => modelOnly(r)).length} row(s) MODEL ONLY (ours and the other both with a prior of ${MODEL_PRIOR} or more: Practical's gap rests on the model alone; the readings stay as they are)`;
+
 const pr = (x?: PracticalRead) => (x ? `${x.ours.toFixed(1)} vs ${x.other} ${x.otherValue.toFixed(1)} (${x.gap >= 0 ? '+' : ''}${x.gap.toFixed(1)}; games ${x.oursGames ?? '?'} / ${x.otherGames ?? '?'})` : '-');
 
 const signed = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(1)}`;
@@ -290,18 +320,20 @@ export function resultsText(r: MoveRow): string | undefined {
 
 /** The table as text: the rows that want a judgement first (CHANGE?, ASK, CLOSE), every number under each. */
 export function movesText(rows: readonly MoveRow[], head: { chapter: string; moves: number; settings: string[] }): string {
-  const out = [`Pass 1, the moves: ${head.chapter}. ${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, ...head.settings, ...(rows.some((r) => r.mean) ? [`Results: ${meanCounts(rows)}.`] : []), ''];
+  const out = [`Pass 1, the moves: ${head.chapter}. ${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, ...head.settings, ...(rows.some((r) => r.mean) ? [`Results: ${meanCounts(rows)}.`] : []), ...(rows.some((r) => r.p5 || r.p7) ? [`Model only: ${modelOnlyCount(rows)}.`] : []), ''];
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
   for (const r of sorted) {
-    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${r.mean?.differs ? `  [MEAN: ${r.mean.reading}]` : ''}`);
+    const model = modelOnlyText(r);
+    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${r.mean?.differs ? `  [MEAN: ${r.mean.reading}]` : ''}${model ? '  [MODEL ONLY]' : ''}`);
     out.push(`        flagged: ${r.sources.map((s) => `${s.kind} ${s.text}`).join('; ')}`);
     if (r.others.length) out.push(`        Practical: depth 5 ${pr(r.p5)}; depth 7 ${pr(r.p7)}`);
+    if (model) out.push(`        ${model}`);
     const results = resultsText(r);
     if (results) out.push(`        ${results}`);
     for (const c of r.chessdb ?? []) out.push(`        ${depthText(c)}`);
     if (r.system) out.push(`        system: ${r.system.system ? `the system move is ${r.system.system}` : 'no system move stands out'} (${r.system.candidates.map((c) => `${c.san} ${c.neighbours} of ${r.system!.of}${c.transposes ? `, transposes to ${c.transposes}` : ''}`).join('; ')})`);
     out.push(`        reach: ${r.reach === undefined ? 'not known' : oneIn(r.reach)}${r.his ? `; ${r.his.toUpperCase()}` : ''}`);
-    if (r.writer && r.where === 'comment') out.push(`        the comment: ${r.writer}`);
+    if (r.writer) out.push(`        ${r.where === 'comment' ? 'the comment' : 'the move'}: ${r.writer}`);
     out.push(`        reading: ${r.why}`);
   }
   if (!rows.length) out.push('Nothing flagged: every move of ours holds against the screen, ChessDB and the comment lines.');
@@ -313,10 +345,11 @@ const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 /** The same as one markdown table, for the batch's folder. */
 export function movesMarkdown(rows: readonly MoveRow[], head: { chapter: string; moves: number; settings: string[] }): string {
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
-  const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.mean) ? [`- Results: ${meanCounts(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games; mean) | ChessDB | System move | Reach | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
+  const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.mean) ? [`- Results: ${meanCounts(rows)}.`] : []), ...(rows.some((r) => r.p5 || r.p7) ? [`- Model only: ${modelOnlyCount(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games; mean) | ChessDB | System move | Reach | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
   for (const r of sorted) {
     const cdb = (r.chessdb ?? []).map((c) => `${c.san || 'best'} ${c.cp === undefined ? '?' : (c.cp / 100).toFixed(2)}${c.shallow ? ' SHALLOW' : ''}`).join(', ');
-    out.push(`| ${r.reading}${r.mean?.differs ? ` (MEAN: ${r.mean.reading})` : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${r.his ? `${r.his}. ` : ''}${r.writer && r.where === 'comment' && !r.his ? `The comment: ${r.writer}. ` : ''}${r.why}`)} |`);
+    const model = modelOnlyText(r);
+    out.push(`| ${r.reading}${r.mean?.differs ? ` (MEAN: ${r.mean.reading})` : ''}${model ? ' **MODEL ONLY**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} |`);
   }
   return `${out.join('\n')}\n`;
 }
@@ -340,4 +373,37 @@ export function namedIn(text: string, line: string): boolean {
     if ((i === 0 || /[\s("“]$/.test(before)) && !/[\w-]/.test(next) && !(next === ' ' && SAN.test(rest))) return true;
   }
   return false;
+}
+
+/**
+ * Whose a move of the chapter's tree is by the data repo's history (PLAN.md §5.236), as clickables
+ * reads a comment's: the chapter's versions newest first, each with whether it holds the move at
+ * that place. The commit that brought it is the oldest of the newest run of versions that hold it:
+ * a session's commit makes it a session's, his device's commit his. `unknown` when nothing tells:
+ * not in any commit (an edit not yet committed), held back to where a shallow history is cut, or
+ * there since the chapter's first commit; an unknown reads as his (rules.md: never changed unasked).
+ */
+export function moveWriter(versions: readonly { commit: CommitInfo; holds: boolean }[], shallow: boolean): Whose {
+  let first: CommitInfo | undefined;
+  let whole = true;
+  for (const v of versions) {
+    if (!v.holds) {
+      whole = false;
+      break;
+    }
+    first = v.commit;
+  }
+  if (!first) return { by: 'unknown', how: 'in no commit of the chapter that the checkout holds: an edit not yet committed' };
+  const short = first.hash.slice(0, 7);
+  if (whole && shallow) return { by: 'unknown', how: `held by the oldest commit of the chapter that this shallow checkout has (${short}): the history is cut there; fetch it whole (git fetch --depth=20000 origin main) and run again` };
+  if (isSessionCommit(first)) return { by: 'session', how: `came in ${short}, "${first.subject.slice(0, 70)}"` };
+  if (whole) return { by: 'unknown', how: `there since the chapter's first commit (${short}, his device's: "${first.subject.slice(0, 50)}") and not in his original file: written before the data repo, by him or an earlier session` };
+  return { by: 'owner', how: `came in his device's commit ${short}` };
+}
+
+/** The row's `his` and `writer` for a move by its writer: his and an unknown writer read as his; a session's only says so. */
+export function moveWho(w: Whose): Pick<MoveFlag, 'his' | 'writer'> {
+  if (w.by === 'owner') return { his: `his own move (${w.how})`, writer: writerWords(w) };
+  if (w.by === 'unknown') return { his: `a move of no known writer, read as his (${w.how})`, writer: writerWords(w) };
+  return { writer: writerWords(w) };
 }

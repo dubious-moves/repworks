@@ -38,8 +38,15 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   played other move), `TWO` (the same position met with another move of ours in the study); each
   row's `flagged:` says which;
 - ChessDB's score and depth for each candidate (`SHALLOW` under 10 plies), the system test, and
-  whether the move is his own (his original file, his comment), named in `corrections.md`, or under
-  his `exceptions`;
+  whether the move is his own (his original file: its moves and its comments' clickable lines; his
+  comment), named in `corrections.md`, or under his `exceptions`; for any other move of the tree,
+  whose commit brought it (`the move: a session's (…)`, `his (…)`, or `unknown writer (…)`, which
+  reads as his: `ASK`, never `CHANGE?`). On a shallow checkout every move reads `unknown`: fetch the
+  history whole first (`git fetch --depth=20000 origin main`);
+- **`MODEL ONLY`**: a row whose Practical gap rests on the model alone (ours and the other both with
+  a prior of 0.9 or more), with each side's prior, games and prepared score; the head counts them.
+  The reading stays as it is (`rules.md` section 2); read the games and the prepared scores before
+  you act on the gap, and say in the note what the gap rests on;
 - **results beside Practical** for every candidate (`results d5`/`d7`): the prepared score from our
   side (wins plus half the draws), its `prior` (the share resting on the Practical value), the games,
   and the mean of the Practical value and that score. The readings stay on Practical (`rules.md`
@@ -114,7 +121,22 @@ t lint  $A lint $D --study $S --since $(cat $B/base.txt) --cache ~/cache/a --sf-
 ```
 
 `check` meets every target (a `MISS` is fixed, or explained before a target changes). `lines`
-says `NOT COMPLETE` until its last comment is in; read it against each new comment's words.
+says `NOT COMPLETE` until its last comment is in; read it against each new comment's words. Its
+`FLAG` is never on a move marked `?!`, `?` or `??` (shown as what not to play, being behind is its
+point): whether that mark is as strong as the win% it gives up is `lint --since --cache`'s `MARK`
+and `CLAIM`. `--line` without `--chapter` reads every chapter that has the line.
+
+**A follow-up Practical run** (on rows `moves` did not settle, or Black's replies): name the
+candidates, two or three a position (`--positions` with `"candidates"`). With the app's own (five to
+eight a position) at depth 7, 39 positions took 28 minutes and about 9,500 ChessDB requests, three
+times a run with named ones.
+
+**What a change costs**, said in every question to him: `$A cost $D --study $S --line "<the moves to
+and with the move>" [--chapter <cid>] [--json]` prints the lines below the move to their ends and the
+positions with a move of ours that go with it, each counted once, leaving out those another move
+order or a "transposes to" note still reaches, and which are his own (his original file). Quote its
+numbers ("changing 9. Qxd4 removes 7 drilled positions of ours, none of them his"); no script of
+your own for it.
 
 ## 4. The notes and the second reader
 

@@ -14776,3 +14776,80 @@ phone: the menu on a folded line, the moves and the variation in the notation, t
 undo; a pass refused; desktop: from the comment under the board). **Not checked**: on the owner's
 devices (TESTING.md), a real long-press on a phone (Playwright sends the right-click a long-press
 fires).
+
+#### 5.236 The faults the batches on the owner's PC met in the audit's tools (the audit's coordinator's work order, 2026-11-30, built)
+
+The batches of 2026-11-30 on the owner's PC, against his local index of Lichess games (§5.232: each game's first 40
+plies, positions with 10 games or more), met ten faults (the data repo's `notes/JX3v8kXM/batches/moves-jobava-picks`,
+`moves-jobava-rest` and `moves-small-chapters`, their "What did not work"). Nothing that decides changed: the readings,
+thresholds, Practical's values, node counts and cache keys are as they were. (The work order named this §5.235; that
+number went to the owner's request of the same day.)
+
+1. **Another move order into a line.** `inventory --line` listed the position before the line's last move as
+   `unknown` and asked nothing when a "transposes to" note's line reached it by another order: the answers were
+   kept by the whole FEN, and the two orders give the position two FENs (the halfmove clock after 6. bxc3 is 0, after
+   6. Bd3 2), so the one fetched was not the one looked up. `fetchAll` now keeps answers by position
+   (`PositionMap`, the FEN's first four fields, as the caches key them), for every command. A whole chapter's
+   inventory also serves a line now: `narrowInventory` cuts it to the line (its rows and its comments' rows, reach
+   as counted over every order; the count of different positions after a reply is left out, not passed off as the
+   line's), in `difficulty --line --inventory` and in `judge`, which cuts to the difficulty file's line (written in
+   it as `prefix` from now on) or to `--line`.
+2. **Past the index's plies.** A position at or past the index's 40 plies has no moves there; `inventory` read it as
+   a missing answer (`NOT COMPLETE`, exit 1) though it wrote its file. Now such positions (the server's `cut`, or the
+   ply from the cache alone) are `PAST THE INDEX`: counted and named, each with the most it can be reached (its reach
+   over every move order with each unknown share taken as all the games, `reachBound`), exit 0; only a missing answer
+   exits 1. The rule (`PAST_RULE`): under `PAST_SAFE`, 1 in 26,667 (the lowest bar any reading drills at, the
+   measure's 1 in 20,000 for a hard move, less the judge's unclear quarter), a position decides nothing: a reply can
+   only be reached less than its position, so every reply at it and below is a clickable line by reach, which is what
+   the judge already made of an unknown reach. Safe because nothing there could be drilled whatever the games say. At
+   or above it the position `HANGS ON IT`: named by `inventory`, and `judge` exits 1 saying to judge it by hand with
+   Lichess's explorer. The walk past the study's moves (`difficulty --inventory`) records where it stopped at such a
+   position (`beyond.past`): it asks only where a reply could still be drilled, so each of those hangs. `moves` reads
+   their reach as `?` and no longer exits 1 for them.
+3. **`check --deck` from the local index** refused for the one position of the repertoire past 40 plies. It runs now:
+   those moves of the opponent's carry no share in the repertoire it hands `cv.ts`, which reads a move without one by
+   its own rule (an even part of what the moves with a share leave, the reach below approximate), and the check's line
+   names them.
+4. **What a change costs**: `audit.ts cost --line "<moves to and with a move>" [--chapter C] [--json] [--out F]`
+   (`cost.ts`). The study is read as positions joined by its moves over every chapter and move order (a line ending
+   in a "transposes to" note stands on the position it names), the move asked about taken out wherever it stands (one
+   position, one move); a position below the move with a move of ours stays when the study's starts still reach it,
+   and the way is printed. It prints the lines below the move to their ends; the positions with a move of ours below
+   it, each once; how many stay and how many go; his own among them (his original file, its moves and its comments'
+   clickable lines, by position and move); and the comments below. Without `--chapter`, every chapter that has the
+   line. Checked on the Jobava chapter: 9. Qxd4 (1. Nc3 d5 2. d4 Bf5 3. f3 Nf6 4. g4 Bg6 5. g5 Nh5 6. e4 dxe4 7. fxe4
+   e5 8. Nf3 exd4) is his own (a comment's line of his original file), and 7 positions of ours go with it, none his.
+5. **Whose a move is** (`moves`): the row that read `CHANGE?` was his move, in a comment's line of his original file.
+   Now a move of the tree is his when his original file has it at that position, in its moves or its comments' lines
+   (`ownerMoves`, by position and move, whatever the order), or by his decisions as before; else the commit that
+   brought it decides (`moveWriter`, as `clickables` reads a comment: the oldest of the newest run of the chapter's
+   versions that hold the move; `session:` a session's, his device's commit his). An unknown writer (not in any
+   commit, a shallow history, or there since the chapter's first commit) reads as his: `ASK`, never `CHANGE?`. Each
+   row says it (`the move: …`); the head counts his, unknown and a session's.
+6. **A Practical gap on the model alone**: where ours and the other it is read against both carry a prior of 0.9 or
+   more at the depth the reading used, the row says `MODEL ONLY` with each side's prior, games and prepared score, and
+   the head counts such rows. The reading rule is unchanged.
+7. **`lines --sf` and a marked move**: a move of ours marked `?!`, `?` or `??` in a comment's line is shown as what
+   not to play, and being behind is its point: no `FLAG`, the gap still printed with the mark. Whether the mark is as
+   strong as the win% it gives up is `clickables`' `MARK` (another mark than its band) and `CLAIM` (a mark no band
+   gives), which `lint --since --cache` already runs on every new or changed comment.
+8. **`lines --line` without `--chapter`** reads every chapter that has the line and stops only when none has it.
+9. **A scratch clone**: `audit.ts scratch --to DIR` clones the checkout at `HEAD` into a new folder, removes its remote
+   (nothing can be pushed from it) and marks it in its `.git` folder (`lock.ts` `markScratch`). There `apply` and a
+   review list write without a lock (`heldHere` lets a scratch clone write to itself), `lock` and `unlock` refuse; the
+   real checkout is not touched, and still refuses `apply` without its own lock. The batch reaches the study as its ops
+   applied in the real checkout under its lock.
+10. **The skill** says: name the candidates of a follow-up Practical run (the app's own, five to eight a position at
+    depth 7, took three times as long); a batch prepared while he edits is applied 30 minutes after his last sync; and
+    the commands above where a session types or reads them (`pass-1-moves.md`, `pass-2-structure.md`, `local.md`,
+    `SKILL.md`).
+
+Tests: `test/unit/scripts/auditPcFaults.test.ts` (the two move orders with the answers by position and, as the
+control, by the whole FEN; a whole chapter's inventory cut to a line; positions past the index split from missing
+answers, with their bound, and one that hangs; against a stand-in local index of 12 plies, `inventory --line` exit 0
+with `PAST THE INDEX` and `judge` cutting a whole chapter's inventory and exiting 1 on `HANGS ON IT`; `check --deck`
+naming the moves past the index; `cost` on a transposition and with his file's moves and comment lines, and from the
+command line; `lines --line` across chapters; `moveWriter` and the reading `ASK` for an unknown writer; `MODEL ONLY`;
+`lines --sf` against Stockfish with a marked and an unmarked move; a scratch clone), each with a control run.
+**Not tested**: on his PC against his real index (four positions of the main chapter past 40 plies), `moves` on a full
+history of the data repo (this container's checkout was shallow: every move there reads `unknown`, as the row says).

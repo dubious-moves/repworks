@@ -16,7 +16,7 @@ import { CHESSDB_URL, compactExplorer, createProviders, EXPLORER_BASE, filterHas
 import { LICHESS_RATE, OWN_BURST } from '../../src/core/explorer/limiter.ts';
 import { fenKey, type ChessdbAnswer, type ChessdbLine } from '../../src/core/explorer/search.ts';
 import { createFileCache, limiterFile } from '../practical-lib.ts';
-import { localCacheKey, pastIndex, sourceText, type ExplorerSource, type LocalIndex } from '../explorer-source.ts';
+import { localCacheKey, pastIndex, plyOf, sourceText, type ExplorerSource, type LocalIndex } from '../explorer-source.ts';
 import { createGate, isLocalUrl, localGate, type Gate, type GateOptions } from '../local-gate.ts';
 
 /** The owner's filter: the app's default (blitz, rapid and classical; ratings 1600 to 2500). */
@@ -126,6 +126,8 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
     if (hit) return hit;
     if (o.offline || !index.address) {
       missing.explorer.add(fen);
+      // From the cache alone a position past the index's plies is known by its ply (§5.236): no answer was ever kept for it.
+      if (index.plies !== undefined && plyOf(fen) >= index.plies) past.add(fen);
       return undefined;
     }
     let raw: unknown;

@@ -30,6 +30,7 @@ import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { GUIDE_REACH, GUIDE_SHARE, HARD_REACH, type Measure, type MoveRow } from './difficulty.ts';
+import { PAST_SAFE, type PastPosition } from './inventory.ts';
 import { lineOf } from './study.ts';
 
 /** Where the walk met a reply: where the study stops, or below a reply the walk found itself. */
@@ -56,6 +57,12 @@ export interface Beyond {
   rows: MoveRow[];
   /** Positions whose explorer answer was missing: the walk did not go on below them. */
   unknown: string[];
+  /**
+   * Positions past the local index's plies (PLAN.md §5.236) where the walk stopped: a known limit,
+   * not a missing answer. The walk only asks a position reached 1 in 20,000 or more, so a decision
+   * hangs on each. Absent in a file made before 2026-11-30.
+   */
+  past?: PastPosition[];
   /** The comment replies with no move of ours after them that the walk answered (their rows are in `rows`). */
   answered: string[][];
 }
@@ -91,6 +98,8 @@ export interface WalkIn {
   /** Whether the study continues from this position somewhere (by any chapter and move order): judged there, not walked. */
   continued(pos: Position): boolean;
   each?(row: MoveRow): void;
+  /** Whether a position the explorer has no answer for lies past the local index's plies (asked after its answer came back empty). */
+  isPast?(fen: string): boolean;
 }
 
 const fenOf = (p: Position) => makeFen(p.toSetup());
@@ -103,6 +112,7 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
   const replies: BeyondReply[] = [];
   const rows: MoveRow[] = [];
   const unknown = new Set<string>();
+  const past: PastPosition[] = [];
   const answered: string[][] = [];
   const lineAt = (path: readonly string[]) => lineOf(o.chapter, path);
   const at = (path: readonly string[]): { pos: Position; before: string[] } | undefined => {
@@ -144,7 +154,10 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
     const fen = fenOf(after);
     const ex = await o.games(fen);
     if (!ex) {
-      unknown.add(fen);
+      if (o.isPast?.(fen)) {
+        const parts = fen.split(' ');
+        past.push({ fen, line: lineAt([...path, played]), ply: (Number(parts[5] ?? 1) - 1) * 2 + (parts[1] === 'b' ? 1 : 0), bound: reach, hangs: !(reach < PAST_SAFE) });
+      } else unknown.add(fen);
       return;
     }
     const next = ex.moves.map((m) => {
@@ -186,7 +199,7 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
     await ours(r.path, here.pos, here.before, r.reachAll, r.share, 0);
     if (rows.length > n) answered.push(r.path);
   }
-  return { replies, rows, unknown: [...unknown], answered };
+  return { replies, rows, unknown: [...unknown], ...(past.length ? { past } : {}), answered };
 }
 
 /**

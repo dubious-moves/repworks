@@ -5,17 +5,41 @@
 // move. Tags: C common (reached 1 in 2,000 games or more and 10% or more at its position), O the
 // reply is in the owner's own file, S a single-move branch. Pure: the explorer's answers come in
 // as a function, and a position it can't answer is listed, never counted as empty.
-import { makeFen } from 'chessops/fen';
+import { Chess } from 'chessops/chess';
+import { makeFen, parseFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
+import { fenKey } from '../../src/core/explorer/search.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import type { Origin } from './commentlines.ts';
-import { GUIDE_REACH, GUIDE_SHARE } from './difficulty.ts';
+import { GUIDE_REACH, GUIDE_SHARE, HARD_REACH } from './difficulty.ts';
 import { chapterName, isSingle, lineOf, nodeAtSans, sideOf, visits, type TreeNode } from './study.ts';
 
 /** The games at a position by its FEN, or undefined when they are not known. */
 export type Games = (fen: string) => CompactExplorer | undefined;
+
+/**
+ * Answers by position, whatever FEN names it: a FEN's move counters differ between two move
+ * orders into one position (1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Bd3 Bxc3+ 6. bxc3 against
+ * 2... e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6 6. Bd3), and an answer fetched by one order's FEN
+ * was missing for the other's: a line's inventory listed its own position as unknown and asked
+ * nothing (PLAN.md §5.236). Keyed by the FEN's first four fields, as the caches are.
+ */
+export class PositionMap<T> extends Map<string, T> {
+  override get(fen: string): T | undefined {
+    return super.get(fenKey(fen));
+  }
+  override has(fen: string): boolean {
+    return super.has(fenKey(fen));
+  }
+  override set(fen: string, v: T): this {
+    return super.set(fenKey(fen), v);
+  }
+  override delete(fen: string): boolean {
+    return super.delete(fenKey(fen));
+  }
+}
 
 export interface Reply {
   san: string;
@@ -64,6 +88,13 @@ export interface Inventory {
   distinct?: number;
   /** Positions the explorer's answer was missing for: the counts above them are not to be trusted. */
   unknown: string[];
+  /**
+   * Positions the local index has no games for because they lie past the plies it keeps of each
+   * game (PLAN.md §5.236): a known limit, not a missing answer. Each with the most it can be reached
+   * (`bound`, over every move order, an unknown share taken as all the games) and whether a decision
+   * could hang on it (`hangs`). Absent: none, or an inventory made before 2026-11-30.
+   */
+  past?: PastPosition[];
   /** The subtree's first moves. */
   prefix?: string[];
   /**
@@ -75,7 +106,38 @@ export interface Inventory {
   comments?: { rows: Row[]; unknown: string[] };
 }
 
+/** A position past the local index's plies (PLAN.md §5.236). */
+export interface PastPosition {
+  fen: string;
+  /** Where the study has it first, in full from move 1, with the chapter's name. */
+  line: string;
+  /** Its ply as the FEN numbers it (the index's count). */
+  ply: number;
+  /** The most it can be reached: its reach over every move order with each unknown share taken as 1. */
+  bound: number;
+  /** A decision could hang on it: `bound` is at or above PAST_SAFE. */
+  hangs: boolean;
+}
+
+/**
+ * Under this reach a position past the index decides nothing (PLAN.md §5.236): the lowest bar any
+ * reading drills at is the measure's 1 in 20,000 for a hard move, and the judge's unclear zone
+ * starts a quarter under a bar (judge.ts UNCLEAR_REACH, 0.75). A reply there can only be reached
+ * less than the position itself, so under this bound every reply at it and below is judged by reach
+ * as a clickable line would be, whatever its share; the judge reads an unknown reach so already.
+ */
+export const PAST_SAFE = HARD_REACH * 0.75;
+
+/** The rule, as the tools print it under the positions past the index. */
+export const PAST_RULE = `A known limit of the local index (it keeps each game's first plies only), not a missing answer: shares and reach at and below such a position are not known ("?"). The rule (PLAN.md §5.236): a position that can be reached less than ${oneIn(PAST_SAFE)} games at most (every unknown share taken as all the games) is under every bar's unclear zone (the lowest bar is the measure's 1 in 20,000), so its replies are clickable by reach, as the judge reads them; one reached more could carry a decision: HANGS ON IT, judged by hand (Lichess's explorer, --explorer lichess).`;
+
 const isBelow = (path: readonly string[], prefix: readonly string[]) => prefix.every((s, i) => path[i] === s);
+const parseFenPosition = (fen: string) => {
+  const setup = parseFen(fen);
+  if (setup.isErr) return undefined;
+  const pos = Chess.fromSetup(setup.value);
+  return pos.isErr ? undefined : pos.value;
+};
 const oursBelow = (n: TreeNode, ours: boolean): number => n.children.reduce((a, c) => a + (ours ? 1 : 0) + oursBelow(c, !ours), 0);
 const gamesOfMove = (ex: CompactExplorer, san: string): number => {
   const m = ex.moves.find((x) => x.san === san);
@@ -283,6 +345,71 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
   return { rows, distinct: afterReplies.size, unknown: [...unknown], prefix: at.path };
 }
 
+/**
+ * The most each position can be reached, over every move order the study has: the inventory's reach
+ * with every unknown share taken as 1 (the games all going that way). A bound, never a count.
+ */
+export function reachBound(chapters: readonly Chapter[], games: Games): (key: PositionKey) => number {
+  const { into, roots } = graph(chapters);
+  const memo = new Map<PositionKey, number>();
+  const walking = new Set<PositionKey>();
+  const share = (fen: string, san: string) => {
+    const ex = games(fen);
+    return ex ? (ex.total ? gamesOfMove(ex, san) / ex.total : 0) : 1;
+  };
+  const of = (key: PositionKey): number => {
+    const known = memo.get(key);
+    if (known !== undefined) return known;
+    if (walking.has(key)) return 0;
+    walking.add(key);
+    let r = roots.has(key) ? 1 : 0;
+    for (const e of into.get(key) ?? []) r += of(e.from) * (e.theirs ? share(e.fen, e.san) : 1);
+    walking.delete(key);
+    memo.set(key, Math.min(1, r));
+    return memo.get(key)!;
+  };
+  return of;
+}
+
+/**
+ * The unknown positions split (PLAN.md §5.236): those past the local index's plies (`isPast`), each
+ * with where the study has it, its ply and its bound, and the rest, still missing answers.
+ */
+export function splitPast(chapters: readonly Chapter[], unknown: readonly string[], isPast: (fen: string) => boolean, games: Games): { unknown: string[]; past: PastPosition[] } {
+  const rest: string[] = [];
+  const past: PastPosition[] = [];
+  const seen = new Set<string>();
+  const bound = reachBound(chapters, games);
+  const where = new Map<PositionKey, string>();
+  for (const c of chapters) for (const v of visits(c)) if (!where.has(positionKeyOf(v.before))) where.set(positionKeyOf(v.before), `${lineOf(c, v.path.slice(0, -1)) || '(the start)'} (${chapterName(c)})`);
+  for (const fen of unknown) {
+    const k = fenKey(fen);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    if (!isPast(fen)) {
+      rest.push(fen);
+      continue;
+    }
+    const setup = parseFenPosition(fen);
+    const key = setup ? positionKeyOf(setup) : undefined;
+    const b = key ? bound(key) : Number.NaN;
+    const parts = fen.trim().split(/\s+/);
+    const ply = (Math.max(1, Number(parts[5] ?? 1)) - 1) * 2 + (parts[1] === 'b' ? 1 : 0);
+    past.push({ fen, line: (key && where.get(key)) ?? fen, ply, bound: b, hangs: !(b < PAST_SAFE) });
+  }
+  return { unknown: rest, past };
+}
+
+/** The positions past the index as the tools print them: a line each, the rule once. */
+export function pastText(past: readonly PastPosition[], what = 'position(s)'): string {
+  if (!past.length) return '';
+  const hang = past.filter((p) => p.hangs).length;
+  return [
+    `PAST THE INDEX: ${past.length} ${what} at ply ${Math.min(...past.map((p) => p.ply))} or deeper${hang ? `; ${hang} reached enough that A DECISION HANGS ON IT` : '; no decision hangs on them'}. ${PAST_RULE}`,
+    ...past.map((p) => `   ${p.hangs ? 'HANGS ON IT ' : ''}${p.line} | ply ${p.ply} | reached at most ${oneIn(p.bound)}`),
+  ].join('\n');
+}
+
 /** "1 in 2,113", "-" for every game, "0" for none, "?" when it is not known. */
 export function oneIn(x: number): string {
   if (Number.isNaN(x)) return '?';
@@ -311,6 +438,7 @@ export function inventoryText(inv: Inventory, exceptions: readonly string[] = []
   const twice = inv.distinct === undefined ? 0 : replies - inv.distinct;
   out.push('', `positions ${inv.rows.length}, replies ${replies}, single-move ${single} (by line${twice > 0 ? `: ${twice} of the replies lead to a position another line of the subtree also reaches, so ${inv.distinct} different positions after a reply` : ''})`);
   if (inv.unknown.length) out.push(`NOT COMPLETE: the explorer's answer is missing for ${inv.unknown.length} position(s); shares and reach above them are not known. Run without --offline (LICHESS_TOKEN) to fetch them.`);
+  if (inv.past?.length) out.push(pastText(inv.past));
   if (inv.comments) out.push('', commentsText(inv.comments));
   return out.join('\n').replace(/^\n/, '');
 }
@@ -340,4 +468,27 @@ export function commentsText(c: NonNullable<Inventory['comments']>): string {
   out.push('', `in comments: ${replies} replies; line ends ${ends - commentEnds}${commentEnds ? ` and comment lines' ends ${commentEnds}` : ''}, ${open} position(s) with a reply of 10% or more that no line has (audit.ts judge judges them all)`);
   if (c.unknown.length) out.push(`NOT COMPLETE: the explorer's answer is missing for ${c.unknown.length} position(s) of the comments and line ends. Run without --offline (LICHESS_TOKEN) to fetch them.`);
   return out.join('\n');
+}
+
+/**
+ * A wider inventory (a whole chapter's, or a line's above this one) cut to the subtree below
+ * `prefix` (PLAN.md §5.236): its rows and its comments' rows at and below the line, reach and all as
+ * they were counted (over every move order the study has, so another order into the line counts as
+ * in the narrow one). Undefined when the inventory is not of the line or one above it. The unknown
+ * and past positions are kept whole: which rows they touch is not recorded, and an inventory that
+ * says less than it knows is never the safer error.
+ */
+export function narrowInventory(inv: Inventory, prefix: readonly string[]): Inventory | undefined {
+  const from = inv.prefix ?? [];
+  if (from.length > prefix.length || !isBelow(prefix, from)) return undefined;
+  if (from.length === prefix.length) return inv;
+  const keep = (r: Row) => isBelow(r.path, prefix) && r.path.length >= prefix.length;
+  // The different positions after a reply are not recorded by row: the wider count is left out, not passed off as the line's.
+  const { distinct: _wider, ...rest } = inv;
+  return {
+    ...rest,
+    rows: inv.rows.filter(keep),
+    prefix: [...prefix],
+    ...(inv.comments ? { comments: { ...inv.comments, rows: inv.comments.rows.filter(keep) } } : {}),
+  };
 }

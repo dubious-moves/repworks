@@ -85,10 +85,13 @@ PLAN.md §5.232. `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SK
   available from the local index` where Lichess's show the movers' average rating. The win rates
   and the prepared score are the games' own, as with Lichess.
 - **The first 40 plies of each game** (the index's `plies`, in `/info`). A position at or past that
-  ply has no moves in the index. The audit's counts read it as missing (`NOT COMPLETE`, and a line
-  at the end of the command counts them), never as a position without games; Practical's search
-  reads it as a position without games and says under its table how many it met (`… past the
-  index's plies`).
+  ply has no moves in the index. The audit's tools name it `PAST THE INDEX` (PLAN.md §5.236): a
+  known limit, never a position without games and never a missing answer (exit 0). Its shares and
+  reach read `?`; reached less than 1 in 26,667 at most (every unknown share taken as all the games)
+  it decides nothing, and its replies are clickable by reach; reached more it says `HANGS ON IT`
+  (`judge` exits 1): judge it by hand with `--explorer lichess`. `check --deck` runs with such moves
+  carrying no share and names them. Practical's search reads it as a position without games and
+  says under its table how many it met (`… past the index's plies`).
 - **Positions under the index's minimum of games** (`minGames`, in `/info`) have no record: no
   games, where Lichess shows a handful.
 - **Other games.** The index holds what his filter kept of the months it was built from (every

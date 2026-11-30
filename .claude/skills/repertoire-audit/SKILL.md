@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.232.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.236.
 ---
 
 # Repertoire audit: the core
@@ -151,11 +151,17 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   for, the checks, where the time went (`$A steps $B`), and what was checked live, by tests, or
   taken from a document.
 
-**Preparing while he reviews.** When `status` says he is reviewing and the coordinator asks for a
-batch anyway, prepare it in a scratch copy of the data repo (a `git worktree` or a clone; your
-commits there start `session:` too), take no lock, write nothing under `studies/` or `review/` of
-the real checkout, and push only the batch folder under `notes/` with a `DONE` file and its
-`base.txt`. The session that applies it runs `apply` with that base, then the checks again. Two
+**Preparing while he reviews or edits.** When `status` says he is reviewing, or his device is
+syncing (his commits minutes apart), and the coordinator asks for a batch anyway, prepare it in a
+scratch clone: `$A scratch $D --study $S --to ../scratch-<batch>` (a clone at `HEAD` with no remote,
+so nothing can be pushed from it; `apply` and a review list write there without a lock, `lock` and
+`unlock` refuse; your commits there start `session:` too). Write nothing under `studies/` or
+`review/` of the real checkout meanwhile. The batch is applied in the real checkout **30 minutes
+after his last sync** (`status` names his last commit; a wait of 20 minutes is normal): `lock`,
+`git pull`, `apply --ops … --base <the scratch's base>`, the checks, push, `unlock`; then delete the
+scratch folder. When it is not yours to apply, push only the batch folder under `notes/` with a
+`DONE` file and its `base.txt`; the session that applies it runs `apply` with that base, then the
+checks again. Two
 batches prepared on one base (pass 1's ops and the answers'): one `apply` with both, `--ops
 first.json,second.json --base <that base>`, never one after the other's commit.
 

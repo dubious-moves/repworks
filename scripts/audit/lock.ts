@@ -60,8 +60,7 @@ export function lockWords(s: LockStand): string {
 /* ------------------------------------------------------------------ the checkout's own memory of it */
 
 function markerPath(dir: string, sid: string): string {
-  const gitDir = git(dir, 'rev-parse', '--git-dir').trim();
-  return join(isAbsolute(gitDir) ? gitDir : join(dir, gitDir), `repworks-audit-lock-${sid}`);
+  return join(gitDirOf(dir), `repworks-audit-lock-${sid}`);
 }
 
 export function rememberLock(dir: string, sid: string, lock: Lock): void {
@@ -80,11 +79,55 @@ export function rememberedLock(dir: string, sid: string): Lock | undefined {
   }
 }
 
+/* ------------------------------------------------------------------ a scratch clone (PLAN.md §5.236) */
+
+/**
+ * A scratch clone: a batch prepared while the owner is editing (the real checkout's lock waits for
+ * him), made by `audit.ts scratch`. Its .git folder says so and names the checkout it came from; it
+ * has no remote, so nothing can be pushed from it, and it takes no lock. `apply` and a review list
+ * write there without one: what is written stays in the clone, and the batch reaches the study only
+ * as its ops applied in the real checkout under that checkout's lock.
+ */
+export interface Scratch {
+  /** The checkout it was cloned from, and its commit then. */
+  from: string;
+  rev: string;
+  /** When it was made (ISO). */
+  at: string;
+}
+
+function gitDirOf(dir: string): string {
+  const gitDir = git(dir, 'rev-parse', '--git-dir').trim();
+  return isAbsolute(gitDir) ? gitDir : join(dir, gitDir);
+}
+
+export function markScratch(dir: string, s: Scratch): void {
+  writeFileSync(join(gitDirOf(dir), 'repworks-audit-scratch'), `${JSON.stringify(s, null, 2)}\n`);
+}
+
+/** The scratch clone's record, when this checkout is one. */
+export function scratchOf(dir: string): Scratch | undefined {
+  try {
+    const path = join(gitDirOf(dir), 'repworks-audit-scratch');
+    if (!existsSync(path)) return undefined;
+    const o = JSON.parse(readFileSync(path, 'utf8')) as Partial<Scratch>;
+    return typeof o.from === 'string' ? { from: o.from, rev: String(o.rev ?? ''), at: String(o.at ?? '') } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** What a scratch clone refuses (a lock, a push), in one sentence. */
+export const scratchWords = (s: Scratch) => `this checkout is a scratch clone of ${s.from} (made by audit.ts scratch at ${s.rev.slice(0, 7)}): it takes no lock and pushes nothing. Apply the batch's ops in ${s.from} under its lock (audit.ts lock there, then apply --ops … --base ${s.rev.slice(0, 7)}).`;
+
 /**
  * Whether this checkout may write to the study: the lock's file is there, young, and the one this
- * checkout took. Otherwise the sentence to refuse with.
+ * checkout took; or the checkout is a scratch clone, whose writes stay in it. Otherwise the sentence
+ * to refuse with.
  */
-export function heldHere(dir: string, sid: string, now: number): { ok: true; lock: Lock } | { ok: false; why: string } {
+export function heldHere(dir: string, sid: string, now: number): { ok: true; lock: Lock; scratch?: Scratch } | { ok: false; why: string } {
+  const scratch = scratchOf(dir);
+  if (scratch) return { ok: true, lock: { v: 1, session: 'scratch', at: new Date(now).toISOString(), for: `a scratch clone of ${scratch.from}` }, scratch };
   const path = join(dir, lockPath(sid));
   const stand = lockStand(existsSync(path) ? readFileSync(path, 'utf8') : undefined, now);
   const take = `Take it first: node scripts/audit/audit.ts lock ${dir} --study ${sid} --session <this session's id> --for <the batch>`;
