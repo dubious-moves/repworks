@@ -22,12 +22,13 @@
 //                  FLAG: ours 0.50 or more behind; NEAR: 0.25 to 0.50; WON instead when ours scores +2.00 or more
 //                  itself (no finding: two winning moves at a million nodes); --practical: the FLAG and NEAR rows as a positions file;
 //                  the system test under every marked row (the system move, the reach against about 1 in 1,000)
-//   difficulty   --chapter C --line "<moves>" [--nodes N] [--elo 2000,2200] [--sf-cache DIR] [--out d.json]
+//   difficulty   --chapter C --line "<moves>" [--nodes N] [--elo 2000,2200] [--sf-cache DIR] [--out d.json] [--width N,M,K]
 //                  --moves "<a full line>": our moves along one line, no chapter needed
 //                  --engine sf19 (or --nodes): a second opinion, for the note only: no class is shown
 //                  --inventory inv.json --cache DIR [--offline]: the walk past the study's moves (PLAN.md §5.230): from every
 //                  place the study stops, each reply it lacks reached 1 in 20,000+ (10%+ at a line's last move), our move
-//                  after it (the measure's engine's best) rated, and on down to where our move is easy
+//                  after it (the measure's engine's best) rated, and on down to where our move is easy; below a reply the
+//                  width rule makes a clickable line (audit.json's width, or --width) only our move after it (PLAN.md §5.238)
 //   judge        --chapter C --inventory inv.json --difficulty d.json [--line "<moves>"] [--screen screen.json] [--practical X.json,Y.json]
 //                  (a list flag also given several times: --practical X.json --practical Y.json); --out keeps the Practical
 //                  files read; --check --from j.json reads them from the judge's --out before (missing, or neither given: exit 1)
@@ -96,7 +97,8 @@
 //                  --list: the "look first" marks (none; a question without one; more than a third of the changes), over about 25 positions, a summary's lines
 //                  against the chapter as it stands (a stale summary)
 //                  --since with --cache: the clickable lines' rules too, on every comment new or changed since ("transposes to
-//                  <the line from move 1>" outside parentheses is the tools' own form, not a finding)
+//                  <the line from move 1>" outside parentheses is the tools' own form, not a finding); [--stands "<a comment's
+//                  line>"] (given several times): a CRITICAL there the batch keeps, its comment saying why: said, exit 0 for it
 //   scan         [--since REV]
 //   rep          --out rep.pgn --cache DIR [--offline]
 //   close-calls  --chapter C --cache DIR [--offline] [--out cc.json] [--practical positions.json]
@@ -180,12 +182,12 @@ import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
 import { buildOf, cpOf, createEngines, pawns, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastText, PositionMap, positionsNeeded, splitPast, type Inventory, type PastPosition } from './inventory.ts';
-import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, widthCount, widthCountText, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
+import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, widthCount, widthCountText, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
-import { linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords } from './lint.ts';
+import { linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, type Lookups } from './lookups.ts';
 import { EXPLORER_ENV, explorerSetting, NO_RATINGS, openSource, sourceText, type ExplorerSetting, type ExplorerSource } from '../explorer-source.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, markScratch, rememberedLock, rememberLock, scratchOf, scratchWords, type Lock } from './lock.ts';
@@ -211,7 +213,7 @@ const plain: string[] = [];
  * list does. Git Bash on Windows converts a path that is a whole argument and leaves a comma list's
  * later paths unconverted (2026-11-30): one path a flag there (PLAN.md §5.238).
  */
-const LISTS = new Set(['practical', 'screen', 'ops', 'clickables', 'judge', 'candidates']);
+const LISTS = new Set(['practical', 'screen', 'ops', 'clickables', 'judge', 'candidates', 'stands']);
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
   if (!a.startsWith('--')) plain.push(a);
@@ -1222,7 +1224,13 @@ async function difficulty(): Promise<number> {
       return got ? [{ path, ...got }] : [];
     });
     say(`\n== past the study's moves: ${frontiers.length} place(s) where it stops with replies it lacks, ${open.length} comment repl(y/ies) with no move of ours after it (our move: ${await M.engine()}'s best at ${nodes.toLocaleString('en')} nodes, rated by the measure; games: ${look.sourceText})`);
+    // The width rule (§5.238): below a reply the judge will make a clickable line, the walk goes only as far as the line shows (the reply and our move).
+    const width = widthOf(maybeState(o));
+    const ww = widthWalk(width.rule, [...wide.rows, ...(wide.comments?.rows ?? [])].flatMap((r) => r.replies.map((x) => ({ path: [...r.path, x.san], share: x.share, reachAll: x.reachAll, common: x.common, owner: x.owner }))));
+    say(`The width rule (${width.from}: ${widthWords(width.rule)}): below a reply it makes a clickable line the walk measures our move and goes no deeper.`);
     beyond = await walkBeyond({
+      narrow: ww.narrow,
+      below: ww.below,
       chapter: grafted.chapter,
       frontiers,
       open,
@@ -1238,6 +1246,8 @@ async function difficulty(): Promise<number> {
       isPast: pastOf(look),
     });
     look.close();
+    beyond.width = { narrow: width.rule.narrow, wide: width.rule.wide, oneIn: width.rule.oneIn, ...(width.rule.keep?.length ? { keep: width.rule.keep } : {}) };
+    say(`The width rule in the walk: ${beyond.narrowed ?? 0} repl(y/ies) it stopped at (our move measured, nothing below), ${beyond.skipped ?? 0} place(s) below a narrow reply of the chapter not walked.`);
     if (beyond.unknown.length) say(`NOT COMPLETE: the explorer's answer is missing for ${beyond.unknown.length} position(s) past the study: the walk did not go on below them (run without --offline).`);
     if (beyond.past?.length) say(pastText(beyond.past, "position(s) where the walk stopped (it asks only where a reply could still be drilled, so each could carry one)"));
   }
@@ -1395,6 +1405,12 @@ function judge(): number {
   }
   const state = maybeState(o);
   const width = widthOf(state);
+  // The walk stopped below the replies narrow by its own numbers (§5.238): judged by others, what it did not walk would be missing.
+  const ww = diff.beyond?.width;
+  const walkWidth = ww && (ww.narrow !== width.rule.narrow || ww.wide !== width.rule.wide || ww.oneIn !== width.rule.oneIn || (ww.keep ?? []).join('|') !== (width.rule.keep ?? []).join('|'))
+    ? `the walk went by ${ww.narrow}%, ${ww.wide}%, 1 in ${ww.oneIn}${ww.keep?.length ? ` and ${ww.keep.length} kept line(s)` : ''}, and stopped below the replies narrow by them; this judge goes by ${width.rule.narrow}%, ${width.rule.wide}%, 1 in ${width.rule.oneIn}${width.rule.keep?.length ? ` and ${width.rule.keep.length} kept line(s)` : ''}`
+    : undefined;
+  if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, or audit.json), then judge.`);
   const above = inv !== wide ? repliesAbove(chapter, wide, inv.prefix ?? []) : [];
   const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles);
   say(widthCountText(widthCount(rows), width.rule, width.from));
@@ -1428,7 +1444,7 @@ function judge(): number {
   const readPractical = (practicalFiles ?? listOf('practical')).map((f) => resolve(f));
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, practical: readPractical, width: width.rule, widthFrom: width.from, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
   if (hangs.length) say(`\nHANGS ON IT: ${hangs.length} position(s) past the local index's plies are reached often enough to carry a decision (above): judge them by hand, with Lichess's explorer (--explorer lichess) or cv.ts, and say so in the report.`);
-  return unknown || hangs.length || notRun || walkNotRun || practicalMissing || diff.beyond?.unknown.length || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
+  return unknown || hangs.length || notRun || walkNotRun || walkWidth || practicalMissing || diff.beyond?.unknown.length || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
 }
 
 /**
@@ -2120,6 +2136,8 @@ async function clickablesCommand(): Promise<number> {
 
 async function lint(): Promise<number> {
   let found = 0;
+  let standing = 0;
+  const standsAt = (line: string) => standsMatch(listOf('stands'), line);
   const show = (where: string, items: { kind: string; text: string }[]) => {
     for (const i of items) {
       found++;
@@ -2191,14 +2209,24 @@ async function lint(): Promise<number> {
           for (const f of check.findings.filter((x) => x.kind === 'WON')) say(`WON (not a finding): ${f.text}\n     in the comment at ${lineOf(c.chapter, c.v.path)}`);
           if (!mine.length) return;
           const stand = [...check.stand.map((x) => x.text), ...check.out.map((x) => `out: ${x.text}`)].join('  ');
-          show(`the comment at ${lineOf(c.chapter, c.v.path)}`, mine.map((f) => ({ kind: f.kind === 'CRITICAL' ? 'CRITICAL (a judgement: "look first", and the comment says why)' : f.kind, text: f.text })));
+          const where = lineOf(c.chapter, c.v.path);
+          // A CRITICAL the batch keeps, named with --stands "<the comment's line>" (§5.238): a judgement made, said, not counted.
+          const named = standsAt(where);
+          for (const f of mine.filter((x) => x.kind === 'CRITICAL' && named)) {
+            standing++;
+            say(`CRITICAL, STANDS (named with --stands; the comment says why): ${f.text}\n     in the comment at ${where}`);
+          }
+          const left = mine.filter((x) => !(x.kind === 'CRITICAL' && named));
+          if (!left.length) return;
+          show(`the comment at ${where}`, left.map((f) => ({ kind: f.kind === 'CRITICAL' ? 'CRITICAL (a judgement: "look first", and the comment says why; one the batch keeps is named with --stands "<the comment\'s line>")' : f.kind, text: f.text })));
           if (!standsAsIs(check)) say(`     as the lines should stand: ${stand}`);
         });
         if (run.missing) show('the clickable lines', [{ kind: 'NOT COMPLETE', text: `the explorer's answer is missing for ${run.missing} position(s): their lines are NOT KNOWN, not judged (run without --offline)` }]);
       }
     }
   }
-  say(found ? `\n${found} to look at: fix each, or say why it stands (the owner's own text is his).` : 'Nothing found.');
+  const kept = standing ? ` ${standing} CRITICAL line(s) stand as named (--stands).` : '';
+  say(found ? `\n${found} to look at: fix each, or say why it stands (the owner's own text is his).${kept}` : `Nothing found.${kept}`);
   return found ? 1 : 0;
 }
 
@@ -2216,7 +2244,8 @@ function apply(): number {
   }
   // Several files, comma-separated (§5.233): batches prepared on one base (pass 1's ops, then the answers' ops), applied in the
   // order given onto that base and merged with HEAD once, so none has to wait for the other's commit.
-  const files = need('ops').split(',').map((f) => f.trim()).filter(Boolean);
+  need('ops');
+  const files = listOf('ops');
   const batches = files.flatMap((f) => {
     const raw = JSON.parse(readFileSync(f, 'utf8')) as Ops | Ops[];
     return Array.isArray(raw) ? raw : [raw];
@@ -2587,7 +2616,8 @@ function scratchCommand(): number {
   if (existsSync(to)) fail(`REFUSED: ${to} exists: give a new folder`);
   const rev = revParse(o.side.dir, 'HEAD') ?? fail(`${o.side.dir} is not a git checkout`);
   const from = git(o.side.dir, 'rev-parse', '--show-toplevel').trim();
-  const made = spawnSync('git', ['clone', '-q', '--no-local', `file://${from}`, to], { encoding: 'utf8' });
+  // LF as the checkout has it, whatever the machine's global core.autocrlf (Windows' is true: the PC's first scratch clone had CRLF files, §5.238).
+  const made = spawnSync('git', ['clone', '-q', '-c', 'core.autocrlf=false', '--no-local', `file://${from}`, to], { encoding: 'utf8' });
   if (made.status !== 0) fail(`git clone failed: ${made.stderr.trim()}`);
   for (const r of git(to, 'remote').split('\n').map((x) => x.trim()).filter(Boolean)) git(to, 'remote', 'remove', r);
   markScratch(to, { from, rev, at: new Date().toISOString() });

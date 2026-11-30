@@ -523,10 +523,15 @@ const pct = (x: number | undefined, digits = 1) => (x === undefined ? '–' : `$
 const cdbText = (cp: number | undefined) => (cp === undefined ? '–' : Math.abs(cp) >= 29000 ? `${cp > 0 ? '' : '-'}#${30000 - Math.abs(cp)}` : `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`);
 
 /** The table: position, candidate, Practical value, prepared score, games, share, ChessDB eval, requests. */
+/** What a position with no candidate row gets (the app's own rows found none), in the table and the run's log. */
+export const NO_ROW = "no row: the app's own rows found no move here (no games at the position, and no move of ChessDB's): name the candidates, --candidates";
+
 export function reportTable(positions: readonly PositionResult[]): string {
   const head = ['Position', 'Move', 'Prac', 'd', 'Prepared', 'Prep=', 'Games', 'Share', 'ChessDB', 'Engine', 'Expl req', 'CDB req'];
   const lines: string[][] = [head];
   for (const p of positions) {
+    // A position the app gives no row for (§5.238): said, never left out of the table.
+    if (!p.candidates.length) lines.push([p.label, `(${NO_ROW})`, '', '', '', '', '', '', '', '', String(p.requests.explorer), String(p.requests.chessdb)]);
     p.candidates.forEach((c, i) => {
       const note = c.state !== 'value' ? ` (${c.state}${c.reason ? `: ${c.reason}` : ''})` : c.stopped ? ` (stopped: ${c.stopped})` : '';
       lines.push([

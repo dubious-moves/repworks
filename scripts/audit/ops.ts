@@ -76,6 +76,12 @@ export function applyOps(input: Chapter, ops: Ops): Applied {
   }
 
   let added = 0;
+  // The moves an earlier line of these ops added: a later line may give one of them the comment or glyph it came without (§5.238: order-independent).
+  const fresh = new WeakSet<TreeNode>();
+  const mark = (n: TreeNode) => {
+    fresh.add(n);
+    for (const c of n.children) mark(c);
+  };
   for (const text of ops.lines ?? []) {
     const fen = header(chapter, 'FEN');
     const parsed = parseGames(`${fen ? `[FEN "${fen}"]\n[SetUp "1"]\n` : ''}\n${text} *\n`, () => 'line');
@@ -94,11 +100,19 @@ export function applyOps(input: Chapter, ops: Ops): Applied {
         const here = [...path, child.san];
         const same = to.children.find((x) => x.san === child.san);
         if (!same) {
-          to.children.push(clone(child));
+          const copy = clone(child);
+          to.children.push(copy);
+          mark(copy);
           const size = (n: TreeNode): number => n.children.reduce((s, c) => s + 1 + size(c), 0);
           added += 1 + size(child);
           log.push(`added ${lineOf(chapter, here)}${child.children.length ? ` (+${size(child)} below)` : ''}`);
           continue;
+        }
+        if (fresh.has(same)) {
+          // Added by an earlier line of these ops: what one line left out, the other gives; two different texts are still refused.
+          if (child.comments.length && !same.comments.length) same.comments = [...child.comments];
+          if (child.nags.length && !same.nags.length) same.nags = [...child.nags];
+          if (child.shapes.length && !same.shapes.length) same.shapes = clone(child.shapes);
         }
         if ((child.comments.length && key(child.comments) !== key(same.comments)) || (child.nags.length && key(child.nags.map(String)) !== key(same.nags.map(String)))) {
           errors.push(`line: ${lineOf(chapter, here)} is already there and the line gives it another comment or glyph: use "comments" or "glyphs"`);

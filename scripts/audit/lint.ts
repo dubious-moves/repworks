@@ -268,3 +268,14 @@ export function linesStand(checked: number, total: number, complete: boolean, si
   if (complete && checked === total) return `${total} of ${total} comment(s)${since} checked.`;
   return `NOT COMPLETE: ${checked} of ${total} comment(s)${since} checked so far. The run is still going, or was stopped: what follows is not the whole answer.`;
 }
+
+/**
+ * Whether a comment's line is one a batch named with `lint --stands` (PLAN.md §5.238): a CRITICAL
+ * there is a judgement the batch made, its comment saying why the line stays. Lines from move 1,
+ * compared move by move without the marks.
+ */
+export function standsMatch(stands: readonly string[], line: string): boolean {
+  const key = (l: string) => l.replace(/\d+\.(\.\.)?/g, ' ').replace(/[+#!?]/g, '').split(/\s+/).filter(Boolean).join(' ');
+  const at = key(line);
+  return at !== '' && stands.some((s) => key(s) === at);
+}

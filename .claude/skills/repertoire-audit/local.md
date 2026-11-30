@@ -105,6 +105,12 @@ PLAN.md §5.232. `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SK
   local:<index id>`. Practical's reports keep a local run's values apart by their settings key.
 - **The session's id** for `lock`: a session on the PC has no `CLAUDE_CODE_REMOTE_SESSION_ID`; give
   `--session pc-<date>` (any name that says it was the PC).
+- **Lists of files**: Git Bash converts a path only when it is a whole argument, so in a comma list
+  (`--practical ~/a.json,~/b.json`) the second path reaches Node unconverted (`ENOENT`, 2026-11-30).
+  Give the flag once per file: `--practical ~/a.json --practical ~/b.json` (likewise `--screen`,
+  `--ops`, `--clickables`, `--judge`, `--stands`); the comma list still works with `C:/` paths.
+- **`scratch`** clones with `core.autocrlf=false` and sets it there, whatever the global setting
+  (before 2026-11-30 the clone took Windows' `true` and its PGN files had CRLF ends).
 - **Paths**: `scan` stops a push that holds a path of the PC (the PC's user folder, in Windows or Git Bash spelling); the tools
   write none into the data repo, and a note never should. Git Bash turns an argument that starts
   with `/` into a Windows path before Node sees it; no flag of the audit's takes one, but if an

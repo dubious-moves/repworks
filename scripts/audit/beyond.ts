@@ -65,6 +65,14 @@ export interface Beyond {
   past?: PastPosition[];
   /** The comment replies with no move of ours after them that the walk answered (their rows are in `rows`). */
   answered: string[][];
+  /**
+   * With the width rule (§5.238): the replies of the walk it stopped at (our move measured, nothing
+   * below), the places below a narrow reply of the chapter it did not walk, and the rule it went by
+   * (written by `audit.ts difficulty`, which `judge` compares with its own).
+   */
+  narrowed?: number;
+  skipped?: number;
+  width?: { narrow: number; wide: number; oneIn: number; keep?: readonly string[] };
 }
 
 /** A place where the study stops with the opponent to move, and the replies there that the study does not have. */
@@ -100,6 +108,15 @@ export interface WalkIn {
   each?(row: MoveRow): void;
   /** Whether a position the explorer has no answer for lies past the local index's plies (asked after its answer came back empty). */
   isPast?(fen: string): boolean;
+  /**
+   * The width rule (PLAN.md §5.238): whether the judge will make a reply of the walk a clickable line
+   * (narrow, not common, not kept), given its line, share and reach. Such a reply's line shows it and our
+   * move after it: our move is found and measured (its difficulty marks the comment), and the walk goes
+   * no deeper below it.
+   */
+  narrow?(path: readonly string[], share: number, reach: number): boolean;
+  /** Whether a place the study stops lies below a reply of the chapter the width rule makes a clickable line: not walked. */
+  below?(path: readonly string[]): boolean;
 }
 
 const fenOf = (p: Position) => makeFen(p.toSetup());
@@ -127,7 +144,7 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
     return { pos, before };
   };
 
-  const ours = async (path: string[], pos: Position, before: string[], reach: number, share: number, depth: number, reply?: BeyondReply): Promise<void> => {
+  const ours = async (path: string[], pos: Position, before: string[], reach: number, share: number, depth: number, reply?: BeyondReply, stop = false): Promise<void> => {
     if (pos.isEnd()) {
       if (reply) reply.none = 'the game is over';
       return;
@@ -146,6 +163,10 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
     o.each?.(row);
     const d = depth + 1;
     const common = reach >= GUIDE_REACH && share >= GUIDE_SHARE;
+    if (stop) {
+      narrowed++;
+      return;
+    }
     if (!(reach >= HARD_REACH) || d >= WALK_DEPTH) return;
     if (!(d < NEXT_THREE || rated.cls !== 'easy' || common)) return;
     const after = pos.clone();
@@ -182,24 +203,34 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
       const rpath = [...path, makeSan(pos, move)];
       const reply: BeyondReply = { path: rpath, line: lineAt(rpath), share: r.share, games: r.games, reachAll: rr, met };
       replies.push(reply);
-      await ours(rpath, after, [...before, fenOf(pos)], rr, r.share, depth, reply);
+      await ours(rpath, after, [...before, fenOf(pos)], rr, r.share, depth, reply, o.narrow?.(rpath, r.share, rr) ?? false);
       if (reply.ours) reply.shown = `(${numbered(pos, rpath.at(-1)!, true)} ${numbered(after, reply.ours, false)})`;
     }
   };
 
+  let narrowed = 0;
+  let skipped = 0;
   for (const f of o.frontiers) {
     const here = at(f.path);
     if (!here || Number.isNaN(f.reachAll)) continue;
+    if (o.below?.(f.path)) {
+      skipped++;
+      continue;
+    }
     await theirs(f.path, here.pos, here.before, f.reachAll, 0, f.met, f.replies);
   }
   for (const r of o.open ?? []) {
     const here = at(r.path);
     if (!here || Number.isNaN(r.reachAll)) continue;
+    if (o.below?.(r.path)) {
+      skipped++;
+      continue;
+    }
     const n = rows.length;
     await ours(r.path, here.pos, here.before, r.reachAll, r.share, 0);
     if (rows.length > n) answered.push(r.path);
   }
-  return { replies, rows, unknown: [...unknown], ...(past.length ? { past } : {}), answered };
+  return { replies, rows, unknown: [...unknown], ...(past.length ? { past } : {}), answered, ...(o.narrow || o.below ? { narrowed, skipped } : {}) };
 }
 
 /**

@@ -4,7 +4,8 @@
 // text in, the steps and their minutes out.
 //
 // A line is `<ISO time> begin <step>` or `<ISO time> end <step>`; anything after the step's name
-// is a note. The skill gives the shell that writes it:
+// is a note. A free line `<ISO time> note: …` or `<ISO time> fault: …` is the session's word as it
+// went, printed after the steps (§5.238). The skill gives the shell that writes it:
 //   step() { echo "$(date -u +%FT%TZ) $*" >> "$B/steps.log"; }
 //   t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; return $s; }
 
@@ -15,8 +16,16 @@ export interface Step {
   end?: number;
 }
 
+/** A free line of the log, `<ISO time> note: …` or `<ISO time> fault: …`: what the session wrote down as it went (§5.238). */
+export interface StepNote {
+  at: number;
+  kind: 'note' | 'fault';
+  text: string;
+}
+
 export interface StepLog {
   steps: Step[];
+  notes: StepNote[];
   /** Lines that are neither a begin nor an end with a time. */
   unread: string[];
   /** The first begin to the last line read. */
@@ -26,12 +35,18 @@ export interface StepLog {
 
 export function parseSteps(text: string): StepLog {
   const steps: Step[] = [];
+  const notes: StepNote[] = [];
   const unread: string[] = [];
   let first: number | undefined;
   let last: number | undefined;
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
+    const n = /^(\S+)\s+(note|fault):\s*(.*)$/.exec(line);
+    if (n && Number.isFinite(Date.parse(n[1]!))) {
+      notes.push({ at: Date.parse(n[1]!), kind: n[2] as StepNote['kind'], text: n[3]! });
+      continue;
+    }
     const m = /^(\S+)\s+(begin|end)\s+(\S+)/.exec(line);
     const at = m ? Date.parse(m[1]!) : NaN;
     if (!m || !Number.isFinite(at)) {
@@ -48,7 +63,7 @@ export function parseSteps(text: string): StepLog {
       else unread.push(`${line} (an end with no begin)`);
     }
   }
-  return { steps, unread, ...(first !== undefined ? { first } : {}), ...(last !== undefined ? { last } : {}) };
+  return { steps, notes, unread, ...(first !== undefined ? { first } : {}), ...(last !== undefined ? { last } : {}) };
 }
 
 const minutes = (ms: number) => ms / 60000;
@@ -83,6 +98,10 @@ export function stepsReport(log: StepLog): string {
   const rows = [...by].sort((a, b) => b[1].total - a[1].total);
   for (const [name, b] of rows) out.push(`  ${name.padEnd(22)} ${fmt(b.total).padStart(10)}  ${whole > 0 ? `${Math.round((100 * b.total) / whole)}%`.padStart(4) : ''}${b.runs > 1 ? `  (${b.runs} runs)` : ''}${b.open ? `  ${b.open} NOT ENDED` : ''}`);
   out.push(`  ${'(between steps)'.padEnd(22)} ${fmt(Math.max(0, whole - minutes(covered))).padStart(10)}  ${whole > 0 ? `${Math.round((100 * Math.max(0, whole - minutes(covered))) / whole)}%`.padStart(4) : ''}  reading, judging and writing outside a logged step`);
+  if (log.notes.length) {
+    out.push(`Notes from the log (${log.notes.filter((n) => n.kind === 'fault').length} fault(s), ${log.notes.filter((n) => n.kind === 'note').length} note(s)):`);
+    for (const n of log.notes) out.push(`  ${new Date(n.at).toISOString().slice(11, 16)} ${n.kind === 'fault' ? 'FAULT' : 'note '} ${n.text}`);
+  }
   if (log.unread.length) out.push(`  ${log.unread.length} line(s) not read: ${log.unread.slice(0, 3).join(' | ')}`);
   return out.join('\n');
 }

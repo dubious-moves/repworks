@@ -30,8 +30,15 @@ most it decides nothing and its replies are clickable by reach; one reached more
 (and `judge` exits 1): judge it by hand with `--explorer lichess`, and say so in the report. A
 line's inventory counts every move order the study has into it; an inventory of the whole chapter
 (no `--line`) also serves `difficulty --line` and `judge`, cut to the line. `difficulty --inventory --cache` walks past the study's
-moves through every reply it lacks, reached 1 in 20,000 or more, down to where our move is easy (a
-few minutes a subtree). `judge` then gives every reply one verdict:
+moves through every reply it lacks, reached 1 in 20,000 or more, down to where our move is easy;
+below a reply the width rule makes a clickable line it measures our move and goes no deeper, and a
+place below such a reply of the chapter it does not walk (it prints how many). **Its time**: about 3
+seconds a search on the PC, every search new the first time: 767 searches and 41 minutes for the
+whole of "Jobava: 2...c5" (a 23-position chapter whose walk found 176 replies, 2026-11-30); a subtree
+of 20 to 40 positions is 10 to 20 minutes; later runs on the same lines read `--sf-cache` (2.5 to 15
+minutes). The width rule would have left about a fifth of that walk out (36 of its 176 replies lay
+below a narrow one). Start it first and judge other things beside it. `judge` then gives every reply
+one verdict:
 
 - **`DRILL`** (common; the measure's hard or mid at its reach; a reply the study lacks with our move
   named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled. Unclear, by the
@@ -64,6 +71,16 @@ few minutes a subtree). `judge` then gives every reply one verdict:
   enough to show the plan. Splitting an end into two one-move branches is no extension.
 - A new drilled line ends on our move, with Black's likely replies as clickable lines in its last
   comment (Practical's `--replies`, or the walk's `show` / `clickables`' `ABSENT`).
+- **`PRACTICAL NOT ASKED`** on a row the judge drills that the study does not drill yet: our move
+  there is the walk's (the engine's best) or a comment line's, and nothing in pass 2 has set it
+  against others (the first batch: Practical moved 4 of 81 such moves). Before the ops are written,
+  run `audit.ts practical` on those positions with named candidates (ours and the engine's next two,
+  `--candidates`), and play Practical's pick; the judge's tail counts them.
+- **`TWO NEAR MISSES`**: within 1 of a class limit and met within a quarter under that class's bar
+  at once. `rules.md` tests each condition alone, so such a reply is not unclear and stays as the
+  judge says; the row says so, as a question for the owner (name it in the report).
+- **A position with no row** in Practical's table (`no row: the app's own rows found no move here`):
+  no games there and no move of ChessDB's; name the candidates (`--candidates`) to have a value.
 
 Drilled too, whatever the class: a reply that is sharp, whose answer is a trap or an only move the
 measure does not see, or that shows a key idea (`rules.md` section 3, "Also drill"); say which in a
@@ -100,7 +117,8 @@ more single-move branches lowers `targets.singlesMany` in `audit.json` to the ne
 raises it); `judge --check` passes on each subtree (0 replies in a comment it would drill, 0 replies
 not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
 run); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
-`WEAK` fixed; `CRITICAL` said in the comment; a "transposes to <line from move 1>" note, the form
+`WEAK` fixed; a `CRITICAL` line you keep said in the comment's words and named on the command,
+`--stands "<the comment's line from move 1>"`, once for each, so a clean batch exits 0; a "transposes to <line from move 1>" note, the form
 `apply` and `check` write, is no finding); `lines` read against each new comment's words. A
 `MISS` is drilled or fixed; one that stands because of his line or decision becomes a question.
 One round should be enough: if a second names something new, the report says what the first

@@ -14920,3 +14920,52 @@ and run through `topDown`; no index in the cloud, so its shares are the printed 
 clickable line by the letter, and 3... Bf5, 2%). The coordinator counted 114 of 143 and 15 from the
 same file; the four rows between are the four 0% replies below his 6... Bb4 (named in `width.keep`),
 which his count left out: 118 − 4 = 114. Tests: `test/unit/scripts/auditWidth.test.ts`.
+
+**Part 2, the first pass 2 batch's faults** (its `report.md`, "What did not work in the tools", by its
+numbers; tests: `test/unit/scripts/auditPass2Faults.test.ts`, the `--from` and repeated-flag cases in
+`auditWidth.test.ts`):
+1. `audit.ts scratch` clones with `-c core.autocrlf=false`, which also sets it in the clone: LF files
+   whatever git's global setting (Windows' `true` gave CRLF).
+2. The list flags (`--practical`, `--screen`, `--ops`, `--clickables`, `--judge`, `--candidates`,
+   `--stands`) may be given several times; the values add up as a comma list does. Git Bash converts
+   a path that is a whole argument and not the later paths of a comma list. `local.md` says so.
+3. The walk's time in the skill corrected (about 3 s a search the first time: 767 searches and 41
+   minutes for the whole 23-position chapter; 10 to 20 minutes a subtree of 20 to 40 positions;
+   2.5 to 15 from the cache). With the width rule known before the walk (`beyond.ts` `narrow`,
+   `below`; `judge.ts` `widthWalk`, by `audit.json`'s numbers or `--width` on `difficulty`): at a
+   reply the rule will make a clickable line the walk measures our move after it (the line shows it,
+   and its difficulty marks the comment) and goes no deeper; a place the study stops below such a
+   reply of the chapter (or above the cut line) is not walked; a reply above his own row or at, above
+   or below a kept line is walked as before. The file records the rule it went by, and `judge` with
+   other numbers says `NOT COMPLETE (the width rule)` and exits 1. On the fixture (the first walk's
+   rows in that batch's `judge-before.txt`): 36 of its 176 replies lay below a narrow reply and
+   would not be walked, about a fifth of the walk (some 8 of its 41 minutes; not timed, no index here).
+4. A row the judge drills that the study does not drill yet (the walk's reply, a comment line's)
+   says `PRACTICAL NOT ASKED` when no Practical file given has its position; the judge's tail counts
+   them, and the skill has Practical run with named candidates on those before the ops.
+5. `judge --out` keeps the Practical files it read (full paths, `practical`); `judge --check --from
+   <that file>` reads them (with any `--practical` given), says which, and exits 1 when one is gone,
+   when the file predates this, or when `--check` has neither `--from` nor `--practical`. The skill's
+   `after` snippet carries `--from $W/judge.json`.
+6. Two near misses at once (our hardest within 1 under a class limit and met within a quarter under
+   that class's bar, `twoNearMisses`): `rules.md` lists each condition alone ("our hardest of the
+   next three moves within 1 of a class limit where that class would drill; a reach within a quarter
+   under its bar") and does not say two together are unclear. The behaviour stays; the row says
+   `TWO NEAR MISSES (… a question for the owner)`. A question for him: should two near misses at once
+   be unclear, so drilled? (3... c4 in "Jobava: 2...c5": easy 2.9 on Qe2, met 1 in 6,092; it is 2%,
+   so the width rule makes it a clickable line either way.)
+7. `practical.ts` with the app's own rows: a position where they find no move (no games, no move of
+   ChessDB's) gets a row, `no row: the app's own rows found no move here …: name the candidates`, in
+   the table and in the run's log.
+8. ChessDB's refusals (4 and 7, each asked again): the lane pauses 30 s, doubling for a refusal sent
+   after a pause began. The two runs took 10 and 3.6 minutes; the pauses cost between half a minute
+   and about two minutes in each (refusals in flight together share one pause), not separable from
+   the log. Nothing changed: the limit is ChessDB's, and one process at a time is the skill's rule.
+9. `apply`: within one ops file a later line may give a move an earlier line added the comment, glyph
+   or arrows it came without (`ops.ts`, the moves added by these ops); two different texts for one
+   move are still refused, and so is a new comment on a move the chapter already had ("comments").
+10. `steps` reads a free line `<time> note: …` or `<time> fault: …` and prints them after the steps
+    with their times (`Notes from the log`); `SKILL.md` gives `step note: …`.
+11. `lint --since … --stands "<the comment's line>"` (given once for each): a `CRITICAL` at that
+    comment is a judgement the batch made, its comment saying why the line stays; it is printed as
+    `CRITICAL, STANDS` and not counted, so a clean batch exits 0. Any other finding there still counts.

@@ -115,8 +115,9 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   line, and stop. The session's id: `get_session` with no id, or `CLAUDE_CODE_REMOTE_SESSION_ID`.
   `lock` says `REFUSED` when another session holds it (younger than 6 hours): stop, and say so.
 - **Log every step**: `t <name> <command>` for a command (`t screen $A screen …`); `step begin
-  judging` / `step end judging` around your own reading and writing. `$A steps $B` prints where the
-  time went; the report gives it. A long command prints a progress line at least once a minute
+  judging` / `step end judging` around your own reading and writing; a free line `step note: …` or
+  `step fault: …` for what you notice as you go. `$A steps $B` prints where the time went, and the
+  notes and faults after it with their times; the report gives it. A long command prints a progress line at least once a minute
   (done of total, answers from a cache, asked); none for several minutes means it is stuck: say so.
 - **A command that stops ends**: on an error every audit command and `practical.ts` exit with their
   code (2: the local explorer, ChessDB's rate limit or a usage error; Practical 4), whatever
@@ -163,7 +164,9 @@ scratch folder. When it is not yours to apply, push only the batch folder under 
 `DONE` file and its `base.txt`; the session that applies it runs `apply` with that base, then the
 checks again. Two
 batches prepared on one base (pass 1's ops and the answers'): one `apply` with both, `--ops
-first.json,second.json --base <that base>`, never one after the other's commit.
+first.json --ops second.json --base <that base>` (or a comma list), never one after the other's
+commit. Within one ops file the lines' order does not matter: a later line may give a move an
+earlier one added the comment it came without.
 
 **Stop and say exactly what is needed** when a finding changes the shape of the plan (a rule that
 can't be applied, a move of his the data questions strongly), when a check misses for a reason you

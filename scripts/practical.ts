@@ -69,6 +69,7 @@ import {
   readReport,
   reportedSans,
   repliesText,
+  NO_ROW,
   reportTable,
   resolvePosition,
   settingsKey,
@@ -330,6 +331,7 @@ async function main(): Promise<void> {
         totals.stoppedBy = 'chessdb';
         throw Object.assign(new Error(`ChessDB kept refusing for its rate limit (${p.label}: ${r.requests.chessdbGaveUp} request(s) refused ${CDB_LIMIT_RETRIES + 1} times in a row, the pauses growing to ${CDB_PAUSE_MAX_MS / 1000} s). Nothing of this position was kept; ${out ? `the report keeps the ${done.length} position(s) done before it` : 'nothing was written'}. Is another process asking ChessDB (one Practical process at a time)? Wait a while and run the same command: it resumes.`), { status: LOCAL_STOPPED });
       }
+      if (!r.candidates.length) say(`  ${NO_ROW}`);
       say(`  done in ${r.seconds} s: ${r.requests.local !== undefined ? `${r.requests.local} local explorer, ` : ''}${r.requests.explorer} explorer and ${r.requests.chessdb} ChessDB requests${r.requests.explorer429 ? `, ${r.requests.explorer429} refused (429)` : ''}`);
       // The local explorer gone mid-run: its rows end in an error, or stop short on one (a shallower value). If the server
       // no longer answers, stop, keeping what was done before: never values from elsewhere, never a short one kept as final.
