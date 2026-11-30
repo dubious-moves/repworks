@@ -401,7 +401,56 @@ export function chessdbFloor(states: readonly ExploreState[]): number | undefine
   return times.length ? Math.max(...times) : undefined;
 }
 
-/** A cache folder's ChessDB records with those older than `floor` taken out. */
+/**
+ * What one exploration can have changed in ChessDB (§5.233): the positions it covers (at and under
+ * its root, as `covers` tells by a position's key, its FEN's first four fields) up to the last
+ * position it explored. An answer at such a position cached before that time is stale; any other
+ * answer stands, whatever its age within ChessDB's own seven days.
+ */
+export interface ExploredArea {
+  name: string;
+  /** The last position explored (ms): answers cached before it, at a covered position, are stale. */
+  updated: number;
+  covers(fenKey: string): boolean;
+}
+
+/** The position a ChessDB record of the cache folder is about: `<fen>`, `pv|<fen>`, `ask|<fen>` or `ask|<fen>|<uci>`. */
+export const recordFen = (key: string): string => key.replace(/^(pv|ask)\|/, '').split('|')[0]!;
+
+/**
+ * A cache folder's ChessDB records with the stale ones taken out: each exploration's covered
+ * positions cached before its last explored position. Says how many each exploration dropped, the
+ * positions dropped (to count which of them are asked again) and how many records stand.
+ */
+export function staleRecords(text: string, areas: readonly ExploredArea[]): { text: string; dropped: { name: string; n: number }[]; fens: Set<string>; kept: number } {
+  const by = new Map<string, number>();
+  const fens = new Set<string>();
+  let kept = 0;
+  const lines = text.split('\n').filter((line) => {
+    if (!line) return false;
+    let r: { k?: unknown; t?: unknown };
+    try {
+      r = JSON.parse(line) as { k?: unknown; t?: unknown };
+    } catch {
+      return false;
+    }
+    const t = r.t;
+    if (typeof r.k === 'string' && typeof t === 'number') {
+      const fen = recordFen(r.k);
+      const area = areas.find((a) => t < a.updated && a.covers(fen));
+      if (area) {
+        by.set(area.name, (by.get(area.name) ?? 0) + 1);
+        fens.add(fen);
+        return false;
+      }
+    }
+    kept++;
+    return true;
+  });
+  return { text: lines.length ? `${lines.join('\n')}\n` : '', dropped: [...by].map(([name, n]) => ({ name, n })), fens, kept };
+}
+
+/** A cache folder's ChessDB records with those older than `floor` taken out (every position: an exploration whose positions are not known). */
 export function freshRecords(text: string, floor: number): { text: string; dropped: number } {
   let dropped = 0;
   const kept = text.split('\n').filter((line) => {

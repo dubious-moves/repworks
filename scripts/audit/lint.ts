@@ -112,17 +112,33 @@ function placed(l: LineSeen, at: readonly string[]): boolean {
 }
 
 /**
- * A summary's words (§5.222). It is shown under the position's full line, so a line that follows
- * that line or branches off at its last two moves ("8... h6 9. Bxf6 and 8... d4 9. exd4 are
- * clickable lines now" at 8. b4) needs no line from move 1. A line of two moves or more that
- * branches off earlier ("2... e6 3. Bf4", "7. Ne5 Bf5" at a later position: the comparison of
- * 2026-11-29, when summaries were not linted at all) can't be placed: it is written from move 1.
- * `at`: the line the reader sees above it (a list item's lead and part, a note's moves).
+ * Words at a position (§5.222, §5.233): a summary, and an item's or a note's text, are both shown
+ * under the position's full line, so one rule holds for both. A run of moves, one move or several,
+ * stands when the reader can place it: it starts at move 1; it follows the position's line; it
+ * branches off at the line's last two moves ("8... h6 9. Bxf6 and 8... d4 9. exd4 are clickable lines
+ * now" at 8. b4; "6. Bb5 for 6. Nb5" at 6. Bb5); or a line from move 1 stands before it in the same
+ * sentence ("In 1. Nc3 d5 … 5. Nf3 Nc6, 6. Bb5 scores 62.3"). Anything else (a line that branches off
+ * earlier, "2... e6 3. Bf4" at a position of move 8: the comparison of 2026-11-29) is written from move
+ * 1. And never a line cut with dots. `at`: the line the reader sees above it (a list item's lead and
+ * part, a note's moves). Before 2026-11-30 a text wanted a line from move 1 before any numbered move in
+ * its sentence while a summary took the position's line as placing it: one note was held to two rules.
  */
-export function summaryWords(text: string, at: readonly string[]): Lint[] {
-  const out: Lint[] = linesIn(text).filter((l) => l.moves >= 2 && !placed(l, at)).map((l) => ({ kind: 'partial line' as const, text: `${l.text} (it branches off this position's line before its last two moves: write it from move 1)` }));
+export function positionWords(text: string, at: readonly string[]): Lint[] {
+  const runs = linesIn(text);
+  const ends = sentenceEnds(text, runs);
+  const sentenceOf = (i: number) => ends.filter((e) => e < i).length;
+  const full = new Map<number, number>();
+  for (const l of runs) if (l.number === 1 && l.moves >= 2 && !full.has(sentenceOf(l.at))) full.set(sentenceOf(l.at), l.at + l.text.length);
+  const out: Lint[] = [];
+  for (const l of runs) {
+    if (placed(l, at) || (full.get(sentenceOf(l.at)) ?? Infinity) <= l.at) continue;
+    out.push(l.moves >= 2 ? { kind: 'partial line', text: `${l.text} (it branches off this position's line before its last two moves: write it from move 1)` } : { kind: 'a move without its line', text: `${l.text} (not on this position's line nor at its last two moves: name it with its line from move 1)` });
+  }
   return [...out, ...lintWords(text).filter((l) => l.kind === 'cut with dots')];
 }
+
+/** A summary's words: the rule of `positionWords`, the same as an item's text. */
+export const summaryWords = positionWords;
 
 /**
  * A chapter's comment: runs of two moves or more outside any parentheses (they should be a
@@ -139,7 +155,10 @@ export function lintComment(text: string): Lint[] {
     depthAt.push(depth);
     if (ch === ')') depth = Math.max(0, depth - 1);
   }
-  for (const l of linesIn(text)) if (l.moves >= 2 && (depthAt[l.at] ?? 0) === 0) out.push({ kind: 'moves outside parentheses', text: l.text });
+  // A "transposes to" note names where a line goes on, from move 1 (study.ts transposeNotes writes it so, and every tool reads
+  // it so): it is a place, not a line to click from this move, so its moves stand outside parentheses (§5.233).
+  const named = (at: number) => /(?:transposes to|continues in)\s*$/i.test(text.slice(0, at));
+  for (const l of linesIn(text)) if (l.moves >= 2 && (depthAt[l.at] ?? 0) === 0 && !named(l.at)) out.push({ kind: 'moves outside parentheses', text: l.text });
   for (const m of text.matchAll(/\(([^()]*)\)/g)) {
     const inner = m[1]!;
     const moves = linesIn(inner).reduce((s, l) => s + l.moves, 0);
@@ -164,9 +183,15 @@ export function lintMarks(items: readonly { cid: string; at: readonly string[]; 
   }
   const marked = [...positions.values()].filter(Boolean).length;
   if (positions.size && !marked) out.push({ kind: 'look first', text: `no position of ${positions.size} is marked "look first" ("first": true on a note): mark what he should read before the rest` });
-  // More than a third, strictly: 12 of 35 passed while it was "more than a third rounded up" (the comparison of 2026-11-29).
-  if (positions.size >= 4 && marked * 3 > positions.size) out.push({ kind: 'look first', text: `${marked} of ${positions.size} positions are marked "look first", more than about a third: a mark on most of them points to none` });
-  for (const i of items) if (i.kind === 'question' && !i.first) out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not marked: every question is` });
+  // The skill says which to mark (pass-1-moves.md section 4, §5.233): every question, always; and among the changes a move of
+  // his questioned, a change away from the system move, a decision within 3 points, a shallow eval, a claim the second reader
+  // questioned. So the third counts the changes alone: a list of questions (pass 2's) is all marked, and rightly. More than a
+  // third of the changes, strictly (12 of 35 passed while it was "a third rounded up", the comparison of 2026-11-29), is said.
+  const asks = new Set(items.filter((i) => i.kind === 'question').map((i) => `${i.cid}|${i.at.join(',')}`));
+  const changes = [...positions].filter(([k]) => !asks.has(k));
+  const markedChanges = changes.filter(([, m]) => m).length;
+  if (changes.length >= 4 && markedChanges * 3 > changes.length) out.push({ kind: 'look first', text: `${markedChanges} of ${changes.length} positions with a change (no question) are marked "look first", more than about a third: mark only what the skill names (pass-1-moves.md section 4), or a mark on most of them points to none` });
+  for (const i of items) if (i.kind === 'question' && !i.first) out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not marked: every question is (pass-1-moves.md section 4)` });
   return out;
 }
 

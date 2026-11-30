@@ -149,7 +149,7 @@ test('the lookups over a local index: past its plies missing, a server gone stop
     assert.deepEqual(look.pastIndex(), [deep]);
     assert.deepEqual(look.missing().explorer, [deep], 'missing, as a position the cache lacks: NOT COMPLETE where a count needs it');
     const gone = createLookups({ cacheDir: join(dir, 'b'), token: '', http: standIn((u) => (u.includes('/lichess?') ? { status: 500, ok: false, json: () => Promise.resolve({}) } : undefined)).http, local: index });
-    await assert.rejects(gone.explorer(fenOf('1. Nc3')), /The local explorer at http:\/\/localhost:9337 stopped answering \(HTTP 500\)\. Nothing was asked of Lichess/);
+    await assert.rejects(gone.explorer(fenOf('1. Nc3')), /The local explorer at http:\/\/localhost:9337 stopped answering \(HTTP 500\)\. Its \/info answered right after: the server is up, but it answered this request with an error\. Nothing was asked of Lichess/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

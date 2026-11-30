@@ -14589,3 +14589,115 @@ and its message, past the plies, the caches kept apart through a push and a pull
 server that fails, Practical over a local index (no Lichess request, its own key, no `Prep=`), the
 close calls' words, the results and `MEAN`, and the commands stopping in words; six controls named in
 its head, each run and failing its test.
+
+#### 5.233 The faults the audit's runs met in its tools: the local explorer's waits, a process that never ended, ChessDB's cache, times and counts, and five smaller ones (the audit's coordinator's work order, 2026-11-30, built)
+
+The reports of pass 1 of "Jobava simplified" (the data repo's `notes/JX3v8kXM/batches/moves-jobava-simplified/`,
+in the cloud and on his PC against his local index) and of the answers of 2026-11-30 listed what cost the
+batches time. Nothing here changes what a batch decides: the readings, thresholds, Practical's values, the
+Stockfish node counts and the keys of the answers kept are as they were. The data repo was not reachable
+from this session (its access was refused), so the reports were read through the work order's words, not
+first hand. What was done with each:
+
+**1. A local request that waited 30 s, and a process that then never ended.** Measured first: Stockfish runs
+in child processes, and a Maia inference (onnxruntime-web, in the process) left a 5 ms timer on time, so
+neither holds up the event loop; the waits came from the tools sending every request at once (`fetchAll` over
+an inventory's positions, `checkClickables` over a chapter's 222 comments, Practical's rounds), Node's fetch
+opening a connection for each, the server answering one after another, and each request's 30 s running while
+it waited in that line. Now `scripts/local-gate.ts`: at most 4 requests open, the rest waiting in the tools
+untimed; 30 s from when a request is sent; a timer that fires late (the loop was held) gives the answer as long
+again (at most 5 s) before giving up; three more tries after 2, 5 and 15 s; every answer kept for the run; the
+message names the position asked, how long it waited over how many tries, how many were open and waiting, and
+whether `/info` answers right after. The lookups, Practical (`practical.ts`) and every command share one gate
+an address; each ends with a line of its numbers. The hang: `audit.ts` set `process.exitCode` and returned, and
+the engines' processes kept Node waiting. Now every command ends in `exitWhenWritten` (`scripts/exit.ts`:
+the exit code once stdout and stderr are out, pipes being asynchronous on Windows), `fail` writes
+synchronously and exits, an exit hook kills every engine process still running (`engine.ts`), and
+`practical.ts` ends the same way. Reproduced and checked: `clickables` against a stand-in whose queries hang,
+with the old ending killed after 90 s idle, now exits 2 in about 3 s with the message.
+
+**2. ChessDB's cache.** `moves` (and `practical`, `chessdb`, `close-calls`) dropped every cached answer older than
+the latest exploration of the study, wherever it was: 33,660 on the PC run, most of its first hour. Now
+(`staleRecords`, `exploredAreas`) an exploration covers the positions at and under its root in its chapter as it
+stands and every position one move past one of them (the candidates Practical and the depth rows ask), or, one
+explored on demand, the positions its record names and one move past them; an answer is dropped only at a covered
+position and cached before the last position that exploration explored (an answer asked after it stands; one
+anywhere else stands whatever its age within ChessDB's own seven days); an exploration whose chapter or line the
+study no longer has covers everything (the old rule). `moves` asks what the chapter's positions lack by default
+(ChessDB is free, three lookups at a time; `--chessdb-offline` asks none; `--chessdb-ask` is still read, and is
+the default), and says how many answers stood, were dropped by which exploration, came from the cache and were asked.
+
+**3. Progress and times.** A progress line a minute at most apart in every long part (`ticking`, `parts.ts`): the
+screen (`moves` and `screen`: moves done of all, answers from `--sf-cache`, searches run), every list of lookups
+(`fetchAll`: done of all, from the cache, asked), clickables (comments, Stockfish's and the explorer's answers),
+difficulty. `moves` ends with a table of its parts (the games for the reach, the screen, ChessDB, the games where
+we move, the comment lines, Practical d5 and d7 from their `--summary` files, ChessDB's depth), each with its wall
+time, answers from a cache and answers asked, printed and written to `moves-parts.txt` and `moves.json`
+(`parts`); each part's begin and end is appended to `moves-steps.log` in `steps.log`'s format as it ends, so a run
+cut short leaves what it did and the batch appends it to its step log. The counts are per position looked up
+(`Lookups.counts`: read from the cache folder, or sent for), so a rerun after a fault says what the caches carried:
+on the test's rerun the games and the screen are all from the cache. `practical.ts` prints `Explorer: …` first and
+writes `--summary FILE` (positions, already in the report, run, requests by kind, seconds). The positions past the
+index's plies are counted from the requests sent: such answers are never cached, so a rerun asks and counts them again.
+
+**4. Depth 7.** Measured on a stand-in index answering every position (moves and games from a hash, games thinning
+with the ply, 20 ms an answer) and a stand-in ChessDB (340 ms an answer), one position (1. Nc3 d5) with the app's
+rows, the runner as `practical.ts` drives it: depth 5 took 10.7 s for 99 local and 87 ChessDB requests, depth 7
+19.2 s for 218 and 161. ChessDB is the time: three lookups in flight at 340 ms, 55 s of waits over 19 s; the
+search's own work used 2% of the event loop. Waste: 120 of depth 7's 218 local requests (41 of 99 at depth 5) asked
+a position the run had asked already, since the app's local provider keeps no answer (§5.25) and the search asks
+again across its rounds and candidates; ChessDB's answers are cached and asked once. The gate keeps every answer
+for the run: 98 local requests at depth 7, the same values to the tenth. The search's nodes are already shared
+between a position's candidates (one search, ChessDB's answers and the explorer's in its caches). Not changed:
+ChessDB's three lookups in flight (a free service's limit, §5.211), and the search. Not measured on his index:
+its own time per answer, which decides how much the repeats cost there.
+
+**5. `WEAK` at +2.30.** A clickables file given to `moves` (`--clickables`) was read as it was written; one made
+before §5.230's rule held a `WEAK` on 10. Nxa8 at +2.30. `wonAgain` reads every `WEAK` of such a file by the rule
+(our move's own score, `playedCp`, or its `playedScore` from White's side where an old file has none): +2.00 or
+more is `WON`, no flag, in the words a run now writes.
+
+**6. Whose a comment is.** `moves` took a clickables file's word on whose each comment is, and its rows said only
+when one was his. Now it reads every comment's writer from the history at the run (`whoseOf`), and each comment
+row says it (`the comment: his (…)`, `a session's (…)`, `unknown writer (…)`, `writerWords`). A comment holding his
+edit is his: a sentence (four words or more) that one of his device's commits brought into the comment at that
+move, not in the version before nor in any session's ops, still standing in it (`hisEditIn`), as his original
+file's sentence was (§5.230). One there since the chapter's first commit and in neither his file nor any ops is
+`unknown writer`, and its moves are read as his (`ASK`), as clickables already said ("treated as his").
+
+**7. Lists and lint.** A changed move gave a `move` (or `added`) item at the new move and a `removed` item at the
+position before it: two positions, two summaries. `foldChangedMoves` (`chapter-diff-lib.ts`) folds the removed item
+into the item of the move that came where the side to move is the chapter's own (under a changed first move, or
+beside the one part added there): its line and details go under "Details" (`went: …`), a note given at the move
+that went reaches it, and the item carries `went` (the old move), so the chapter has moved on from it when he puts
+the old move back (`movedOn`, read by the tally as his edit). Replies taken out stay as they were: their decision
+goes with the comment before them. `went` is optional in the list's format; a version of the app before it reads
+past it. `lint --list`: every question is marked, as `pass-1-moves.md` section 4 says, and the "more than a third"
+warning counts the changes alone, so pass 2's list of questions and a pass 1 list with its questions pass.
+`lint --notes` and `--list`: one rule for a summary and a text (`positionWords`): both are shown under the
+position's full line, so a move or a line on it or branching off at its last two moves stands, anything else is
+written from move 1 or comes after a line from move 1 in its sentence; the skill's example summary ("6. Bb5 for
+6. Nb5: …") fits it. `lint --since`: the "transposes to <line from move 1>" note that `apply` and `check` write
+(`transposeNotes`) and every tool reads is the right form (it names a place, not a line to click), so `lintComment`
+no longer calls its moves `moves outside parentheses`.
+
+**8. `apply` and two batches on one base.** The refusal of a base behind a session's own commit is right for one
+batch's ops: ops built on a base that lacks the session's later commit would read that commit as his and be built
+without it. Two batches prepared on one base (pass 1's ops, then the answers') are a normal case now, so one
+command applies them: `apply --ops a.json,b.json --base <rev>`, every entry for a chapter applied in order onto the
+base's chapter, then one three-way merge with HEAD; the refusal names that way. Found on the way: two entries of
+one chapter in one ops file each started from the base, and the second's result replaced the first's; they chain now.
+
+**9. Checked, gone since §5.230.** `clickables` knows whose a subtree's comments are (`whoseOf` over the whole
+history, §5.230 4); `check --deck` prints every failing card (§5.230 5); `cache-push` with "~" in a comma list
+expands each folder and refuses one that is not there (§5.230 6). The code still holds each fix and its test.
+
+Tests: `test/unit/scripts/auditTools.test.ts` (the cause, with every request at once as the control, and none
+waiting past its time through the gate; tries, kept answers and the message; a late timer; `clickables` stopping
+and exiting against a stand-in whose queries hang; `moves` run twice on a scratch study over the stand-in: the
+parts, the steps log read by `steps`, the rerun's counts from the caches; the parts table; the stale rule; `WON`
+from an old file; a changed move as one position with `went`; look first, one rule for words, the transposes-to
+note; `apply` with two ops files), and the tests of §5.220, §5.227 and §5.228 brought to the new rules
+(`audit.test.ts`, `auditSingles.test.ts`, `auditLocal.test.ts`). Nine controls named in its head, each run and
+failing its test; the exit's control hung until killed. Not tested without his PC: his index's own time per
+answer, Windows' pipes at exit, and a whole `moves` of the main chapter.

@@ -137,6 +137,12 @@ export interface Ask {
   moves?: string[];
 }
 
+/** Every engine process still running: stopped when the script exits, however it exits (§5.233). */
+const live = new Set<ChildProcessWithoutNullStreams>();
+process.on('exit', () => {
+  for (const p of live) p.kill();
+});
+
 /** One engine process: one thread, one search at a time, the hash cleared before each. */
 class One {
   private proc: ChildProcessWithoutNullStreams;
@@ -146,6 +152,8 @@ class One {
   constructor(kind: EngineKind) {
     const { cmd, args } = command(kind);
     this.proc = spawn(cmd, args);
+    live.add(this.proc);
+    this.proc.on('exit', () => live.delete(this.proc));
     createInterface({ input: this.proc.stdout }).on('line', (line) => this.listener?.(line));
     let name: string = kind;
     this.ready = this.until(

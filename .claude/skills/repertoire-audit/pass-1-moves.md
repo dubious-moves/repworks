@@ -11,6 +11,7 @@ nothing about drilled or clickable (that is pass 2's). PLAN.md §5.231.
 ```sh
 t moves $A moves $D --study $S --chapter <cid> --cache ~/cache/a --sf-cache ~/cache/sf \
   --ort-node ~/ort --dir $W [--clickables <a clickables --out file>] > $W/moves.log 2>&1
+cat $W/moves-steps.log >> $B/steps.log     # its parts, for $A steps $B
 ```
 
 Run it as a background command. What it does, in order (`scripts/audit/moves.ts`):
@@ -19,10 +20,15 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
 - the **Stockfish screen** of every move of ours (Stockfish 19, a million nodes, one thread):
   `FLAG` at 0.50 behind, `NEAR` from 0.25 where the position is reached 1 in 1,000 games or more;
   `WON` rows (ours scores +2.00 or more) are no finding;
-- **ChessDB's best 0.30 or more ahead of ours**, from the answers the cache holds (the explorations'
-  sweeps asked afresh; `--chessdb-ask` asks for the rest);
+- **ChessDB's best 0.30 or more ahead of ours**: the cache's answers stand except where an
+  exploration can have changed one (a position at or under its root, or one move past one, cached
+  before the last position it explored: dropped and asked again); every answer the chapter's
+  positions lack is asked (ChessDB is free, three at a time; `--chessdb-offline` asks none). It
+  prints how many stood, were dropped (by which exploration) and were asked;
 - the **`WEAK` and `MARK` moves of ours inside comment lines** (`clickables`; `--clickables
-  c.json` reuses a run's `--out` file for every comment that did not change since);
+  c.json` reuses a run's `--out` file for every comment that did not change since; a `WEAK` there
+  on a move of ours at +2.00 or more is read as `WON` by today's rule, and whose each comment is is
+  read again from the history: `his`, `a session's` or `unknown writer`, in the row);
 - **Practical with Maia** with the study's flags on every flagged move, ours against the
   alternatives: depth 5, then depth 7 wherever the other is within 3 points or ahead;
 - the **close-call triggers** of `rules.md` section 2: `RATE` (another move scores 3 points or more
@@ -42,12 +48,19 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   on Practical.
 
 It writes `$W/moves.txt` (also printed), `moves.md` (one table), `moves.json` and
-`$W/practical/` (`p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). How long, on the main chapter
+`$W/practical/` (`p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). It prints a progress line a
+minute at most apart in every long part, and at the end **where the time went**: a table of its
+parts (the games for the reach, the screen, ChessDB, the games where we move, the comment lines,
+Practical d5 and d7, ChessDB's depth), each with its wall time, answers from a cache and answers
+asked, also in `$W/moves-parts.txt`; each part's begin and end is appended to `$W/moves-steps.log`
+in the step log's format, so after the command `cat $W/moves-steps.log >> $B/steps.log` and
+`$A steps $B` shows them (as `moves/<part>` beside the `moves` step). A rerun after a fault counts
+what it read from the caches as from the cache: the table says how much was asked again. How long, on the main chapter
 (925 moves of ours, 220 comments with lines): the screen about 15 minutes from a cold engine cache;
 the inventory and ChessDB minutes from a warm cache (an hour cold, at 16 explorer requests a
-minute); clickables 20 to 40 minutes unless `--clickables` covers most comments; Practical about 2
-minutes a flagged position at depth 5 from a warm cache, more at depth 7. Expect one to three
-hours. `--no-practical` gives the table without Practical in under an hour, to read first. With the
+minute); ChessDB a few minutes for what the cache lacks; clickables 20 to 40 minutes unless
+`--clickables` covers most comments; Practical about 2 minutes a flagged position at depth 5 from a
+warm cache, more at depth 7. Expect one to three hours. `--no-practical` gives the table without Practical in under an hour, to read first. With the
 owner's local index ([local.md](local.md)) the explorer's part costs nothing: on the test index a
 flagged position took 10 to 15 seconds at each depth, ChessDB the most of it.
 
@@ -90,6 +103,9 @@ Before a change:
   `audit.json` (pass 2 builds its structure again).
 - **A changed move inside a comment line**: a `comments` `replace` of the line, your comment only.
 
+With an answers batch prepared on the same base (merge.md), both in one command: `--ops
+$B/answers-ops.json,$B/ops.json`.
+
 ```sh
 t apply $A apply $D --study $S --ops $B/ops.json --base $(cat $B/base.txt) --dry-run   # then without --dry-run
 t check $A check $D --study $S --deck --cache ~/cache/a > $B/checks.txt
@@ -104,12 +120,18 @@ says `NOT COMPLETE` until its last comment is in; read it against each new comme
 
 `$B/notes.json`: one note a position, `[{ "moves": "<the full line to our move>", "summary": "…",
 "text": "…", "first": true }]`. **Every position is a change of a move or a real question**; a
-`KEEP` gets no note and no item. The summary says what changed and why in one or two sentences
+`KEEP` gets no note and no item. **A changed move is one position, at the move that came** (the
+list folds the move that went into it, `went:` under "Details"): its note's `moves` is the line to
+the new move. The summary says what changed and why in one or two sentences
 ("6. Bb5 for 6. Nb5: Practical 62.3 against 57.4 at depth 7, and it is the move of the neighbouring
-lines."); the text gives the numbers that decide, in a few sentences. Questions and proposals go
-in a note marked `"first": true` (a question at an unchanged move is shown as one). Mark too: a
-move of his questioned, a change away from the system move, a decision within 3 points, a ChessDB
-eval still shallow, a claim the second reader questioned. Nothing else.
+lines."); the text gives the numbers that decide, in a few sentences. **One rule for the moves in
+both** (`lint --notes`): the reader sees the position's full line above them, so a move or a line
+that is on it, or branches off at its last two moves (the example's 6. Bb5 and 6. Nb5), stands as
+it is; anything that branches off earlier is written from move 1, or comes after a line from move 1
+in the same sentence. Questions and proposals go in a note marked `"first": true` (a question at an
+unchanged move is shown as one); **every question is marked**. Mark too: a move of his questioned, a
+change away from the system move, a decision within 3 points, a ChessDB eval still shallow, a claim
+the second reader questioned. Nothing else: `lint --list` counts the third over the changes alone.
 
 ```sh
 $A lint --notes $B/notes.json
@@ -143,7 +165,8 @@ $A lint $D --study $S --list <name>
 
 - **About 25 positions a list.** More: split by position with `--line` (several times for a few
   branches), each list its own name; never one position's items over two lists. `lint --list`
-  warns over 25, on no "look first" mark, on more than a third marked, and on a text too long.
+  warns over 25, on no "look first" mark, on a question without one, on more than a third of the
+  changes marked (questions are not counted), and on a text too long.
 - **`audit.json`**: the chapter's `"moves": { "state": "open", "batch": "<name>" }` (`done` once his
   answers are merged; with no list at all, `done` at once); every subtree with a changed move back
   to `todo`. Then the ledger, scan, validate, push, unlock (the core).

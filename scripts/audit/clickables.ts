@@ -208,6 +208,41 @@ export async function moveFacts(search: (a: Ask) => Promise<FoundLine[]>, pos: P
   };
 }
 
+/** A WON finding's words: what the move gives up, and why that is no finding (§5.230). */
+const wonText = (head: string, playedScore: string) =>
+  `${head}; but it wins too (${playedScore}, ${(WON_CP / 100).toFixed(2)} or more for us): NOT A FINDING. At a fixed node count the gap between two winning moves is often the search's noise (three times on 2026-11-29, each level or nearly at depth 22). Look only if the choice between them matters (the system test, the move players find), and then with a deep search (cv.ts engine --depth 22).`;
+
+/** A score as `pawns` writes it, from White's side ("+2.30", "-#3"), in centipawns from `side`'s; undefined when it is not one. */
+export function sideCp(text: string, side: Colour): number | undefined {
+  const mate = /^(-?)#(\d+)$/.exec(text.trim());
+  const cp = mate ? (mate[1] ? -10000 : 10000) : Number.parseFloat(text) * 100;
+  if (!Number.isFinite(cp)) return undefined;
+  return side === 'white' ? cp : -cp;
+}
+
+/**
+ * The WON rule (§5.230) on a check made elsewhere: a run of clickables kept in a file (`moves
+ * --clickables`), made before the rule or by an older build, can hold a WEAK where our move scores
+ * +2.00 or more itself. Each such finding becomes WON, in the words a run now writes; returns how many.
+ * The score is the move's own from the check (`playedCp`, or its `playedScore` from White's side).
+ */
+export function wonAgain(check: CommentCheck, side: Colour): number {
+  let n = 0;
+  for (const f of check.findings) {
+    if (f.kind !== 'WEAK') continue;
+    const own = check.lines.find((l) => l.index === f.line)?.own.find((m) => f.text.startsWith(`${m.label} `));
+    const facts = own?.facts;
+    const cp = facts ? (facts.playedCp ?? sideCp(facts.playedScore, side)) : undefined;
+    if (!facts || cp === undefined || cp < WON_CP) continue;
+    const head = f.text.replace(/: [^:]* by the bands\..*$/s, '');
+    f.kind = 'WON';
+    f.text = wonText(head, facts.playedScore);
+    delete f.asked;
+    n++;
+  }
+  return n;
+}
+
 /* ------------------------------------------------------------------ one comment */
 
 export type Kind = 'UNLIKELY' | 'CRITICAL' | 'ORDER' | 'MARK' | 'WEAK' | 'CLAIM' | 'ABSENT' | 'LATER' | 'NOT KNOWN' | 'WON';
@@ -542,7 +577,7 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
           findings.push({ kind: 'MARK', line: line.index, text: `${own.label} ${how} and ${numbers}: ${own.needs}.${which}`, ...(asked ? { asked: true as const } : {}) });
         } else if ((f.playedCp ?? -Infinity) >= WON_CP) {
           // Our move wins by a wide margin too: at the fixed node count the gap between two winning moves is no finding (§5.230).
-          findings.push({ kind: 'WON', line: line.index, text: `${own.label} ${how} and ${numbers}; but it wins too (${f.playedScore}, ${(WON_CP / 100).toFixed(2)} or more for us): NOT A FINDING. At a fixed node count the gap between two winning moves is often the search's noise (three times on 2026-11-29, each level or nearly at depth 22). Look only if the choice between them matters (the system test, the move players find), and then with a deep search (cv.ts engine --depth 22).` });
+          findings.push({ kind: 'WON', line: line.index, text: wonText(`${own.label} ${how} and ${numbers}`, f.playedScore) });
         } else {
           // Nothing but the words can say whether the move is shown as bad or meant as our answer.
           findings.push({ kind: 'WEAK', line: line.index, text: `${own.label} ${how} and ${numbers}: ${own.needs} by the bands. If the line shows what not to play, the move needs that mark${asked ? ' (as it stands the trainer may ask it as the answer)' : ''}; if it is our answer there, the answer is what to look at.`, ...(asked ? { asked: true as const } : {}) });
@@ -683,6 +718,11 @@ export interface Whose {
   by: 'owner' | 'session' | 'unknown';
   /** How that is known: his original file, his device's commit, a session's commit, or older than the history at hand. */
   how: string;
+}
+
+/** Whose a comment is, as a row says it: "his (…)", "a session's (…)", or "unknown writer (…)", never a guess (§5.233). */
+export function writerWords(w: Whose): string {
+  return w.by === 'owner' ? `his (${w.how})` : w.by === 'session' ? `a session's (${w.how})` : `unknown writer (${w.how})`;
 }
 
 export interface SweepComment {

@@ -46,6 +46,13 @@ export interface ReviewItem {
    * compute. A version before this one reads past it.
    */
   summary?: string;
+  /**
+   * A changed move made one position (§5.233): the move of ours that went, folded into the item of the
+   * move that came in its place (a `move` or `added` item one move below where it stood). The chapter
+   * has moved on from the item when that move is back at its position, as from a removed part. A
+   * version before this one reads past it.
+   */
+  went?: string;
 }
 
 export interface ReviewList {
@@ -123,6 +130,10 @@ export function parseReviewList(text: string): ReadList {
       if (typeof it['first'] !== 'boolean') return { ok: false, error: `${where}: first must be true or false` };
       if (it['first']) item.first = true;
     }
+    if (it['went'] !== undefined) {
+      if (!isText(it['went']) || !SAN.test(it['went']) || !(it['at'] as string[]).length) return { ok: false, error: `${where}: went must be a move, below the item's position` };
+      item.went = it['went'];
+    }
     items.push(item);
   }
   const list: ReviewList = { v: REVIEW_FORMAT, sid: o['sid'] as string, name: o['name'] as string, title: o['title'] as string, created: o['created'] as string, chapters: chapters as Record<string, string>, items };
@@ -134,7 +145,7 @@ export function parseReviewList(text: string): ReadList {
 /** The file's text: one stable form, an item a line, so a list made again differs only where it changed. */
 export function writeReviewList(list: ReviewList): string {
   const head = { v: list.v, sid: list.sid, name: list.name, title: list.title, created: list.created, ...(list.from !== undefined ? { from: list.from } : {}), ...(list.to !== undefined ? { to: list.to } : {}), chapters: list.chapters };
-  const items = list.items.map((i) => `  ${JSON.stringify({ id: i.id, cid: i.cid, kind: i.kind, at: i.at, lead: i.lead, part: i.part, ...(i.detail?.length ? { detail: i.detail } : {}), ...(i.text ? { text: i.text } : {}), ...(i.summary ? { summary: i.summary } : {}), ...(i.san ? { san: i.san } : {}), ...(i.first ? { first: true } : {}) })}`);
+  const items = list.items.map((i) => `  ${JSON.stringify({ id: i.id, cid: i.cid, kind: i.kind, at: i.at, lead: i.lead, part: i.part, ...(i.detail?.length ? { detail: i.detail } : {}), ...(i.text ? { text: i.text } : {}), ...(i.summary ? { summary: i.summary } : {}), ...(i.san ? { san: i.san } : {}), ...(i.first ? { first: true } : {}), ...(i.went ? { went: i.went } : {}) })}`);
   return `${JSON.stringify(head).slice(0, -1)},"items":[\n${items.join(',\n')}${items.length ? '\n' : ''}]}\n`;
 }
 
@@ -170,12 +181,14 @@ export function answerOf(events: readonly DeviceEvent[]): Answer | undefined {
 /**
  * Whether the chapter has moved on from what an item says, so the item no longer describes it:
  * the move it is at is gone; my move there (or the main reply) is another now; a removed part's
- * first move is back. `chapter` undefined (the chapter is gone, or not read): gone too.
+ * first move is back, or the move that went where this one came (`went`). `chapter` undefined (the chapter is gone, or not read): gone too.
  */
 export function movedOn(item: ReviewItem, chapter: Chapter | undefined): boolean {
   const node = chapter && nodeAt(chapter, item.at);
   if (!node) return true;
   if (item.kind === 'removed') return item.san !== undefined && node.children.some((c) => c.san === item.san);
+  // The move that went, folded into this item (§5.233): back at its position, the item no longer says what the chapter does.
+  if (item.went !== undefined && nodeAt(chapter, item.at.slice(0, -1))?.children.some((c) => c.san === item.went)) return true;
   if (item.kind === 'move' || item.kind === 'reply') {
     if (!item.at.length) return false;
     const parent = nodeAt(chapter, item.at.slice(0, -1));

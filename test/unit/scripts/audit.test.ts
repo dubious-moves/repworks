@@ -492,10 +492,13 @@ test("a list's look-first marks: none, most of them, a question without one", ()
   const six = ['d5', 'Nf6', 'f5', 'e6', 'c5', 'g6'];
   assert.deepEqual(lintMarks(six.map((m) => item(`d4 ${m}`))).map((l) => l.text), ['no position of 6 is marked "look first" ("first": true on a note): mark what he should read before the rest']);
   assert.deepEqual(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 2))), [], 'two of six');
-  assert.match(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 3)))[0]!.text, /^3 of 6 positions are marked "look first", more than about a third/);
+  assert.match(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 3)))[0]!.text, /^3 of 6 positions with a change \(no question\) are marked "look first", more than about a third/);
+  // The skill marks every question (pass-1-moves.md section 4, §5.233): a list of questions alone is all marked, and the third counts the changes only.
+  assert.deepEqual(lintMarks(six.map((m) => item(`d4 ${m}`, 'question', true))), [], "pass 2's list of questions about his text");
+  assert.deepEqual(lintMarks([...six.slice(0, 3).map((m) => item(`d4 ${m}`, 'question', true)), ...six.slice(3).map((m, i) => item(`d4 ${m}`, 'comment', i < 1))]), [], 'three questions marked, one of three changes');
   // Two items at one move are one position; a small list may mark all it has.
   assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 d5', 'removed')]), []);
-  assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 Nf6', 'question')]).map((l) => l.text), ['the question at 1. d4 d4 Nf6 is not marked: every question is']);
+  assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 Nf6', 'question')]).map((l) => l.text), ['the question at 1. d4 d4 Nf6 is not marked: every question is (pass-1-moves.md section 4)']);
   assert.deepEqual(lintMarks([]), []);
 });
 
@@ -881,7 +884,8 @@ test("the tally (§5.227): a position the chapter moved on from is his edit only
     const diff = new URL('../../../scripts/chapter-diff.ts', import.meta.url).pathname;
     const listed = spawnSync(process.execPath, [diff, `${a}@${start}`, a, '--study', sid, '--review', 'batch-1', '--notes', notes], { encoding: 'utf8', env });
     assert.equal(listed.status, 0, listed.stderr);
-    assert.ok(listed.stderr.includes('6 item(s) at 5 position(s)'), listed.stderr);
+    // The changed move 3. Nc3 for 3. Nf3 is one position, at 3. Nc3 (§5.233): its removed part is folded into it, with `went`.
+    assert.ok(listed.stderr.includes('5 item(s) at 4 position(s)'), listed.stderr);
     write(`notes/${sid}/audit.json`, auditStateText({ v: 1, study: sid, chapters: { chMain01: { depth: 4 } }, subtrees: {}, targets: {}, exceptions: [], flags: [] }));
     commit('session: Test, batch-1, review list');
     // The list's positions: the comment at 3. Nc3; 4... Be7 added; the question at 4. Bg5 (marked); 3. Nc3 first against 2... c6; 3. Nf3 gone there.
@@ -899,23 +903,26 @@ test("the tally (§5.227): a position the chapter moved on from is his edit only
 
     const dry = run('tally', a, '--study', sid, '--list', 'batch-1', '--dry-run');
     assert.equal(dry.status, 0, dry.stdout + dry.stderr);
-    assert.ok(dry.stdout.startsWith('batch-1: 5 position(s): 1 OK, 0 No, 0 with a note only, 1 he edited himself, 2 changed by a session since (not his correction), 1 not answered. Corrected: 1 of 5 (20%). "Look first": 1 marked, 0 of them corrected.\nDry run'), dry.stdout);
+    // His 3. Nf3 put back beside 3. Nc3 is his edit of the changed move's one position (its `went`), as it was of the removed part's.
+    assert.ok(dry.stdout.startsWith('batch-1: 4 position(s): 1 OK, 0 No, 0 with a note only, 1 he edited himself, 2 changed by a session since (not his correction), 0 not answered. Corrected: 1 of 4 (25%). "Look first": 1 marked, 0 of them corrected.\nDry run'), dry.stdout);
     assert.equal(parseAuditState(readFileSync(join(a, `notes/${sid}/audit.json`), 'utf8')).ok && (JSON.parse(readFileSync(join(a, `notes/${sid}/audit.json`), 'utf8')) as AuditState).batches, undefined, 'a dry run writes nothing');
     assert.equal(run('tally', a, '--study', sid, '--list', 'batch-1').status, 0);
     const after = parseAuditState(readFileSync(join(a, `notes/${sid}/audit.json`), 'utf8'));
     assert.ok(after.ok);
-    assert.deepEqual(after.state.batches?.map(({ date: _, ...b }) => b), [{ name: 'batch-1', title: 'batch-1', positions: 5, ok: 1, no: 0, notes: 0, edited: 1, sessionEdited: 2, open: 1, first: 1, firstCorrected: 0 }]);
+    assert.deepEqual(after.state.batches?.map(({ date: _, ...b }) => b), [{ name: 'batch-1', title: 'batch-1', positions: 4, ok: 1, no: 0, notes: 0, edited: 1, sessionEdited: 2, open: 0, first: 1, firstCorrected: 0 }]);
 
-    // Work not committed yet in the checkout is a session's own: 3. Nf3 first again against 2... c6.
+    // Work not committed yet in the checkout is a session's own: 3. Nf3 first again against 2... c6. The changed move's one
+    // position was moved on by his commit first (3. Nf3 back), so it stays his edit; the rest as before.
     main('1. d4 d5 2. c4 e6 (2... c6 3. Nf3 (3. Nc3)) 3. Nc3 { The main line. } 3... Nf6 4. Bf4');
-    assert.ok(run('tally', a, '--study', sid, '--list', 'batch-1', '--dry-run').stdout.includes('1 he edited himself, 3 changed by a session since (not his correction), 0 not answered'));
+    const uncommitted = run('tally', a, '--study', sid, '--list', 'batch-1', '--dry-run').stdout;
+    assert.ok(uncommitted.includes('1 he edited himself, 2 changed by a session since (not his correction), 0 not answered'), uncommitted);
     git(a, 'checkout', '-q', '--', '.');
     // A list never committed: no commit to read, so the old count (his), and said.
     const listText = readFileSync(join(a, `review/${sid}/batch-1.json`), 'utf8');
     rmSync(join(a, `review/${sid}/batch-1.json`));
     write(`review/${sid}/batch-9.json`, listText.replace('"name":"batch-1"', '"name":"batch-9"'));
     const untracked = run('tally', a, '--study', sid, '--list', 'batch-9', '--dry-run');
-    assert.ok(untracked.stdout.includes('3 he edited himself, 0 changed by a session since (not his correction), 2 not answered') && untracked.stdout.includes('\n3 position(s) changed in the chapter since with no commit found that did it'), untracked.stdout);
+    assert.ok(untracked.stdout.includes('3 he edited himself, 0 changed by a session since (not his correction), 1 not answered') && untracked.stdout.includes('\n3 position(s) changed in the chapter since with no commit found that did it'), untracked.stdout);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -1079,13 +1086,18 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.ok(ledger.includes('| 2 | 1 | 1 | 0 | 0 | 0 | 0 | 1 of 2 (50%) | 1, 1 |'), ledger);
     assert.ok(/\| d4-d5-c4-c6 \| 1\. d4 d5 2\. c4 c6 \| [\d-]+ [\d:]+ \(session_x\) \| [\d-]+ [\d:]+ \| finished: 1 explored, 0 left \| 1 \/ 1 \| `cdbexplore\/d4-d5-c4-c6\.md` \|/.test(ledger), ledger);
 
-    // A ChessDB answer cached before the exploration's last position is dropped by the command that would decide on it.
-    const old = JSON.stringify({ k: 'old', t: Date.now() - 3600000, v: { status: 'ok', moves: [] } });
-    const fresh = JSON.stringify({ k: 'fresh', t: Date.now(), v: { status: 'ok', moves: [] } });
-    writeFileSync(join(cache, 'chessdb.jsonl'), `${old}\n${fresh}\n`);
+    // A ChessDB answer the exploration can have changed is dropped by the command that would decide on it: at a position it
+    // covers (at or under 1. d4 d5 2. c4 c6, or one move past one), cached before its last position (§5.233). The rest stands.
+    const cdbKey = (line: string) => fenAfter(line).split(' ').slice(0, 4).join(' ');
+    const rec = (k: string, t: number) => JSON.stringify({ k, t, v: { status: 'ok', moves: [] } });
+    const under = rec(cdbKey('1. d4 d5 2. c4 c6'), Date.now() - 3600000);
+    const pastOne = rec(`pv|${cdbKey('1. d4 d5 2. c4 c6 3. Qb3')}`, Date.now() - 3600000);
+    const above = rec(cdbKey('1. d4 d5'), Date.now() - 3600000);
+    const fresh = rec(cdbKey('1. d4 d5 2. c4 c6 3. Nc3'), Date.now());
+    writeFileSync(join(cache, 'chessdb.jsonl'), `${under}\n${pastOne}\n${above}\n${fresh}\n`);
     const calls = run('close-calls', a, '--study', sid, '--chapter', 'chMain01', '--cache', cache, '--offline');
-    assert.ok(calls.stderr.includes('ChessDB: 1 cached answer(s) in') && calls.stderr.includes('are older than the last exploration'), calls.stderr);
-    assert.equal(readFileSync(join(cache, 'chessdb.jsonl'), 'utf8'), `${fresh}\n`);
+    assert.ok(calls.stderr.includes('ChessDB: 2 cached answer(s) in') && calls.stderr.includes('stand; 2 dropped as stale (2 under d4-d5-c4-c6 (1. d4 d5 2. c4 c6))'), calls.stderr);
+    assert.equal(readFileSync(join(cache, 'chessdb.jsonl'), 'utf8'), `${above}\n${fresh}\n`, 'the answer above the explored root, and the one asked after its last position, stand');
 
     // A lock left by a session that died: stale after six hours, and taken over.
     file(a, `notes/${sid}/lock.json`, lockText({ v: 1, session: 'session_dead', at: new Date(Date.now() - 7 * 3600000).toISOString(), for: 'batch-3' }));

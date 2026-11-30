@@ -57,6 +57,8 @@ export interface MoveFlag {
   system?: SystemTest;
   /** Why it is not to be changed unasked: his own move, a decision of his. */
   his?: string;
+  /** For a comment line: whose the comment is, in words ("his (…)", "a session's (…)", "unknown writer (…)"). */
+  writer?: string;
 }
 
 /** The line to and with our move, in full. */
@@ -79,6 +81,7 @@ export function mergeFlags(list: readonly MoveFlag[]): MoveFlag[] {
     had.reach ??= f.reach;
     had.system ??= f.system;
     had.his ??= f.his;
+    had.writer ??= f.writer;
   }
   return [...out.values()];
 }
@@ -298,6 +301,7 @@ export function movesText(rows: readonly MoveRow[], head: { chapter: string; mov
     for (const c of r.chessdb ?? []) out.push(`        ${depthText(c)}`);
     if (r.system) out.push(`        system: ${r.system.system ? `the system move is ${r.system.system}` : 'no system move stands out'} (${r.system.candidates.map((c) => `${c.san} ${c.neighbours} of ${r.system!.of}${c.transposes ? `, transposes to ${c.transposes}` : ''}`).join('; ')})`);
     out.push(`        reach: ${r.reach === undefined ? 'not known' : oneIn(r.reach)}${r.his ? `; ${r.his.toUpperCase()}` : ''}`);
+    if (r.writer && r.where === 'comment') out.push(`        the comment: ${r.writer}`);
     out.push(`        reading: ${r.why}`);
   }
   if (!rows.length) out.push('Nothing flagged: every move of ours holds against the screen, ChessDB and the comment lines.');
@@ -312,7 +316,7 @@ export function movesMarkdown(rows: readonly MoveRow[], head: { chapter: string;
   const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.mean) ? [`- Results: ${meanCounts(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games; mean) | ChessDB | System move | Reach | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
   for (const r of sorted) {
     const cdb = (r.chessdb ?? []).map((c) => `${c.san || 'best'} ${c.cp === undefined ? '?' : (c.cp / 100).toFixed(2)}${c.shallow ? ' SHALLOW' : ''}`).join(', ');
-    out.push(`| ${r.reading}${r.mean?.differs ? ` (MEAN: ${r.mean.reading})` : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${r.his ? `${r.his}. ` : ''}${r.why}`)} |`);
+    out.push(`| ${r.reading}${r.mean?.differs ? ` (MEAN: ${r.mean.reading})` : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${r.his ? `${r.his}. ` : ''}${r.writer && r.where === 'comment' && !r.his ? `The comment: ${r.writer}. ` : ''}${r.why}`)} |`);
   }
   return `${out.join('\n')}\n`;
 }

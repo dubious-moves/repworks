@@ -116,7 +116,12 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   `lock` says `REFUSED` when another session holds it (younger than 6 hours): stop, and say so.
 - **Log every step**: `t <name> <command>` for a command (`t screen $A screen …`); `step begin
   judging` / `step end judging` around your own reading and writing. `$A steps $B` prints where the
-  time went; the report gives it.
+  time went; the report gives it. A long command prints a progress line at least once a minute
+  (done of total, answers from a cache, asked); none for several minutes means it is stuck: say so.
+- **A command that stops ends**: on an error every audit command and `practical.ts` exit with their
+  code (2: the local explorer or a usage error; Practical 4), whatever Stockfish or Maia was doing.
+  A process that sits idle after its last line is a fault of the tools: kill it, rerun (it resumes
+  from the caches), and report it.
 - **His answers first**, when `status` names lists to merge: [merge.md](merge.md).
 - **Then the pass** `status` names: [pass-1-moves.md](pass-1-moves.md) or
   [pass-2-structure.md](pass-2-structure.md).
@@ -141,7 +146,9 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
 batch anyway, prepare it in a scratch copy of the data repo (a `git worktree` or a clone; your
 commits there start `session:` too), take no lock, write nothing under `studies/` or `review/` of
 the real checkout, and push only the batch folder under `notes/` with a `DONE` file and its
-`base.txt`. The session that applies it runs `apply` with that base, then the checks again.
+`base.txt`. The session that applies it runs `apply` with that base, then the checks again. Two
+batches prepared on one base (pass 1's ops and the answers'): one `apply` with both, `--ops
+first.json,second.json --base <that base>`, never one after the other's commit.
 
 **Stop and say exactly what is needed** when a finding changes the shape of the plan (a rule that
 can't be applied, a move of his the data questions strongly), when a check misses for a reason you

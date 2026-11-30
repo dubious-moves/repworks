@@ -161,7 +161,7 @@ test("a review list's size, marks and summaries", () => {
   assert.deepEqual(lintSize(list(25, 3)), []);
   assert.match(lintSize(list(26, 3))[0]!.text, /^26 positions, over about 25: split it into lists by position, not by item/);
   // 12 of 35 is more than a third: it passed while the limit was a third rounded up.
-  assert.match(lintMarks(list(35, 12))[0]!.text, /^12 of 35 positions are marked "look first", more than about a third/);
+  assert.match(lintMarks(list(35, 12))[0]!.text, /^12 of 35 positions with a change \(no question\) are marked "look first", more than about a third/);
   assert.deepEqual(lintMarks(list(36, 12)), []);
   // A summary: a line that continues the position (the skill's own example) or starts at move 1 stands; one that starts elsewhere is flagged.
   const at15 = sansOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 Nbd7 7. Rc1 c6 8. Bd3');

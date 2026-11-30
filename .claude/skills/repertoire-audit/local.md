@@ -60,10 +60,20 @@ PLAN.md §5.232. `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SK
    does the same for every session, cloud ones too, which then stop at the first command (nothing
    answers there): set it only when every batch runs on the PC.
 3. **Then the batch as the core and the pass's file say.** Each command prints `Explorer: the local
-   index <id> (…)` first and names it in its report's settings (`Games: …` in the inventory, the
-   close calls and the table of `moves`; `games from …` in Practical's). If the server does not
-   answer, or stops mid-command, the command stops (exit 2; Practical exit 4) saying so: start it
-   again and run the same command, which resumes. Nothing ever falls back to Lichess.
+   index <id> (…)` first (Practical too, before its settings) and names it in its report's settings
+   (`Games: …` in the inventory, the close calls and the table of `moves`; `games from …` in
+   Practical's). If the server does not answer, or stops mid-command, the command stops (exit 2;
+   Practical exit 4) saying so, and the process ends: start the server again if it is down and run
+   the same command, which resumes from the caches. Nothing ever falls back to Lichess.
+4. **How the tools ask it** (PLAN.md §5.233): at most 4 requests open at once (the rest wait in the
+   tools, untimed), each given 30 s from when it is sent, tried again after 2, 5 and 15 s, and every
+   answer kept for the run (Practical's search asks the same position again across its rounds). A
+   request that gets no answer in four tries stops the command with the position asked, the time it
+   waited, how many were open and waiting, and whether `/info` still answers; each command's last
+   line says how many requests it sent, answered again from memory and tried without an answer.
+   Before 2026-11-30 the tools sent every request at once (hundreds), the server answered them one
+   after another, and the 30 s ran out in its line: if a stop like that comes again with `/info`
+   answering, report the message whole. Don't run two batches against one server at the same time.
 
 ## What is different from a cloud run
 

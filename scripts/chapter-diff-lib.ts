@@ -446,13 +446,16 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
       items.push({ id: itemId(cid, kind, san !== undefined && kind === 'removed' ? [...at, san] : at), cid, kind, at, lead: i.lead, part: i.part, ...(detail.length ? { detail } : {}), ...(san !== undefined ? { san } : {}) });
     }
   }
+  // A changed move is one position, at the move that came (§5.233): the part that went is folded into that move's item.
+  const folded = foldChangedMoves(items, now, new Map(r.chapters.map((c) => [c.cid ?? '', c.mine ?? 'white'])));
   for (const note of options.notes ?? []) {
     const asked = queryPosition(note.moves);
     if (!asked?.sans?.length) return { ok: false, error: `a note's moves don't read as a line from the start: ${note.moves}` };
     const sans = asked.sans;
     const named = note.chapter?.trim().toLowerCase();
     const holding = now.chapters.filter((c) => c.cid !== undefined && (named === undefined ? true : c.cid === note.chapter || c.name.trim().toLowerCase() === named));
-    const about = items.filter((i) => holding.some((c) => c.cid === i.cid) && samePathList(ownPath(i), sans));
+    // A note at the move that went goes to the move that came, where that part now stands.
+    const about = items.filter((i) => holding.some((c) => c.cid === i.cid) && (samePathList(ownPath(i), sans) || folded.some((f) => f.into === i && f.cid === i.cid && samePathList(f.path, sans))));
     if (about.length) {
       // The change at that move: the note is its text (the first, when a move has several changes).
       const item = about[0]!;
@@ -481,6 +484,44 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
 }
 
 const samePathList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * A changed move (§5.233): the diff gives the move that came (a `move` or `reply` item where the
+ * first move changed, else an `added` part) at the new move, and the part that went (a `removed`
+ * item) at the position before it: two positions in the panel, each wanting a summary, for one
+ * decision. The removed item is folded into the item of the move that came, so the list has one
+ * position there: its line and its details go into that item's details ("went: …"), and it is taken
+ * out of the list. Only where the side to move is the chapter's own (our move replaced by another):
+ * under a changed first move, or beside the one part added at that position. Replies taken out (often
+ * into the comment before them) stay as they are, a decision of their own beside that comment, and so
+ * do several parts added at one position. Returns what was folded, so a note at the move that went
+ * reaches the item.
+ */
+function foldChangedMoves(items: ReviewItem[], now: Version, mineOf: ReadonlyMap<string, 'white' | 'black'>): { cid: string; path: string[]; into: ReviewItem }[] {
+  const out: { cid: string; path: string[]; into: ReviewItem }[] = [];
+  const turnAt = (cid: string, at: readonly string[]) => {
+    const c = now.chapters.find((x) => x.cid === cid);
+    const start = c && startPosition(c.chapter);
+    if (!start) return undefined;
+    const flip = at.length % 2 === 1;
+    return flip ? (start.turn === 'white' ? 'black' : 'white') : start.turn;
+  };
+  for (const r of [...items]) {
+    if (r.kind !== 'removed' || r.san === undefined) continue;
+    const below = items.filter((i) => i !== r && i.cid === r.cid && i.at.length === r.at.length + 1 && r.at.every((x, k) => i.at[k] === x));
+    const main = below.find((i) => i.kind === 'move' || i.kind === 'reply');
+    const added = below.filter((i) => i.kind === 'added');
+    const mine = mineOf.get(r.cid) ?? 'white';
+    if (turnAt(r.cid, r.at) !== mine) continue;
+    const into = main ?? (added.length === 1 ? added[0] : undefined);
+    if (!into) continue;
+    into.detail = [...(into.detail ?? []), `went: ${plain(`${r.lead} ${r.part}`.trim())}`, ...(r.detail ?? []).map((d) => `went with it: ${d}`)];
+    into.went = r.san;
+    items.splice(items.indexOf(r), 1);
+    out.push({ cid: r.cid, path: [...r.at, r.san], into });
+  }
+  return out;
+}
 
 // ---- The owner's answers, read back (§5.216) ----
 

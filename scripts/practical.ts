@@ -42,7 +42,13 @@
 // Lichess in its place. `--explorer lichess` asks Lichess's whatever REPWORKS_EXPLORER says. A local
 // run's values are its own in the report (the settings key names the index), the prepared score
 // at equal ratings is not available (the index records no ratings), and the positions past the
-// index's plies are counted under the table.
+// index's plies are counted under the table. Its requests go through the gate (local-gate.ts,
+// PLAN.md §5.233): at most 4 open, each timed from sending and tried again after a pause, every
+// answer kept for the run; one that gets no answer in four tries stops the run (exit 4).
+//
+// `Explorer: …` is printed first. --summary FILE writes the run's counts at its end, however it ends
+// (positions, those already in the report, those run, requests by kind, seconds): `audit.ts moves`
+// reads it for its table of parts. The process exits with its code once its output is out.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -71,7 +77,10 @@ import {
   type Settings,
   watchLocal,
 } from './practical-lib.ts';
-import { EXPLORER_ENV, explorerSetting, openSource, type LocalIndex } from './explorer-source.ts';
+import { EXPLORER_ENV, explorerSetting, openSource, sourceText, type LocalIndex } from './explorer-source.ts';
+import { gateText, isLocalUrl, localGate } from './local-gate.ts';
+import { infoAnswers } from './audit/lookups.ts';
+import { exitWhenWritten } from './exit.ts';
 
 const say = (s: string) => process.stderr.write(s + '\n');
 const args = process.argv.slice(2);
@@ -187,10 +196,19 @@ function maiaAsk(model: 'maia3-23m' | 'maia3', threads: number): (fen: string, e
 // As the explorer worker: an explorer or ChessDB answer not come in 30 s is given up (and retried by the providers).
 const TIMEOUT_MS = 30_000;
 // A local explorer is timed too: one that hangs stops the run instead of holding it.
-const http: Http = (url, init) => {
-  const timed = url.startsWith(EXPLORER_BASE) || url.startsWith(CHESSDB_URL) || /^https?:\/\/(localhost|127\.|\[::1\])/.test(url);
+const plain: Http = (url, init) => {
+  const timed = url.startsWith(EXPLORER_BASE) || url.startsWith(CHESSDB_URL) || isLocalUrl(url);
   return fetch(url, timed ? { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) } : init) as unknown as ReturnType<Http>;
 };
+// The local server's queries go through the gate (local-gate.ts, §5.233): a few open at once, each timed from when it is
+// sent and tried again after a pause, and every answer kept for the run (the search asks the same position again across
+// its rounds and candidates, and the app's local provider keeps no answer). /info is asked plainly.
+let gated: LocalIndex | undefined;
+const http: Http = (url, init) => (gated && url.startsWith(`${gated.address}/lichess?`) ? localGate(gated.address).http(url, init) : plain(url, init));
+
+/** The run's counts, written to --summary FILE at the end however it ends (§5.233). */
+const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0 };
+const started = Date.now();
 
 /** Exit status of a run the local explorer stopped: audit.ts moves stops on it. */
 const LOCAL_STOPPED = 4;
@@ -235,6 +253,8 @@ async function main(): Promise<void> {
     return;
   }
   const index = await localIndex();
+  gated = index;
+  say(`Explorer: ${sourceText(index ? { kind: 'local', index } : { kind: 'lichess' })}`);
   const settings: Settings = { ...settingsOf(), ...(index ? { explorer: index } : {}) };
   const token = process.env['LICHESS_TOKEN'] ?? '';
   if (!token && !index) say('No LICHESS_TOKEN: Lichess’s explorer needs one, and every row will say so.');
@@ -269,6 +289,8 @@ async function main(): Promise<void> {
   const key = settingsKey(settings);
   const positions = inputs();
   const done = [];
+  // What this run read from the report (positions resumed) and what it asked, for --summary (audit.ts moves' table of its parts).
+  totals.positions = positions.length;
   // A line every half minute while a position runs: the requests so far.
   let running = '';
   const t0 = Date.now();
@@ -284,22 +306,30 @@ async function main(): Promise<void> {
         const left = p.candidates.filter((c) => !have.has(moveKey(c)));
         if (!left.length) {
           say(`[${i + 1}/${positions.length}] ${p.label}: already in the report`);
+          totals.resumed++;
           continue;
         }
         p.candidates = left;
       } else if (have.size) {
         say(`[${i + 1}/${positions.length}] ${p.label}: already in the report (the app's rows)`);
+        totals.resumed++;
         continue;
       }
       say(`[${i + 1}/${positions.length}] ${p.label}: ${p.candidates.length ? p.candidates.join(', ') : 'the app’s rows'}`);
       running = p.label;
       const r = await runner.evaluate(p);
       running = '';
+      totals.asked++;
+      totals.local += r.requests.local ?? 0;
+      totals.explorer += r.requests.explorer;
+      totals.chessdb += r.requests.chessdb;
       say(`  done in ${r.seconds} s: ${r.requests.local !== undefined ? `${r.requests.local} local explorer, ` : ''}${r.requests.explorer} explorer and ${r.requests.chessdb} ChessDB requests${r.requests.explorer429 ? `, ${r.requests.explorer429} refused (429)` : ''}`);
       // The local explorer gone mid-run: its rows end in an error, or stop short on one (a shallower value). If the server
       // no longer answers, stop, keeping what was done before: never values from elsewhere, never a short one kept as final.
       const failed = r.candidates.filter((c) => c.state === 'error' || c.stopped === 'error');
-      const lost = index && failed.length ? await localIndex().then(() => [], () => failed) : [];
+      // A row whose request the gate gave up on (four tries) stops the run even while /info answers: a value short of it is not kept.
+      const gaveUp = failed.filter((c) => /local explorer not answering/.test(c.reason ?? ''));
+      const lost = index && failed.length ? (gaveUp.length ? gaveUp : await localIndex().then(() => [], () => failed)) : [];
       if (!lost.length) {
         done.push(r);
         report = mergeReport(report, r);
@@ -307,7 +337,8 @@ async function main(): Promise<void> {
       }
       if (lost.length) {
         const why = lost[0]!.reason ?? lost[0]!.stopped ?? '';
-        throw Object.assign(new Error(`The local explorer at ${index!.address} stopped answering (${p.label}: ${lost.map((c) => c.san).join(', ')}: ${why}). Nothing was asked of Lichess in its place; ${out ? `the report keeps the ${done.length} position(s) done before it` : 'nothing was written'}. Start the server again and run the same command: it resumes.`), { status: LOCAL_STOPPED });
+        const up = await infoAnswers(plain, index!.address);
+        throw Object.assign(new Error(`The local explorer at ${index!.address} stopped answering (${p.label}: ${lost.map((c) => c.san).join(', ')}: ${why}). ${up ? 'Its /info answered right after: the server is up, but a request got no answer in four tries.' : 'Its /info does not answer either.'} Nothing was asked of Lichess in its place; ${out ? `the report keeps the ${done.length} position(s) done before it` : 'nothing was written'}. Start the server again and run the same command: it resumes.`), { status: LOCAL_STOPPED });
       }
     }
   } finally {
@@ -321,10 +352,21 @@ async function main(): Promise<void> {
   if (out && existsSync(out)) say(`Report: ${out}`);
 }
 
+// Ends with its code once the output is out, whatever is still open (§5.233).
+const closing = () => {
+  const g = gated ? localGate(gated.address).stats() : undefined;
+  if (g?.sent) say(gateText(g));
+  const file = flags.get('summary');
+  if (file) writeFileSync(file, `${JSON.stringify({ ...totals, seconds: Math.round((Date.now() - started) / 1000), ...(g ? { gate: g } : {}) })}\n`);
+};
 main().then(
-  () => process.exit(0),
+  () => {
+    closing();
+    exitWhenWritten(0);
+  },
   (e: unknown) => {
     say(e instanceof Error ? e.message : String(e));
-    process.exit(typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : 1);
+    closing();
+    exitWhenWritten(typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : 1);
   },
 );

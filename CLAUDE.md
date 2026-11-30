@@ -80,7 +80,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
   what they report, and keeps his decisions with their dates, the sessions and what is next in
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
-  (the dispatcher is not in use). PLAN.md §5.219 to §5.232.
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.233.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -196,14 +196,14 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.232; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.233; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
 `difficulty --inventory I.json --cache <dir>` (the walk past the study's moves, §5.230), `judge`
 (`--check` on a batch's result; `UNCLEAR, SO DRILLED` with the reason, §5.231), `clickables` (the
 owner's three rules for clickable lines, §5.223). Both: `status`, `lock`/`unlock`, `apply --ops
-ops.json --base <rev>`, `check [--deck]`, `lint` (`--notes`, `--list`, `--since`; `too long` above 2
+ops.json[,more.json] --base <rev>`, `check [--deck]`, `lint` (`--notes`, `--list`, `--since`; `too long` above 2
 sentences and 180 characters for a summary, 5 and 600 for an item), `lines --sf`, `ledger`, `tally`,
 `scan` (before every push to the data repo), `steps <batch folder>` (where the time went, from its
 `steps.log`). Also `screen`, `practical`, `chessdb`, `rejudge`, `put-chapter`, `close-calls`,
@@ -221,7 +221,15 @@ does not answer stops the command, never Lichess in its place; its answers cache
 own; no ratings there (`not available from the local index`). `moves` also flags by the close-call
 triggers (`RATE`, `CRITICAL`, `TWO`) and shows each candidate's prepared score, prior, games and the
 mean with Practical (`MEAN` where it would read otherwise; the readings stay on Practical). The batch
-on his PC: the skill's `local.md`.
+on his PC: the skill's `local.md`. Since §5.233: the local server's requests go through a gate
+(`scripts/local-gate.ts`: at most 4 open, 30 s from sending, tried again after 2, 5 and 15 s, kept for
+the run; a stop names the request, its wait and how many were open); every audit command and
+`practical.ts` exit with their code on an error, whatever engines run; `moves` keeps the ChessDB cache
+but where an exploration covers a position (asked before its last explored position), asks what is
+missing (`--chessdb-offline` asks none), prints a progress line a minute and a table of its parts
+(wall time, from cache, asked) into `moves-parts.txt`, its steps into `moves-steps.log` for the batch's
+`steps.log`; a changed move is one position in a review list (`went`); `apply --ops a.json,b.json` for
+two batches prepared on one base; `lint`'s one rule for a summary's and a text's moves.
 
 ## Rules the code keeps
 

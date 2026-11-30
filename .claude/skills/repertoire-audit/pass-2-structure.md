@@ -77,7 +77,8 @@ more single-move branches lowers `targets.singlesMany` in `audit.json` to the ne
 raises it); `judge --check` passes on each subtree (0 replies in a comment it would drill, 0 replies
 not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
 run); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
-`WEAK` fixed; `CRITICAL` said in the comment); `lines` read against each new comment's words. A
+`WEAK` fixed; `CRITICAL` said in the comment; a "transposes to <line from move 1>" note, the form
+`apply` and `check` write, is no finding); `lines` read against each new comment's words. A
 `MISS` is drilled or fixed; one that stands because of his line or decision becomes a question.
 One round should be enough: if a second names something new, the report says what the first
 missed. **No second reader.**
