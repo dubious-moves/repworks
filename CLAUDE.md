@@ -247,7 +247,10 @@ puts no `FLAG` on a move marked `?!`/`?`/`??`, and `--line` without `--chapter` 
 `judge` (under 5% at its position never drilled for difficulty alone, 5% to under 10% only from 1 in 5,000, top down; his own
 lines and `audit.json`'s `width.keep` kept; the numbers in `audit.json`'s `width`, `--width N,M,K` for one run; `judge --check`
 by the same rule, its cuts listed apart); `judge --out` keeps the Practical files it read and `judge --check --from <that file>`
-reads them (exit 1 when missing or not given).
+reads them (exit 1 when missing or not given). Also (§5.238, part 2): list flags (`--practical`, `--ops`, `--stands`, …) may be
+given several times; `difficulty --inventory` stops below a reply the width rule makes a clickable line; `judge` says `PRACTICAL
+NOT ASKED` and `TWO NEAR MISSES`; `lint --since --stands "<a comment's line>"` keeps a `CRITICAL` the batch names (exit 0);
+`steps` prints the log's `note:`/`fault:` lines; `scratch` clones with `core.autocrlf=false`.
 
 ## Rules the code keeps
 
