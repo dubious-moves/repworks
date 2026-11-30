@@ -5,7 +5,9 @@ import type { Position } from 'chessops/chess';
 import { makeSan, parseSan } from 'chessops/san';
 import type { Color } from 'chessops/types';
 import { dedupeShapes, LICHESS_COMMENT_LIMIT, sanitizeComment } from '../pgn/comment.ts';
-import { glyphGroup } from '../pgn/nags.ts';
+import { glyphGroup, mergeNags } from '../pgn/nags.ts';
+import { NULL_SAN, playedLines } from '../repertoire/lines.ts';
+import { makeFen } from 'chessops/fen';
 import { writeChapter } from '../pgn/write.ts';
 import { emptyNodeData, header, type Chapter, type MoveNode, type Shape, type StudyKind, type StudyMeta } from './model.ts';
 import { liftStartingComments, lineThrough, nodeAt, positionAt, updateAt, type Path, type TreeNode } from './tree.ts';
@@ -328,8 +330,102 @@ export function branchesToComment(chapter: Chapter, path: Path): Edit<{ chapter:
   return next ? done({ chapter: next, dropped }) : notFound(path);
 }
 
+/**
+ * A comment's clickable line made moves of the chapter (the owner's request, 2026-11-30, PLAN.md
+ * §5.235), the way back of `branchesToComment`: the line `line` of the comment `text` on the move
+ * at `path` (its index among `playedLines`), with the branches written inside it, is played into
+ * the tree from where it starts (the move's position, or the one before for a line that replaces
+ * the move), following the moves already there and adding the others as variations after them,
+ * and its group leaves the comment. A move's glyph (`Nf6?!`) goes on the move unless it has a move
+ * glyph already; the words written after a move in the line (§5.96), and a remark in parentheses
+ * there, are appended to that move's comment. A line pressed inside another is taken with the
+ * outermost line around it, since a branch's way in is that line's moves. Refused for a line with
+ * a pass (`--`), a move that isn't legal, or a branch that has no place: nothing changes. `at` is
+ * the path of the line's move `move` (0-based; its first by default), `added` the moves new to the tree.
+ */
+export function commentLineToMoves(chapter: Chapter, path: Path, text: string, line: number, move = 0): Edit<{ chapter: Chapter; at: Path; added: number }> {
+  const after = positionAt(chapter, path);
+  if (!after) return notFound(path);
+  const before = path.length ? positionAt(chapter, path.slice(0, -1)) : undefined;
+  const lines = playedLines(text, after, before);
+  if (!lines[line]) return fail('that line is no longer in the comment');
+  let top = line;
+  while (lines[top]!.line.parent) top = lines[top]!.line.parent!.line;
+  // The line and the lines written directly inside it, theirs too (a line in a remark stays words).
+  const members = [top];
+  for (let k = 0; k < members.length; k++) {
+    for (const g of lines[members[k]!]!.line.groups) {
+      const j = lines.findIndex((l) => l.line.from === g.from);
+      if (j >= 0) members.push(j);
+    }
+  }
+  members.sort((a, b) => a - b);
+  const isMember = new Set(members);
+  for (const i of members) {
+    const l = lines[i]!;
+    if (!l.placed) return fail(`${text.slice(l.line.from, l.line.to)} doesn’t start at a position here: edit the comment’s text instead`);
+    if (l.line.moves.some((m) => m.san === NULL_SAN)) return fail('a line with a pass (--) can’t be made moves');
+    if (l.ucis.length < l.line.moves.length) return fail(`${l.line.moves[l.ucis.length]!.san} in the line isn’t a legal move`);
+  }
+  const outer = lines[top]!.line;
+  const head = text.slice(0, outer.from).trimEnd();
+  const tail = text.slice(outer.to).trimStart();
+  const rest = `${head}${head && tail && !/^[,.;:)]/.test(tail) ? ' ' : ''}${tail}`;
+  const removed = replaceComment(chapter, path, text, rest);
+  if (!removed.ok) return removed;
+  let ch = removed.value;
+  let added = 0;
+  const afterFen = makeFen(after.toSetup());
+  // paths[i][k]: the tree's path after line i's first k moves.
+  const paths = new Map<number, Path[]>();
+  for (const i of members) {
+    const l = lines[i]!;
+    const start = l.parent ? paths.get(l.parent.line)?.[l.parent.ply] : makeFen(l.positions[0]!.toSetup()) === afterFen ? path : path.slice(0, -1);
+    if (!start) return fail('a branch of the line has no place in it');
+    const walk: Path[] = [start];
+    for (const san of l.sans) {
+      const from = walk.at(-1)!;
+      const step = addMove(ch, from, san);
+      if (!step.ok) return step;
+      if (step.value.chapter !== ch) added++;
+      ch = step.value.chapter;
+      walk.push(step.value.path);
+    }
+    paths.set(i, walk);
+    // Glyphs on the moves, and the words after each move (a remark there too) on its comment.
+    const notes = new Map<number, string[]>();
+    const runs = [...l.line.words, ...l.line.groups.filter((g) => !members.some((j) => isMember.has(j) && lines[j]!.line.from === g.from))].sort((a, b) => a.from - b.from);
+    for (const r of runs) {
+      const k = l.line.moves.findLastIndex((m) => m.to <= r.from);
+      if (k >= 0) notes.set(k, [...(notes.get(k) ?? []), text.slice(r.from, r.to)]);
+    }
+    for (const [k, m] of l.line.moves.entries()) {
+      const at = walk[k + 1]!;
+      const nag = m.glyph ? GLYPH_NAG[m.glyph] : undefined;
+      if (nag) {
+        const n = nodeAt(ch, at)!;
+        const glyphed = setNags(ch, at, mergeNags(n.nags, [nag]));
+        if (!glyphed.ok) return glyphed;
+        ch = glyphed.value;
+      }
+      const words = notes.get(k)?.join(' ').replace(/^[\s,;:.]+/, '').replace(/\s+/g, ' ').trim();
+      if (words) {
+        const own = ownComment(nodeAt(ch, at)!);
+        const comment = own ? `${own} ${words}` : words;
+        if (sanitizeComment(comment).tooLong) return fail(`the words after ${m.san} would take its comment over ${LICHESS_COMMENT_LIMIT.toLocaleString('en')} characters`);
+        const commented = setComment(ch, at, comment);
+        if (!commented.ok) return commented;
+        ch = commented.value;
+      }
+    }
+  }
+  const shown = paths.get(line)!;
+  return done({ chapter: ch, at: shown[Math.min(move + 1, shown.length - 1)]!, added });
+}
+
 // The move glyphs a comment line carries on its moves (`b5!`); the others have no place there.
 const MOVE_GLYPH: Readonly<Record<number, string>> = { 1: '!', 2: '?', 3: '!!', 4: '??', 5: '!?', 6: '?!' };
+const GLYPH_NAG: Readonly<Record<string, number>> = { '!': 1, '?': 2, '!!': 3, '??': 4, '!?': 5, '?!': 6 };
 const glyphOf = (n: MoveNode) => n.nags.map((g) => MOVE_GLYPH[g]).find(Boolean) ?? '';
 
 // Study level: study.json and the chapter headers that repeat it.

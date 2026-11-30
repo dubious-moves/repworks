@@ -285,3 +285,37 @@ test('replaceComment: one comment’s text where it stands, removed when empty, 
   assert.equal(ops.replaceComment(c, ['e4'], 'Gone', 'x').ok, false);
   assert.equal(ops.replaceComment(c, ['d4'], 'First', 'x').ok, false);
 });
+
+test('commentLineToMoves: a comment’s line becomes moves of the chapter, its branches variations, its words comments', () => {
+  // A line from the commented move's position, with a branch, a glyph and words after a move.
+  const c = chapter('1. e4 e5 { Main idea (2. Nf3 Nc6 taking d4 under control 3. Bb5 (3. Bc4 Bc5!?) 3... a6) here } 2. d4 *');
+  const ce = ops.ownComment(nodeAt(c, ['e4', 'e5'])!)!;
+  // Pressed on the branch's second move: the whole line is taken, the branch's move shown.
+  const lines = playedLines(ce, positionAt(c, ['e4', 'e5'])!, positionAt(c, ['e4']));
+  const branch = lines.findIndex((l) => l.sans[0] === 'Bc4');
+  const out = value(ops.commentLineToMoves(c, ['e4', 'e5'], ce, branch, 1));
+  assert.equal(movetext(out.chapter), '1. e4 e5 { Main idea here } 2. d4 (2. Nf3 Nc6 { taking d4 under control } 3. Bb5 (3. Bc4 Bc5!?) 3... a6) *');
+  assert.deepEqual(out.at, ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']);
+  assert.equal(out.added, 6);
+  valid(out.chapter);
+  // Moves already there are followed, not doubled; a line replacing the move starts before it;
+  // a move's own glyph is kept; the comment goes when nothing else is in it.
+  const d = chapter('1. e4 e5? { (1... e5! 2. Nf3 Nc6) (1... c5 2. Nf3) } 2. Nf3 *');
+  const de = ops.ownComment(nodeAt(d, ['e4', 'e5'])!)!;
+  const first = value(ops.commentLineToMoves(d, ['e4', 'e5'], de, 0));
+  assert.equal(movetext(first.chapter), '1. e4 e5? { (1... c5 2. Nf3) } 2. Nf3 Nc6 *');
+  assert.deepEqual(first.at, ['e4', 'e5']);
+  assert.equal(first.added, 1);
+  const second = value(ops.commentLineToMoves(first.chapter, ['e4', 'e5'], '(1... c5 2. Nf3)', 0));
+  assert.equal(movetext(second.chapter), '1. e4 e5? (1... c5 2. Nf3) 2. Nf3 Nc6 *');
+  valid(second.chapter);
+  // On the last move of the main line, the line continues it.
+  const end = chapter('1. e4 { (1... e5 2. Nf3) } *');
+  assert.equal(movetext(value(ops.commentLineToMoves(end, ['e4'], '(1... e5 2. Nf3)', 0)).chapter), '1. e4 e5 2. Nf3 *');
+  // Refused: a pass, a move that isn't legal, a comment that has changed.
+  const pass = chapter('1. e4 { (1... -- 2. d4) (1... e5 2. Ke3) } *');
+  const pe = ops.ownComment(nodeAt(pass, ['e4'])!)!;
+  assert.match((ops.commentLineToMoves(pass, ['e4'], pe, 0) as { error: string }).error, /pass/);
+  assert.match((ops.commentLineToMoves(pass, ['e4'], pe, 1) as { error: string }).error, /Ke3/);
+  assert.equal(ops.commentLineToMoves(pass, ['e4'], '(1... e5)', 0).ok, false);
+});

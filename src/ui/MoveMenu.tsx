@@ -7,7 +7,8 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { chapter, doc, edit, feedback, goTo, SCRATCH, side, study } from '../app/editor.ts';
 import { openContinuation } from '../app/continuation.ts';
-import { startDraft } from '../app/lineWrite.ts';
+import { lineToMoves, startDraft } from '../app/lineWrite.ts';
+import { parseCommentLines } from '../core/repertoire/lines.ts';
 import { open } from '../app/mode.ts';
 import { moveCard } from './MoveCard.tsx';
 import { LICHESS_COMMENT_LIMIT, sanitizeComment } from '../core/pgn/comment.ts';
@@ -39,6 +40,48 @@ export function openMenu(path: Path, x: number, y: number, above = y): void {
 }
 
 const close = () => (menu.value = undefined);
+
+/** A move of a comment's line pressed (right-click, long-press): the comment, which line and move, where. */
+const lineMenu = signal<{ path: Path; text: string; line: number; move: number; x: number; y: number; above: number } | undefined>(undefined);
+
+/**
+ * Opens the line menu (§5.235) for move `move` of line `line` of the comment `text` on the move at
+ * `path`, in an editable chapter; a press elsewhere on the comment keeps the move's menu.
+ */
+export function openLineMenu(path: Path, text: string, line: number, move: number, e: MouseEvent): void {
+  if (!doc.peek()) return;
+  menu.value = undefined;
+  lineMenu.value = { path, text, line, move, x: e.clientX, y: e.clientY, above: e.clientY };
+}
+
+/** The line menu: the whole line (the outermost one around the move pressed) made moves of the chapter. */
+export function LineMenu() {
+  const m = lineMenu.value;
+  if (!m || !doc.value) return null;
+  const done = () => (lineMenu.value = undefined);
+  const lines = parseCommentLines(m.text);
+  let top = m.line;
+  while (lines[top]?.parent) top = lines[top]!.parent!.line;
+  const whole = lines[top] ? m.text.slice(lines[top]!.from, lines[top]!.to) : '';
+  return (
+    <FloatingMenu at={m} label="Line" onClose={done}>
+      <p class="menu-note line-menu-note" title={whole}>
+        {whole}
+      </p>
+      <button
+        type="button"
+        role="menuitem"
+        title="Add the whole line, its branches as variations, to the chapter's moves, and take it out of the comment (undo brings it back)"
+        onClick={() => {
+          done();
+          lineToMoves(m.path, m.text, m.line, m.move);
+        }}
+      >
+        Line to moves
+      </button>
+    </FloatingMenu>
+  );
+}
 
 /** Copies a FEN to the clipboard (the owner's request, 2026-10-08), saying so under the board. */
 export async function copyFen(fen: string): Promise<void> {

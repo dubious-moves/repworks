@@ -13,7 +13,7 @@ import { notation, pathKey, type Cell, type Inline, type Line, type Move as Move
 import { nodeAt, positionAt, type Path } from '../core/study/tree.ts';
 import { transpositions } from '../core/study/transpositions.ts';
 import { CommentText } from './CommentText.tsx';
-import { editComment, openMenu } from './MoveMenu.tsx';
+import { editComment, openLineMenu, openMenu } from './MoveMenu.tsx';
 import { Badges, badgesOf, openTranspositions } from './Transpositions.tsx';
 
 const current = new Map<string, Signal<boolean>>();
@@ -113,7 +113,11 @@ function Comment(props: { text: string; path: Path; row?: boolean }) {
       {conflict ? (
         '⚠ conflict: open the move to resolve it'
       ) : (
-        <CommentText text={props.text} owner="chapter" id={commentId(pathKey(props.path), props.text)} positions={() => positionsOf(props.path)} onOpen={() => goTo(props.path)} fold />
+        <CommentText text={props.text} owner="chapter" id={commentId(pathKey(props.path), props.text)} positions={() => positionsOf(props.path)}
+          onOpen={() => goTo(props.path)}
+          fold
+          onMenu={doc.value ? (line, move, e) => openLineMenu(props.path, props.text, line, move, e) : undefined}
+        />
       )}
     </Tag>
   );
@@ -209,7 +213,17 @@ export function CommentPanel() {
       {texts.length ? (
         texts.map((text, i) => (
           <p key={i} class={hasMarker(text) ? 'conflict' : undefined}>
-            {hasMarker(text) ? '⚠ conflict: open the move to resolve it' : <CommentText text={text} owner="chapter" id={commentId(pathKey(path), text)} positions={() => positionsOf(path)} />}
+            {hasMarker(text) ? (
+              '⚠ conflict: open the move to resolve it'
+            ) : (
+              <CommentText
+                text={text}
+                owner="chapter"
+                id={commentId(pathKey(path), text)}
+                positions={() => positionsOf(path)}
+                onMenu={doc.value ? (line, move, e) => openLineMenu(path, text, line, move, e) : undefined}
+              />
+            )}
           </p>
         ))
       ) : (

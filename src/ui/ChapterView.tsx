@@ -30,7 +30,7 @@ import { pathKey } from '../core/study/notation.ts';
 import { nodeAt, positionAt, positionsTo, samePath, type Path } from '../core/study/tree.ts';
 import { Board } from './Board.tsx';
 import { addAlternative, altAdding, AltAdding } from './MoveCard.tsx';
-import { CommentDialog, MoveMenu } from './MoveMenu.tsx';
+import { CommentDialog, LineMenu, MoveMenu } from './MoveMenu.tsx';
 import { ContinuationDialog } from './ContinuationDialog.tsx';
 import { exportChapterPgn, StudyMenu, StudyMenuButton } from './StudyMenu.tsx';
 import { FindLineDialog, openFindLine } from './FindLine.tsx';
@@ -358,6 +358,7 @@ export function ChapterView() {
       )}
       {/* Outside the frame, whose size containment would place a fixed menu inside it. */}
       <MoveMenu />
+      <LineMenu />
       {c && board && (
         <StudyMenu
           fen={shownLine?.fen ?? board.fen}

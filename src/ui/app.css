@@ -1908,6 +1908,21 @@ textarea.script {
   color: var(--muted);
 }
 
+/* The line menu (§5.235): the line pressed, three rows at most. */
+.move-menu .line-menu-note {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* A long-press on a line's move under the board opens its menu, not a text selection. */
+.cv-comment .line-move {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .move-menu kbd {
   margin-left: auto;
   padding-left: 16px;

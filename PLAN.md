@@ -14739,3 +14739,40 @@ after the pause, the pause doubling to its cap and reset, refusals in one pause 
 `rateLimited`, a cached refusal skipped, an analysis request not recorded), `practical.test.ts` (a run with refusals
 values as a clean one's; one refused throughout gives up), `audit.test.ts` (the file cache, `push` and `pull`).
 Not tested live: ChessDB's own refusals (none could be provoked from a test), and a run on his PC since.
+
+#### 5.235 A comment's clickable line made moves (the owner's request, 2026-11-30, built)
+
+"Implement a way to 'convert' a clickable line into the moves of the variation. Maybe by pressing
+(hold) on a move of the clickable you can get the option." The way back of §5.109's "Branches to
+clickable lines". Decided (Claude's, the owner's details to change):
+
+- **Where**: a right-click on a move of a comment's line (a long-press on the phone) opens the
+  **line menu** in the chapter view of a chapter that can be edited: in the notation (folded or
+  open, §5.212) and in the comment under the board. It shows the whole line and **Line to moves**.
+  A press elsewhere on the comment still opens the move's menu; in a chapter that can't be edited,
+  the Read view, training and the cards, the press does what it did.
+- **What it takes**: the whole line, from the outermost one around the move pressed: a branch's way
+  in is that line's moves, so it can't go alone. Its branches (§5.217) come with it as variations.
+- **Into the tree** (`commentLineToMoves` in `src/core/study/ops.ts`): played from where the line
+  starts (§5.12: the commented move's position, or the one before it for a line that replaces the
+  move), following the moves already there and adding the others after them as variations (the
+  main line's continuation where the move has none, as a move played on the board). A move's glyph
+  (`Nf6?!`) goes on the move unless it has a move glyph already; the words written after a move
+  (§5.96), and a remark in parentheses there, go into that move's comment; lead-in words (`Or`) are
+  dropped.
+- **Out of the comment**: the line's group leaves the text, and the comment goes when nothing else
+  is in it. The board shows the move pressed; the note under the board counts the moves added. One
+  undo brings everything back.
+- **Refused**, nothing changed, the reason under the board: a line with a pass (`--`: a tree has no
+  null move), a move that isn't legal, a branch that has no place, a comment with a conflict to
+  resolve, words that would take a move's comment over Lichess's 4,000 characters.
+- Not built: making moves of a line while keeping it in the comment (copy, not move), and a button
+  for it in the bar under the board (the phone's bar is full); either is a small change if wanted.
+
+Tests: `ops.test.ts` (a line with a branch, words and a glyph, pressed on the branch; moves already
+there followed; a line replacing the move; a move's own glyph kept; the main line continued; a pass,
+an illegal move and a changed comment refused), `test/e2e/lineToMoves.spec.ts` (desktop and emulated
+phone: the menu on a folded line, the moves and the variation in the notation, the synced file,
+undo; a pass refused; desktop: from the comment under the board). **Not checked**: on the owner's
+devices (TESTING.md), a real long-press on a phone (Playwright sends the right-click a long-press
+fires).

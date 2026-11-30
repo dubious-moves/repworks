@@ -97,6 +97,11 @@ export function CommentText(props: {
    * previewed (the chapter view's notation, the owner's request, 2026-11-26).
    */
   fold?: boolean;
+  /**
+   * A right-click (long-press on the phone) on a move of a line: the chapter view's line menu,
+   * "Line to moves" (§5.235). Without it the press goes to what holds the comment.
+   */
+  onMenu?: (line: number, move: number, e: MouseEvent) => void;
 }) {
   // Played once per comment, so a line that fits neither position is text and the moves past
   // the legal ones are struck through (q_extension's rules). Only for a comment with a group.
@@ -160,6 +165,14 @@ export function CommentText(props: {
         role="button"
         tabIndex={0}
         onClick={open(p.line, p.move)}
+        onContextMenu={
+          props.onMenu &&
+          ((e: MouseEvent) => {
+            e.preventDefault();
+            e.stopPropagation();
+            props.onMenu!(p.line, p.move, e);
+          })
+        }
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), open(p.line, p.move)(e))}
       >
         {p.text}

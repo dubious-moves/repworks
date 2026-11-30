@@ -10,7 +10,7 @@ import { hasMarker } from '../core/merge/markers.ts';
 import { deleteFromLine, playInLine, startLine, type LineEdit } from '../core/repertoire/lineEdit.ts';
 import { playedLines, type Cursor } from '../core/repertoire/lines.ts';
 import { pathKey } from '../core/study/notation.ts';
-import { ownComment, replaceComment, setComment } from '../core/study/ops.ts';
+import { commentLineToMoves, ownComment, replaceComment, setComment } from '../core/study/ops.ts';
 import { nodeAt, positionAt, samePath, type Path } from '../core/study/tree.ts';
 import { at, chapter, doc, edit, feedback, goTo } from './editor.ts';
 import { mode } from './mode.ts';
@@ -134,4 +134,29 @@ export function deleteWritten(): void {
   const out = deleteFromLine(text, w.after, w.before, p.cursor);
   if (!out.ok) return void (feedback.value = `Not deleted: ${out.error}`);
   commit(w, text, out.text, out.cursor);
+}
+
+/**
+ * A comment's line made moves of the chapter (the line menu's "Line to moves", PLAN.md §5.235): the
+ * whole line, its branches with it, into the tree, out of the comment `text` on the move at
+ * `path`. The board shows the move pressed; one undo brings the comment back.
+ */
+export function lineToMoves(path: Path, text: string, line: number, move: number): void {
+  if (!doc.peek()) return;
+  const no = refuse(text);
+  if (no) return void (feedback.value = no.replace('nothing was written', 'nothing was changed'));
+  let shown: Path | undefined;
+  let added = 0;
+  const ok = edit((ch) => {
+    const out = commentLineToMoves(ch, path, text, line, move);
+    if (!out.ok) return { ok: false, error: `Not made moves: ${out.error}` };
+    shown = out.value.at;
+    added = out.value.added;
+    return { ok: true, value: out.value.chapter };
+  }, path);
+  if (!ok || !shown) return;
+  endPreview();
+  draft.value = undefined;
+  goTo(shown);
+  feedback.value = added ? `The line is in the moves now: ${added === 1 ? '1 move' : `${added} moves`} added (undo brings the comment back)` : 'The line’s moves were all there already: it left the comment (undo brings it back)';
 }

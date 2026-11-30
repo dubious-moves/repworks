@@ -2303,6 +2303,18 @@ does. Start with the spike: its log decides what the later parts change (CHESSNU
 - **Checked**: unit tests and Playwright (desktop and emulated phone, a fake engine and explorer);
   **not** on a device or the real studies.
 
+### A comment's clickable line made moves (PLAN.md §5.235, 2026-11-30)
+
+- In a chapter you can edit, right-click (desktop) or press and hold (phone) a move of a clickable
+  line in a comment: does a small menu open with the whole line and **Line to moves**, not the
+  move's menu, and not a text selection on the phone? The same on the comment under the board.
+- Line to moves: is the whole line in the notation, its branches as variations, the moves already
+  there not doubled, and the line gone from the comment? Words written in the line in the comment
+  of the move they followed? Does one undo bring the comment back and take the moves away?
+- A line with `--` in it: refused with the reason, nothing changed?
+- **Checked**: unit tests and Playwright (desktop and an emulated Pixel 7, where a right-click
+  stands in for the long-press); not on a device.
+
 ### Clickable lines written from the board; branches inside a line (PLAN.md §5.217, 2026-11-27)
 
 - On a move, right-click (long-press on the phone) → **Start a clickable line**, or press **L**:
