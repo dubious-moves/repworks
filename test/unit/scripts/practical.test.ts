@@ -51,7 +51,9 @@ function chessdbRaw(fen: string) {
   return { status: 'ok', moves };
 }
 
-function fakeHttp() {
+/** refuse(fen, nth): ChessDB answers `rate limit exceeded` at HTTP 200 to this lookup (nth: its asks of that position so far). */
+function fakeHttp(refuse?: (fen: string, nth: number) => boolean) {
+  const asked = new Map<string, number>();
   const urls: string[] = [];
   const auth: (string | undefined)[] = [];
   const json = (body: unknown): HttpResponse => ({ status: 200, ok: true, json: () => Promise.resolve(body) });
@@ -62,7 +64,11 @@ function fakeHttp() {
       auth.push(init?.headers?.['Authorization']);
       return Promise.resolve(json(explorerRaw(fen)));
     }
-    if (url.includes('action=queryall')) return Promise.resolve(json(chessdbRaw(fen)));
+    if (url.includes('action=queryall')) {
+      const nth = asked.get(fen) ?? 0;
+      asked.set(fen, nth + 1);
+      return Promise.resolve(json(refuse?.(fen, nth) ? { status: 'rate limit exceeded' } : chessdbRaw(fen)));
+    }
     return Promise.resolve({ status: 404, ok: false, json: () => Promise.resolve({}) });
   };
   return { http, urls, auth };
@@ -84,9 +90,9 @@ function directProvider(): SearchProvider {
   };
 }
 
-function runnerFor(settings: Settings) {
+function runnerFor(settings: Settings, refuse?: (fen: string, nth: number) => boolean) {
   let t = 1_000_000;
-  const h = fakeHttp();
+  const h = fakeHttp(refuse);
   const runner = createRunner({
     http: h.http,
     cache: createMemoryCache(() => t),
@@ -171,6 +177,24 @@ test('no token: the rows say a Lichess login is needed', async () => {
   const h = fakeHttp();
   const runner = createRunner({ http: h.http, cache: createMemoryCache(() => t), now: () => t, sleep: (ms) => ((t += ms), Promise.resolve()), token: '', settings: DEFAULT_SETTINGS });
   await assert.rejects(runner.evaluate(p), /Lichess/);
+});
+
+test('ChessDB refusing for its rate limit (§5.234): the values are a clean run’s, the refusals counted; refusing on, the run is told', async () => {
+  const p = () => resolvePosition({ moves: ROOT, candidates: '2.Nf3, 2.Bc4' });
+  const clean = await runnerFor(DEFAULT_SETTINGS).runner.evaluate(p());
+  // Every third position refused at its first ask: asked again after the pause, never read as unknown.
+  const some = await runnerFor(DEFAULT_SETTINGS, (fen, nth) => nth === 0 && hash(fenKey(fen)) % 3 === 0).runner.evaluate(p());
+  assert.ok((some.requests.chessdbLimited ?? 0) > 0, 'some were refused');
+  assert.equal(some.requests.chessdbGaveUp, undefined);
+  assert.deepEqual(
+    some.candidates.map((c) => [c.san, c.state, c.value]),
+    clean.candidates.map((c) => [c.san, c.state, c.value]),
+  );
+  assert.equal(clean.requests.chessdbLimited, undefined, 'a clean run has none');
+  // Refused whatever is asked: the requests give up and the result says how many (practical.ts stops on it, exit 4).
+  const none = await runnerFor(DEFAULT_SETTINGS, () => true).runner.evaluate(p());
+  assert.ok((none.requests.chessdbGaveUp ?? 0) > 0);
+  assert.ok(none.candidates.every((c) => c.state === 'error' || c.stopped === 'error' || c.state !== 'value'), JSON.stringify(none.candidates.map((c) => [c.state, c.stopped])));
 });
 
 test('the input: SAN with or without move numbers, a FEN, checked moves', () => {

@@ -13,7 +13,7 @@ import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { equalPrepared, equalScore, followPrior, INFLOW, isEqual, moverRating, type EqualBefore } from '../src/core/explorer/equal.ts';
 import type { LimiterSnapshot } from '../src/core/explorer/limiter.ts';
 import { configOf, DEFAULT_PREFS, type ExplorerPrefs } from '../src/core/explorer/prefs.ts';
-import type { CompactExplorer, ExplorerCache, Http, ProviderStats } from '../src/core/explorer/providers.ts';
+import { chessdbRateLimited, type CompactExplorer, type ExplorerCache, type Http, type ProviderStats } from '../src/core/explorer/providers.ts';
 import { autoRows } from '../src/core/explorer/rows.ts';
 import { expectedScore, fenKey, moveKey, type ChessdbAnswer, type MaiaMove, type OwnPick, type RowResult, type Side, type Split } from '../src/core/explorer/search.ts';
 import { createExplorerService, type ExplorerConfig, type FromWorker } from '../src/core/explorer/service.ts';
@@ -183,9 +183,10 @@ export const DEFAULT_SETTINGS: Settings = { prefs: { ...DEFAULT_PREFS }, depth: 
  * append-only file of `{k, t, v}` lines, read once at the start; the latest line for a key wins.
  * TTLs as the app's (the providers pass them), read against each record's time.
  */
-export function createFileCache(dir: string, now: () => number): ExplorerCache & { size(): number } {
+export function createFileCache(dir: string, now: () => number): ExplorerCache & { size(): number; refused(): number } {
   mkdirSync(dir, { recursive: true });
   const stores = { explorer: new Map<string, { t: number; v: unknown }>(), chessdb: new Map<string, { t: number; v: unknown }>() };
+  let refused = 0;
   for (const store of ['explorer', 'chessdb'] as const) {
     const path = join(dir, `${store}.jsonl`);
     if (!existsSync(path)) continue;
@@ -193,6 +194,11 @@ export function createFileCache(dir: string, now: () => number): ExplorerCache &
       if (!line) continue;
       try {
         const r = JSON.parse(line) as { k: string; t: number; v: unknown };
+        // ChessDB's rate-limit refusal, kept as an answer before §5.234: none, so an older answer stands.
+        if (store === 'chessdb' && chessdbRateLimited(200, r.v)) {
+          refused++;
+          continue;
+        }
         stores[store].set(r.k, { t: r.t, v: r.v });
       } catch {
         // a line cut short by a stopped run: skipped
@@ -212,6 +218,8 @@ export function createFileCache(dir: string, now: () => number): ExplorerCache &
     },
     count: () => Promise.resolve({ explorer: stores.explorer.size, chessdb: stores.chessdb.size }),
     size: () => stores.explorer.size + stores.chessdb.size,
+    /** ChessDB refusals in the folder's file, skipped when it was read (§5.234). */
+    refused: () => refused,
   };
 }
 
@@ -274,7 +282,7 @@ export interface PositionResult {
   /** The candidates were the app's own rows (none were given). */
   autoRows: boolean;
   /** Requests made for this position (the providers' counters): explorer, ChessDB, 429s. */
-  requests: { explorer: number; chessdb: number; explorer429: number; chessdb429: number; local?: number };
+  requests: { explorer: number; chessdb: number; explorer429: number; chessdb429: number; local?: number; chessdbLimited?: number; chessdbGaveUp?: number };
   seconds: number;
   at: string;
   /** The local index the games came from (`local:<id>`); absent: Lichess's explorer. */
@@ -409,7 +417,7 @@ export function createRunner(o: RunnerOptions): Runner {
       key: settingsKey(o.settings),
       candidates: rows.map((san) => candidateOf(san, results.get(san), rowOf.get(moveKey(san)), p.turn, equal.get(san))),
       autoRows: autoRowsUsed,
-      requests: { explorer: diff('explorerRequests'), chessdb: diff('chessdbRequests'), explorer429: diff('explorer429'), chessdb429: diff('chessdb429'), ...(o.settings.explorer ? { local: diff('localRequests') } : {}) },
+      requests: { explorer: diff('explorerRequests'), chessdb: diff('chessdbRequests'), explorer429: diff('explorer429'), chessdb429: diff('chessdb429'), ...(o.settings.explorer ? { local: diff('localRequests') } : {}), ...(diff('chessdbLimited') ? { chessdbLimited: diff('chessdbLimited') } : {}), ...(diff('chessdbGaveUp') ? { chessdbGaveUp: diff('chessdbGaveUp') } : {}) },
       seconds: Math.round((o.now() - started) / 1000),
       at: new Date(o.now()).toISOString(),
       ...(o.settings.explorer ? { source: sourceKey({ kind: 'local', index: o.settings.explorer }), pastIndex: o.pastIndex?.count() ?? 0 } : {}),
@@ -505,7 +513,7 @@ export function mergeReport(report: Report, r: PositionResult): Report {
   const merged: PositionResult = {
     ...r,
     candidates: [...old.candidates.filter((c) => !fresh.has(moveKey(c.san))), ...r.candidates],
-    requests: { explorer: old.requests.explorer + r.requests.explorer, chessdb: old.requests.chessdb + r.requests.chessdb, explorer429: old.requests.explorer429 + r.requests.explorer429, chessdb429: old.requests.chessdb429 + r.requests.chessdb429 },
+    requests: { explorer: old.requests.explorer + r.requests.explorer, chessdb: old.requests.chessdb + r.requests.chessdb, explorer429: old.requests.explorer429 + r.requests.explorer429, chessdb429: old.requests.chessdb429 + r.requests.chessdb429, ...(old.requests.chessdbLimited || r.requests.chessdbLimited ? { chessdbLimited: (old.requests.chessdbLimited ?? 0) + (r.requests.chessdbLimited ?? 0) } : {}) },
     seconds: old.seconds + r.seconds,
   };
   return { positions: report.positions.map((p) => (same(p) ? merged : p)) };

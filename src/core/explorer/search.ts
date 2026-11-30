@@ -109,7 +109,7 @@ export interface SearchProvider {
 }
 
 /** An error a provider or the limiter may throw; the flags say what kind. */
-export type PeError = Error & { budget?: boolean; cancelled?: boolean; status?: number; retry?: boolean; source?: string };
+export type PeError = Error & { budget?: boolean; cancelled?: boolean; status?: number; retry?: boolean; source?: string; rateLimited?: boolean };
 
 export const PE_DEFAULTS = {
   replyThreshold: 0.03, // replies with at least this share are recursed into

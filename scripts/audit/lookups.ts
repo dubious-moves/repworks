@@ -39,6 +39,8 @@ export interface Lookups {
   stats(): ProviderStats;
   /** What was read from the cache folder and what was asked, by lookup, over the positions looked up (each once). */
   counts(): LookupCounts;
+  /** ChessDB rate-limit refusals found in the cache folder's file and skipped (§5.234). */
+  refused(): number;
   /** Keeps the limiter's state for the next run. */
   close(): void;
 }
@@ -203,6 +205,7 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
       return { explorer: of(seen.explorer), chessdb: of(seen.chessdb) };
     },
     stats: () => stats,
+    refused: () => file.refused(),
     close: () => limiter.write(providers.limiterSnapshot()),
   };
 }

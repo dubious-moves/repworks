@@ -65,6 +65,9 @@ PLAN.md §5.232. `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SK
    Practical's). If the server does not answer, or stops mid-command, the command stops (exit 2;
    Practical exit 4) saying so, and the process ends: start the server again if it is down and run
    the same command, which resumes from the caches. Nothing ever falls back to Lichess.
+   The local index has no rate limit, but ChessDB does: lanes side by side are fine for the judge,
+   the measure and Stockfish, never for two processes that ask ChessDB (two Practical runs met its
+   limit on 2026-11-30; SKILL.md, "One process that asks ChessDB at a time", PLAN.md §5.234).
 4. **How the tools ask it** (PLAN.md §5.233): at most 4 requests open at once (the rest wait in the
    tools, untimed), each given 30 s from when it is sent, tried again after 2, 5 and 15 s, and every
    answer kept for the run (Practical's search asks the same position again across its rounds). A

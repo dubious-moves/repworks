@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FoundLine, KeptAnswer } from './engine.ts';
+import { chessdbRateLimited } from '../../src/core/explorer/providers.ts';
 
 export const STORES = ['explorer', 'chessdb'] as const;
 export type Store = (typeof STORES)[number];
@@ -57,6 +58,19 @@ export function newest(recs: Iterable<Rec>): Map<string, Rec> {
 
 export const shardOf = (key: string): string => createHash('sha1').update(key).digest('hex')[0]!;
 
+/**
+ * ChessDB's rate-limit refusal kept as an answer (`{"status":"rate limit exceeded"}`, before §5.234):
+ * no answer, dropped wherever it is met, so an older real answer stands.
+ */
+export function isRefusal(store: Store, r: Rec): boolean {
+  if (store !== 'chessdb' || !/limit|exceed|too many/i.test(r.line)) return false;
+  try {
+    return chessdbRateLimited(200, (JSON.parse(r.line) as { v?: unknown }).v);
+  } catch {
+    return false;
+  }
+}
+
 function readStore(storeDir: string, store: Store): Rec[] {
   const dir = join(storeDir, store);
   if (!existsSync(dir)) return [];
@@ -68,13 +82,22 @@ function readCache(cacheDir: string, store: Store): Rec[] {
   return existsSync(file) ? records(readFileSync(file, 'utf8')) : [];
 }
 
-/** The store's records a cache folder lacks, or has older, appended to it. Returns how many, by store. */
-export function pull(storeDir: string, cacheDir: string): Record<Store, number> {
-  const added: Record<Store, number> = { explorer: 0, chessdb: 0 };
+/**
+ * The store's records a cache folder lacks, or has older, appended to it. Returns how many, by store,
+ * and `refused`: ChessDB refusals dropped (the store's not pulled; the folder's file rewritten without its own).
+ */
+export function pull(storeDir: string, cacheDir: string): Record<Store, number> & { refused: number } {
+  const added = { explorer: 0, chessdb: 0, refused: 0 };
   mkdirSync(cacheDir, { recursive: true });
   for (const store of STORES) {
-    const local = newest(readCache(cacheDir, store));
-    const fresh = [...newest(readStore(storeDir, store)).values()].filter((r) => (local.get(r.k)?.t ?? -Infinity) < r.t);
+    const mine = readCache(cacheDir, store);
+    const bad = mine.filter((r) => isRefusal(store, r));
+    if (bad.length) writeFileSync(join(cacheDir, `${store}.jsonl`), mine.filter((r) => !isRefusal(store, r)).map((r) => `${r.line}\n`).join(''));
+    const theirs = readStore(storeDir, store);
+    const good = theirs.filter((r) => !isRefusal(store, r));
+    added.refused += bad.length + theirs.length - good.length;
+    const local = newest(mine.filter((r) => !isRefusal(store, r)));
+    const fresh = [...newest(good).values()].filter((r) => (local.get(r.k)?.t ?? -Infinity) < r.t);
     if (fresh.length) appendFileSync(join(cacheDir, `${store}.jsonl`), fresh.map((r) => `${r.line}\n`).join(''));
     added[store] = fresh.length;
   }
@@ -88,6 +111,8 @@ export interface Pushed {
   added: number;
   /** Dropped as too old. */
   dropped: number;
+  /** ChessDB refusals dropped, from the store and the folders (§5.234). */
+  refused: number;
 }
 
 /**
@@ -97,8 +122,10 @@ export interface Pushed {
 export function push(storeDir: string, cacheDirs: readonly string[], now: number): Record<Store, Pushed> {
   const out = {} as Record<Store, Pushed>;
   for (const store of STORES) {
-    const before = newest(readStore(storeDir, store));
-    const all = newest([...before.values(), ...cacheDirs.flatMap((d) => readCache(d, store))]);
+    const read = [...readStore(storeDir, store), ...cacheDirs.flatMap((d) => readCache(d, store))];
+    const good = read.filter((r) => !isRefusal(store, r));
+    const before = newest(readStore(storeDir, store).filter((r) => !isRefusal(store, r)));
+    const all = newest(good);
     const keep = [...all.values()].filter((r) => now - r.t < KEEP_DAYS[store] * DAY);
     const dir = join(storeDir, store);
     mkdirSync(dir, { recursive: true });
@@ -110,7 +137,7 @@ export function push(storeDir: string, cacheDirs: readonly string[], now: number
       if (recs.length) writeFileSync(file, recs.map((r) => `${r.line}\n`).join(''));
       else rmSync(file, { force: true });
     }
-    out[store] = { kept: keep.length, added: keep.filter((r) => (before.get(r.k)?.t ?? -Infinity) < r.t).length, dropped: all.size - keep.length };
+    out[store] = { kept: keep.length, added: keep.filter((r) => (before.get(r.k)?.t ?? -Infinity) < r.t).length, dropped: all.size - keep.length, refused: read.length - good.length };
   }
   return out;
 }

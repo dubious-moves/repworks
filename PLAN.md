@@ -14701,3 +14701,41 @@ note; `apply` with two ops files), and the tests of §5.220, §5.227 and §5.228
 (`audit.test.ts`, `auditSingles.test.ts`, `auditLocal.test.ts`). Nine controls named in its head, each run and
 failing its test; the exit's control hung until killed. Not tested without his PC: his index's own time per
 answer, Windows' pipes at exit, and a whole `moves` of the main chapter.
+
+#### 5.234 ChessDB's rate limit: a refusal is never an answer (the audit's coordinator's work order, 2026-11-30, built)
+
+A batch on the owner's PC (the data repo's `notes/JX3v8kXM/batches/moves-jobava-answers/report.md`, "What did not
+work") met ChessDB answering `{"status":"rate limit exceeded"}` at HTTP 200. `providers.ts` cached that as an answer
+(status not `ok`: a position unknown to ChessDB, kept `TTL.chessdbUnknown`, a day), and Practical's values moved
+(8. h4 65.5 for 72.7, 5. Qd3 51.7 for 56.4); 583 such entries were in one cache folder, more with two Practical
+processes side by side. Now, in the shared provider (core, so the app does the same; still pure): `chessdbRateLimited`
+(HTTP 429, or a status matching `rate.?limit|exceed|too many`, q_extension's cdbexplore's `rateLimited()` at a396b4d)
+is read in `cdbFetch` for every ChessDB request (`queryall`, `querypv`, `queue`/`store`); a refusal is never cached,
+pauses the lane `CDB_PAUSE_MS` (30 s), doubled with each further refusal to a request sent after the last pause began
+(requests already on their way count as one) up to `CDB_PAUSE_MAX_MS` (4 min), back to 30 s after an answer; the request
+is asked again up to `CDB_LIMIT_RETRIES` (5) times, apart from the network's two tries, then fails `rateLimited`
+("ChessDB refused 6 times in a row for its rate limit"; at most about 11 minutes of pauses). An analysis request that
+is refused is not recorded as asked. A refusal already in a cache is skipped on read (`chessdbLimitedCached`), so an
+older real answer stands or the position is asked again. Counters: `chessdbLimited` (refusals, each asked again),
+`chessdbGaveUp`, and `chessdb429` as before for HTTP 429. In the app: the panel's and Practical's ChessDB lookups wait
+out the pauses (dropped as before when the position moves on); one refused six times ends its row in `error`, as a
+failed request did. Scripts: the cache folder's file is read without refusals (`createFileCache`, `refused()`);
+`practical.ts` stops with exit 4 (as for a local explorer that does not answer) when a position's requests gave up,
+keeping nothing of that position, and ends every run with `ChessDB rate limit: N refusal(s) this run, each asked again
+after a pause (0 in a clean run)`, in its `--summary` too (`chessdbLimited`, `chessdbCachedRefusals`, `stoppedBy`);
+`moves`' Practical parts carry the count and say which stopped it; every audit command that asked ChessDB ends with the
+same line, and one whose lookups gave up exits 2 in words, as for the local explorer. `cache-pull` and `cache-push` drop
+refusals from the store and the folders (a pull rewrites the folder's `chessdb.jsonl` without them) and print how many.
+
+The rate: each process keeps its own lane, `CDB_IN_FLIGHT` (3) lookups at a time and no limit a minute: about 450 a
+minute at ChessDB's 340 ms (§5.211, none refused at that pace on 2026-09-28). Two processes double it, and the limit
+was met then. A limiter across processes was not built (a lock file and timing between processes on Windows and Linux
+for one rule a session can keep); the skill says one process that asks ChessDB at a time (`practical.ts`, `moves`,
+`practical`, `chessdb`, `close-calls`, `rejudge`, and cdbexplore's `explore-run`), and a second one now slows both rather than changing a value.
+Not changed: Practical's values on clean answers, the readings, thresholds and cache keys. Not fixable after the fact:
+a refused `querypv` was kept as depth 0 with no status, so it cannot be told from a real one; those age out in ChessDB's
+seven days. Tests: `test/unit/core/explorer/chessdbLimit.test.ts` (the test of a refusal, never cached, asked again
+after the pause, the pause doubling to its cap and reset, refusals in one pause counted once, giving up with
+`rateLimited`, a cached refusal skipped, an analysis request not recorded), `practical.test.ts` (a run with refusals
+values as a clean one's; one refused throughout gives up), `audit.test.ts` (the file cache, `push` and `pull`).
+Not tested live: ChessDB's own refusals (none could be provoked from a test), and a run on his PC since.

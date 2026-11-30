@@ -46,6 +46,27 @@ const CDB_RETRY_MS = 1500; // after 1.5 s and then 3 s
 export const CDB_IN_FLIGHT = 3;
 export const CDB_PAUSE_MS = 30000;
 
+/*
+ * ChessDB's rate limit (PLAN.md §5.234). It refuses with HTTP 429, or at HTTP 200 with a body such as
+ * `{"status":"rate limit exceeded"}` (seen on the owner's PC, 2026-11-30, two Practical processes side
+ * by side). Such a body was once cached as an answer, a position unknown to ChessDB for a day, and
+ * Practical's values moved (65.5 for 72.7). A refusal is never an answer: never cached, and an answer
+ * of that kind already in a cache is skipped on read. The lane pauses CDB_PAUSE_MS, doubled with each
+ * refusal to a request sent after the last pause began (up to CDB_PAUSE_MAX_MS), and back to
+ * CDB_PAUSE_MS after an answer; a refused request is asked again, at most CDB_LIMIT_RETRIES times, and
+ * then fails with an error that says so (`rateLimited`). The test is q_extension's cdbexplore's
+ * (`rateLimited()` in repgen/explore.mjs at a396b4d).
+ */
+export const CDB_LIMIT_RETRIES = 5;
+export const CDB_PAUSE_MAX_MS = 8 * CDB_PAUSE_MS;
+
+/** Whether ChessDB refused for its rate limit: HTTP 429, or a status that says so ('rate limit exceeded'). */
+export function chessdbRateLimited(httpStatus: number, json: unknown): boolean {
+  if (httpStatus === 429) return true;
+  const st = json && typeof (json as { status?: unknown }).status === 'string' ? (json as { status: string }).status : '';
+  return /rate.?limit|exceed|too many/i.test(st);
+}
+
 const DAY = 24 * 3600 * 1000;
 export const TTL = {
   explorer: 30 * DAY,
@@ -259,6 +280,12 @@ export interface ProviderStats {
   explorer429?: number;
   chessdbRequests?: number;
   chessdb429?: number;
+  /** ChessDB's rate-limit refusals (HTTP 429 or the body), each asked again after the lane's pause (§5.234). */
+  chessdbLimited?: number;
+  /** Requests given up on after CDB_LIMIT_RETRIES refusals: the caller failed with `rateLimited`. */
+  chessdbGaveUp?: number;
+  /** Refusals found in the cache (written before §5.234) and skipped, never read as an answer. */
+  chessdbLimitedCached?: number;
   chessdbAnalyse?: number;
   localRequests?: number;
   rateHeaders?: Record<string, string>;
@@ -331,22 +358,42 @@ export function createProviders(o: ProvidersOptions): Providers {
   const cdbLane = createLimiter(CDB_IN_FLIGHT);
   const sleep = o.sleep;
   let cdbPausedUntil = 0;
+  let cdbPauseFrom = -Infinity; // when the last pause began
+  let cdbStrikes = 0; // refusals since the last answer, counting one a pause
   const bump = (k: keyof ProviderStats) => {
     stats[k] = ((stats[k] as number | undefined) || 0) + 1;
   };
 
-  // A ChessDB request waits out a 429 pause in its lane slot, so nothing else goes out either until
-  // the pause is over.
-  function cdbFetch(url: string): Promise<HttpResponse> {
+  // A ChessDB request waits out a rate-limit pause in its lane slot, so nothing else goes out either
+  // until the pause is over. Its answer's body is read here: a refusal (HTTP 429 or the body, §5.234)
+  // pauses the lane and rejects with `rateLimited`, so no caller reads or caches it.
+  function cdbFetch(url: string): Promise<unknown> {
     const wait = cdbPausedUntil - now();
+    let sent = 0;
     return (wait > 0 ? sleep(wait) : Promise.resolve())
-      .then(() => o.http(url))
+      .then(() => {
+        sent = now();
+        return o.http(url);
+      })
       .then((res) => {
-        if (res.status === 429) {
-          bump('chessdb429');
-          cdbPausedUntil = now() + CDB_PAUSE_MS;
-        }
-        return res;
+        if (res.status === 429) bump('chessdb429');
+        else if (!res.ok) throw HttpError(res.status);
+        return (res.status === 429 ? Promise.resolve(null) : res.json()).then((json) => {
+          if (!chessdbRateLimited(res.status, json)) {
+            cdbStrikes = 0;
+            return json;
+          }
+          bump('chessdbLimited');
+          // Requests already on their way when a pause began are refused with it: one strike a pause.
+          if (sent > cdbPauseFrom) {
+            cdbStrikes++;
+            cdbPauseFrom = now();
+            cdbPausedUntil = now() + Math.min(CDB_PAUSE_MAX_MS, CDB_PAUSE_MS * 2 ** (cdbStrikes - 1));
+          }
+          const e = HttpError(429, 'ChessDB refused the request for its rate limit');
+          e.rateLimited = true;
+          throw e;
+        });
       });
   }
   const inflight = new Map<string, Joined<unknown>>(); // identical concurrent requests share one fetch
@@ -489,8 +536,13 @@ export function createProviders(o: ProvidersOptions): Providers {
   function chessdb(fen: string, isStale?: () => boolean, priority?: number, maxAge?: number): Promise<ChessdbAnswer> {
     const key = fenKey(fen);
     return Promise.all([o.cache.get('chessdb', key, TTL.chessdb), o.cache.get('chessdb', 'ask|' + key, TTL.analyse)]).then((r) => {
-      const hit = r[0] as (ChessdbAnswer & { t: number }) | undefined;
+      let hit = r[0] as (ChessdbAnswer & { t: number }) | undefined;
       const ask = r[1] as { t: number } | undefined;
+      // A refusal cached before §5.234 is no answer: asked again.
+      if (hit && chessdbRateLimited(200, hit)) {
+        bump('chessdbLimitedCached');
+        hit = undefined;
+      }
       // Asked to analyse it: look again once ChessDB has had time to, so a later round or search
       // sees the new evals. A known position (a move was asked for) is looked up once more; an
       // unknown one until it is known, for a while.
@@ -524,31 +576,36 @@ export function createProviders(o: ProvidersOptions): Providers {
     });
   }
 
-  /** One ChessDB request on its lane, joined by the same ask while in flight, retried as cdbRetryable says. */
+  /*
+   * One ChessDB request on its lane, joined by the same ask while in flight, retried as cdbRetryable
+   * says. A rate-limit refusal is asked again (after the lane's pause, which cdbFetch waits out) up to
+   * CDB_LIMIT_RETRIES times, apart from the network's tries; then it fails, `rateLimited`.
+   */
   function cdbAsk<T>(onceKey: string, url: string, isStale: (() => boolean) | undefined, priority: number | undefined, read: (json: unknown) => Promise<T>): Promise<T> {
     return once<T>(onceKey, isStale, priority, (stale) => {
       const out: { job: { priority: number } | null } = { job: null };
-      function attempt(tries: number): Promise<T> {
+      function attempt(tries: number, limited: number): Promise<T> {
         const p = cdbLane(
           () => {
             bump('chessdbRequests');
-            return cdbFetch(url)
-              .then((res) => {
-                if (!res.ok) throw HttpError(res.status);
-                return res.json();
-              })
-              .then(read);
+            return cdbFetch(url).then(read);
           },
           stale,
           out.job ? out.job.priority : priority,
         );
         out.job = p.job;
         return p.catch((e: PeError) => {
+          if (e?.rateLimited) {
+            if (stale()) throw e;
+            if (limited < CDB_LIMIT_RETRIES) return attempt(tries, limited + 1);
+            bump('chessdbGaveUp');
+            throw Object.assign(HttpError(429, `ChessDB refused ${limited + 1} times in a row for its rate limit (the last pause ${Math.round(Math.min(CDB_PAUSE_MAX_MS, CDB_PAUSE_MS * 2 ** Math.max(0, cdbStrikes - 1)) / 1000)} s)`), { rateLimited: true });
+          }
           if (!cdbRetryable(e) || tries >= CDB_RETRIES || stale()) throw e;
-          return sleep(CDB_RETRY_MS * (tries + 1)).then(() => attempt(tries + 1));
+          return sleep(CDB_RETRY_MS * (tries + 1)).then(() => attempt(tries + 1, limited));
         });
       }
-      const p = attempt(0) as Joined<T>;
+      const p = attempt(0, 0) as Joined<T>;
       // A joined request's priority is raised through p.job: the one waiting now.
       Object.defineProperty(p, 'job', { get: () => out.job });
       return p;
@@ -559,11 +616,11 @@ export function createProviders(o: ProvidersOptions): Providers {
    * A dropped connection is retried, not passed on: one failed lookup in a deeper round stops the
    * whole table ('error'). Seen live on 2026-09-28, the page's own ChessDB fetch failing with
    * ERR_CONNECTION_CLOSED once, while 150 lookups at 3 in flight (450 a minute) all went through: a
-   * passing network fault, not a limit. A 429 is tried again too, once the lane's pause is over.
-   * Other HTTP errors under 500 are ChessDB's answer and final.
+   * passing network fault, not a limit. A rate-limit refusal is cdbAsk's (§5.234). Other HTTP
+   * errors under 500 are ChessDB's answer and final.
    */
   function cdbRetryable(e: PeError | undefined): boolean {
-    return !!e && !e.cancelled && (!e.status || e.status === 429 || e.status >= 500);
+    return !!e && !e.cancelled && (!e.status || e.status >= 500);
   }
 
   /*
@@ -583,8 +640,8 @@ export function createProviders(o: ProvidersOptions): Providers {
       return cdbLane(() => {
         bump('chessdbAnalyse');
         const url = CHESSDB_URL + '?action=' + (uci ? 'store' : 'queue') + '&json=1&board=' + encodeURIComponent(fen) + (uci ? '&move=move:' + uci : '');
-        return cdbFetch(url).then((res) => {
-          if (!res.ok) throw HttpError(res.status);
+        // A refusal rejects here (cdbFetch) and is not recorded as asked: asked again next time.
+        return cdbFetch(url).then(() => {
           const t = { t: now() };
           // The position-level record is what chessdb() checks to know it should look again.
           return Promise.all([o.cache.put('chessdb', 'ask|' + what, t), uci ? o.cache.put('chessdb', 'ask|' + key, t) : null]).then(() => true);

@@ -1017,11 +1017,12 @@ async function movesCommand(): Promise<number> {
     note(`moves: Practical depth ${depth} on ${items.length} position(s): node scripts/practical.ts ${a.join(' ')}`);
     const t0 = Date.now();
     const status = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'practical.ts'), ...a, '--summary', summary], { stdio: ['ignore', 'ignore', 'inherit'] }).status;
-    const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as { resumed: number; asked: number; local: number; explorer: number; chessdb: number }) : undefined;
-    const p: Part = { name: `Practical d${depth}`, ms: Date.now() - t0, cache: sum?.resumed ?? 0, asked: sum?.asked ?? 0, note: sum ? `${items.length} position(s): ${sum.resumed} already in the report, ${sum.asked} run; requests: ${sum.local} local explorer, ${sum.explorer} Lichess explorer, ${sum.chessdb} ChessDB` : `${items.length} position(s); no summary (status ${status})` };
+    const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as { resumed: number; asked: number; local: number; explorer: number; chessdb: number; chessdbLimited?: number; stoppedBy?: string }) : undefined;
+    const p: Part = { name: `Practical d${depth}`, ms: Date.now() - t0, cache: sum?.resumed ?? 0, asked: sum?.asked ?? 0, note: sum ? `${items.length} position(s): ${sum.resumed} already in the report, ${sum.asked} run; requests: ${sum.local} local explorer, ${sum.explorer} Lichess explorer, ${sum.chessdb} ChessDB (${sum.chessdbLimited ?? 0} refused for its rate limit and asked again)` : `${items.length} position(s); no summary (status ${status})` };
     parts.push(p);
     appendFileSync(stepsFile, partSteps('moves', p, Date.now()));
     // 4: the local explorer did not answer, or stopped: the table is not written with rows it could not value.
+    if (status === 4 && sum?.stoppedBy === 'chessdb') fail(`moves: Practical stopped: ChessDB kept refusing for its rate limit (its words above). Nothing was written; wait a while, make sure no other process asks ChessDB, and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
     if (status === 4) fail(`moves: Practical stopped: the local explorer at ${explorer} does not answer (its words above). Nothing was written; start it again and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
     if (status !== 0) note(`moves: Practical exited ${status}: the rows it did not answer say NOT RUN`);
     return existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: PracticalPosition[] }).positions : undefined;
@@ -2248,7 +2249,7 @@ function cachePull(): number {
   if (flags.has('cache')) {
     const dir = home(flags.get('cache')!);
     const got = pull(store, dir);
-    say(`pulled into ${dir}: ${got.explorer} explorer answer(s), ${got.chessdb} ChessDB answer(s) it lacked or had older.`);
+    say(`pulled into ${dir}: ${got.explorer} explorer answer(s), ${got.chessdb} ChessDB answer(s) it lacked or had older; ${got.refused} ChessDB rate-limit refusal(s) kept as answers dropped (the store's not pulled, the folder's removed from its file).`);
   }
   if (flags.has('sf-cache')) {
     const dir = home(flags.get('sf-cache')!);
@@ -2266,7 +2267,7 @@ function cachePush(): number {
   if (!flags.has('cache') && !flags.has('sf-cache')) fail(`--cache or --sf-cache is needed\n${USAGE}`);
   if (flags.has('cache')) {
     const got = push(store, dirsOf('cache'), Date.now());
-    for (const s of STORES) say(`${s}: ${got[s].kept} in the store (${got[s].added} new or newer, ${got[s].dropped} dropped as older than ${KEEP_DAYS[s]} days).`);
+    for (const s of STORES) say(`${s}: ${got[s].kept} in the store (${got[s].added} new or newer, ${got[s].dropped} dropped as older than ${KEEP_DAYS[s]} days${s === 'chessdb' ? `, ${got[s].refused} rate-limit refusal(s) dropped` : ''}).`);
   }
   if (flags.has('sf-cache')) {
     const got = pushStockfish(store, dirsOf('sf-cache'), Date.now());
@@ -2645,14 +2646,20 @@ let code: number;
 try {
   code = await run();
 } catch (e) {
-  // A local explorer that stops mid-command (lookups.ts) ends it here, in words, not a stack; anything else with its stack.
-  const local = e instanceof Error && /local explorer/i.test(e.message);
+  // A local explorer that stops mid-command (lookups.ts), or ChessDB refusing for its rate limit past its retries (§5.234),
+  // ends it here, in words, not a stack; anything else with its stack.
+  const local = e instanceof Error && (/local explorer/i.test(e.message) || (e as { rateLimited?: boolean }).rateLimited === true);
+  if (local && (e as { rateLimited?: boolean }).rateLimited) note('Stopped: ChessDB kept refusing for its rate limit. Nothing it refused was kept as an answer; wait a while, make sure no other process asks ChessDB (one Practical or audit command that asks it at a time), and run the same command: it resumes from the cache.');
   note(local ? (e as Error).message : e instanceof Error ? (e.stack ?? e.message) : String(e));
   code = local ? 2 : 1;
 }
 // What a local index could not give: the positions past the plies it counts, read as missing, never as no games.
 const past = [...new Set(opened.flatMap((l) => l.pastIndex()))];
 if (past.length) note(`The local index has no moves at ${past.length} position(s) past the plies it counts (asked this run: such answers are never cached, so a rerun counts them again): they are missing, as above (NOT COMPLETE where a count needed them), never read as positions without games. Lichess's explorer has them (--explorer lichess).`);
+// ChessDB's rate limit over the command (§5.234): 0 refusals in a clean run; each refusal was asked again, never read as an answer.
+const cdbAsked = opened.reduce((n, l) => n + (l.stats().chessdbRequests ?? 0), 0);
+const cdbRefused = Math.max(0, ...opened.map((l) => l.refused()));
+if (cdbAsked || cdbRefused) note(`ChessDB rate limit: ${opened.reduce((n, l) => n + (l.stats().chessdbLimited ?? 0), 0)} refusal(s) of ${cdbAsked} request(s), each asked again after a pause (0 in a clean run)${cdbRefused ? `; ${cdbRefused} refusal(s) kept as answers in the cache folder's file skipped` : ''}.`);
 const gate = gateTotals();
 if (gate && gate.sent) note(gateText(gate));
 // Whatever is still open (Stockfish's processes, timers): the command is over, with its code (§5.233).

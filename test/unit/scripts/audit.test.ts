@@ -418,8 +418,8 @@ test('the caches between sessions: a union by key, the newest kept, the old drop
     writeFileSync(join(a, 'chessdb.jsonl'), [rec('pos1', now - day, { status: 'ok' }), rec('pos2', now - 8 * day, { status: 'ok' })].join('\n') + '\n');
     // Session b: another position, and an older answer for the same one.
     writeFileSync(join(b, 'explorer.jsonl'), [rec('other#f', now - day, { total: 2 }), rec(key, now - 5 * day, { total: 0 })].join('\n') + '\n');
-    assert.deepEqual(push(store, [a], now), { explorer: { kept: 1, added: 1, dropped: 1 }, chessdb: { kept: 1, added: 1, dropped: 1 } });
-    assert.deepEqual(push(store, [b], now).explorer, { kept: 2, added: 1, dropped: 0 }, 'b adds its own position; its older answer for the shared one loses');
+    assert.deepEqual(push(store, [a], now), { explorer: { kept: 1, added: 1, dropped: 1, refused: 0 }, chessdb: { kept: 1, added: 1, dropped: 1, refused: 0 } });
+    assert.deepEqual(push(store, [b], now).explorer, { kept: 2, added: 1, dropped: 0, refused: 0 }, 'b adds its own position; its older answer for the shared one loses');
     const files = () => ['explorer', 'chessdb'].flatMap((s) => readdirSync(join(store, s)).sort().map((f) => `${s}/${f}:${readFileSync(join(store, s, f), 'utf8')}`));
     const once = files();
     assert.equal(once.filter((f) => f.startsWith('explorer/')).join('').match(/"k":/g)!.length, 2);
@@ -428,9 +428,39 @@ test('the caches between sessions: a union by key, the newest kept, the old drop
     push(store, [a, b], now);
     assert.deepEqual(files(), once, 'pushed again, the store is byte for byte the same');
     // A new container: the store pulled into an empty folder, and read by Practical's own cache.
-    assert.deepEqual(pull(store, fresh), { explorer: 2, chessdb: 1 });
-    assert.deepEqual(pull(store, fresh), { explorer: 0, chessdb: 0 }, 'nothing it lacks any more');
+    assert.deepEqual(pull(store, fresh), { explorer: 2, chessdb: 1, refused: 0 });
+    assert.deepEqual(pull(store, fresh), { explorer: 0, chessdb: 0, refused: 0 }, 'nothing it lacks any more');
     assert.deepEqual(await createFileCache(fresh, () => now).get('explorer', key, 30 * day), answer);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ChessDB rate-limit refusals kept as answers (before §5.234): dropped by push and pull, skipped by the file cache, counted', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-audit-refused-'));
+  try {
+    const day = 24 * 3600 * 1000;
+    const now = Date.UTC(2026, 10, 30);
+    const rec = (k: string, t: number, v: unknown) => JSON.stringify({ k, t, v });
+    const [a, store, fresh] = ['a', 'store', 'fresh'].map((d) => join(dir, d)) as [string, string, string];
+    mkdirSync(a);
+    const good = { status: 'ok', moves: [{ uci: 'e7e5', san: 'e5', score: -30 }] };
+    const refused = { status: 'rate limit exceeded', moves: [] };
+    // pos1: a real answer, then a newer refusal (it must not win); pos2: a refusal alone.
+    writeFileSync(join(a, 'chessdb.jsonl'), [rec('pos1', now - 2 * day, good), rec('pos1', now - day, refused), rec('pos2', now - day, refused)].join('\n') + '\n');
+    const file = createFileCache(a, () => now);
+    assert.equal(file.refused(), 2);
+    assert.deepEqual(await file.get('chessdb', 'pos1', 7 * day), good, 'the older real answer stands');
+    assert.equal(await file.get('chessdb', 'pos2', 7 * day), undefined);
+    assert.deepEqual(push(store, [a], now).chessdb, { kept: 1, added: 1, dropped: 0, refused: 2 });
+    assert.ok(!readdirSync(join(store, 'chessdb')).some((f) => readFileSync(join(store, 'chessdb', f), 'utf8').includes('rate limit')));
+    // A store that holds one (pushed before §5.234) is not pulled from; a folder's own are removed from its file.
+    writeFileSync(join(store, 'chessdb', '0.jsonl'), rec('pos3', now - day, refused) + '\n', { flag: 'a' });
+    mkdirSync(fresh);
+    writeFileSync(join(fresh, 'chessdb.jsonl'), rec('pos1', now, refused) + '\n');
+    assert.deepEqual(pull(store, fresh), { explorer: 0, chessdb: 1, refused: 2 });
+    assert.ok(!readFileSync(join(fresh, 'chessdb.jsonl'), 'utf8').includes('rate limit'));
+    assert.deepEqual(await createFileCache(fresh, () => now).get('chessdb', 'pos1', 7 * day), good);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

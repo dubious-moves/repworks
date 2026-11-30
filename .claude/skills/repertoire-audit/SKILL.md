@@ -119,9 +119,18 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   time went; the report gives it. A long command prints a progress line at least once a minute
   (done of total, answers from a cache, asked); none for several minutes means it is stuck: say so.
 - **A command that stops ends**: on an error every audit command and `practical.ts` exit with their
-  code (2: the local explorer or a usage error; Practical 4), whatever Stockfish or Maia was doing.
+  code (2: the local explorer, ChessDB's rate limit or a usage error; Practical 4), whatever
+  Stockfish or Maia was doing.
   A process that sits idle after its last line is a fault of the tools: kill it, rerun (it resumes
   from the caches), and report it.
+- **One process that asks ChessDB at a time** (`practical.ts`, `moves`, `practical`, `chessdb`,
+  `close-calls`, `rejudge`, `explore-run`): each keeps three lookups in flight of its own, and two
+  side by side met ChessDB's rate limit (2026-11-30). A run is clean when its last lines say
+  `ChessDB rate limit: 0 refusal(s)`; a refusal is asked again after a pause, never kept as an
+  answer, and a run that met them is not rerun for that (PLAN.md §5.234). One that stopped on them
+  (Practical 4, an audit command 2, "ChessDB kept refusing"): make sure nothing else asks ChessDB,
+  wait a few minutes, run the same command (it resumes). `cache-pull` and `cache-push` say how many
+  refusals kept as answers they dropped; no entry is removed from a cache by hand.
 - **His answers first**, when `status` names lists to merge: [merge.md](merge.md).
 - **Then the pass** `status` names: [pass-1-moves.md](pass-1-moves.md) or
   [pass-2-structure.md](pass-2-structure.md).

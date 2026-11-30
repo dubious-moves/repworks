@@ -57,7 +57,7 @@ import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import * as ort from 'onnxruntime-web';
 import { DEFAULT_PREFS } from '../src/core/explorer/prefs.ts';
-import { CHESSDB_URL, EXPLORER_BASE, type Http } from '../src/core/explorer/providers.ts';
+import { CDB_LIMIT_RETRIES, CDB_PAUSE_MAX_MS, CHESSDB_URL, EXPLORER_BASE, type Http } from '../src/core/explorer/providers.ts';
 import { moveKey, PE_DEFAULTS, type MaiaMove, type RowResult } from '../src/core/explorer/search.ts';
 import { createMaiaBatch, type MaiaBatch } from '../src/core/maia/batch.ts';
 import { maiaEloFor } from '../src/core/maia/encode.ts';
@@ -207,10 +207,10 @@ let gated: LocalIndex | undefined;
 const http: Http = (url, init) => (gated && url.startsWith(`${gated.address}/lichess?`) ? localGate(gated.address).http(url, init) : plain(url, init));
 
 /** The run's counts, written to --summary FILE at the end however it ends (§5.233). */
-const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0 };
+const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0, chessdbLimited: 0, chessdbCachedRefusals: 0, stoppedBy: '' };
 const started = Date.now();
 
-/** Exit status of a run the local explorer stopped: audit.ts moves stops on it. */
+/** Exit status of a run the local explorer stopped, or ChessDB's rate limit (§5.234): audit.ts moves stops on it. */
 const LOCAL_STOPPED = 4;
 
 /** The local index, when one is asked for (--explorer, REPWORKS_EXPLORER), checked: it answers, or the run stops. */
@@ -265,7 +265,8 @@ async function main(): Promise<void> {
   const out = flags.get('out');
   const cache = createFileCache(cacheDir, () => Date.now());
   say(`Settings: ${settingsText(settings)}`);
-  say(`Cache: ${cacheDir} (${cache.size()} answers)`);
+  totals.chessdbCachedRefusals = cache.refused();
+  say(`Cache: ${cacheDir} (${cache.size()} answers${cache.refused() ? `; ${cache.refused()} ChessDB rate-limit refusal(s) in its file skipped, never read as answers` : ''})`);
   const maia = settings.maia ? maiaAsk(settings.maia.model, num('threads', 2)) : undefined;
   const watched = index ? watchLocal(http, index) : undefined;
   const runner = createRunner({
@@ -323,6 +324,12 @@ async function main(): Promise<void> {
       totals.local += r.requests.local ?? 0;
       totals.explorer += r.requests.explorer;
       totals.chessdb += r.requests.chessdb;
+      totals.chessdbLimited += r.requests.chessdbLimited ?? 0;
+      // ChessDB kept refusing for its rate limit (§5.234): a row's value is short of it, so nothing of this position is kept.
+      if (r.requests.chessdbGaveUp) {
+        totals.stoppedBy = 'chessdb';
+        throw Object.assign(new Error(`ChessDB kept refusing for its rate limit (${p.label}: ${r.requests.chessdbGaveUp} request(s) refused ${CDB_LIMIT_RETRIES + 1} times in a row, the pauses growing to ${CDB_PAUSE_MAX_MS / 1000} s). Nothing of this position was kept; ${out ? `the report keeps the ${done.length} position(s) done before it` : 'nothing was written'}. Is another process asking ChessDB (one Practical process at a time)? Wait a while and run the same command: it resumes.`), { status: LOCAL_STOPPED });
+      }
       say(`  done in ${r.seconds} s: ${r.requests.local !== undefined ? `${r.requests.local} local explorer, ` : ''}${r.requests.explorer} explorer and ${r.requests.chessdb} ChessDB requests${r.requests.explorer429 ? `, ${r.requests.explorer429} refused (429)` : ''}`);
       // The local explorer gone mid-run: its rows end in an error, or stop short on one (a shallower value). If the server
       // no longer answers, stop, keeping what was done before: never values from elsewhere, never a short one kept as final.
@@ -356,6 +363,8 @@ async function main(): Promise<void> {
 const closing = () => {
   const g = gated ? localGate(gated.address).stats() : undefined;
   if (g?.sent) say(gateText(g));
+  // How to tell the run was clean (§5.234): 0 refusals. Each was asked again; none is in the values.
+  say(`ChessDB rate limit: ${totals.chessdbLimited} refusal(s) this run, each asked again after a pause (0 in a clean run)${totals.stoppedBy === 'chessdb' ? '; the run stopped on it' : ''}.`);
   const file = flags.get('summary');
   if (file) writeFileSync(file, `${JSON.stringify({ ...totals, seconds: Math.round((Date.now() - started) / 1000), ...(g ? { gate: g } : {}) })}\n`);
 };

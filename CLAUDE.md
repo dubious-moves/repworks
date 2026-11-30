@@ -229,7 +229,12 @@ but where an exploration covers a position (asked before its last explored posit
 missing (`--chessdb-offline` asks none), prints a progress line a minute and a table of its parts
 (wall time, from cache, asked) into `moves-parts.txt`, its steps into `moves-steps.log` for the batch's
 `steps.log`; a changed move is one position in a review list (`went`); `apply --ops a.json,b.json` for
-two batches prepared on one base; `lint`'s one rule for a summary's and a text's moves.
+two batches prepared on one base; `lint`'s one rule for a summary's and a text's moves. Since §5.234: ChessDB's
+rate-limit refusal (HTTP 429 or `{"status":"rate limit exceeded"}`) is never cached or read as an answer: asked again
+after a growing pause, at most 5 times more, then the command stops (`practical.ts` exit 4, an audit command 2); every
+run ends with `ChessDB rate limit: N refusal(s)` (0 in a clean run); refusals already in a cache folder are skipped,
+and `cache-pull`/`cache-push` drop them and say how many. One process that asks ChessDB at a time: each keeps its own
+three lookups in flight, and two side by side meet the limit.
 
 ## Rules the code keeps
 
