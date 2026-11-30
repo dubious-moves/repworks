@@ -14,10 +14,9 @@
 // played in 10% of the games or more after which we score under 45% (100+ games) or ChessDB gives
 // us 0.00 or less; TWO, the same position met with another move of ours elsewhere in the study.
 // And beside Practical, each candidate's results (§5.232): the prepared score from our side (wins
-// plus half the draws), the share of it resting on the Practical value (prior), the games behind it,
-// and the plain mean of the Practical value and that score. The readings stay on the Practical
-// value (rules.md section 2: the owner and the coordinator agreed to measure the mean first); a row
-// where the mean would read differently, the gap moving 3 points or more, is marked MEAN.
+// plus half the draws), the share of it resting on the Practical value (prior) and the games behind
+// it. The readings stay on the Practical value (rules.md section 2). The mean of the Practical value
+// and the prepared score, shown here from §5.232, was taken out by the owner's word (§5.237).
 import { SYSTEM_GAIN, SYSTEM_REACH, type SystemTest } from './systemtest.ts';
 import { practicalGap, type PracticalPosition } from './judge.ts';
 import type { DepthRow } from './explore.ts';
@@ -106,8 +105,6 @@ export interface CandidateRead {
   prior?: number;
   /** The games behind it: the move's games at the position. */
   games?: number;
-  /** The plain mean of the Practical value and the prepared score. */
-  mean?: number;
 }
 
 /** Practical's numbers for a flag, at one depth: ours and the best other asked, with their games. */
@@ -124,9 +121,6 @@ export interface PracticalRead {
   /** The local index the games came from; absent: Lichess's. */
   source?: string;
 }
-
-/** The gap the mean reading gives that is "reading differently": the readings' own close margin. */
-export const MEAN_SHIFT = SYSTEM_GAIN;
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
 const sameLine = (a: string, b: string) => a.replace(/\s+/g, ' ').replace(/(\d+)\.\s*/g, '$1. ').trim() === b.replace(/\s+/g, ' ').replace(/(\d+)\.\s*/g, '$1. ').trim();
@@ -155,20 +149,7 @@ export function candidateRead(c: PracticalPosition['candidates'][number]): Candi
     ...(prep !== undefined ? { prep } : {}),
     ...(typeof c.prior === 'number' ? { prior: c.prior } : {}),
     ...(typeof c.games === 'number' ? { games: c.games } : {}),
-    ...(valued && prep !== undefined ? { mean: (c.value! + prep) / 2 } : {}),
   };
-}
-
-/** The same read with each value replaced by its mean with the prepared score; undefined when ours or every other lacks one. */
-export function meanRead(r: PracticalRead): PracticalRead | undefined {
-  // practicalRead puts ours first.
-  const cs = r.candidates ?? [];
-  const ours = cs[0];
-  if (!ours || ours.mean === undefined) return undefined;
-  const others = cs.slice(1).filter((c) => c.mean !== undefined);
-  if (!others.length) return undefined;
-  const best = others.reduce((a, b) => (b.mean! > a.mean! ? b : a));
-  return { ...r, ours: ours.mean, other: best.san, otherValue: best.mean!, ...(best.games !== undefined ? { otherGames: best.games } : {}), gap: ours.mean - best.mean! };
 }
 
 /** The flags depth 7 is asked about: the other within 3 points of ours, or ahead (a change needs 3 or more at depth 7). */
@@ -179,18 +160,6 @@ export const toDepth7 = (list: readonly MoveFlag[], report5: readonly PracticalP
 
 export type Reading = 'KEEP' | 'CLOSE' | 'CHANGE?' | 'ASK' | 'MARK' | 'NOT RUN';
 
-/** How the row would read on the mean of the Practical value and the prepared score (measured, not used). */
-export interface MeanReading {
-  reading: Reading;
-  /** Ours minus the best other on the mean, and that other. */
-  gap: number;
-  other: string;
-  /** The mean's gap minus the Practical gap, in points. */
-  shift: number;
-  /** It reads differently, the gap moving MEAN_SHIFT points or more. */
-  differs: boolean;
-}
-
 export interface MoveRow extends MoveFlag {
   p5?: PracticalRead;
   p7?: PracticalRead;
@@ -198,18 +167,6 @@ export interface MoveRow extends MoveFlag {
   chessdb?: DepthRow[];
   reading: Reading;
   why: string;
-  /** The reading on the mean, where every number for it is there (§5.232). */
-  mean?: MeanReading;
-}
-
-/** How the flag would read on the mean, at the depth the reading used. */
-export function meanReading(f: MoveFlag, p5: PracticalRead | undefined, p7: PracticalRead | undefined, on: Reading): MeanReading | undefined {
-  const r = p7 ?? p5;
-  const m = r && meanRead(r);
-  if (!r || !m || !toSettle(f)) return undefined;
-  const read = reading(f, p7 ? undefined : m, p7 ? m : undefined).reading;
-  const shift = m.gap - r.gap;
-  return { reading: read, gap: m.gap, other: m.other, shift, differs: read !== on && Math.abs(shift) >= MEAN_SHIFT };
 }
 
 /**
@@ -249,8 +206,7 @@ export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly Prac
     const p7 = o.report7 ? practicalRead(f, o.report7) : undefined;
     const cdb = o.chessdb?.get(key(f));
     const read = reading(f, p5, p7);
-    const mean = meanReading(f, p5, p7, read.reading);
-    return { ...f, ...(p5 ? { p5 } : {}), ...(p7 ? { p7 } : {}), ...(cdb ? { chessdb: cdb } : {}), ...read, ...(mean ? { mean } : {}) };
+    return { ...f, ...(p5 ? { p5 } : {}), ...(p7 ? { p7 } : {}), ...(cdb ? { chessdb: cdb } : {}), ...read };
   });
 }
 
@@ -261,13 +217,6 @@ const ORDER: Reading[] = ['CHANGE?', 'ASK', 'CLOSE', 'NOT RUN', 'KEEP', 'MARK'];
 /** How many rows read each way, in the table's order. */
 export function readingCounts(rows: readonly MoveRow[]): string {
   return ORDER.map((r) => [r, rows.filter((x) => x.reading === r).length] as const).filter(([, n]) => n > 0).map(([r, n]) => `${n} ${r}`).join(', ') || 'nothing flagged';
-}
-
-/** The rows the mean would read differently, said once in the head. */
-export function meanCounts(rows: readonly MoveRow[]): string {
-  const read = rows.filter((r) => r.mean);
-  const differ = read.filter((r) => r.mean!.differs);
-  return `the mean of Practical and the prepared score read on ${read.length} row(s): ${differ.length} would read differently (MEAN), the readings stay on Practical`;
 }
 
 /**
@@ -300,31 +249,28 @@ export const modelOnlyCount = (rows: readonly MoveRow[]): string => `${rows.filt
 
 const pr = (x?: PracticalRead) => (x ? `${x.ours.toFixed(1)} vs ${x.other} ${x.otherValue.toFixed(1)} (${x.gap >= 0 ? '+' : ''}${x.gap.toFixed(1)}; games ${x.oursGames ?? '?'} / ${x.otherGames ?? '?'})` : '-');
 
-const signed = (x: number) => `${x >= 0 ? '+' : ''}${x.toFixed(1)}`;
-
-/** One candidate's results: "Nc3 prep 54.1% (prior 0.31, 1,234 games), mean 53.0". */
+/** One candidate's results: "Nc3 prep 54.1% (prior 0.31, 1,234 games)". */
 export function candidateText(c: CandidateRead): string {
   const games = c.games === undefined ? '? games' : `${c.games.toLocaleString('en')} games`;
   if (c.prep === undefined) return `${c.san} prep - (${games})`;
-  return `${c.san} prep ${c.prep.toFixed(1)}% (prior ${(c.prior ?? 0).toFixed(2)}, ${games})${c.mean !== undefined ? `, mean ${c.mean.toFixed(1)}` : ''}`;
+  return `${c.san} prep ${c.prep.toFixed(1)}% (prior ${(c.prior ?? 0).toFixed(2)}, ${games})`;
 }
 
-/** The results at the depth the reading used: every candidate, then how the mean reads. */
+/** The results at the depth the reading used: every candidate. */
 export function resultsText(r: MoveRow): string | undefined {
   const x = r.p7 ?? r.p5;
   if (!x?.candidates?.length) return undefined;
   const d = r.p7 ? 7 : 5;
-  const mean = r.mean ? `; mean ${r.ours} against ${r.mean.other} ${signed(r.mean.gap)} (Practical ${signed(x.gap)}, ${signed(r.mean.shift)}): ${r.mean.differs ? `MEAN reads ${r.mean.reading}` : `reads ${r.mean.reading}`}` : '; the mean: not every number for it';
-  return `results d${d}: ${x.candidates.map(candidateText).join('; ')}${mean}`;
+  return `results d${d}: ${x.candidates.map(candidateText).join('; ')}`;
 }
 
 /** The table as text: the rows that want a judgement first (CHANGE?, ASK, CLOSE), every number under each. */
 export function movesText(rows: readonly MoveRow[], head: { chapter: string; moves: number; settings: string[] }): string {
-  const out = [`Pass 1, the moves: ${head.chapter}. ${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, ...head.settings, ...(rows.some((r) => r.mean) ? [`Results: ${meanCounts(rows)}.`] : []), ...(rows.some((r) => r.p5 || r.p7) ? [`Model only: ${modelOnlyCount(rows)}.`] : []), ''];
+  const out = [`Pass 1, the moves: ${head.chapter}. ${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, ...head.settings, ...(rows.some((r) => r.p5 || r.p7) ? [`Model only: ${modelOnlyCount(rows)}.`] : []), ''];
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
   for (const r of sorted) {
     const model = modelOnlyText(r);
-    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${r.mean?.differs ? `  [MEAN: ${r.mean.reading}]` : ''}${model ? '  [MODEL ONLY]' : ''}`);
+    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${model ? '  [MODEL ONLY]' : ''}`);
     out.push(`        flagged: ${r.sources.map((s) => `${s.kind} ${s.text}`).join('; ')}`);
     if (r.others.length) out.push(`        Practical: depth 5 ${pr(r.p5)}; depth 7 ${pr(r.p7)}`);
     if (model) out.push(`        ${model}`);
@@ -345,11 +291,11 @@ const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 /** The same as one markdown table, for the batch's folder. */
 export function movesMarkdown(rows: readonly MoveRow[], head: { chapter: string; moves: number; settings: string[] }): string {
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
-  const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.mean) ? [`- Results: ${meanCounts(rows)}.`] : []), ...(rows.some((r) => r.p5 || r.p7) ? [`- Model only: ${modelOnlyCount(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games; mean) | ChessDB | System move | Reach | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
+  const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.p5 || r.p7) ? [`- Model only: ${modelOnlyCount(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games) | ChessDB | System move | Reach | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
   for (const r of sorted) {
     const cdb = (r.chessdb ?? []).map((c) => `${c.san || 'best'} ${c.cp === undefined ? '?' : (c.cp / 100).toFixed(2)}${c.shallow ? ' SHALLOW' : ''}`).join(', ');
     const model = modelOnlyText(r);
-    out.push(`| ${r.reading}${r.mean?.differs ? ` (MEAN: ${r.mean.reading})` : ''}${model ? ' **MODEL ONLY**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} |`);
+    out.push(`| ${r.reading}${model ? ' **MODEL ONLY**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} |`);
   }
   return `${out.join('\n')}\n`;
 }

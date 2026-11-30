@@ -48,11 +48,10 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   The reading stays as it is (`rules.md` section 2); read the games and the prepared scores before
   you act on the gap, and say in the note what the gap rests on;
 - **results beside Practical** for every candidate (`results d5`/`d7`): the prepared score from our
-  side (wins plus half the draws), its `prior` (the share resting on the Practical value), the games,
-  and the mean of the Practical value and that score. The readings stay on Practical (`rules.md`
-  section 2); `[MEAN: <reading>]` marks a row the mean would read differently, the gap moving 3 points
-  or more. It is being measured: say in the report how many rows it marked and which way, and judge
-  on Practical.
+  side (wins plus half the draws), its `prior` (the share resting on the Practical value) and the
+  games. The readings stay on Practical (`rules.md` section 2). There is no mean of Practical and the
+  prepared score any more (the owner, 2026-11-30; PLAN.md §5.237): an older `moves.md` or
+  `moves.json` may still show `mean` and `[MEAN: …]`; read past them.
 
 It writes `$W/moves.txt` (also printed), `moves.md` (one table), `moves.json` and
 `$W/practical/` (`p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). It prints a progress line a

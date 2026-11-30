@@ -219,8 +219,8 @@ The explorer (PLAN.md §5.232): Lichess's, or the owner's local index of Lichess
 `"explorer"`, for every audit command and `scripts/practical.ts`: no token, no limiter; a server that
 does not answer stops the command, never Lichess in its place; its answers cached under keys of their
 own; no ratings there (`not available from the local index`). `moves` also flags by the close-call
-triggers (`RATE`, `CRITICAL`, `TWO`) and shows each candidate's prepared score, prior, games and the
-mean with Practical (`MEAN` where it would read otherwise; the readings stay on Practical). The batch
+triggers (`RATE`, `CRITICAL`, `TWO`) and shows each candidate's prepared score, prior and games beside
+Practical (the readings stay on Practical; the mean of the two, shown from §5.232, went in §5.237). The batch
 on his PC: the skill's `local.md`. Since §5.233: the local server's requests go through a gate
 (`scripts/local-gate.ts`: at most 4 open, 30 s from sending, tried again after 2, 5 and 15 s, kept for
 the run; a stop names the request, its wait and how many were open); every audit command and

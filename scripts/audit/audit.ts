@@ -53,8 +53,8 @@
 //                  close), ChessDB's depth, the system test, his own or decided; a reading each: KEEP, CLOSE, CHANGE?, ASK, MARK.
 //                  Also flagged by the close-call triggers (PLAN.md §5.232): RATE (the win rate; the games where we move from the
 //                  cache unless --games-ask, or a local explorer), CRITICAL (our answer to a critical reply), TWO (the same position
-//                  met with another move of ours); beside Practical each candidate's prepared score, prior, games and the mean of the
-//                  two, MEAN marking a row the mean would read differently (the readings stay on Practical).
+//                  met with another move of ours); beside Practical each candidate's prepared score, prior and games (the readings stay
+//                  on Practical; the mean of the two was taken out, §5.237).
 //                  Writes DIR/moves.txt, moves.md, moves.json, DIR/practical/ and moves-parts.txt (each part's wall time, answers
 //                  from the cache and asked; PLAN.md §5.233), and appends each part's begin and end to DIR/moves-steps.log
 //   steps        <batch folder>: where the time went, from its steps.log (lines "<ISO time> begin|end <step>")
@@ -178,7 +178,7 @@ import { inventory, inventoryText, narrowInventory, oneIn, pastText, PositionMap
 import { flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, WON_TEXT, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
-import { flagKey, MEAN_SHIFT, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
+import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
 import { linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, type Lookups } from './lookups.ts';
@@ -1126,7 +1126,7 @@ async function movesCommand(): Promise<number> {
     `Comment lines: ${checks.length} comment(s) checked by clickables (WEAK: an unmarked move of ours giving up more than 5 win%; MARK: a move shown as bad without its mark).`,
     `The close-call triggers (rules.md section 2): ${triggers.RATE} RATE (another move scores 3+ points higher over 100+ games each, ChessDB at most 3 win% lower), ${triggers.CRITICAL} CRITICAL (our answer to a reply of 10%+ after which we score under 45% over 100+ games or ChessDB gives us 0.00 or less${triggers.criticalNoOther ? `; ${triggers.criticalNoOther} answer(s) with no other move to weigh, left out` : ''}), ${triggers.TWO} TWO (the same position met with another move of ours in the study). Win rates are the games' own${look.source.kind === 'lichess' ? ', not at equal ratings' : `; ratings ${NO_RATINGS}`}.${rateUnknown ? ` RATE NOT COMPLETE: no games for ${rateUnknown} position(s) of ours${look.source.kind === 'lichess' && !flags.has('games-ask') ? ' in the cache (--games-ask asks Lichess)' : ''}.` : ''}`,
     flags.has('no-practical') ? 'Practical: NOT RUN (--no-practical).' : `Practical: the study's flags (${(state.practical ?? []).join(' ')}), depth 5 on ${positions.length} position(s), depth 7 on ${close.length}.`,
-    `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), the games behind it, and the mean of the Practical value and that score; the readings stay on Practical, MEAN marks a row the mean would read differently (the gap moving ${MEAN_SHIFT}+ points).`,
+    `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), and the games behind it; the readings stay on Practical.`,
     `Whose a move is (§5.236): his original file (its moves and its comments' lines), his decisions (corrections.md, audit.json's exceptions), else the commit that brought it (a session's starts "session:"; his device's is his; none known: unknown writer, read as his). Of the ${rows.filter((r) => r.where === 'tree').length} flagged move(s) of the tree: ${rows.filter((r) => r.where === 'tree' && r.his && !r.his.startsWith('a move of no known writer')).length} his, ${rows.filter((r) => r.where === 'tree' && r.his?.startsWith('a move of no known writer')).length} of no known writer (read as his), ${rows.filter((r) => r.where === 'tree' && !r.his).length} a session's.`,
     `Games: ${look.sourceText}.`,
   ] };

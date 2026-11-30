@@ -14486,7 +14486,8 @@ blitz and slower at an average rating of 1600 and up; every month of the databas
 2026-11-30). The app's Practical already had the local path (§5.21, §5.25: the core's local
 provider, `explorerFree`, no token, no limiter, no budget); the scripts had no way to ask for it.
 And the owner and the coordinator agreed to try, measured first, the plain mean of the Practical
-value and the prepared score as the number a decision rests on.
+value and the prepared score as the number a decision rests on. (The mean was taken out again on
+2026-11-30, §5.237; what follows about it is history.)
 
 **The choice of explorer** (`scripts/explorer-source.ts`). For `scripts/practical.ts` and every
 `audit.ts` command that asks the explorer: `--explorer <address>|lichess|local:<index id>`, else
@@ -14853,3 +14854,24 @@ command line; `lines --line` across chapters; `moveWriter` and the reading `ASK`
 `lines --sf` against Stockfish with a marked and an unmarked move; a scratch clone), each with a control run.
 **Not tested**: on his PC against his real index (four positions of the main chapter past 40 plies), `moves` on a full
 history of the data repo (this container's checkout was shallow: every move there reads `unknown`, as the row says).
+
+#### 5.237 The mean of Practical and the prepared score taken out of pass 1 (the owner, 2026-11-30, built)
+
+**His words** (2026-11-30): "The mean of practical and the prepared score must've been an idea from a
+Claude session that I accepted without thinking too deep about it. I wasn't even aware that it was
+added. Make sense to remove it." **What was measured** (the data repo, `notes/JX3v8kXM/batches/
+moves-jobava-rest/report.md`, section 3): on the main chapter's 99 flagged rows with 100 games or
+more on each side, the mean read 8 rows otherwise and 3 over the 3-point bar; it mostly gives back
+what his risk aversion setting takes off Practical's value (5. Na4 against 5. a3: one reply,
+5... Qxb2 in 31% of the games, carries the gap). No reading ever rested on it. **What was removed**
+from `audit.ts moves` (`scripts/audit/moves.ts`): `CandidateRead.mean`, `meanRead`, `MeanReading`,
+`meanReading`, `MoveRow.mean`, `MEAN_SHIFT`, `meanCounts`, the `mean` after each candidate's results,
+the `mean … reads …` tail of a results line, the `[MEAN: …]` mark, the head's `Results:` count and
+`; mean` in `moves.md`'s column head (now `Results (prepared, prior, games)`). **What stays**: the
+prepared score, its prior and the games, as §5.232 has them, `MODEL ONLY` (§5.236), every reading,
+threshold, Practical value and cache key. `scripts/practical.ts` never printed this mean (its own
+`mean` field, the value with risk aversion 0, is another number and stays). **Old files**: nothing
+reads `moves.json` back (a session's script that does finds the fields it had, `mean` among them,
+and the new files without it); an old `moves.md` keeps its marks as written. Test:
+`test/unit/scripts/auditLocal.test.ts` ("results beside Practical"): the prepared score, prior and
+games in the text and the table, no `mean` in either or in a row.

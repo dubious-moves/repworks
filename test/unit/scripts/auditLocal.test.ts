@@ -1,7 +1,7 @@
 // The owner's local index of Lichess games in place of Lichess's explorer, for the scripts
 // (PLAN.md §5.232): where the choice comes from, the check that the server answers (never Lichess in
 // its place), the caches kept apart, what needs ratings saying so, pass 1's results beside Practical
-// with the mean, and the close-call triggers in `moves`. A stand-in server answers with recorded
+// (the mean with Practical gone, §5.237), and the close-call triggers in `moves`. A stand-in server answers with recorded
 // answers (test/fixtures/explorerdb/answers.json: q_extension's explorerdb serve over the first
 // 124,000 games of Lichess's 2024-01 database); nothing here asks the network.
 //
@@ -11,7 +11,7 @@
 // - lookups reading a Lichess answer for a local index (the key without its prefix) → the same test;
 // - pastIndex ignoring `cut` → "a position past the index's plies";
 // - the Prep= column showing "–" for a local run, as for a missing number → "Practical over a local index";
-// - meanReading marking every differing reading, whatever the shift → "results beside Practical".
+// (meanReading's control went with the mean, PLAN.md §5.237.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -25,7 +25,7 @@ import { explorerSetting, indexOf, localCacheKey, openSource, pastIndex, plyOf, 
 import { createLookups, FILTER } from '../../../scripts/audit/lookups.ts';
 import { pull, push } from '../../../scripts/audit/cachestore.ts';
 import { decisionFlags } from '../../../scripts/audit/closecalls.ts';
-import { candidateRead, meanRead, meanReading, moveRows, movesMarkdown, movesText, practicalRead, reading, type MoveFlag } from '../../../scripts/audit/moves.ts';
+import { candidateRead, moveRows, movesMarkdown, movesText, practicalRead, reading, type MoveFlag } from '../../../scripts/audit/moves.ts';
 import { parseAuditState, practicalArgs } from '../../../scripts/audit/state.ts';
 import { createFileCache, createRunner, DEFAULT_SETTINGS, reportTable, resolvePosition, settingsKey, settingsText, watchLocal, type Settings } from '../../../scripts/practical-lib.ts';
 import { createMemoryCache } from '../../../src/core/explorer/providers.ts';
@@ -193,38 +193,31 @@ const P = '1. Nc3 d5 2. e4';
 const flag = (o: Partial<MoveFlag> = {}): MoveFlag => ({ before: P, ours: 'dxe4', where: 'tree', sources: [{ kind: 'RATE', text: 'the win rate: d4 54.0% (300 games) against ours 50.0% (500)' }], others: ['d4'], ...o });
 const rep = (cands: [string, number, number, number, number][], source?: string) => ({ line: P, ...(source ? { source } : {}), candidates: cands.map(([san, value, prepScore, prior, games]) => ({ san, state: 'value', value, prepScore, prior, games })) });
 
-test('results beside Practical: the prepared score, its prior, the games, the mean; the reading stays on Practical, MEAN where the mean reads otherwise', () => {
-  assert.deepEqual(candidateRead({ san: 'dxe4', state: 'value', value: 52, prepScore: 0.56, prior: 0.2, games: 500 }), { san: 'dxe4', value: 52, prep: 56.00000000000001, prior: 0.2, games: 500, mean: 54 });
-  assert.deepEqual(candidateRead({ san: 'd4', state: 'few', games: 3 }), { san: 'd4', games: 3 }, 'no value, no mean');
-  // Practical: ours 0.5 behind (KEEP). The games: ours 44%, d4 60% -> the mean has d4 7.5 ahead (CHANGE? territory at depth 5: CLOSE).
+test('results beside Practical: the prepared score, its prior, the games; the reading stays on Practical; no mean (PLAN.md §5.237)', () => {
+  assert.deepEqual(candidateRead({ san: 'dxe4', state: 'value', value: 52, prepScore: 0.56, prior: 0.2, games: 500 }), { san: 'dxe4', value: 52, prep: 56.00000000000001, prior: 0.2, games: 500 });
+  assert.deepEqual(candidateRead({ san: 'd4', state: 'few', games: 3 }), { san: 'd4', games: 3 }, 'no value');
+  // Practical: ours 0.5 behind (KEEP). The games: ours 44%, d4 60% (the mean of the two read CLOSE here before §5.237).
   const report = [rep([['dxe4', 52, 0.44, 0.1, 500], ['d4', 52.5, 0.6, 0.15, 300]], 'local:x')];
   const p5 = practicalRead(flag(), report)!;
   assert.equal(p5.source, 'local:x');
   assert.deepEqual(p5.candidates!.map((c) => c.san), ['dxe4', 'd4'], 'ours first');
-  const m = meanRead(p5)!;
-  assert.ok(Math.abs(m.gap + 8.25) < 1e-9, String(m.gap));
+  assert.ok(p5.candidates!.every((c) => !('mean' in c)), 'no mean on a candidate');
   assert.equal(reading(flag(), p5).reading, 'KEEP');
-  const mean = meanReading(flag(), p5, undefined, 'KEEP')!;
-  assert.equal(mean.reading, 'CLOSE');
-  assert.equal(mean.differs, true);
-  assert.ok(Math.abs(mean.shift + 7.75) < 1e-9, String(mean.shift));
-  // Readings differ, but the gap moves under 3 points: not marked.
-  const near = practicalRead(flag(), [rep([['dxe4', 52, 0.516, 0.1, 500], ['d4', 53.2, 0.514, 0.1, 300]])])!;
-  const nearMean = meanReading(flag(), near, undefined, reading(flag(), near).reading)!;
-  assert.equal(reading(flag(), near).reading, 'CLOSE');
-  assert.equal(nearMean.reading, 'KEEP');
-  assert.equal(nearMean.differs, false, 'the gap moved 0.7: not marked');
-  // The table: the row keeps its reading, says MEAN, and every candidate's results.
+  // The table: the row keeps its reading, with every candidate's results and nothing of the mean.
   const rows = moveRows([flag()], { report5: report });
   assert.equal(rows[0]!.reading, 'KEEP');
+  assert.ok(!('mean' in rows[0]!), 'no mean on a row (moves.json)');
+  assert.ok(!JSON.stringify(rows).includes('mean'), 'moves.json holds no mean');
   const text = movesText(rows, { chapter: '"Main"', moves: 10, settings: [] });
-  assert.ok(text.includes('KEEP    | 1. Nc3 d5 2. e4 dxe4  [MEAN: CLOSE]'), text);
-  assert.ok(text.includes('results d5: dxe4 prep 44.0% (prior 0.10, 500 games), mean 48.0; d4 prep 60.0% (prior 0.15, 300 games), mean 56.3; mean dxe4 against d4 -8.3 (Practical -0.5, -7.8): MEAN reads CLOSE'), text);
+  assert.ok(text.includes('KEEP    | 1. Nc3 d5 2. e4 dxe4\n'), text);
+  assert.ok(text.includes('results d5: dxe4 prep 44.0% (prior 0.10, 500 games); d4 prep 60.0% (prior 0.15, 300 games)\n'), text);
   assert.ok(text.includes('flagged: RATE the win rate'), 'the trigger that flagged it');
-  assert.match(text, /Results: the mean of Practical and the prepared score read on 1 row\(s\): 1 would read differently \(MEAN\), the readings stay on Practical\./);
+  assert.doesNotMatch(text, /mean|MEAN/);
   const md = movesMarkdown(rows, { chapter: '"Main"', moves: 10, settings: [] });
-  assert.ok(md.includes('| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games; mean) | ChessDB |'), 'a new column; the old ones as they were');
-  assert.ok(md.includes('| KEEP (MEAN: CLOSE) |'));
+  assert.ok(md.includes('| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games) | ChessDB |'), md);
+  assert.ok(md.includes('| KEEP | '));
+  assert.ok(md.includes('dxe4 prep 44.0% (prior 0.10, 500 games); d4 prep 60.0% (prior 0.15, 300 games) |'), md);
+  assert.doesNotMatch(md, /mean|MEAN/);
 });
 
 /** A port nothing listens on: a server opened and closed. */
