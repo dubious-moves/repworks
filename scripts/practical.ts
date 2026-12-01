@@ -81,7 +81,7 @@ import {
 import { EXPLORER_ENV, explorerSetting, openSource, sourceText, type LocalIndex } from './explorer-source.ts';
 import { gateText, isLocalUrl, localGate } from './local-gate.ts';
 import { infoAnswers } from './audit/lookups.ts';
-import { exitWhenWritten } from './exit.ts';
+import { closeFetch, exitWhenWritten } from './exit.ts';
 
 const say = (s: string) => process.stderr.write(s + '\n');
 const args = process.argv.slice(2);
@@ -172,6 +172,8 @@ function onnxSession(path: string, threads: number, node: boolean): Promise<Sess
 const opened: { release?(): Promise<void> }[] = [];
 const releaseSessions = async () => {
   for (const s of opened.splice(0)) await s.release?.().catch(() => undefined);
+  // Fetch's keep-alive sockets too (§5.242), so that nothing is left closing when Node shuts down.
+  await closeFetch();
 };
 
 /** The app's Maia worker in Node: the same batching, model and history. */

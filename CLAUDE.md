@@ -268,6 +268,13 @@ zone under them, `TWO NEAR MISSES` gone; the walk and the bound past the index a
 superset); a drilled single-move branch of his, as he made it (his original file, else `judge`/`round` `--base <rev>`), is judged as a session's (`HIS SINGLE-MOVE BRANCH`, counted by `judge
 --check`; what he named kept), his deeper lines kept and listed apart (`HIS DEEPER LINE`); `moves` reads his own moves as
 any built move (a move he decided stays `ASK`; `HIS LINE BELOW` makes a `CHANGE?` an `ASK` with `cost`'s numbers).
+Since §5.242: `judge` is top down (his rule of 2026-11-30): a reply the guide alone drills under a clickable line `RIDES IN`
+it (listed apart by `--check`, cut with it), one the measure drills, his line and a reply `KEPT FOR A NOTE` keep the line up
+to them drilled (`CARRIES`); "the two readings differ" is no cause of unclear. Kept, not cut: a reply ending in a note or that
+a note leads into, `THE END OF HIS DEEPER LINE`; his depth from his file or his own commits; `apply` refuses to remove a
+position a note leads to (`--drop-notes`), `check` names a note with moves below it; `lint --stands` reads the marked
+`PROOF LINE` beside a kept critical one as none; the likely replies from 1 in 20,000 (`audit.json`'s `likely.oneIn`);
+`OUR MOVE FROM THE WALK`; paths relative; `status` counts an exploration of a line above; an orderly end (untested on Windows).
 
 ## Rules the code keeps
 

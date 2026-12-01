@@ -229,7 +229,14 @@ test("judge --out keeps the Practical files it read, and --check reads them from
     writeFileSync(p2, JSON.stringify({ positions: [] }));
     const out = join(dir, 'j.json');
     assert.equal(judge('--practical', f.practical, '--practical', p2, '--out', out).status, 0);
-    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).practical, [f.practical, p2]);
+    // Kept relative to the judge file's folder (§5.242): the data repo holds no path of the machine.
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).practical, ['p1.json', 'p2.json']);
+    // Control: a file written before §5.242 kept them whole, and is read as it was.
+    const old = join(dir, 'old.json');
+    writeFileSync(old, JSON.stringify({ ...JSON.parse(readFileSync(out, 'utf8')), practical: [f.practical, p2] }));
+    const fromOld = judge('--check', '--from', old);
+    assert.equal(fromOld.status, 0, fromOld.stdout);
+    assert.ok(fromOld.stdout.includes('Practical: Nf3 60.0 against cxd5 58.0'), 'read and used');
     // --check alone: Practical's files not given, exit 1.
     const alone = judge('--check');
     assert.equal(alone.status, 1, alone.stdout);

@@ -75,7 +75,7 @@ const judged = (c6: Record<string, number>, screen = false, nf6Answer = 1) => {
   return (line: string) => rows.find((r) => r.line === line)!;
 };
 
-test('unclear, so drilled: near a class limit or a reach bar, the readings differing, Practical against the measure; a clear clickable stays one', () => {
+test('unclear, so drilled: near a class limit or a reach bar, Practical against the measure; top down, a reply the measure drills keeps the line up to it; a clear clickable stays one', () => {
   const base: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'reachAll' | 'share' | 'practical' | 'path'> = { drill: false, verdict: 'clickable', reachAll: 1 / 1000, share: 0.3, practical: [], path: sansOf('1. d4 d5 2. c4 c6') };
   const h = (expLoss: number, line = '1. d4 d5 2. c4 c6 3. Nf3') => ({ hardest: row(line, expLoss) });
   // Within 1 of mid where mid drills; within 1 of hard where hard drills (a mid move met under 1 in 5,000).
@@ -107,15 +107,16 @@ test('unclear, so drilled: near a class limit or a reach bar, the readings diffe
   assert.equal(easy('1. d4 d5 2. c4 c6 3. Nf3 Nf6').easyUnclear?.length, 1);
   assert.ok(judgeRowText(easy('1. d4 d5 2. c4 c6 3. Nf3 Nf6')).includes('| clickable: unclear, easy answer'));
   assert.ok(judgeRowText(easy('1. d4 d5 2. c4 c6 3. Nf3 Nf6')).includes("UNCLEAR, EASY ANSWER: A CLICKABLE LINE (the owner, 2026-12-01; drilled before): reached 1 in 2,222, within a quarter of the guide's 1 in 2,000"));
-  // The two readings: ...c6 is a clear clickable line (5%, its answer easy), and the reply under it is mid (4. Nc3 at 3.5,
-  // met at 1 in 2,222): drilled by the letter, top down it rides in ...c6's line. Unclear, so both are drilled.
+  // Top down (§5.242): ...c6 is a clear clickable line (5%, its answer easy), and the reply under it is mid (4. Nc3 at 3.5,
+  // met at 1 in 2,222): the measure drills it whatever stands above, and then the line up to it is drilled too.
   const by = judged({ Nf6: 45, e6: 5 }, false, 3.5);
   assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').drill, true);
-  assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').under, '1. d4 d5 2. c4 c6');
+  assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').under, undefined, 'nothing above it is a clickable line once ...c6 is drilled');
   assert.equal(by('1. d4 d5 2. c4 c6').drill, true);
-  assert.deepEqual(by('1. d4 d5 2. c4 c6').unclear, ['the two readings of the guide differ: it carries 1 reply below that the letter drills']);
-  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes('CARRIES 1: by the letter a reply below would be drilled, and this one with it; top down all of it is one clickable line. The readings differ: drilled'));
-  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes('UNCLEAR, SO DRILLED (the owner, 2026-11-29): the two readings of the guide differ'));
+  assert.equal(by('1. d4 d5 2. c4 c6').unclear, undefined, 'not unclear: drilled because the line goes on to a drilled reply');
+  assert.equal(by('1. d4 d5 2. c4 c6').carries, 1);
+  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes('CARRIES 1 (top down): drilled, the line up to a reply that stays drilled below: 1. d4 d5 2. c4 c6 3. Nf3 Nf6: the measure drills it (mid 3.5 on Nc3, reached 1 in 2,222)'), judgeRowText(by('1. d4 d5 2. c4 c6')));
+  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes('| drill: the line up to a reply drilled below'));
   // With the reply under it rare, ...c6 stays a clickable line, and its first move near at the screen is tested first.
   const clear = judged({ Nf6: 20, e6: 30 }, true);
   assert.deepEqual([clear('1. d4 d5 2. c4 c6').drill, clear('1. d4 d5 2. c4 c6').unclear, clear('1. d4 d5 2. c4 c6 3. Nf3 Nf6').drill], [false, undefined, false]);

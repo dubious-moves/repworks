@@ -128,13 +128,15 @@ test('the judge: both readings of the guide, a reply the study does not have, th
     ['1. d4 d5 2. c4 c6 3. Nf3 Nf6', 'drill: common'],
   ]);
   // ...c6 is 8% at a common position: within 2 points of the guide's 10%, so unclear (PLAN.md §5.231); its answer is easy, so a
-  // clickable line by itself (§5.240), but the common reply under it is drilled by the letter: the readings differ, and ...c6
-  // is drilled to carry it.
-  assert.equal(by('1. d4 d5 2. c4 c6').drill, true);
+  // clickable line (§5.240), and the common reply under it rides in that line top down (the owner, 2026-11-30; §5.242).
+  // Until §5.242 the readings differed, and both were drilled.
+  assert.equal(by('1. d4 d5 2. c4 c6').drill, false);
   assert.deepEqual(by('1. d4 d5 2. c4 c6').easyUnclear, ["played 8.0%, within 2 points of the guide's 10%, reached 1 in 1,250"]);
-  assert.deepEqual(by('1. d4 d5 2. c4 c6').unclear, ['the two readings of the guide differ: it carries 1 reply below that the letter drills']);
-  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes('UNCLEAR, SO DRILLED (the owner, 2026-11-29): the two readings of the guide differ'), judgeRowText(by('1. d4 d5 2. c4 c6')));
+  assert.equal(by('1. d4 d5 2. c4 c6').unclear, undefined);
   assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').under, '1. d4 d5 2. c4 c6');
+  assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').drill, false);
+  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6')).includes('RIDES IN THE LINE AT 1. d4 d5 2. c4 c6 (top down, the owner, 2026-11-30): part of that clickable line, not judged alone. Alone: drill: common'), judgeRowText(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6')));
+  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6')).includes('| clickable: rides in the line above (top down)'));
   assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6').under, undefined, 'nothing above it is a clickable line');
   // Replies reached 1 in 20,000 or more at a drilled position that the study has nowhere, whatever their share (§5.228): the guide alone.
   // ...Nc6 is 3% at its position and reached often: under the old bar of 10% it was never listed.
@@ -146,8 +148,9 @@ test('the judge: both readings of the guide, a reply the study does not have, th
   ]);
   assert.ok(judgeRowText(by('1. d4 d5 2. c4 dxc4')).includes('NOT IN THE CHAPTER (15.0% at its position): before it is added anywhere, audit.ts difficulty --moves "1. d4 d5 2. c4 dxc4 <our move>"'));
   assert.deepEqual([guideVerdict(1 / 1999, 0.1), guideVerdict(1 / 1999, 0.09), guideVerdict(1 / 5001, 0.5), guideVerdict(1 / 20001, 0.5)], ['drill: common', 'to measure: drilled if hard or mid', 'to measure: drilled if hard', 'clickable']);
-  // A drilled reply's first move is the screen's own business (pass 1), not a branch to test first.
-  assert.equal(by('1. d4 d5 2. c4 c6').test, undefined);
+  // ...c6 is about to become a clickable line (§5.242: until then it was drilled to carry the reply below): its first move,
+  // behind at the screen, is tested first. A drilled reply's first move is the screen's own business (pass 1).
+  assert.deepEqual(by('1. d4 d5 2. c4 c6').test, { ours: 'Nf3', behind: 0.29, against: ['e3', 'Nc3'] });
   assert.equal(by('1. d4 d5 2. c4 e6').test, undefined);
   // Practical on our first move after the reply: the gap to the best other candidate that has a value.
   assert.deepEqual(by('1. d4 d5 2. c4 e6').practical.map((g) => [g.ours, g.other, Math.round(10 * g.gap) / 10]), [['Nc3', 'Nf3', 12]]);

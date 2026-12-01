@@ -15119,3 +15119,61 @@ What is left: a reply of his in neither his file nor the base given (no `--base`
 batch should always pass `--base`. Smoke run on the kept files of `batches/catchup-nf6-bf5` (no walk): the three "within a quarter" rows go, his five
 single-move branches are now listed with the cuts, 35 deeper lines of his are listed apart. Tests:
 `test/unit/scripts/auditOwnMoves.test.ts` (each with a control) and the older files moved to the strict bars.
+
+#### 5.242 Top down in the judge, and what three batches found wrong in the tools (2026-12-01, built)
+
+The coordinator's brief after the three pass 2 batches of 2026-12-01 on the owner's PC (`pass2-nf6-c5-a6-c6`,
+`pass2-bb4-nc6-bd6`, `pass2-bf5-three`; each report's "What did not work in the tools"). Part A carries out a decision he
+made on 2026-11-30, which the tool never followed; it changes no decision of his.
+
+- **Top down** (rules.md section 3, his OK in the list `c6-again`): "A reply that is a clickable line carries what is below
+  it: the replies under it are part of that line and are not judged one by one, however common one of them is by its own
+  share and reach. As always, a continuation that is sharp, hard to find or a key idea is drilled, and then the line up to
+  it is too." Until now `judge` drilled both replies where "the two readings of the guide differ" (15 replies in
+  `pass2-bf5-three/judge-check.txt`, 6... h6 with 7... Bh7 and 6... Bb4 with 7... Bg6 among them). Now (`topDown`): a reply
+  that **holds** the line drills every clickable reply above it on its line (`holds`, `carries`, the row `CARRIES`,
+  `drill: the line up to … drilled below`): one the measure drills alone (hard or mid at its bar: `measureDrills`), one
+  unclear on the measure (an expected loss within 1 of a class limit, Practical 5+ above every other move:
+  `measureCause`), his own line (deep, its ends, what he named) and one kept for a note. Then a reply the judge drills on
+  the guide alone (common, or near the guide) under a clickable line left **rides** in it (`rides`, `RIDES IN THE LINE AT`,
+  `clickable: rides in the line above`), not drilled. `judge --check` lists the drilled ones that ride apart ("drilled,
+  rides in a clickable line above"), so one round cuts them with their line. The width rule runs first, as before, and no
+  narrow head is lifted. Old inventory and walk files are read as they are (nothing new in them).
+- **Notes (B1).** A drilled reply whose line ends in a "transposes to" note within its next three moves, or one on the way
+  to where a note of the study leads (`noteTargets` in notes.ts; not where the note's own line goes with it), is `kept`
+  (`KEPT FOR A NOTE`), kept by the width rule too, never a cut, and holds the line above it; `judge --check` lists it under
+  "kept, not a cut". `apply` stops (exit 1, nothing written) when the ops remove a position a note leads to that was alive
+  before; `--drop-notes` drops the notes as before. `check` names a note in the tools' form ("transposes to 1. …") on a
+  move with moves below it (`transposeNotes().below`): the study has one now, at 1. Nc3 d5 2. d4 Nc6 3. Bf4 e6 4. e3 a6
+  (its target line is gone and 5. Bd3 follows), for the next batch to remove.
+- **His depth (B2).** (a) Deep as he made it is the deeper of his original file and his own commits (not a session's:
+  `isSessionCommit`): `deepenedIn` asks whether a commit of his added a reply below with a move of ours after it that the
+  version before lacked; the judge's head counts "deepened by his own commits". (b) His deeper lines hold the line above
+  them, so a session's reply above one is no longer "cut with everything below". (c) A single-move branch of his below a
+  deeper line of his that the judge reads as a line (by the measure, or narrow by the width rule) is `his: 'end'`, `THE
+  END OF HIS DEEPER LINE`: kept, on the row and in `--check`'s "kept" alike. One below a reply that is not his, or below a
+  deeper line of his the measure drills, is judged as any other (the coordinator's reading of "the end of a deeper line",
+  the batches' own tables of 2026-12-01).
+- **`lint --stands` (B3).** An `UNLIKELY` on a line of the same comment that starts with the same reply as a `CRITICAL` the
+  batch names, and has a move marked ?, ?? or ?!, is the proof line: `PROOF LINE, STANDS`, not counted (`proofLine`).
+- **The likely replies' floor (B4).** "Likely replies at a line's last move in no line" lists those reached 1 in 20,000 or
+  more (`audit.json`'s `likely.oneIn`, the batches' own number; 20,000 when absent) and counts the rarer ones.
+- **Paths (B5).** `round` and `judge --from` print paths relative to the working directory, else with the home folder as
+  `~` and a user name replaced (`paths.ts`); `judge --out` keeps Practical's files relative to its own folder (an older
+  file with whole paths is read as before) and its `at` the same way.
+- **An orderly end (B6).** Every audit command now ends as practical.ts does (§5.239): its lookups closed, its engine
+  processes asked to quit and waited for (`quitAll`, at most 1.5 s, then killed), fetch's sockets closed (`closeFetch`),
+  the code set and Node left to end on its own; `process.exit()` only if something still holds it after the grace period,
+  and then it says what (`exit: something still held the process …`, Node's own count). practical.ts closes fetch's
+  sockets too. On Linux a 4-thread ONNX session ends by itself (tried); the Windows assertion was not reproduced here, so
+  this is untested where it happened. If it comes back, that line names what was left.
+- **His exception 7... Bg6 8. g4 (B7)** is in `audit.json`'s exceptions (data repo).
+- **`status` (B8)**: an exploration of the subtree's line or of a line above it, the whole chapter's among them, counts
+  (`exploredLately`: its own first, then the latest), and the row says which.
+- **A verdict on the walk's move (B9).** Where a reply's class comes from a move of ours the walk chose at a position the
+  study has without one (`walkMove`), the row says `OUR MOVE FROM THE WALK` and `--check` lists it, so the move is settled
+  at Practical before the round (the batches lost a round twice: 5. Qf3 or 5. Qg4; 13. O-O-O or 13. Rh3).
+
+Tests: `test/unit/scripts/auditTopDown.test.ts` (each with a control) and four older files moved to top down. Smoke run on
+`batches/catchup-nf6-bf5` (no walk; the chapter has moved on since): "replies in a comment the judge would drill" 6 to 0,
+12 rows saying "two readings" to none, 11 ends of his deeper lines kept (the same rows the bf5 batch kept by hand).

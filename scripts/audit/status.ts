@@ -92,6 +92,6 @@ export function statusText(s: Status): string {
   out.push(`The lock: ${lockWords(s.lock)}${s.lockMine ? ' (this checkout’s own)' : ''}`);
   if (s.behind) out.push(`The checkout: ${s.behind} commit(s) behind the remote`);
   out.push(`Next: ${s.next.length ? '' : 'nothing is left to audit'}`);
-  s.next.slice(0, 3).forEach((n, k) => out.push(`  ${k + 1}. ${what(n)} (${n.single} single-move${n.pass === 1 ? ' in the chapter' : ''}): ChessDB ${n.exploration ? `${n.exploration.name}, ${explorationWords(n.exploration)}` : 'not explored in the last 7 days'}`));
+  s.next.slice(0, 3).forEach((n, k) => out.push(`  ${k + 1}. ${what(n)} (${n.single} single-move${n.pass === 1 ? ' in the chapter' : ''}): ChessDB ${n.exploration ? `${n.exploration.name}${(n.exploration.line ?? '') !== n.line ? ` (of ${n.exploration.line ? n.exploration.line : 'the whole chapter'}, which covers it)` : ''}, ${explorationWords(n.exploration)}` : 'not explored in the last 7 days'}`));
   return `${out.join('\n')}\n`;
 }

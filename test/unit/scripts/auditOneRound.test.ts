@@ -178,7 +178,12 @@ test("the walk past the study's moves: one run names every reply the judge would
   const check = judgeCheck(rows, []);
   assert.equal(check.ok, false);
   assert.deepEqual(check.notInChapter.map((r) => r.line), [`${WAY} Qb6`, `${WAY} Qb6 12. fxe4 Qxb2`, `${WAY} g5`, `${WAY} Qa5+ 12. c3 g5`]);
-  assert.deepEqual(check.likely.map((r) => r.line), [`${WAY} Qa5+ 12. c3 Qb6`, `${WAY} Qa5+ 12. c3 Bg6`], 'at the chapter\'s own line end only: a comment line shows one continuation');
+  // 12... Bg6 is 10% but reached under 1 in 20,000: under the floor of the likely replies (§5.242), counted only.
+  assert.deepEqual(check.likely.map((r) => r.line), [`${WAY} Qa5+ 12. c3 Qb6`], 'at the chapter\'s own line end only: a comment line shows one continuation');
+  assert.deepEqual(check.likelyFloor, { oneIn: 20000, under: 1 });
+  assert.ok(judgeCheckText(check, c).includes("SAY   likely replies (10% or more, reached 1 in 20,000 or more) at a line's last move in no line: 1 (1 rarer left out, under audit.json's likely.oneIn)"), judgeCheckText(check, c));
+  // Control: with no floor to speak of, both.
+  assert.deepEqual(judgeCheck(rows, [], undefined, { likelyOneIn: 1e9 }).likely.map((r) => r.line), [`${WAY} Qa5+ 12. c3 Qb6`, `${WAY} Qa5+ 12. c3 Bg6`]);
   const said = judgeCheckText(check, c);
   assert.ok(said.includes('MISS  replies not in the chapter the judge would drill: 4'), said);
   assert.ok(said.includes(`        ${WAY} g5 12. Bxg5 (7.0%, 1 in 14,286): drill: hard to find; hard, expected loss 5.9 on Bxg5; at a drilled position`), said);

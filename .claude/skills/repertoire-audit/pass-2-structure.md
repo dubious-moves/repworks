@@ -57,10 +57,24 @@ one verdict:
   class's bar) within 1 under a class limit (3 or 5) where that class drills; a reach within a quarter
   under the guide's 1 in 2,000, or a share within 2 points under 10%. **The mid and hard bars (1 in
   5,000, `audit.json`'s `bars.hard`, named in `judge`'s head) are strict** (the owner, 2026-12-01:
-  "Yes, strict 1 in 5,000"; §5.241): a move met under its bar makes nothing unclear; the two readings of the guide differing
-  (a reply the letter drills under one that is a clickable line: both are drilled); Practical (when
+  "Yes, strict 1 in 5,000"; §5.241): a move met under its bar makes nothing unclear; Practical (when
   given, `--practical`) 5 or more above every other move where the measure says easy or mid. **No
   second opinion runs** (`difficulty --engine sf19` is not pass 2's), and nothing is argued.
+- **Top down** (his rule of 2026-11-30, the tool since PLAN.md §5.242): a reply the guide alone would
+  drill (common, or near the guide) under a reply that is a clickable line `RIDES IN THE LINE AT` it:
+  not drilled, and cut with it in the same round (`judge --check`: "drilled, rides in a clickable line
+  above"). A reply the measure drills (hard or mid at its bar, or unclear on the measure), a line of
+  his and a reply kept for a note stay drilled, and so does every reply above them on their line
+  (`CARRIES`, `drill: the line up to … drilled below`). The two readings differing is no cause of
+  unclear any more (it drilled 15 replies in pass2-bf5-three).
+- **Kept, not a cut** (`judge --check`'s "kept"): a reply whose line ends in a "transposes to" note, one
+  a note of another move order leads into (`KEPT FOR A NOTE`), and a single-move branch of his below a
+  deeper line of his that the judge reads as a line (`THE END OF HIS DEEPER LINE`). `apply` refuses ops
+  that remove the position a note leads to (`--drop-notes` where that is meant), and `check` names a
+  note in the tools' form with moves below it.
+- **`OUR MOVE FROM THE WALK`**: the reply's class comes from the walk's move of ours (the engine's) at a
+  position the study has without one. Settle that move at Practical (named candidates) before the
+  round, or the verdict turns once the move is chosen (5. Qf3 or 5. Qg4; 13. O-O-O or 13. Rh3).
 - **`clickable: unclear, easy answer`** (`UNCLEAR, EASY ANSWER: A CLICKABLE LINE`; the owner, 2026-12-01):
   unclear where the reply's class (the hardest of our next three moves) is easy: a clickable line, not
   drilled. With a mid, hard or no class it stays drilled, and Practical 5 or more above every other
@@ -103,15 +117,16 @@ one verdict:
   run `audit.ts practical` on those positions with named candidates (ours and the engine's next two,
   `--candidates`), and play Practical's pick; the judge's tail counts them.
 - **`HIS SINGLE-MOVE BRANCH`** (the owner, 2026-12-01: "convert my single-move branches"; §5.241): a
-  drilled reply of his with one move of ours and nothing drilled after it **as he made it** (his original
-  file, else the batch's base: always give `judge` and `round` `--base <rev>`, the rev of `apply --base`)
-  is judged as a session's,
+  drilled reply of his with one move of ours and nothing drilled after it **as he made it** (deep where his
+  original file or one of his own commits has it deep, §5.242; else the batch's base: always give `judge`
+  and `round` `--base <rev>`, the rev of `apply --base`) is judged as a session's,
   and `judge --check` counts it so: make it a clickable line, extend it, or keep it with the reason
   (`rules.md` section 3). What he named (`width.keep`, his `exceptions`) stays.
 - **`HIS DEEPER LINE`**: a drilled reply of his with two or more of our moves drilled below it stays
-  drilled whatever a bar or the width rule says; `judge --check` lists apart (`SAY his deeper lines
-  …`) those the measure or the width rule reads as a line. Cut none; name in the report's head the few
-  that look unwarranted, as a question to him with `audit.ts cost --line`'s numbers.
+  drilled whatever a bar or the width rule says, and so does a session's reply above it that carries it;
+  `judge --check` lists apart (`SAY his deeper lines …`) those the measure or the width rule reads as a
+  line. Cut none; name in the report's head the few that look unwarranted, as a question to him with
+  `audit.ts cost --line`'s numbers.
 - (`TWO NEAR MISSES`, from §5.238, went with the strict bars in §5.241.)
 - **A position with no row** in Practical's table (`no row: the app's own rows found no move here`):
   no games there and no move of ChessDB's; name the candidates (`--candidates`) to have a value.
@@ -152,10 +167,13 @@ command serves each round on a scratch clone (`--name r1`, `r2`, …).
 more single-move branches lowers `targets.singlesMany` in `audit.json` to the new count, never
 raises it); `judge --check` passes on each subtree (0 replies in a comment it would drill, 0 replies
 not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
-run); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
+run; the likely replies at a line's last move it lists are those reached 1 in 20,000 or more,
+`audit.json`'s `likely.oneIn`, a plain recapture a sentence); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
 `WEAK` fixed; a `CRITICAL` line you keep said in the comment's words and named on the command,
 `--stands "<the comment's line from move 1>"` (or the critical line from move 1, to its reply or
-whole), once for each, so a clean batch exits 0 (a `--stands` that matched nothing is named); a "transposes to <line from move 1>" note, the form
+whole), once for each, so a clean batch exits 0 (a `--stands` that matched nothing is named; the marked
+proof line of the same reply beside it, our natural move marked and its refutation, reads `PROOF LINE,
+STANDS`, no finding); a "transposes to <line from move 1>" note, the form
 `apply` and `check` write, is no finding); `lines` read against each new comment's words. A
 `MISS` is drilled or fixed; one that stands because of his line or decision becomes a question.
 One round should be enough: if a second names something new, the report says what the first

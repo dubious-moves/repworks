@@ -119,3 +119,32 @@ export interface NoteRecord {
 
 /** The note ends within a reply's window: the line ends in a note at most four plies below it (or at the reply itself). */
 export const notesUnder = <N extends { path: readonly string[] }>(reply: readonly string[], notes: readonly N[]): N[] => notes.filter((n) => n.path.length >= reply.length && n.path.length < reply.length + WINDOW && reply.every((s, i) => n.path[i] === s));
+
+/** Where a "transposes to" note of the study leads into a chapter (§5.242). */
+export interface NoteTarget {
+  /** The position the note's line reaches, as the line in `chapter` where it continues. */
+  to: string[];
+  /** The note's line from move 1 (its chapter named when another). */
+  line: string;
+  /** The note's own line when it is in `chapter`. */
+  notePath?: string[];
+}
+
+/**
+ * Every "transposes to" note of the study (a line that ends in one) whose position continues in `chapter`
+ * (§5.242): cutting a reply on the way to it would leave the note's line ending on the opponent's move,
+ * and `apply` would drop the note. Pure.
+ */
+export function noteTargets(chapters: readonly Chapter[], chapter: Chapter): NoteTarget[] {
+  const places = placesOf(chapters);
+  const out: NoteTarget[] = [];
+  for (const c of chapters) {
+    for (const v of visits(c)) {
+      if (v.node.children.length || !v.node.comments.some(isTransposeNote)) continue;
+      const place = places.get(positionKeyOf(v.after));
+      if (!place || place.chapter.id !== chapter.id) continue;
+      out.push({ to: place.path, line: `${lineOf(c, v.path)}${c.id === chapter.id ? '' : ` (chapter ${chapterName(c)})`}`, ...(c.id === chapter.id ? { notePath: v.path } : {}) });
+    }
+  }
+  return out;
+}

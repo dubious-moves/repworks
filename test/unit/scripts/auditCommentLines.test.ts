@@ -229,13 +229,13 @@ test('the measure over the comment lines, and the judge: where each reply stands
   // Top down: a reply inside a line whose first reply the judge makes a clickable line rides in it.
   assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 c6 5. e3 Be7').under, undefined);
   // ...h6's answer has an expected loss of 2.0, within 1 of mid at a reach where mid is drilled: unclear, with an easy answer,
-  // so a clickable line by itself (§5.240); but the common recapture below it is drilled by the letter, so the readings differ
-  // and ...h6 is drilled to carry it (§5.231).
+  // so a clickable line (§5.240); the common recapture below it rides in that line top down (the owner, 2026-11-30; §5.242):
+  // until §5.242 the readings differed and both were drilled.
   const h6 = by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6');
   assert.deepEqual(h6.easyUnclear, ['expected loss 2.0 on Bxf6, within 1 of mid (3), and a mid reply is drilled from 1 in 5,000']);
-  assert.deepEqual(h6.unclear, ['the two readings of the guide differ: it carries 1 reply below that the letter drills']);
-  assert.equal(h6.drill, true);
-  assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6 5. Bxf6 Qxf6').under, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6');
+  assert.deepEqual([h6.unclear, h6.drill, h6.carries], [undefined, false, 0]);
+  const qxf6 = by('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6 5. Bxf6 Qxf6');
+  assert.deepEqual([qxf6.under, qxf6.drill, qxf6.rides?.head, qxf6.rides?.before], ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6', false, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6', 'drill: common']);
 
   // The two tools on one line: clickables' word on the judge's row, the judge's on clickables' line.
   const at = nodeAtSans(c, sansOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5'))!;
@@ -253,8 +253,8 @@ test('the measure over the comment lines, and the judge: where each reply stands
   assert.equal(nb('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 dxc4').clickables, undefined);
   assert.equal(nb('1. d4 d5 2. c4 e6 3. Nc3 c5').clickables, undefined, 'its comment was not given');
   assert.ok(judgeRowText(nb('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 h6')).includes('(clickables: UNLIKELY)'));
-  // ...h6 is unclear, so drilled: its line is DRILL too.
-  assert.deepEqual(places.map((p) => judgeWord(rows, p)), ['DRILL', 'DRILL', undefined, 'DRILL', undefined]);
+  // ...h6 is a clickable line (unclear, easy answer) and the recapture rides in it (§5.242): its line is no DRILL.
+  assert.deepEqual(places.map((p) => judgeWord(rows, p)), ['DRILL', 'clickable', undefined, 'DRILL', undefined]);
 });
 
 test('rejudge: a listed reply that stands in a comment today is marked, the replies in today’s comments the judge would drill are listed, and those gone from the comments', async () => {

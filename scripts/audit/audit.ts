@@ -38,15 +38,17 @@
 //                  files read; --check --from j.json reads them from the judge's --out before (missing, or neither given: exit 1)
 //                  (a wider inventory is cut to the difficulty file's line, or --line; exit 1 where a decision HANGS ON a
 //                  position past the local index's plies)
-//                  --base <rev>: the batch's base (as apply --base): his drilled replies deep or single as he made them, from his
-//                  original file, else the chapter at the base, else as it stands (PLAN.md §5.241)
+//                  --base <rev>: the batch's base (as apply --base): his drilled replies deep or single as he made them, deep from
+//                  his original file or one of his own commits (§5.242), else the chapter at the base, else as it stands (§5.241)
 //                  [--clickables c.json] [--out j.json] [--check]
-//                  both readings of the guide, the replies reached at the lowest bar+ the study doesn't have, the first moves to test,
+//                  top down (§5.242): a reply the guide alone drills under a clickable line RIDES IN it; one the measure drills, his
+//                  own line and one KEPT FOR A NOTE stay drilled with the line up to them (CARRIES); the replies reached at the
+//                  lowest bar+ the study doesn't have, the first moves to test,
 //                  Practical's gap, the positions with two or more single-move branches (three or more: a finding);
 //                  --check: on a batch's result, a check with targets (exit 1 on a miss): 0 replies in a comment it would
 //                  drill, 0 common replies not in the chapter, 0 positions with three or more single-move branches;
 //                  UNCLEAR, SO DRILLED: within 1 of a class limit, within a quarter under a reach bar (2 points under 10%),
-//                  the two readings differing, Practical 5+ above where the measure says easy or mid (PLAN.md §5.231);
+//                  Practical 5+ above where the measure says easy or mid (PLAN.md §5.231);
 //                  the replies that stand only in comments (IN A COMMENT) judged as the drilled ones, and what is played at the
 //                  line ends; --clickables: clickables' word on each such line (shown at all?), beside the judge's (drilled instead?);
 //                  each move of ours counted at the reach where it is met (one verdict wherever a reply stands); with the walk
@@ -60,6 +62,9 @@
 //                  the bars (PLAN.md §5.240): hard from 1 in 5,000 (audit.json's "bars": { "hard": N }, or [--hard-bar N] for one
 //                  run, any command), mid from 1 in 5,000; the head names them; UNCLEAR, EASY ANSWER: a clickable line, not
 //                  drilled, unless Practical has our move 5+ above every other; UNDER THE HARD BAR where the bar before drilled
+//                  (§5.242) --check lists apart: the replies that ride (one round cuts them with their line), those kept (a note,
+//                  THE END OF HIS DEEPER LINE), OUR MOVE FROM THE WALK (settle it at Practical first); the likely replies at a
+//                  line's last move from 1 in 20,000 (audit.json's "likely": { "oneIn": N }); paths relative, never the machine's
 //   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
 //                  [--clickables c.json] [--chessdb-offline] [--games-ask] [--no-practical] [--nodes N] [--explorer ADDRESS]
 //                  whose a flagged move is: his original file (its moves and its comments' lines), else the commit that
@@ -106,7 +111,8 @@
 //                  each comment is (unknown only when the history and notes/<sid>/'s ops cannot tell). It reads; nothing is written.
 //                  --judge (audit.ts judge --out): the judge's word on each line, DRILL when it would drill a reply the line shows
 //   apply        --ops ops.json[,more.json] [--base REV] [--dry-run]: the ops written against --base, applied onto it and merged
-//                  with HEAD; several files (batches prepared on one base) applied in the order given, merged once (PLAN.md §5.233)
+//                  with HEAD; several files (batches prepared on one base) applied in the order given, merged once (PLAN.md §5.233);
+//                  refused when they remove the position a "transposes to" note leads to ([--drop-notes] drops it, §5.242)
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
 //                  --notes and --list: every note's and summary's words, one rule for both (a run of moves stands from move 1,
 //                  on the position's line, branching off at its last two moves, or after a line from move 1 in its sentence;
@@ -197,12 +203,12 @@ const bareSan = (s: string) => s.replace(/[+#!?]/g, '');
 import { costOf, costText, moveKey, ownerMoves } from './cost.ts';
 import { commentInventory, commentPositions, measureWithComments, withChapter } from './commentlines.ts';
 import { frontiersOf, NEXT_PLIES, walkBeyond, type Beyond } from './beyond.ts';
-import { measureOn, noteEnds, placesOf, placeText, WINDOW, type NoteRecord } from './notes.ts';
+import { measureOn, noteEnds, noteTargets, placesOf, placeText, WINDOW, type NoteRecord } from './notes.ts';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, MID_REACH, NODES, ratedText, rateLine, rateSubtree, setHardBar, type MoveRow } from './difficulty.ts';
-import { buildOf, cpOf, createEngines, pawns, WON_CP, type EngineKind } from './engine.ts';
+import { buildOf, cpOf, createEngines, pawns, quitAll, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
-import { depthIn, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
+import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
@@ -217,14 +223,15 @@ import { scanText, stops } from './scan.ts';
 import { continuedAt, systemTest, systemTestText, type SystemTest } from './systemtest.ts';
 import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
 import { gateText, gateTotals } from '../local-gate.ts';
-import { exitWhenWritten } from '../exit.ts';
+import { closeFetch, exitWhenWritten } from '../exit.ts';
+import { pathFrom, shownPath } from './paths.ts';
 import { partSteps, partsText, ticking, type Part } from './parts.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, lineStamp, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'chessdb-ask', 'chessdb-offline', 'games-ask']);
+const BOOLEAN = new Set(['deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes']);
 const [command, ...args] = process.argv.slice(2);
 const flags = new Map<string, string>();
 const plain: string[] = [];
@@ -546,7 +553,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   add('single-move branches', many.length <= manyTarget, `${many.length} position(s) with ${SINGLES_FINDING} or more single-move branches (target at most ${manyTarget}: a batch leaves none in its subtree, judge --check, and lowers the target in audit.json by those it took out)`, many.map(({ c, s }) => `${singlesText(s, c)} (${chapterName(c)})`));
 
   const notes = transposeNotes(chapters);
-  add('transposition notes', notes.stale.length + notes.dead.length === 0, `${notes.notes} notes, ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere`, [...notes.stale.map((n) => `${n.line} (${n.chapter}): should be "${n.now}"`), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`)]);
+  add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes, ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => `${n.line} (${n.chapter}): should be "${n.now}"`), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
 
   const twice = continuedTwice(chapters);
   const twiceTarget = state.targets.continuedTwice ?? 0;
@@ -984,16 +991,10 @@ async function screen(): Promise<number> {
  * (moves-parts.txt; each part's begin and end appended to moves-steps.log, §5.233).
  */
 /** Whose a move of the chapter's tree is, by the commit that brought it (moves.ts moveWriter); the chapter's versions read once each. */
-function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) => Whose {
-  let history: CommitInfo[] = [];
-  try {
-    history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid).filter((h) => h.files.includes(chapterPath(o.sid, chapter.id)));
-  } catch {
-    history = [];
-  }
-  const shallow = tryGit(o.side.dir, 'rev-parse', '--is-shallow-repository').out.trim() === 'true';
+/** A chapter as a commit of the checkout holds it (undefined where it cannot be read), each read once. */
+function chapterAtOf(o: Opened, chapter: Chapter): (hash: string) => Chapter | undefined {
   const versions = new Map<string, Chapter | undefined>();
-  const at = (hash: string): Chapter | undefined => {
+  return (hash) => {
     if (!versions.has(hash)) {
       let made: Chapter | undefined;
       try {
@@ -1006,6 +1007,17 @@ function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) =>
     }
     return versions.get(hash);
   };
+}
+
+function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) => Whose {
+  let history: CommitInfo[] = [];
+  try {
+    history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid).filter((h) => h.files.includes(chapterPath(o.sid, chapter.id)));
+  } catch {
+    history = [];
+  }
+  const shallow = tryGit(o.side.dir, 'rev-parse', '--is-shallow-repository').out.trim() === 'true';
+  const at = chapterAtOf(o, chapter);
   return (path) => {
     const list: { commit: CommitInfo; holds: boolean }[] = [];
     for (const h of history) {
@@ -1497,7 +1509,7 @@ function difficultyFile(path: string): DifficultyFile {
 }
 
 /** The judge's rows for a chapter's subtree from an inventory and a difficulty file, with the screen's and Practical's files when given. */
-function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined): JudgeRow[] {
+function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined, chapters: readonly Chapter[] = [chapter]): JudgeRow[] {
   const screens = jsonFiles<{ rows: ScreenRow[] }>('screen').flatMap((x) => x.rows ?? []);
   const reports = (practicalFiles ? readJsonFiles<{ positions: PracticalPosition[] }>('practical', practicalFiles) : jsonFiles<{ positions: PracticalPosition[] }>('practical')).flatMap((x) => x.positions ?? []);
   return judgeRows({
@@ -1513,6 +1525,9 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: 
     // Past the "transposes to" notes (§5.239): a file made before followed none, and says so on each.
     ...(diff.notes ? { notes: diff.notes } : { notes: noteEnds(chapter, diff.prefix ?? inv.prefix ?? []).map((n) => ({ path: n.path, line: lineOf(chapter, n.path) })), notesWhy: 'the difficulty file was made before PLAN.md §5.239 and did not follow it: run audit.ts difficulty again' }),
     ...(diff.followReach ? { reach: diff.followReach } : {}),
+    // Where the study's notes lead into this chapter (§5.242): a reply on the way to one is kept.
+    noteTargets: noteTargets(chapters, chapter),
+    ...(diff.beyond?.rows ? { walkMoves: diff.beyond.rows } : {}),
     has: (path) => nodeAtSans(chapter, path) !== undefined,
     next: (path) => nodeAtSans(chapter, path)?.node.children[0]?.san,
     lineOf: (path) => lineOf(chapter, path),
@@ -1522,11 +1537,12 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: 
 }
 
 /**
- * The depth of a reply of his as he made it (§5.241, the coordinator's correction of 2026-12-01): his original file
- * where it has the reply, else the chapter at `--base <rev>` (the batch's base, the rev apply --base takes), else
- * undefined (the chapter as it stands). Counted by source for the judge's line.
+ * The depth of a reply of his as he made it (§5.241, the coordinator's correction of 2026-12-01; §5.242): deep where his
+ * original file has it deep or one of his own commits (not a session's) deepened it, so a line he built out on his device
+ * after his file counts; else single where his file has it; else the chapter at `--base <rev>` (the batch's base, the rev
+ * apply --base takes); else undefined (the chapter as it stands). Counted by source for the judge's line.
  */
-function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[]): 'deep' | 'single' | undefined; counts: { file: number; base: number }; base?: string } {
+function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[]): 'deep' | 'single' | undefined; counts: { file: number; commits: number; base: number }; base?: string } {
   const state = maybeState(o);
   const files = state ? ownerFiles(o, state).filter((f) => f.cid === chapter.id).map((f) => f.chapter) : [];
   let baseChapter: Chapter | undefined;
@@ -1539,14 +1555,33 @@ function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[])
     if (!baseChapter) fail(`the base ${rev.slice(0, 7)} has no chapter ${chapter.id}`);
     base = rev.slice(0, 7);
   }
-  const counts = { file: 0, base: 0 };
+  const counts = { file: 0, commits: 0, base: 0 };
+  // His own commits to the chapter, each against the version before it (§5.242).
+  let history: CommitInfo[] = [];
+  try {
+    history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid).filter((h) => h.files.includes(chapterPath(o.sid, chapter.id)));
+  } catch {
+    history = [];
+  }
+  const his = history.flatMap((h, i) => (isSessionCommit(h) ? [] : [{ h, before: history[i + 1] }]));
+  const at = chapterAtOf(o, chapter);
+  const byCommits = (path: readonly string[]) => his.some((x) => {
+    const after = at(x.h.hash);
+    return after !== undefined && deepenedIn(after, x.before ? at(x.before.hash) : undefined, path);
+  });
   const of = (path: readonly string[]) => {
-    for (const f of files) {
-      const d = depthIn(f, path);
-      if (d) {
-        counts.file++;
-        return d;
-      }
+    const inFile = files.map((f) => depthIn(f, path)).find((d) => d !== undefined);
+    if (inFile === 'deep') {
+      counts.file++;
+      return inFile;
+    }
+    if (byCommits(path)) {
+      counts.commits++;
+      return 'deep' as const;
+    }
+    if (inFile) {
+      counts.file++;
+      return inFile;
     }
     const d = baseChapter ? depthIn(baseChapter, path) : undefined;
     if (d) counts.base++;
@@ -1629,7 +1664,7 @@ function judge(): number {
   say(`What the guide and the measure say about each reply (${diff.engine}, ${diff.nodes.toLocaleString('en')} nodes). A suggestion: sharp lines, key ideas and the owner's own lines are judged by hand.`);
   say(owned.words);
   say(barsText());
-  say('Two readings where they differ: by the letter each reply is judged alone (the verdict shown); top down a reply that is a clickable line carries everything below it (UNDER A CLICKABLE, CARRIES). rules.md says which holds; where it does not, ask.');
+  say('Top down (the owner, 2026-11-30; PLAN.md §5.242): a reply that is a clickable line carries what is below it. A reply the guide alone drills under one rides in it (RIDES IN THE LINE AT); one the measure drills, his own line and one kept for a note stay drilled, and so does the line up to them (CARRIES).');
   // Practical's files (§5.238): --practical, or those the judge before read (--from its --out), so that --check judges by the same gaps.
   let practicalFiles: string[] | undefined;
   let practicalMissing = false;
@@ -1639,23 +1674,24 @@ function judge(): number {
     try {
       from = JSON.parse(readFileSync(fromFile, 'utf8')) as typeof from;
     } catch (e) {
-      fail(`--from ${fromFile}: not a file judge --out wrote (JSON): ${e instanceof Error ? e.message : String(e)}. Give the judge's --out file (judge.json), not its text output; or --practical with the files it read.`);
+      fail(`--from ${shownPath(fromFile)}: not a file judge --out wrote (JSON): ${e instanceof Error ? e.message : String(e)}. Give the judge's --out file (judge.json), not its text output; or --practical with the files it read.`);
     }
-    if (!Array.isArray(from.rows)) fail(`--from ${fromFile}: not a file judge --out wrote (it has no rows). Give the judge's --out file, or --practical with the files it read.`);
-    if (from.chapter && from.chapter !== chapter.id) say(`NOTE: ${fromFile} was the judge of chapter ${from.chapter}; this is ${chapter.id}.`);
+    if (!Array.isArray(from.rows)) fail(`--from ${shownPath(fromFile)}: not a file judge --out wrote (it has no rows). Give the judge's --out file, or --practical with the files it read.`);
+    if (from.chapter && from.chapter !== chapter.id) say(`NOTE: ${shownPath(fromFile)} was the judge of chapter ${from.chapter}; this is ${chapter.id}.`);
     const given = listOf('practical');
-    practicalFiles = [...new Set([...(from.practical ?? []), ...given])];
+    // Kept relative to the judge file's folder since §5.242 (an older file kept them whole): read against that folder.
+    practicalFiles = [...new Set([...(from.practical ?? []).map((f) => resolve(dirname(resolve(fromFile)), f)), ...given])];
     const gone = practicalFiles.filter((f) => !existsSync(f));
     // Paths as the work folder has them (the folder of --from), not the machine's: the batch keeps this output (§5.239).
     const shown = (f: string) => {
       const r = relative(dirname(resolve(fromFile)), resolve(f));
       return r && !r.startsWith('..') && !isAbsolute(r) ? r : basename(f);
     };
-    say(`Practical's files: ${practicalFiles.length ? practicalFiles.map(shown).join(', ') : 'none'} (${from.practical?.length ? `as ${fromFile} read them, named from its folder` : from.practical === undefined ? `${fromFile} keeps no list` : `${fromFile} read none`}${given.length ? ', and --practical' : ''}).`);
+    say(`Practical's files: ${practicalFiles.length ? practicalFiles.map(shown).join(', ') : 'none'} (${from.practical?.length ? `as ${shownPath(fromFile)} read them, named from its folder` : from.practical === undefined ? `${shownPath(fromFile)} keeps no list` : `${shownPath(fromFile)} read none`}${given.length ? ', and --practical' : ''}).`);
     if (from.practical === undefined && !given.length) {
-      say(`NOT KNOWN: ${fromFile} was written before the judge kept its Practical files (PLAN.md §5.238, 2026-11-30), so --check cannot read the same gaps from it: give them with --practical (the flag once a file) as that judge had them. Its rows are not read.`);
+      say(`NOT KNOWN: ${shownPath(fromFile)} was written before the judge kept its Practical files (PLAN.md §5.238, 2026-11-30), so --check cannot read the same gaps from it: give them with --practical (the flag once a file) as that judge had them. Its rows are not read.`);
       practicalMissing = true;
-    } else if (from.practical === undefined) say(`(${fromFile} was written before the judge kept its Practical files: the --practical given are read in their place.)`);
+    } else if (from.practical === undefined) say(`(${shownPath(fromFile)} was written before the judge kept its Practical files: the --practical given are read in their place.)`);
     if (gone.length) {
       say(`MISSING: Practical's file(s) ${gone.map(shown).join(', ')}, which the judge before read: a reply it called unclear on Practical's gap would read as clickable. Give them again (--practical), or run Practical again.`);
       practicalMissing = true;
@@ -1681,9 +1717,9 @@ function judge(): number {
   if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, or audit.json), then judge.`);
   const above = inv !== wide ? repliesAbove(chapter, wide, inv.prefix ?? []) : [];
   const made = madeDepthOf(o, chapter);
-  const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles, made.of);
+  const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles, made.of, o.study.chapters);
   const hisRows = rows.filter((r) => r.his);
-  if (hisRows.length) say(`His drilled replies (PLAN.md §5.241), deep or single as he made them: ${made.counts.file} from his original file, ${made.counts.base} from ${made.base ? `the base ${made.base}` : 'no base (--base not given)'}, ${hisRows.length - made.counts.file - made.counts.base} as the chapter stands; ${hisRows.filter((r) => r.his === 'deep').length} deep (kept), ${hisRows.filter((r) => r.his === 'single').length} single-move (judged as any other).`);
+  if (hisRows.length) say(`His drilled replies (PLAN.md §5.241), deep or single as he made them: ${made.counts.file} from his original file, ${made.counts.commits} deepened by his own commits, ${made.counts.base} from ${made.base ? `the base ${made.base}` : 'no base (--base not given)'}, ${hisRows.length - made.counts.file - made.counts.commits - made.counts.base} as the chapter stands; ${hisRows.filter((r) => r.his === 'deep').length} deep (kept), ${hisRows.filter((r) => r.his === 'end').length} the ends of his deeper lines (kept), ${hisRows.filter((r) => r.his === 'single').length} single-move (judged as any other).`);
   say(widthCountText(widthCount(rows), width.rule, width.from));
   const headAbove = rows.find((r) => r.width?.kind === 'under' && !rows.some((x) => x.line === r.width!.head));
   if (headAbove) say(`THE WIDTH RULE ABOVE THE LINE: ${headAbove.width!.head} is a narrow reply: the whole subtree is one clickable line with it.`);
@@ -1718,15 +1754,16 @@ function judge(): number {
   const singles = singleBranches(chapter, inv.prefix ?? []);
   say(`\n== single-move branches: positions where two or more replies have one move of ours and nothing drilled after it (${singles.length}; ${singles.filter((s) => s.kind === 'FINDING').length} with ${SINGLES_FINDING} or more, always a finding). Each one gets an end: it stays (an important move, the comment says why), it is extended, or it becomes a clickable line long enough to show the plan; each one left is named in the batch's report.`);
   for (const s of singles) say(singlesText(s, chapter));
-  const under = there.filter((r) => r.drill && r.under).length;
+  const under = there.filter((r) => r.rides).length;
   const tests = there.filter((r) => r.test).length;
   const unasked = rows.filter((r) => r.noPractical).length;
-  say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled by the letter (${under} of them under a clickable line); ${notRun ? 'the replies in comments NOT RUN' : `${inComments.length} in comments, ${inComments.filter((r) => r.drill).length} of them drilled by the letter`}; ${missing.length} not in the chapter (${missing.filter((r) => r.end).length} at a line's last move)${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}; ${singles.length} position(s) with single-move branches${unasked ? `; ${unasked} drilled repl${unasked === 1 ? 'y' : 'ies'} whose move of ours Practical was never asked about (PRACTICAL NOT ASKED)` : ''}.`);
-  const verdictOfCheck = flags.has('check') ? judgeCheck(rows, singles, walkNotRun) : undefined;
+  say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled (${under} more ride top down in a clickable line above); ${notRun ? 'the replies in comments NOT RUN' : `${inComments.length} in comments, ${inComments.filter((r) => r.drill).length} of them drilled by the letter`}; ${missing.length} not in the chapter (${missing.filter((r) => r.end).length} at a line's last move)${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}; ${singles.length} position(s) with single-move branches${unasked ? `; ${unasked} drilled repl${unasked === 1 ? 'y' : 'ies'} whose move of ours Practical was never asked about (PRACTICAL NOT ASKED)` : ''}.`);
+  const verdictOfCheck = flags.has('check') ? judgeCheck(rows, singles, walkNotRun, state?.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {}) : undefined;
   if (verdictOfCheck) say(`\n${judgeCheckText(verdictOfCheck, chapter)}`);
-  // The Practical files it read, as full paths (§5.238): judge --check --from reads them from here.
-  const readPractical = (practicalFiles ?? listOf('practical')).map((f) => resolve(f));
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, practical: readPractical, width: width.rule, widthFrom: width.from, bars: { hard: Math.round(1 / HARD_REACH), from: barsFrom }, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
+  // The Practical files it read (§5.238): judge --check --from reads them from here. Relative to the --out file's folder (§5.242):
+  // a batch keeps the file, and the data repo holds no path of the machine.
+  const readPractical = (practicalFiles ?? listOf('practical')).map((f) => (flags.has('out') ? pathFrom(dirname(resolve(flags.get('out')!)), f) : resolve(f)));
+  if (flags.has('out')) writeFileSync(flags.get("out")!, `${JSON.stringify({ chapter: chapter.id, at: shownPath(o.side.where), engine: diff.engine, nodes: diff.nodes, practical: readPractical, width: width.rule, widthFrom: width.from, bars: { hard: Math.round(1 / HARD_REACH), from: barsFrom }, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
   if (hangs.length) say(`\nHANGS ON IT: ${hangs.length} position(s) past the local index's plies are reached often enough to carry a decision (above): judge them by hand, with Lichess's explorer (--explorer lichess) or cv.ts, and say so in the report.`);
   return unknown || hangs.length || notRun || walkNotRun || walkWidth || walkBars || practicalMissing || stale.length || diff.beyond?.unknown.length || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
 }
@@ -2510,7 +2547,11 @@ async function lint(): Promise<number> {
             standing++;
             say(`CRITICAL, STANDS (named with --stands; the comment says why): ${f.text}\n     in the comment at ${where}`);
           }
-          const left = mine.filter((x) => !named.has(x));
+          // The marked proof line of the same reply beside a kept critical line (§5.242): our natural move marked, and its refutation. Said, not counted.
+          const criticalLines = [...named].flatMap((x) => (x.line === undefined ? [] : [x.line]));
+          const proofs = new Set(criticalLines.length ? mine.filter((x) => x.kind === 'UNLIKELY' && x.line !== undefined && proofLine(c.text, c.v.path, c.v.after, c.v.before, x.line, criticalLines)) : []);
+          for (const f of proofs) say(`PROOF LINE, STANDS (beside the critical line named with --stands, the same reply: a natural move marked, and its refutation): ${f.text}\n     in the comment at ${where}`);
+          const left = mine.filter((x) => !named.has(x) && !proofs.has(x));
           if (!left.length) return;
           show(`the comment at ${where}`, left.map((f) => ({ kind: f.kind === 'CRITICAL' ? 'CRITICAL (a judgement: "look first", and the comment says why; one the batch keeps is named with --stands "<the comment\'s line>")' : f.kind, text: f.text })));
           if (!standsAsIs(check)) say(`     as the lines should stand: ${stand}`);
@@ -2600,6 +2641,16 @@ function apply(): number {
     return 1;
   }
   const all = theirs.chapters.map((c) => result.get(c.id)!);
+  // A note whose position the ops remove (§5.242): the line it ends would end on the opponent's move, its note dropped without a
+  // word. Refused unless the batch means it (--drop-notes): keep the reply the note leads to, or cut the note's line too.
+  const deadBefore = new Set(transposeNotes(theirs.chapters).dead.map((n) => `${n.chapter}|${n.line}`));
+  const lost = transposeNotes(all).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`));
+  if (lost.length && !flags.has('drop-notes')) {
+    say(`\nNOTHING WRITTEN: the ops remove the position ${lost.length} "transposes to" note(s) lead to; each would be dropped and its line end on the opponent's move:`);
+    for (const n of lost) say(`  ${n.line} (${n.chapter}): "${n.was}"`);
+    say('Keep the reply the note leads to (judge says KEPT FOR A NOTE), or cut the note\'s line too in the ops; --drop-notes drops the notes as before.');
+    return 1;
+  }
   const notes = transposeNotes(all, true);
   for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}`);
   for (const n of notes.dead) say(`  note dropped at ${n.line} (${n.chapter}): its position continues nowhere now`);
@@ -2938,14 +2989,14 @@ function roundCommand(): number {
     const minutes = ((Date.now() - t0) / 60000).toFixed(1);
     writeFileSync(step.out, ran.stdout ?? '');
     if (step.show) say(ran.stdout ?? '');
-    note(`round: ${step.name}: exit ${code}, ${minutes} min (its output: ${step.out})`);
+    note(`round: ${step.name}: exit ${code}, ${minutes} min (its output: ${shownPath(step.out)})`);
     // The judge's exit 1 is its verdict (a miss, STALE, ...); an earlier step's is a stop: what follows would read a file that is not whole.
     if (code !== 0 && !step.show) {
-      say(`ROUND STOPPED at ${step.name} (exit ${code}): ${code === 1 ? 'NOT COMPLETE (an answer is missing)' : 'it failed'}; its output is ${step.out}; the rest was not run.`);
+      say(`ROUND STOPPED at ${step.name} (exit ${code}): ${code === 1 ? 'NOT COMPLETE (an answer is missing)' : 'it failed'}; its output is ${shownPath(step.out)}; the rest was not run.`);
       return code;
     }
   }
-  say(`Round ${name} on ${line}: ${at('inv')}.json, ${at('diff')}.json, ${at('judge')}.json, ${at('judge-check')}.txt.`);
+  say(`Round ${name} on ${line}: ${[`${at('inv')}.json`, `${at('diff')}.json`, `${at('judge')}.json`, `${at('judge-check')}.txt`].map((f) => shownPath(f)).join(', ')}.`);
   return code;
 }
 
@@ -3264,5 +3315,18 @@ const cdbRefused = Math.max(0, ...opened.map((l) => l.refused()));
 if (cdbAsked || cdbRefused) note(`ChessDB rate limit: ${opened.reduce((n, l) => n + (l.stats().chessdbLimited ?? 0), 0)} refusal(s) of ${cdbAsked} request(s), each asked again after a pause (0 in a clean run)${cdbRefused ? `; ${cdbRefused} refusal(s) kept as answers in the cache folder's file skipped` : ''}.`);
 const gate = gateTotals();
 if (gate && gate.sent) note(gateText(gate));
-// Whatever is still open (Stockfish's processes, timers): the command is over, with its code (§5.233).
-exitWhenWritten(code);
+// Whatever is still open (Stockfish's processes, timers): the command is over, with its code (§5.233). Since §5.242 what holds
+// handles is let go first, in order (the lookups, the engines' processes, fetch's open sockets), and Node ends when its loop
+// is empty: `audit.ts practical` ended with exit 127 on Windows now and then, Node asserting at shutdown (src\\win\\async.c),
+// after process.exit() was called with such handles still closing. process.exit() only if something still holds it.
+exitWhenWritten(code, async () => {
+  for (const l of opened.splice(0)) {
+    try {
+      l.close();
+    } catch {
+      // Closed by its command already.
+    }
+  }
+  await quitAll();
+  await closeFetch();
+});

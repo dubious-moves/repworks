@@ -535,9 +535,17 @@ export function explorations(starts: readonly ExploreStart[], states: readonly E
 /** The latest exploration of a subtree, if one was started or reported in the last days. */
 export function exploredLately(all: readonly Exploration[], chapter: string, line: string, now: number): Exploration | undefined {
   const when = (e: Exploration) => Math.max(e.start ? Date.parse(e.start.started) : 0, e.state?.updated ? Date.parse(e.state.updated) : 0);
+  // An exploration of the line, or of a line above it (the whole chapter's among them), covers it (§5.242); the line's own
+  // first, then the latest.
+  const moves = (l: string) => l.trim().split(/\s+/).filter((x) => x && !/^\d+\.+$/.test(x)).map((x) => x.replace(/^\d+\.+/, ''));
+  const mine = moves(line);
+  const covers = (e: Exploration) => {
+    const its = moves(e.line ?? '');
+    return its.length <= mine.length && its.every((x, i) => x === mine[i]);
+  };
   return all
-    .filter((e) => e.chapter === chapter && (e.line ?? '') === line && now - when(e) < EXPLORED_DAYS * 24 * 3600 * 1000)
-    .sort((a, b) => when(b) - when(a))[0];
+    .filter((e) => e.chapter === chapter && covers(e) && now - when(e) < EXPLORED_DAYS * 24 * 3600 * 1000)
+    .sort((a, b) => Number((b.line ?? '') === line) - Number((a.line ?? '') === line) || when(b) - when(a))[0];
 }
 
 export function explorationWords(e: Exploration): string {

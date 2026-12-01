@@ -255,12 +255,18 @@ const best = (list: readonly Continuation[]): Continuation | undefined => [...li
  * the most moves below it, then the earliest chapter, then the shortest line; "(chapter X)" when
  * that is another chapter. `fix` rewrites the stale ones and drops the dead ones, in place.
  */
-export function transposeNotes(chapters: readonly Chapter[], fix = false): { notes: number; stale: NoteFinding[]; dead: NoteFinding[] } {
+export function transposeNotes(chapters: readonly Chapter[], fix = false): { notes: number; stale: NoteFinding[]; dead: NoteFinding[]; below: NoteFinding[] } {
   const conts = continuations(chapters);
-  const out = { notes: 0, stale: [] as NoteFinding[], dead: [] as NoteFinding[] };
+  const out = { notes: 0, stale: [] as NoteFinding[], dead: [] as NoteFinding[], below: [] as NoteFinding[] };
   for (const chapter of chapters) {
     for (const v of visits(chapter)) {
-      if (v.node.children.length) continue;
+      // A note in the tools' own form on a move with moves below it (§5.242): the line goes on here, so the note is stale
+      // (a line it named was cut, or moves were added below it). Said, never fixed: which of the two goes is a judgement.
+      if (v.node.children.length) {
+        const k = v.node.comments.findIndex((t) => /^\s*transposes to 1\./.test(t));
+        if (k >= 0) out.below.push({ chapter: chapterName(chapter), line: lineOf(chapter, v.path), was: v.node.comments[k]! });
+        continue;
+      }
       const i = v.node.comments.findIndex((t) => /transposes to/.test(t));
       if (i < 0) continue;
       out.notes++;

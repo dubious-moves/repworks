@@ -143,6 +143,28 @@ process.on('exit', () => {
   for (const p of live) p.kill();
 });
 
+/**
+ * Every engine process still running asked to quit, and waited for (PLAN.md §5.242): a command ends with its processes
+ * gone and their pipes closed before Node shuts down, not killed from the exit hook while their handles close (`audit.ts
+ * practical` asserted at shutdown on Windows now and then). Bounded: one still running after `ms` is killed.
+ */
+export function quitAll(ms = 1500): Promise<void> {
+  return Promise.all([...live].map((p) => new Promise<void>((resolve) => {
+    if (p.exitCode !== null || p.signalCode !== null) return resolve();
+    p.once('exit', () => resolve());
+    // An engine its command already asked to quit has its pipe ended: nothing more is written to it.
+    p.stdin.on('error', () => undefined);
+    if (!p.stdin.writableEnded && !p.stdin.destroyed) {
+      p.stdin.write('quit\n');
+      p.stdin.end();
+    }
+    setTimeout(() => {
+      p.kill();
+      resolve();
+    }, ms).unref();
+  }))).then(() => undefined);
+}
+
 /** One engine process: one thread, one search at a time, the hash cleared before each. */
 class One {
   private proc: ChildProcessWithoutNullStreams;

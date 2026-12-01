@@ -28,11 +28,30 @@ export function exitWhenWritten(code: number, settle?: () => Promise<unknown>): 
     const bounded = Promise.race([settle().catch(() => undefined), new Promise((r) => setTimeout(r, GRACE_MS).unref())]);
     void bounded.then(() => {
       // The loop ends on its own when nothing is left open; this timer holds nothing (unref) and only fires if something does.
-      setTimeout(() => process.exit(code), GRACE_MS).unref();
+      // Said when it fires (§5.242), so a run that ends this way on Windows names what is left for the next fix.
+      setTimeout(() => {
+        process.stderr.write(`exit: something still held the process ${GRACE_MS / 1000} s after its work was let go (${heldText()}); made to exit with ${code}\n`);
+        process.exit(code);
+      }, GRACE_MS).unref();
     });
   };
   // A stream that never drains (a closed pipe) must not keep the process: exit anyway after a moment.
   setTimeout(() => process.exit(code), settle ? 3 * GRACE_MS : GRACE_MS).unref();
   process.stdout.write('', done);
   process.stderr.write('', done);
+}
+
+/** What still holds the event loop, by kind, for the line above (Node's own count; an empty string where it has none). */
+function heldText(): string {
+  const get = (process as unknown as { getActiveResourcesInfo?: () => string[] }).getActiveResourcesInfo;
+  const kinds = get ? get() : [];
+  const n = new Map<string, number>();
+  for (const k of kinds) n.set(k, (n.get(k) ?? 0) + 1);
+  return [...n].map(([k, c]) => `${c} ${k}`).join(', ') || 'nothing Node names';
+}
+
+/** Fetch's open sockets let go (undici's global dispatcher, §5.242): a keep-alive socket holds the loop for seconds after the last request. */
+export async function closeFetch(): Promise<void> {
+  const dispatcher = (globalThis as Record<symbol, { close?(): Promise<void> } | undefined>)[Symbol.for('undici.globalDispatcher.1')];
+  await dispatcher?.close?.().catch(() => undefined);
 }
