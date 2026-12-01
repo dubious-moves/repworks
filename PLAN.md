@@ -15259,3 +15259,101 @@ Tests: `test/unit/scripts/auditSiblingsEnds.test.ts` (each with a control; the c
 code before). Untested on Windows: the path forms (built from Node's and Git Bash's rules, tried here with made-up
 Windows paths), `ends --prepared` and `siblings --ask` asking Practical (the spawn is `audit.ts practical`'s), and the
 commands against his local index.
+
+#### 5.244 The gate by chapter, and what the batches of the evening of 2026-12-01 found wrong in the tools (2026-12-01, built)
+
+The coordinator's brief after the batches of that evening (`ends-2026-12-01`, `recut-nf6-e6`, `recut-small-chapters`,
+`answers-2026-12-01c`, `pass2-rare-replies`, `recut-main-rest`; each report's tool faults). One rule of his changes how the
+tools read the history; the rest are faults and the skill catching up with his rules of that evening. No number changes
+meaning.
+
+- **The gate by chapter** (his words, 21:07 UTC: "Yes, a batch may write to a chapter I'm not editing."). Until now
+  `status` stopped for any commit of his under 30 minutes old, a training event too ("phone: 1 event" writes
+  `progress/…`, no study file: the recut of the two small chapters waited 80 minutes while he trained and edited the main
+  chapter), and `lock` did not look at all (answers-2026-12-01c: `status` said "nothing done", `lock` took the lock 18
+  seconds later). Now (`gate.ts`): the gate reads his last commit (no session's, `isSessionCommit`) that touched a file
+  the batch would write: with `--chapter C` (once or several times, or a comma list) those chapters' files
+  (`studies/<sid>/<cid>.pgn`), without it any file under `studies/<sid>/` or `review/<sid>/`; a commit that touched
+  neither never counts. git reads the commits by those paths (`git log -- <paths>`), so a run of training events does
+  not push his last edit out of the window read. `audit.ts gate [--chapter C …]` says only that, `OPEN: …` (exit 0) or
+  `WAIT N min (until HH:MM UTC): …` (exit 3), with the commit, its subject and the file; `status` prints the same line
+  as "The gate:" and stops on it; `lock [--chapter C …]` refuses inside the 30 minutes (exit 3, until when), except to
+  renew a lock its session holds. No flag lets a session past it: it waits. Run on the data repo as it stood: the whole
+  study's gate went by e35e182 ("desktop: 1 study file", the main chapter), the rare replies chapter's by its own last
+  edit of the day before; the twelve phone events after e35e182 were not read.
+- **`siblings`.** (a) `--sf` asked Stockfish on every legal reply outside its group (about 1,100 searches on the main
+  chapter) with no line printed, and was stopped twice on his PC after 7 and 30 minutes (`ends-2026-12-01`). Now it
+  asks only where Stockfish can change a reading, `TRANSPOSES`, `SAME MOVE POSSIBLE` and `BETTER BY` (it makes them `NOT
+  PLAYABLE`), never the `NOT PLAYABLE` (illegal) and `NOT MEASURED` mass, a recapture or his work in progress; it says
+  first how many positions it will ask, prints a line a minute and its time at the end. (b) A reason is read from the
+  comment on our move before the reply too, where the reply stands as a clickable line (answers-2026-12-01c fault 1, 4...
+  g6 and 4... f6 at 1. Nc3 d5 2. d4 c6 3. Bf4 Nd7 4. e3): only its sentences that name the reply. And two forms of a
+  reason that sessions write: Practical's comparison "N against M" naming the group's move (recut-main-rest's sibling
+  differences 3 and 5, "Practical 68.7 against 59.9 for 4. e3"), and a rule named ("by deck rule 6"; his word of that
+  evening, the comment names the rule where siblings differ by design). "Against" alone is no word of cause: read so,
+  "Against ...Nc6, g5" counted as a reason for ...Bd6, and the comment before a reply often lists its answers that way
+  ("Against ...Qa5, Ne4; against ...Nc6, Nd4"), which says what, not why. A colon before a capital ends a sentence: the
+  parts of a comment were joined by the clickable lines between them. (c) Positions inside comment lines (my call:
+  covered where it is cheap, said where not): `--line` may lead into a comment's clickable line (recut-small-chapters,
+  "no such line" for 9. Be2 in a line written that batch), read with the chapter's comment lines put in; siblings there
+  come only where a comment gives two replies with an answer each, which is rare; and twins pair a move of ours in a
+  comment line with a drilled one, listed apart after the drilled pairs ("TWINS 115 …, and 114 with one side in a
+  comment's clickable line, apart" on the main chapter), two comment lines never paired. (d) A capture met by the
+  recapture on its square is no difference worth a line: counted in `COUNTS:` and listed apart, one line each, not among
+  the entries; `--ask` does not ask Practical for them. On the main chapter as it stands, without `--sf`: replies outside
+  their group 526 to 464 (62 recaptures apart), `NOT PLAYABLE` 129 to 98, `BETTER BY` 14 to 13, "no reason in the
+  comment" 513 to 435 (18 reasons more than before among the entries, 15 of them from the comment before the reply;
+  one sentence read as a reason before is now a maybe, split at its colon). With `--sf` in the cloud: 23 positions
+  asked, 2.9 minutes (beside the unit tests), 6 of them `NOT PLAYABLE` (`TRANSPOSES` 1 to 0, `SAME MOVE POSSIBLE` 9 to 7,
+  `BETTER BY` 13 to 10).
+- **A move in the working tree only is the session's** (answers-2026-12-01c fault 3: `round` on the real checkout before
+  the commit read 38 deeper lines of his against 37 after it). A move no commit holds, read from the checkout as it
+  stands, was "of no known writer, read as his"; now it is the session's ("in the working tree only, in no commit yet").
+  His devices write through their sync, never into a session's checkout. Read at a commit (`<checkout>@<rev>`) such a
+  move stays of no known writer.
+- **The inventory's stamp by line** (recut-main-rest fault 1: once one subtree was applied on the scratch clone, the whole
+  chapter's inventory read `STALE` for every other subtree, and the batch made an inventory per line, about 2 minutes
+  each). An inventory now keeps `lineStamps` (study.ts `lineStamps`: `lineStamp` of every line at and below its prefix,
+  by a hash of the line; one walk, 1,673 lines in 23 ms on the main chapter, the same values as `lineStamp` line by line)
+  and `reachStamps` (the ways in) for `audit.json`'s subtrees at or below it. `judge`, cutting a wider inventory to its
+  line, reads that line's stamps: a subtree the apply did not touch stays good. A line that is no subtree of `audit.json`
+  has no ways-in stamp: `THE WAYS IN NOT STAMPED` says so (its moves are still checked). A file made before reads as
+  before.
+- **`A SENTENCE` whatever made a reply a line** (pass2-rare-replies decision 2: 2... b6, 2... Be6 and 3... h6 written as a
+  sentence against the judge's "clickable"; the floor lifts such replies out of "narrow", so the width rule's `A SENTENCE`
+  no longer came). Any reply the judge shows as a clickable line by the measure (`clickable`, or `clickable: unclear, easy
+  answer`) under 5% at its position with no move of ours in its next three hard reads `A SENTENCE: …, under 5% at its
+  position and no move of ours in its next three hard (the comment rules)`. Not one that rides in a line above or stands
+  below a narrow one (it is in that line already). The c5 chapter's 3... c4 (pass2-c5-recut: "a sentence only") reads so
+  in the width tests now.
+- **`ends --prepared --dir`** says when it asks nothing ("nothing asked, <dir> not written: every BAD end (N) has
+  Practical in a kept report", or "no BAD end"; answers-2026-12-01c fault 4).
+- **`lint`'s `ORDER` after his text.** Three batches left `ORDER` standing at comments where a session's lines were
+  appended after his text (recut-nf6-e6, three) or appended and then edited by him (recut-small-chapters, two). Decided:
+  `ORDER` ranges over the lines after his text only. His text is his and ours goes after it (the skill's rule 4), so a
+  session's line is never asked to stand before his lines; the session's own lines are still held to the order among
+  themselves. The kept part is passed to the comment's check (`CommentIn.kept`); and `lint --since` now reads his own edits
+  since the base as his too (the chapter at each commit of his after `--since`): a comment the batch did not touch since
+  his edit is not the batch's, and one it appended to after his edit keeps his edited text as his part.
+- **Small ones**: `steps` reads `fault (mine): …` (and any word in brackets) as a fault (recut-nf6-e6); `scratch`'s
+  closing line names the gate.
+- **The skill** (SKILL.md, pass-1-moves.md, pass-2-structure.md) and CLAUDE.md: the gate in a few lines (`gate
+  --chapter`, `lock --chapter`, exit 3 to wait on); his rules of the evening: the floor decided (1 in 2,500,
+  `audit.json`'s `width.floor`), at a line end under 50% the clickable lines after our last move drilled and some
+  extended, each in `width.keep` ("we make the clickables drilled, and extend some of them"), the comment names the rule
+  where siblings differ by design ("where it makes sense"), never for a recapture; a whole-chapter inventory serves
+  several subtrees again; `siblings --sf` may be run.
+
+Left: the likely replies at new line ends are written with the walk's move, and nothing asks Practical or `siblings` on
+those moves before they are written (recut-nf6-e6 fault 1: it would take `judge --check` naming, per likely reply, a
+`practical --candidates` run like `PRACTICAL NOT ASKED`'s); "one reply, two readings" (recut-small-chapters fault 1: a row
+reads `clickable` while the row above says it `CARRIES` it as unclear on the measure, and `--check` lists no cut): not
+reproduced here, it needs that round's files.
+
+Tests: `test/unit/scripts/auditEvening.test.ts` (each with a control: the gate on a made-up history and over a scratch repo
+for `gate`, `status` and `lock`; the reason before the reply, "N against M", a rule, a recapture apart, twins with a
+comment line, `--line` into a comment line, `--sf` counting first; a working-tree move; `lineStamps`; `A SENTENCE`; `ends
+--prepared --dir`; `lint --since` after his edit; `steps`), the `ORDER` case in `auditSiblingsEnds.test.ts`, and four older
+files moved to the gate (their owner commits dated two hours back) and to `A SENTENCE`. On the real study's data in the
+cloud (no explorer cache: shares and reach "?"): `gate` and `status`, `siblings` on every chapter before and after, `siblings
+--sf` on the main chapter. Untried on his PC: the gate against his devices' live syncs, `--sf` with the local index.

@@ -80,7 +80,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
   what they report, and keeps his decisions with their dates, the sessions and what is next in
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
-  (the dispatcher is not in use). PLAN.md §5.219 to §5.240.
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.244.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -196,13 +196,13 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.240; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.244; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
 `difficulty --inventory I.json --cache <dir>` (the walk past the study's moves, §5.230), `judge`
 (`--check` on a batch's result; `UNCLEAR, SO DRILLED` with the reason, §5.231), `clickables` (the
-owner's three rules for clickable lines, §5.223). Both: `status`, `lock`/`unlock`, `apply --ops
+owner's three rules for clickable lines, §5.223). Both: `status`, `gate`, `lock`/`unlock`, `apply --ops
 ops.json[,more.json] --base <rev>`, `check [--deck]`, `lint` (`--notes`, `--list`, `--since`; `too long` above 2
 sentences and 180 characters for a summary, 5 and 600 for an item), `lines --sf`, `ledger`, `tally`,
 `scan` (before every push to the data repo), `steps <batch folder>` (where the time went, from its
@@ -287,7 +287,18 @@ counted by `--check`, not flagged by `moves`); every line printed with its paths
 the chapter lacks one sentence, exit 2; a note of another chapter keeps its position going; an extension ending a
 single-move branch kept where the cut would leave three; `lint --since` reads only what the batch wrote; `ORDER` by reply; a
 likely reply beside drilled ones named as at a line end; `check` names CRLF in audit.json, `lf` writes LF; `reachStamp`
-(the ways into a line, `STALE (the ways in)`).
+(the ways into a line, `STALE (the ways in)`). Since §5.244: the gate by chapter (his word of 2026-12-01: "a batch may
+write to a chapter I'm not editing"): `gate [--chapter C …]` (exit 0 open, 3 wait, until when), `status --chapter` and
+`lock --chapter` (refused inside the 30 minutes, exit 3) read his last device commit that touched the chapters' files
+(none named: any file under `studies/<sid>/` or `review/<sid>/`; a training event never); `siblings` reads a reason in the
+comment before the reply too, a rule named and Practical's "N against M", lists a capture met by the recapture apart,
+reads `--line` into a comment line and pairs twins with a comment line's move apart, and `--sf` asks only `TRANSPOSES`,
+`SAME MOVE POSSIBLE` and `BETTER BY`, counted first, a line a minute; a move in the working tree only is the session's;
+an inventory keeps its stamps by line (a whole chapter's stays good for a subtree another apply left alone); any reply the
+judge makes a line under 5% and easy reads `A SENTENCE`; `ends --prepared --dir` says when it asks nothing; `lint
+--since` reads his edits since the base as his and `ORDER` ranges over the lines after his text only; `steps` reads
+`fault (mine):`. The floor is his (1 in 2,500, `audit.json`); at a line end under 50% the clickable lines after our last
+move become drilled, some extended, each in `width.keep`.
 
 ## Rules the code keeps
 

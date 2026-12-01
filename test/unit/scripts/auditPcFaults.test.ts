@@ -315,7 +315,7 @@ test("whose a move is: his original file's comment lines, else the commit that b
   assert.equal(moveWriter([{ commit: c('session: batch 4', '2222222bbb'), holds: true }, { commit: c('older'), holds: false }], false).by, 'session');
   assert.match(moveWriter([{ commit: c('first upload'), holds: true }], false).how, /there since the chapter's first commit/);
   assert.match(moveWriter([{ commit: c('first upload'), holds: true }], true).how, /shallow checkout/);
-  assert.match(moveWriter([], false).how, /an edit not yet committed/);
+  assert.deepEqual(moveWriter([], false).by, 'session', 'in the working tree only: the batch\'s own edit (§5.244)');
   assert.match(moveWho(moveWriter([{ commit: c('first upload'), holds: true }], false)).his!, /^a move of no known writer, read as his/);
   assert.equal(moveWho({ by: 'session', how: 'x' }).his, undefined);
   // The reading: an unknown writer's move reads as his, and his own as any built move since §5.241: CHANGE? stands.

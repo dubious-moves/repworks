@@ -348,7 +348,7 @@ export function namedIn(text: string, line: string): boolean {
  * not in any commit (an edit not yet committed), held back to where a shallow history is cut, or
  * there since the chapter's first commit; an unknown reads as his (rules.md: never changed unasked).
  */
-export function moveWriter(versions: readonly { commit: CommitInfo; holds: boolean }[], shallow: boolean): Whose {
+export function moveWriter(versions: readonly { commit: CommitInfo; holds: boolean }[], shallow: boolean, workingTree = true): Whose {
   let first: CommitInfo | undefined;
   let whole = true;
   for (const v of versions) {
@@ -358,7 +358,10 @@ export function moveWriter(versions: readonly { commit: CommitInfo; holds: boole
     }
     first = v.commit;
   }
-  if (!first) return { by: 'unknown', how: 'in no commit of the chapter that the checkout holds: an edit not yet committed' };
+  // A move no commit holds, read from the checkout as it stands, is the working tree's: the batch's own edit before its
+  // commit (§5.244; answers-2026-12-01c, fault 3: `round` read 38 deeper lines of his against 37 after the commit). His
+  // devices write through their sync, never into a session's checkout.
+  if (!first) return workingTree ? { by: 'session', how: 'in the working tree only, in no commit yet: the batch\'s own edit, read as the session\'s' } : { by: 'unknown', how: 'in no commit of the chapter that the checkout holds' };
   const short = first.hash.slice(0, 7);
   if (whole && shallow) return { by: 'unknown', how: `held by the oldest commit of the chapter that this shallow checkout has (${short}): the history is cut there; fetch it whole (git fetch --depth=20000 origin main) and run again` };
   if (isSessionCommit(first)) return { by: 'session', how: `came in ${short}, "${first.subject.slice(0, 70)}"` };

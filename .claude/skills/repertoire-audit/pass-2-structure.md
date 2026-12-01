@@ -30,7 +30,8 @@ most (the lowest bar; strict since §5.241) it decides nothing and its replies a
 (and `judge` exits 1): judge it by hand with `--explorer lichess`, and say so in the report. A
 line's inventory counts every move order the study has into it (a reply in a comment as it will be
 once drilled along its own line); an inventory of the whole chapter (no `--line`) also serves
-`difficulty --line` and `judge`, cut to the line. Give `difficulty` the `--line` all the same: without
+`difficulty --line` and `judge`, cut to the line, and stays good for a subtree after another one is applied
+(its stamps are by line since §5.244; one made before reads `STALE` for every line then: make it again). Give `difficulty` the `--line` all the same: without
 it the walk is the whole chapter's (it keeps to the chapter's own moves and says what it left out).
 `difficulty --inventory --cache` walks past the study's
 moves through every reply it lacks, reached 1 in 5,000 or more (the lowest bar, strict, PLAN.md
@@ -95,11 +96,12 @@ one verdict:
   `kept by name`; his single-move branches are not kept (below). **A narrow reply you find sharp** (a trap,
   only moves, a key idea) is not drilled by you: name it in the report's head, with its share and
   reach, as his to keep drilled (he adds it to `width.keep`). To try other numbers without writing
-  the file: `judge --width 5,10,5000` (a fourth number, `5,10,5000,2000`, is a floor: a reply reached
-  1 in 2,000 or more is never narrow; `audit.json`'s `width.floor` when he sets it; `THE FLOOR` under
-  a row where it kept one). A narrow reply under 5% with no hard move of ours in its next three reads
-  `A SENTENCE`: by the comment rules it is no line (lint's `UNLIKELY`), so its answer goes in a
-  sentence of the comment; the others are a clickable line that shows our move.
+  the file: `judge --width 5,10,5000,2500`. **The floor is his** (2026-12-01 evening): a reply reached 1 in
+  2,500 or more is never narrow (`audit.json`'s `width.floor`; `THE FLOOR` under a row where it kept
+  one). Any reply the judge makes a line that is under 5% with no hard move of ours in its next three
+  reads `A SENTENCE` (since §5.244 whatever made it a line): by the comment rules it is no line (lint's
+  `UNLIKELY`), so its answer goes in a sentence of the comment; the others are a clickable line that
+  shows our move.
 - **`clickable`**: a clickable line in the comment on our move before it, when `rules.md` section 4
   lets it be shown (5% or more likely, or `CRITICAL` with the reason in the comment's words), in
   order of importance, a bad move of ours marked. `clickables` prints the lines as they should
@@ -115,12 +117,17 @@ one verdict:
   $D --study $S --chapter <cid> --line "<the position before our move>" --cache ~/cache/a` first, and the
   siblings' move where it is playable and not significantly worse (pass 1's step 2, "The same move in
   similar positions"; his rule of 2026-12-01). A different move says why in one sentence of its comment,
-  naming the other move.
+  naming the other move; where they differ by design, the comment names the rule (his word of 2026-12-01
+  evening, "where it makes sense"), never for a capture met by the recapture (`siblings` lists those apart).
+  `siblings --line` may name a position inside a comment's clickable line. `--sf` asks Stockfish only on
+  `TRANSPOSES`, `SAME MOVE POSSIBLE` and `BETTER BY`, says how many first and prints a line a minute.
 - **A line's end** (his rule of 2026-12-01): before a line of his or a session's is cut, shortened or left as it
   ends, `$A ends $D --study $S --chapter <cid> --line "$L" --cache ~/cache/a --prepared --dir $W`: a `BAD` end
   (under `audit.json`'s `ends.bad`, 50, on `ends.minGames`, 100, games) gets an earlier deviation above the
   path's `HOLDS` (`THE POSITION`: the prepared score bad too) or more moves until the score is decent (`THE
   PLAYERS`: the prepared score 52 or more), and the report says what was found. `FEW GAMES` decides nothing.
+  At an end under 50% (his word of 2026-12-01 evening: "we make the clickables drilled, and extend some of
+  them"): the clickable lines after our last move become drilled, some extended, each named in `width.keep`.
 - **His work in progress** (`audit.json`'s `untouched`): `judge` keeps every row there as it stands
   (`UNTOUCHED`), `judge --check` counts nothing there; nothing there is written.
 - **`PRACTICAL NOT ASKED`** on a row the judge drills that the study does not drill yet: our move

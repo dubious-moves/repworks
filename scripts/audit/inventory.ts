@@ -102,6 +102,13 @@ export interface Inventory {
   /** The ways into the line as they stood (`reachStamp`, PLAN.md §5.243); absent in a file made before. */
   reachStamp?: string;
   /**
+   * By line (PLAN.md §5.244): `lineStamp` of every line at and below the prefix, by study.ts `lineKey`, and `reachStamp` of
+   * audit.json's subtrees at or below it, by their line: the judge cutting a whole chapter's inventory to one subtree reads
+   * that subtree's own. Absent in a file made before.
+   */
+  lineStamps?: Record<string, string>;
+  reachStamps?: Record<string, string>;
+  /**
    * The replies that stand only in the comments of the subtree, as clickable lines, and the
    * subtree's line ends (commentlines.ts): counted as above, on the chapter with its comment lines
    * put in as moves. Its rows hold only those replies (`inComment`), and the line ends (`end`) with

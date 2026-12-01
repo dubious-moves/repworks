@@ -77,7 +77,7 @@ test('top down: a narrow reply is a clickable line that shows our move, and what
   assert.equal(bf5.carries, 0);
   // 3... c4: already a clickable line by the letter; nothing below it was drilled, so the rule changed nothing there.
   assert.deepEqual([at(rows, `${C5} c4`).drill, at(rows, `${C5} c4`).width?.was], [false, false]);
-  assert.equal(shownVerdict(at(rows, `${C5} c4`)), 'clickable');
+  assert.equal(shownVerdict(at(rows, `${C5} c4`)), 'A SENTENCE: a clickable line by the measure, under 5% at its position and no move of ours in its next three hard (the comment rules)', 'a sentence, as pass2-c5-recut wrote it (§5.244)');
   // A common reply stays; 6... Bd6 (3%) goes with the reply below it, however hard.
   assert.equal(at(rows, `${C5} cxd4 4. Qxd4 e6 5. e4 Nc6`).drill, true);
   assert.deepEqual([at(rows, `${C5} cxd4 4. Qxd4 e6 5. e4 Nc6 6. Qa4 Bd6`).drill, at(rows, `${C5} cxd4 4. Qxd4 e6 5. e4 Nc6 6. Qa4 Bd6 7. exd5 Bxf4`).drill], [false, false]);
@@ -117,7 +117,7 @@ test('kept whatever the rule says: his own lines, the lines he names, the replie
   assert.ok(judgeRowText(at(rows, `${C5} Nc6 4. e4 cxd4 5. exd5 dxc3 6. dxc6 cxb2`)).includes('KEPT (the width rule would make it a clickable line): it carries a line kept by name (audit.json width.keep). Without the rule too: drill: hard to find'));
   // His exception at 3... c4: his decision stands, nothing to say (the letter makes it a clickable line too).
   assert.deepEqual([at(rows, `${C5} c4`).width?.kind, at(rows, `${C5} c4`).width?.was], ['kept', false]);
-  assert.equal(shownVerdict(at(rows, `${C5} c4`)), 'clickable');
+  assert.equal(shownVerdict(at(rows, `${C5} c4`)), 'A SENTENCE: a clickable line by the measure, under 5% at its position and no move of ours in its next three hard (the comment rules)', 'a sentence, as pass2-c5-recut wrote it (§5.244)');
 });
 
 test('a narrow reply above the line: the whole subtree rides in it', () => {

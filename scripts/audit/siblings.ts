@@ -39,6 +39,8 @@ export interface Answered {
   inComment?: string;
   /** The comment on our answer. */
   comment: string;
+  /** The comment on our move before the reply (where the reply often stands as a clickable line), and that move's line. */
+  before?: { comment: string; line: string };
   /** The line to and with our answer, from move 1. */
   lineOurs: string;
 }
@@ -66,12 +68,16 @@ export interface SiblingFinding {
   /** A sentence with "not" alone: shown, not counted as a reason. */
   maybe?: string;
   kind: SiblingKind;
+  /** The reply captures and our answer takes back on that square (§5.244): no difference worth a line, listed apart. */
+  recapture?: true;
   /** The reply's line is at or below his work in progress (audit.json's untouched). */
   untouched?: string;
 }
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
-const sentencesOf = (text: string): string[] => text.replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z(])/).map((s) => s.trim()).filter(Boolean);
+// A colon before a capital ends a sentence too (§5.244): a comment's parts were joined by the clickable line between them
+// ("…develop with Nf3: (8... Qb6 9. Nf3) Against ...Qa5, …"), and with the line left out they read as one sentence.
+const sentencesOf = (text: string): string[] => text.replace(/\s+/g, ' ').split(/(?<=[.!?:])\s+(?=[A-Z(])/).map((s) => s.trim()).filter(Boolean);
 
 /**
  * Whether our comment gives a reason for not playing `other` (how its words are read): a sentence that names the other
@@ -79,20 +85,30 @@ const sentencesOf = (text: string): string[] => text.replace(/\s+/g, ' ').split(
  * "because", "since", "so", "first", "before", "here"), or a sentence with a word of contrast alone ("unlike", "as
  * against", "instead of", "rather than", "in place of", "compared"). The clickable lines in parentheses are left out
  * before the sentences are read. A sentence that names the other move without such a word ("Nf3 comes next.") or one with
- * "not" alone is shown as a maybe, never counted.
+ * "not" alone is shown as a maybe, never counted. With `reply` (the comment on our move before the reply, §5.244), only the
+ * sentences that name the reply are read.
  */
-export function reasonIn(comment: string, other: string): { reason?: { sentence: string; how: string }; maybe?: string } {
-  const word = bare(other).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const names = new RegExp(`(^|[^A-Za-z0-9])(\\d+\\.+\\s*)?${word}(?![A-Za-z0-9])`);
-  const why = /\b(not|unlike|instead|rather|than|because|since|so|first|before|here)\b|n't\b/i;
+export function reasonIn(comment: string, other: string, reply?: string): { reason?: { sentence: string; how: string }; maybe?: string } {
+  const nameRe = (san: string) => new RegExp(`(^|[^A-Za-z0-9])(\\d+\\.+\\s*)?${bare(san).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`);
+  const names = nameRe(other);
+  // Since §5.244: "against" is a word of cause only as Practical's comparison ("68.7 against 59.9 for 4. e3"): read
+  // alone, "Against ...Nc6, g5" was a reason for ...Bd6, and the comment before the reply lists its answers that way
+  // ("Against ...Qa5, Ne4; against ...Nc6, Nd4"), which says what, not why. A rule named ("by deck rule 2", "rule 10")
+  // is a reason by itself: his word of 2026-12-01 evening, the comment names the rule where siblings differ by design.
+  const why = /\b(not|unlike|instead|rather|than|because|since|so|first|before|here)\b|n't\b|\d against \d/i;
   const contrast = /\b(unlike|as against|instead of|rather than|in place of|compared)\b/i;
+  const rule = /\b(?:deck )?rules? \d+\b/i;
   let prose = comment;
   for (let i = 0; i < 5; i++) prose = prose.replace(/\([^()]*\)/g, ' ');
-  const s = sentencesOf(prose);
+  // In the comment on our move before the reply (`reply` given), only the sentences that name the reply speak of it.
+  const all = sentencesOf(prose);
+  const s = reply === undefined ? all : all.filter((x) => nameRe(reply).test(x));
   const named = s.find((x) => names.test(x) && why.test(x));
   if (named) return { reason: { sentence: named, how: `names ${bare(other)}, "${named.match(why)![0].toLowerCase()}"` } };
   const versus = s.find((x) => contrast.test(x));
   if (versus) return { reason: { sentence: versus, how: `"${versus.match(contrast)![0].toLowerCase()}"` } };
+  const byRule = s.find((x) => rule.test(x));
+  if (byRule) return { reason: { sentence: byRule, how: `names a rule, "${byRule.match(rule)![0]}"` } };
   const maybe = s.find((x) => names.test(x)) ?? s.find((x) => /\bnot\b/i.test(x));
   return maybe ? { maybe } : {};
 }
@@ -129,6 +145,10 @@ interface AnsweredAt {
   ours: string;
   pos: Position;
   comment: string;
+  /** The comment on our move before the reply, when there is one. */
+  before?: { comment: string; line: string };
+  /** The reply captures and our answer takes back on its square. */
+  recapture: boolean;
 }
 
 interface Group {
@@ -149,12 +169,16 @@ function groupsOf(chapter: Chapter, prefix: readonly string[], games: Games): Gr
     const id = at.join(' ');
     if (seen.has(id)) continue;
     seen.add(id);
+    const beforeText = 'san' in v.parent ? v.parent.comments.filter((t) => !isTransposeNote(t)).join(' ') : '';
+    const before = beforeText.trim() ? { comment: beforeText, line: lineOf(chapter, at) } : undefined;
     const answered: AnsweredAt[] = v.parent.children.filter((c) => c.children.length > 0).flatMap((r) => {
       const m = parseSan(v.before, r.san);
       if (!m) return [];
       const pos = v.before.clone();
       pos.play(m);
-      return [{ path: [...at, r.san], san: r.san, ours: r.children[0]!.san, pos, comment: r.children[0]!.comments.join(' ') }];
+      const back = parseSan(pos, r.children[0]!.san);
+      const recapture = 'to' in m && 'to' in (back ?? {}) && r.san.includes('x') && r.children[0]!.san.includes('x') && (back as { to: number }).to === m.to;
+      return [{ path: [...at, r.san], san: r.san, ours: r.children[0]!.san, pos, comment: r.children[0]!.comments.join(' '), ...(before ? { before } : {}), recapture }];
     });
     if (answered.length < 2) continue;
     const by = new Map<string, string[]>();
@@ -190,7 +214,7 @@ export function siblingPositions(o: Pick<SiblingsIn, 'chapter' | 'prefix' | 'gam
 export function siblingAsks(o: Pick<SiblingsIn, 'chapter' | 'prefix' | 'games'>): { fen: string; pos: Position; ours: string; other: string }[] {
   return groupsOf(o.chapter, o.prefix, o.games).flatMap((g) => {
     const move = g.groups[0]!.move;
-    return g.answered.filter((r) => bare(r.ours) !== move && parseSan(r.pos, move)).map((r) => ({ fen: makeFen(r.pos.toSetup()), pos: r.pos, ours: r.ours, other: move }));
+    return g.answered.filter((r) => bare(r.ours) !== move && !r.recapture && parseSan(r.pos, move)).map((r) => ({ fen: makeFen(r.pos.toSetup()), pos: r.pos, ours: r.ours, other: move }));
   });
 }
 
@@ -212,7 +236,11 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
       }
       const pr = played ? o.practical?.(fen, r.ours, move) : undefined;
       const sf = played ? o.sf?.get(sfKey(fen, r.ours, move)) : undefined;
-      const { reason, maybe } = reasonIn(r.comment, move);
+      // The comment on our answer first, then the one on our move before the reply, its sentences that name the reply (§5.244).
+      const own = reasonIn(r.comment, move);
+      const prior = r.before && !own.reason ? reasonIn(r.before.comment, move, r.san) : {};
+      const reason = own.reason ?? (prior.reason ? { ...prior.reason, how: `${prior.reason.how}, in the comment at ${r.before!.line}` } : undefined);
+      const maybe = reason ? undefined : (own.maybe ?? prior.maybe);
       const losing = sf !== undefined && (sf.ours - sf.other >= LOSING_PAWNS || sf.other <= -LOSING_PAWNS);
       const gap = pr ? pr.ours - pr.other : undefined;
       const kind: SiblingKind = !played || losing ? 'NOT PLAYABLE' : gap !== undefined && gap > SAME_GAP ? 'BETTER BY' : transposesTo ? 'TRANSPOSES' : gap !== undefined ? 'SAME MOVE POSSIBLE' : 'NOT MEASURED';
@@ -231,7 +259,7 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
         line: lineOf(o.chapter, g.at),
         groups: g.groups,
         move,
-        reply: { path: r.path, san: r.san, ours: r.ours, share: shareAt(o.games, g.before, r.san), reachAll: o.reach(r.path), ...(origin ? { inComment: origin.line } : {}), comment: r.comment, lineOurs: lineOf(o.chapter, [...r.path, r.ours]) },
+        reply: { path: r.path, san: r.san, ours: r.ours, share: shareAt(o.games, g.before, r.san), reachAll: o.reach(r.path), ...(origin ? { inComment: origin.line } : {}), comment: r.comment, ...(r.before ? { before: r.before } : {}), lineOurs: lineOf(o.chapter, [...r.path, r.ours]) },
         legal: played !== undefined,
         ...(transposesTo ? { transposesTo } : {}),
         ...(pr ? { practical: { ...pr, gap: gap! } } : {}),
@@ -240,6 +268,7 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
         ...(reason ? { reason } : {}),
         ...(maybe ? { maybe } : {}),
         kind,
+        ...(r.recapture ? { recapture: true as const } : {}),
         ...(untouched ? { untouched } : {}),
       });
     }
@@ -249,7 +278,7 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
 
 /** The order the coordinator reads: TRANSPOSES and SAME MOVE POSSIBLE with no reason in the comment first, then the rest; most reached first in each. */
 export function rankSiblings(f: readonly SiblingFinding[]): SiblingFinding[] {
-  const tier = (x: SiblingFinding) => (x.untouched ? 9 : (x.kind === 'TRANSPOSES' || x.kind === 'SAME MOVE POSSIBLE') && !x.reason ? 0 : x.kind === 'NOT MEASURED' && !x.reason ? 1 : 2);
+  const tier = (x: SiblingFinding) => (x.untouched ? 9 : x.recapture ? 8 : (x.kind === 'TRANSPOSES' || x.kind === 'SAME MOVE POSSIBLE') && !x.reason ? 0 : x.kind === 'NOT MEASURED' && !x.reason ? 1 : 2);
   return [...f].sort((a, b) => tier(a) - tier(b) || (b.reply.reachAll || 0) - (a.reply.reachAll || 0));
 }
 
@@ -276,6 +305,8 @@ export interface TwinSide {
   comment: string;
   /** A sentence of the comment on our move that gives a reason, as for siblings. */
   reason?: { sentence: string; how: string };
+  /** Our move stands in a comment's clickable line, at this move (§5.244). */
+  inComment?: string;
 }
 
 export interface Twin {
@@ -362,13 +393,15 @@ export interface TwinsIn {
   practical?(fen: string, ours: string, other: string): { ours: number; other: number; depth: number; source: string } | undefined;
   untouched?: readonly { line: string; path: readonly string[] }[];
   rule?: typeof TWIN_RULE;
+  /** The chapter has its comment lines put in (graftComments): where each added move was written. A pair with both sides in comment lines is left out (§5.244). */
+  origin?: ReadonlyMap<string, { line: string }>;
 }
 
 /** Twins in the chapter's drilled positions at or below `prefix` (one side of each pair there). Siblings (one parent) and the same position (twoMoves) are left out. */
 export function twins(o: TwinsIn): Twin[] {
   const side = sideOf(o.chapter);
   const theirs: Colour = side === 'white' ? 'black' : 'white';
-  const ours: { path: string[]; pos: Position; move: string; comment: string; key: string }[] = [];
+  const ours: { path: string[]; pos: Position; move: string; comment: string; key: string; inComment?: string }[] = [];
   const seen = new Set<string>();
   for (const v of visits(o.chapter)) {
     if (!v.ours) continue;
@@ -376,7 +409,8 @@ export function twins(o: TwinsIn): Twin[] {
     if (seen.has(at)) continue;
     seen.add(at);
     const white = placed(v.before, side).map((p) => `${p.role}${p.square}`).sort().join(',');
-    ours.push({ path: v.path.slice(0, -1), pos: v.before, move: v.node.san, comment: v.node.comments.filter((c) => !isTransposeNote(c)).join(' '), key: white });
+    const inComment = o.origin?.get(v.path.join(' '))?.line;
+    ours.push({ path: v.path.slice(0, -1), pos: v.before, move: v.node.san, comment: v.node.comments.filter((c) => !isTransposeNote(c)).join(' '), key: white, ...(inComment ? { inComment } : {}) });
   }
   const byKey = new Map<string, typeof ours>();
   for (const p of ours) byKey.set(p.key, [...(byKey.get(p.key) ?? []), p]);
@@ -389,6 +423,7 @@ export function twins(o: TwinsIn): Twin[] {
         const b = list[j]!;
         if (bare(a.move) === bare(b.move)) continue;
         if (!inPrefix(a.path) && !inPrefix(b.path)) continue;
+        if (a.inComment && b.inComment) continue;
         if (positionKeyOf(a.pos) === positionKeyOf(b.pos)) continue;
         // Siblings: the positions after two replies at one position.
         if (a.path.length === b.path.length && a.path.slice(0, -1).join(' ') === b.path.slice(0, -1).join(' ')) continue;
@@ -396,7 +431,7 @@ export function twins(o: TwinsIn): Twin[] {
         if (!d) continue;
         const sideOfTwin = (x: typeof a, other: typeof a): TwinSide => {
           const { reason } = reasonIn(x.comment, other.move);
-          return { path: x.path, line: lineOf(o.chapter, [...x.path, x.move]), move: x.move, reachAll: o.reach(x.path), comment: x.comment, ...(reason ? { reason } : {}) };
+          return { path: x.path, line: lineOf(o.chapter, [...x.path, x.move]), move: x.move, reachAll: o.reach(x.path), comment: x.comment, ...(reason ? { reason } : {}), ...(x.inComment ? { inComment: x.inComment } : {}) };
         };
         const pa = o.practical?.(makeFen(a.pos.toSetup()), a.move, b.move);
         const pb = o.practical?.(makeFen(b.pos.toSetup()), b.move, a.move);
@@ -406,7 +441,7 @@ export function twins(o: TwinsIn): Twin[] {
     }
   }
   const reached = (t: Twin) => (t.a.reachAll || 0) + (t.b.reachAll || 0);
-  return out.sort((x, y) => Number(Boolean(x.untouched)) - Number(Boolean(y.untouched)) || Number(Boolean(x.a.reason || x.b.reason)) - Number(Boolean(y.a.reason || y.b.reason)) || reached(y) - reached(x));
+  return out.sort((x, y) => Number(Boolean(x.untouched)) - Number(Boolean(y.untouched)) || Number(inLine(x)) - Number(inLine(y)) || Number(Boolean(x.a.reason || x.b.reason)) - Number(Boolean(y.a.reason || y.b.reason)) || reached(y) - reached(x));
 }
 
 /* ------------------------------------------------------------------ text */
@@ -423,7 +458,7 @@ export function siblingText(f: SiblingFinding): string {
   const sc = (x?: { score: number; games: number }) => (x ? `${x.score.toFixed(1)}% on ${x.games.toLocaleString('en')}` : 'no games');
   if (f.played) out.push(`    games: ${f.reply.ours} ${sc(f.played.ours)}, ${f.move} ${sc(f.played.other)}`);
   if (f.sf) out.push(`    Stockfish: ${f.reply.ours} ${f.sf.ours >= 0 ? '+' : ''}${f.sf.ours.toFixed(2)}, ${f.move} ${f.sf.other >= 0 ? '+' : ''}${f.sf.other.toFixed(2)}`);
-  out.push(f.reason ? `    reason in the comment (${f.reason.how}): "${f.reason.sentence}"` : f.maybe ? `    no reason found; a sentence with "not": "${f.maybe}"` : '    no reason in the comment');
+  out.push(f.reason ? `    reason in the comment (${f.reason.how}): "${f.reason.sentence}"` : f.maybe ? `    no reason found; a sentence with "not": "${f.maybe}"` : `    no reason in the comment${f.reply.before ? ` on ${f.reply.ours} or at ${f.reply.before.line}` : ''}`);
   if (f.untouched) out.push(`    UNTOUCHED: at or below ${f.untouched} (his work in progress): listed, not judged`);
   return out.join('\n');
 }
@@ -433,15 +468,23 @@ export function twinText(t: Twin): string {
   const pr = (p?: { ours: number; other: number; depth: number }, ours?: string, other?: string) => (p ? `Practical ${ours} ${p.ours.toFixed(1)}, ${other} ${p.other.toFixed(1)} (depth ${p.depth})` : 'Practical: no report has both');
   return [
     `TWIN${t.a.reason || t.b.reason ? '' : ' (no reason in either comment)'}: ${t.a.move} against ${t.b.move}; Black differs: ${t.differs}; ${t.common} in common`,
-    `    A ${oneIn(t.a.reachAll)}: ${t.a.line}; ${pr(t.practical?.a, t.a.move, t.b.move)}${t.a.reason ? `; reason (${t.a.reason.how}): "${t.a.reason.sentence}"` : ''}`,
-    `    B ${oneIn(t.b.reachAll)}: ${t.b.line}; ${pr(t.practical?.b, t.b.move, t.a.move)}${t.b.reason ? `; reason (${t.b.reason.how}): "${t.b.reason.sentence}"` : ''}`,
+    `    A ${oneIn(t.a.reachAll)}: ${t.a.line}${t.a.inComment ? ` (in a comment at ${t.a.inComment})` : ''}; ${pr(t.practical?.a, t.a.move, t.b.move)}${t.a.reason ? `; reason (${t.a.reason.how}): "${t.a.reason.sentence}"` : ''}`,
+    `    B ${oneIn(t.b.reachAll)}: ${t.b.line}${t.b.inComment ? ` (in a comment at ${t.b.inComment})` : ''}; ${pr(t.practical?.b, t.b.move, t.a.move)}${t.b.reason ? `; reason (${t.b.reason.how}): "${t.b.reason.sentence}"` : ''}`,
     ...(t.untouched ? [`    UNTOUCHED: at or below ${t.untouched} (his work in progress)`] : []),
   ].join('\n');
 }
 
+/** A capture met by the recapture (§5.244): one line, listed apart from the entries. */
+export const recaptureText = (f: SiblingFinding) => `${f.reply.lineOurs} where the siblings play ${f.move} [${f.reply.san} ${pct(f.reply.share)}, ${oneIn(f.reply.reachAll)}]`;
+
+/** A twin with one side in a comment's clickable line (§5.244), listed after the drilled pairs. */
+export const inLine = (t: Twin): boolean => Boolean(t.a.inComment || t.b.inComment);
+
 export function siblingCounts(f: readonly SiblingFinding[], t: readonly Twin[]): string {
-  const live = f.filter((x) => !x.untouched);
+  const back = f.filter((x) => !x.untouched && x.recapture).length;
+  const live = f.filter((x) => !x.untouched && !x.recapture);
+  const apart = f.filter((x) => x.untouched).length;
   const by = (k: SiblingKind) => live.filter((x) => x.kind === k).length;
   const noReason = live.filter((x) => !x.reason).length;
-  return `COUNTS: ${new Set(live.map((x) => x.at.join(' '))).size} position(s) where siblings are met with different moves, ${live.length} reply(ies) outside the largest group: TRANSPOSES ${by('TRANSPOSES')}, SAME MOVE POSSIBLE ${by('SAME MOVE POSSIBLE')}, BETTER BY (more than ${SAME_GAP}) ${by('BETTER BY')}, NOT PLAYABLE ${by('NOT PLAYABLE')}, NOT MEASURED ${by('NOT MEASURED')}; ${noReason} with no reason in the comment. TWINS ${t.filter((x) => !x.untouched).length} (${t.filter((x) => !x.untouched && !x.a.reason && !x.b.reason).length} with no reason in either comment).${f.length - live.length || t.some((x) => x.untouched) ? ` Apart, in his work in progress: ${f.length - live.length} sibling(s), ${t.filter((x) => x.untouched).length} twin(s).` : ''}`;
+  return `COUNTS: ${new Set(live.map((x) => x.at.join(' '))).size} position(s) where siblings are met with different moves, ${live.length} reply(ies) outside the largest group: TRANSPOSES ${by('TRANSPOSES')}, SAME MOVE POSSIBLE ${by('SAME MOVE POSSIBLE')}, BETTER BY (more than ${SAME_GAP}) ${by('BETTER BY')}, NOT PLAYABLE ${by('NOT PLAYABLE')}, NOT MEASURED ${by('NOT MEASURED')}; ${noReason} with no reason in the comment. ${back} capture(s) met by the recapture, apart (no difference worth a line). TWINS ${t.filter((x) => !x.untouched && !inLine(x)).length} (${t.filter((x) => !x.untouched && !inLine(x) && !x.a.reason && !x.b.reason).length} with no reason in either comment)${t.some(inLine) ? `, and ${t.filter((x) => !x.untouched && inLine(x)).length} with one side in a comment's clickable line, apart` : ''}.${apart || t.some((x) => x.untouched) ? ` Apart, in his work in progress: ${apart} sibling(s), ${t.filter((x) => x.untouched).length} twin(s).` : ''}`;
 }

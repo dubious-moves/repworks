@@ -1,14 +1,15 @@
 // Is there work for a session that nobody started by hand? (PLAN.md §5.220.) A scheduled task
 // starts a fresh session every few hours; its first command is `audit.ts status`, and when the
 // answer is no, it says so in a line and stops. Work means: no review list has a position still
-// waiting for the owner, he has been quiet for half an hour (his device's last sync is that old),
-// no other session holds the lock, something is there to do (answers to merge, or a subtree left),
+// waiting for the owner, the gate is open (gate.ts: his device has not written the files a batch would write for
+// half an hour; since §5.244 by chapter, and blind to his training events), no other session holds the lock, something is there to do (answers to merge, or a subtree left),
 // and ChessDB's exploration of the next subtree is not still running. Pure: what was read in.
 import type { AnsweredList } from '../chapter-diff-lib.ts';
 import { explorationWords, type Exploration } from './explore.ts';
+import { gateWords, QUIET_MINUTES, type Gate } from './gate.ts';
 import { lockWords, type LockStand } from './lock.ts';
 
-export const QUIET_MINUTES = 30;
+export { QUIET_MINUTES };
 /** How long a batch waits for the exploration of its own subtree before it goes on with what there is. */
 export const EXPLORE_WAIT_HOURS = 24;
 
@@ -44,8 +45,8 @@ export interface StatusIn {
   study: string;
   sid: string;
   lists: ListStand[];
-  /** The owner's last commit to the data repo: how long ago, and its subject. Undefined when the history held has none. */
-  owner?: { minutes: number; subject: string };
+  /** The gate (gate.ts): his last device commit that touched a file the batch would write. */
+  gate: Gate;
   lock: LockStand;
   /** The lock is this checkout's own. */
   lockMine: boolean;
@@ -73,7 +74,7 @@ export function statusOf(i: StatusIn): Status {
   if (i.lock.state === 'unreadable') return stop(lockWords(i.lock));
   if (i.lock.state === 'held' && !i.lockMine) return stop(`another session is writing (the lock is ${lockWords(i.lock)})`);
   if (open.length) return stop(`the owner is reviewing: ${open.map((l) => `${l.name} has ${l.open} of ${l.positions} position(s) open${l.firstOpen ? `, ${l.firstOpen} of them marked "look first"` : ''}`).join('; ')}`);
-  if (i.owner && i.owner.minutes < QUIET_MINUTES) return stop(`the owner's device synced ${i.owner.minutes} min ago ("${i.owner.subject}"): he may still be at it (quiet for ${QUIET_MINUTES} min first)`);
+  if (!i.gate.open) return stop(`the gate: ${gateWords(i.gate)}`);
   if (!i.lists.length && !first) return stop('no review list to merge and nothing left to audit');
   const e = first?.exploration;
   if (first && e && !e.state?.done) {
@@ -88,7 +89,7 @@ export function statusText(s: Status): string {
   const out = [s.line, ''];
   out.push(`Review lists: ${s.lists.length ? '' : 'none open'}`);
   for (const l of s.lists) out.push(`  ${l.name} (${l.title}): ${l.positions} position(s), ${l.answered} answered, ${l.open} open${l.first ? `; "look first": ${l.first}, ${l.firstOpen} of them open` : ''}`);
-  out.push(`The owner: ${s.owner ? `last commit ${s.owner.minutes} min ago ("${s.owner.subject}")` : 'no commit of his in the history this checkout holds'}`);
+  out.push(`The gate: ${gateWords(s.gate)}`);
   out.push(`The lock: ${lockWords(s.lock)}${s.lockMine ? ' (this checkout’s own)' : ''}`);
   if (s.behind) out.push(`The checkout: ${s.behind} commit(s) behind the remote`);
   out.push(`Next: ${s.next.length ? '' : 'nothing is left to audit'}`);

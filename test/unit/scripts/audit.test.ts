@@ -737,7 +737,7 @@ test('is there work: no list waiting for the owner, he has been quiet, nobody el
   const now = Date.parse('2026-11-28T18:00:00.000Z');
   const list = (open: number, firstOpen = 0): ListStand => ({ name: 'batch-6', title: 'Jobava: batch 6', positions: 25, answered: 25 - open, open, first: 4, firstOpen });
   const next = { cid: 'chMain01', chapter: 'Main', line: '1. d4 d5 2. c4 c6', single: 3 };
-  const base: StatusIn = { study: 'Test', sid: 'Study001', lists: [list(0)], owner: { minutes: 95, subject: 'desktop: 1 study file' }, lock: { state: 'none' }, lockMine: false, next: [next], behind: 0, now };
+  const base: StatusIn = { study: 'Test', sid: 'Study001', lists: [list(0)], gate: { open: true, scope: 'any file under studies/Study001/ or review/Study001/', left: 0 }, lock: { state: 'none' }, lockMine: false, next: [next], behind: 0, now };
   const work = statusOf(base);
   assert.deepEqual([work.work, work.line], [true, 'Test: work: merge the answers of batch-6 (25 position(s)), then audit 1. d4 d5 2. c4 c6']);
   // Each reason nothing is done, and its sentence.
@@ -747,7 +747,8 @@ test('is there work: no list waiting for the owner, he has been quiet, nobody el
     return s.line;
   };
   assert.equal(stop({ lists: [list(3, 2)] }), 'Test: nothing done: the owner is reviewing: batch-6 has 3 of 25 position(s) open, 2 of them marked "look first"');
-  assert.equal(stop({ owner: { minutes: 12, subject: 'phone: 2 logs' } }), 'Test: nothing done: the owner\'s device synced 12 min ago ("phone: 2 logs"): he may still be at it (quiet for 30 min first)');
+  const closed = { open: false, scope: 'the chapter file studies/Study001/chMain01.pgn', by: { hash: 'abc1234', subject: 'desktop: 1 study file', file: 'studies/Study001/chMain01.pgn', minutes: 12, at: '2026-11-28T17:48:00.000Z' }, left: 18, until: '2026-11-28T18:18:00.000Z' };
+  assert.equal(stop({ gate: closed }), 'Test: nothing done: the gate: WAIT 18 min (until 18:18 UTC): his last device commit that touched the chapter file studies/Study001/chMain01.pgn is abc1234 ("desktop: 1 study file", studies/Study001/chMain01.pgn), 12 min ago; a batch writes there 30 min after his last sync');
   const held = lockStand(lockText({ v: 1, session: 'session_b', at: '2026-11-28T17:00:00.000Z', for: 'batch-6' }), now);
   assert.equal(stop({ lock: held }), 'Test: nothing done: another session is writing (the lock is held by session_b for batch-6, taken 60 min ago)');
   assert.equal(statusOf({ ...base, lock: held, lockMine: true }).work, true, 'its own lock stops no session');
@@ -761,14 +762,13 @@ test('is there work: no list waiting for the owner, he has been quiet, nobody el
   assert.equal(statusOf({ ...base, next: [{ ...next, exploration: { ...running, start: { ...running.start, started: '2026-11-27T15:00:00.000Z' } } }] }).work, true);
   const done: ExploreState = { v: 1, name: 'c6', runs: 1, targets: 2, explored: 2, left: 0, done: true, changed: 0, behind: 0, refused: 0 };
   assert.equal(statusOf({ ...base, next: [{ ...next, exploration: { ...running, state: done } }] }).work, true);
-  // No list, a subtree left: the next batch. No owner commit in the history held: quiet.
-  const { owner: _none, ...quiet } = base;
-  assert.equal(statusOf({ ...quiet, lists: [] }).line, 'Test: work: audit 1. d4 d5 2. c4 c6');
+  // No list, a subtree left: the next batch.
+  assert.equal(statusOf({ ...base, lists: [] }).line, 'Test: work: audit 1. d4 d5 2. c4 c6');
   assert.equal(statusOf({ ...base, next: [{ ...next, line: '' }], lists: [] }).line, 'Test: work: audit the chapter "Main"');
   const text = statusText(statusOf({ ...base, lists: [list(3, 2)], next: [{ ...next, exploration: { ...running, state: done } }] }));
   assert.ok(text.startsWith('Test: nothing done: the owner is reviewing'), text);
   assert.ok(text.includes('  batch-6 (Jobava: batch 6): 25 position(s), 22 answered, 3 open; "look first": 4, 2 of them open\n'), text);
-  assert.ok(text.includes('The owner: last commit 95 min ago ("desktop: 1 study file")\nThe lock: none\n'), text);
+  assert.ok(text.includes('The gate: OPEN: no commit of his in the history this checkout holds touched any file under studies/Study001/ or review/Study001/\nThe lock: none\n'), text);
   assert.ok(text.includes('  1. 1. d4 d5 2. c4 c6 (3 single-move): ChessDB c6, finished: 2 explored, 0 left\n'), text);
 });
 
@@ -791,7 +791,9 @@ test('the commands: check, ledger, base, apply (and the base it refuses), scan',
     const write = (cid: string, name: string, movetext: string) => file(`studies/${sid}/${cid}.pgn`, chapterFileText(chapter(cid, name, movetext)));
     const commit = (message: string) => {
       git(repo, 'add', '-A');
-      git(repo, 'commit', '-q', '-m', message);
+      // Two hours ago: the owner's commits here are older than the gate's 30 minutes (§5.244), so the lock is taken.
+      const when = new Date(Date.now() - 120 * 60000).toISOString();
+      spawnSync('git', ['-C', repo, 'commit', '-q', '-m', message], { env: { ...env, GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } });
       return git(repo, 'rev-parse', '--short', 'HEAD');
     };
     mkdirSync(repo);
@@ -995,20 +997,20 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     git(a, 'push', '-q', '-u', 'origin', 'main');
 
     // status: he synced two minutes ago. Half an hour later there is work: the next subtree.
-    assert.equal(line1(run('status', a, '--study', sid)), 'Test: nothing done: the owner\'s device synced 2 min ago ("desktop: 1 study file"): he may still be at it (quiet for 30 min first)');
+    assert.match(line1(run('status', a, '--study', sid)), /^Test: nothing done: the gate: WAIT 28 min \(until \d\d:\d\d UTC\): his last device commit that touched any file under studies\/\w+\/ or review\/\w+\/ is [0-9a-f]{7} \("desktop: 1 study file", studies\/\w+\/chRare01\.pgn\), 2 min ago/);
     spawnSync('git', ['-C', a, 'commit', '-q', '--amend', '--no-edit', '--date', new Date(Date.now() - 90 * 60000).toISOString()], { env: { ...env, GIT_COMMITTER_DATE: new Date(Date.now() - 90 * 60000).toISOString() } });
     git(a, 'push', '-q', '-f', 'origin', 'main');
     spawnSync('git', ['clone', '-q', origin, b], { env });
     const idle = run('status', a, '--study', sid);
     assert.equal(line1(idle), 'Test: work: pass 2 (the structure) of 1. d4 d5 2. c4 c6', idle.stdout + idle.stderr);
     assert.equal(idle.status, 0, 'work: exit 0');
-    assert.ok(idle.stdout.includes('The owner: last commit 90 min ago ("desktop: 1 study file")\nThe lock: none\n'), idle.stdout);
+    assert.match(idle.stdout, /The gate: OPEN: his last device commit that touched any file under .*\("desktop: 1 study file", studies\/\w+\/chRare01\.pgn\), 90 min ago\nThe lock: none\n/);
     assert.equal((JSON.parse(run('status', a, '--study', sid, '--json').stdout) as { work: boolean }).work, true);
 
     // The lock: taken and pushed by a; b is behind until it pulls, then sees it held, and can take or write nothing.
     const locked = run('lock', a, '--study', sid, '--session', 'session_a', '--for', 'batch-2');
     assert.equal(locked.status, 0, locked.stdout + locked.stderr);
-    assert.ok(locked.stdout.startsWith('Locked: Test (Study001) by session_a for batch-2, pushed.'), locked.stdout);
+    assert.ok(locked.stdout.includes('\nLocked: Test (Study001) by session_a for batch-2, pushed.'), locked.stdout);
     assert.equal(git(a, 'log', '-1', '--format=%s'), 'session: Test, lock for batch-2');
     assert.equal(git(origin, 'log', '-1', '--format=%s', 'main'), 'session: Test, lock for batch-2');
     assert.ok(line1(run('status', a, '--study', sid)).startsWith('Test: work:'), 'its own lock stops no session');
@@ -1138,7 +1140,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.equal(stale.status, 2);
     const taken = run('lock', a, '--study', sid, '--session', 'session_c', '--for', 'batch-3', '--no-push');
     assert.equal(taken.status, 0, taken.stdout + taken.stderr);
-    assert.ok(taken.stdout.startsWith('A stale lock is taken over: it was STALE') && taken.stdout.includes('Locked: Test (Study001) by session_c for batch-3, committed, not pushed.'), taken.stdout);
+    assert.ok(taken.stdout.includes('\nA stale lock is taken over: it was STALE') && taken.stdout.includes('Locked: Test (Study001) by session_c for batch-3, committed, not pushed.'), taken.stdout);
     assert.equal(run('unlock', a, '--study', sid, '--no-push').status, 0);
     assert.equal(run('unlock', a, '--study', sid, '--no-push').stdout.trim(), 'No lock to release.');
   } finally {

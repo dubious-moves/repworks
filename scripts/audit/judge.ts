@@ -873,7 +873,18 @@ export function widthWalk(w: WidthRule, replies: readonly { path: readonly strin
  * the measure (lint's UNLIKELY: the line comes out). Its answer goes in a sentence of the comment.
  * Where an only move makes it CRITICAL, lint says so; the judge cannot see that.
  */
-export const isSentence = (r: Pick<JudgeRow, 'width' | 'share' | 'next' | 'hardest'>): boolean => r.width?.kind === 'clickable' && r.share >= 0 && r.share < UNLIKELY && !(r.next ?? (r.hardest ? [r.hardest] : [])).some((m) => m.cls === 'hard');
+export const isSentence = (r: Pick<JudgeRow, 'width' | 'share' | 'next' | 'hardest'>): boolean => r.width?.kind === 'clickable' && rareEasy(r);
+
+/** Under clickables' 5% likely at its position and no move of ours in its next three hard: the comment rules make it a sentence. */
+export const rareEasy = (r: Pick<JudgeRow, 'share' | 'next' | 'hardest'>): boolean => r.share >= 0 && r.share < UNLIKELY && !(r.next ?? (r.hardest ? [r.hardest] : [])).some((m) => m.cls === 'hard');
+
+/**
+ * A clickable line by the judge's letter (the measure, the hard bar, unclear with an easy answer) that the comment rules
+ * make a sentence (§5.244): the batches wrote a sentence against the judge's "clickable" (pass2-rare-replies, decision
+ * 2), since the floor lifts such replies out of the width rule's "narrow" and its A SENTENCE no longer came. Not a reply
+ * that rides in a line above or stands below a narrow one: it is in that line already.
+ */
+const asSentence = (r: Pick<JudgeRow, 'share' | 'next' | 'hardest'>, v: string): string => ((v === 'clickable' || v === 'clickable: unclear, easy answer') && rareEasy(r) ? `A SENTENCE: ${v === 'clickable' ? 'a clickable line by the measure' : 'unclear, easy answer'}, under ${100 * UNLIKELY}% at its position and no move of ours in its next three hard (the comment rules)` : v);
 
 /** The verdict as the judge shows it: the width rule's where it applies and changed something, else the letter's. */
 export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | 'next' | 'hardest'> & Partial<Pick<JudgeRow, 'easyUnclear' | 'drill' | 'rides' | 'holds' | 'kept' | 'his'>>): string {
@@ -885,8 +896,8 @@ export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | '
   if (r.holds?.length && r.drill && (r.verdict === 'clickable' || r.verdict === undefined)) return `drill: the line up to ${r.holds.length === 1 ? 'a reply' : `${r.holds.length} replies`} drilled below`;
   if (r.kept && r.verdict === 'clickable') return 'drilled: kept for a note';
   if (r.his === 'end' && r.verdict === 'clickable') return 'drilled: the end of his deeper line';
-  if (r.easyUnclear && !r.drill) return 'clickable: unclear, easy answer';
-  return r.verdict ?? 'not measured';
+  if (r.easyUnclear && !r.drill) return asSentence(r, 'clickable: unclear, easy answer');
+  return asSentence(r, r.verdict ?? 'not measured');
 }
 
 /** What the width rule did to a set of rows, counted (§5.238). */

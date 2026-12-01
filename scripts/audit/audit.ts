@@ -130,9 +130,13 @@
 //   cache-pull   --store DIR [--cache DIR] [--sf-cache DIR]   (no checkout: the store is a folder of a repo for sessions)
 //   cache-push   --store DIR [--cache DIR[,DIR…]] [--sf-cache DIR[,DIR…]]
 //                  --sf-cache: Stockfish's answers too, by engine build (pulled: this checkout's builds only; §5.227)
-//   status       [--json] [--no-fetch]: is there work? the open lists, the owner's last commit, the lock, what is next
+//   status       [--chapter C …] [--json] [--no-fetch]: is there work? the open lists, the gate, the lock, what is next
 //                  its first line says "work" or "nothing done" and why; exit 0: work, 3: nothing to do
-//   lock         --session ID --for WHAT [--no-push]: take the study's lock (committed and pushed); again to renew it
+//   gate         [--chapter C …] [--json] [--no-fetch]: only the gate (§5.244): his last device commit that touched a file the
+//                  batch would write (the chapters' files; none named: any under studies/S/ or review/S/; a training
+//                  event never counts), and the minutes left of 30; exit 0: open, 3: wait (the line says until when)
+//   lock         --session ID --for WHAT [--chapter C …] [--no-push]: take the study's lock (committed and pushed); again to
+//                  renew it; refused (exit 3) while the gate for those chapters (none named: the whole study) is closed
 //   unlock       [--no-push]: release it
 //   tally        --list NAME [--note TEXT] [--dry-run]: a list's answers counted into audit.json's batches, before the list is removed;
 //                a position the chapter moved on from counts as his edit only when the commit that did it was not a session's (§5.227)
@@ -247,11 +251,12 @@ import { pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, summaryText, type EndRow, type EndsRule } from './ends.ts';
 import { practicalBook, readReports, type PracticalBook } from './practicalread.ts';
 import { untouchedAt, untouchedPaths } from './untouched.ts';
-import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingPositions, siblingCounts, siblingFindings, siblingText, TWIN_RULE, twins, twinText } from './siblings.ts';
+import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { partSteps, partsText, ticking, type Part } from './parts.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
+import { gateOf, gatePaths, gateWords, type Gate, type GateCommit } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
-import { chapterName, clickableLines, continuedTwice, findChapter, lineOf, lineStamp, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
+import { chapterName, clickableLines, continuedTwice, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
 const BOOLEAN = new Set(['prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes']);
@@ -923,6 +928,14 @@ async function inventoryCommand(): Promise<number> {
   // A stamp of the line as it stood (§5.239): the judge says STALE when the chapter has changed since.
   inv.stamp = lineStamp(chapter, prefix);
   inv.reachStamp = reachStamp(o.study.chapters, chapter, prefix);
+  // And by line (§5.244): a whole chapter's inventory cut to a subtree reads that subtree's stamps, so a subtree applied
+  // elsewhere in the chapter leaves it good. The ways in for audit.json's subtrees at or below the line.
+  inv.lineStamps = lineStamps(chapter, prefix);
+  const subtreeLines = Object.keys(state?.subtrees[chapter.id] ?? {}).flatMap((l) => {
+    const at = nodeAtSans(chapter, sansOf(l));
+    return at && at.path.length > prefix.length && prefix.every((x, i) => at.path[i] === x) ? [at.path] : [];
+  });
+  inv.reachStamps = Object.fromEntries(subtreeLines.map((p) => [lineOf(chapter, p), reachStamp(o.study.chapters, chapter, p)]));
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify(inv, null, 1)}\n`);
   say(`Games: ${look.sourceText}.`);
   say(inventoryText(inv, state?.exceptions ?? []));
@@ -1055,7 +1068,7 @@ function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) =>
       list.push({ commit: h, holds });
       if (!holds) break;
     }
-    return moveWriter(list, shallow);
+    return moveWriter(list, shallow, !o.side.rev);
   };
 }
 
@@ -1681,7 +1694,15 @@ function judge(): number {
   // What a file's stamps cover (§5.243): the line's moves and comments (`stamp`), and the ways into it by every chapter and
   // move order, on which its reach rests (`reachStamp`, absent in a file made before).
   const staleWays: string[] = [];
-  for (const [name, stamp, ways, prefix] of [[need('difficulty'), diff.stamp, diff.reachStamp, diff.prefix ?? []], [need('inventory'), wide.stamp, wide.reachStamp, wide.prefix ?? []]] as const) {
+  // A whole chapter's inventory (or a line's above) cut to this line is read by this line's own stamps where it kept them
+  // (§5.244): a subtree applied elsewhere in the chapter leaves it good. Its ways in: audit.json's subtrees' stamps, else
+  // not checked for the line (said).
+  const cut = inv !== wide && inv.prefix !== undefined;
+  const cutStamp = cut ? wide.lineStamps?.[lineKey(inv.prefix!)] : undefined;
+  const cutWays = cut ? wide.reachStamps?.[lineOf(chapter, inv.prefix!)] : undefined;
+  if (cut && cutStamp !== undefined && cutWays === undefined) say(`THE WAYS IN NOT STAMPED for ${lineOf(chapter, inv.prefix!)}: ${need('inventory')} kept them for audit.json's subtrees only; a move order into the line added or cut elsewhere since is not seen (run inventory on the line itself to have them).`);
+  const invStamp: readonly [string, string | undefined, string | undefined, readonly string[]] = cutStamp !== undefined ? [need('inventory'), cutStamp, cutWays, inv.prefix!] : [need('inventory'), wide.stamp, wide.reachStamp, wide.prefix ?? []];
+  for (const [name, stamp, ways, prefix] of [[need('difficulty'), diff.stamp, diff.reachStamp, diff.prefix ?? []], invStamp] as const) {
     if (stamp === undefined) unstamped.push(name);
     else if (stamp !== lineStamp(chapter, prefix)) stale.push(name);
     else if (ways !== undefined && nodeAtSans(chapter, prefix) && ways !== reachStamp(o.study.chapters, chapter, prefix)) {
@@ -2075,9 +2096,15 @@ function comments(o: Opened): { chapter: Chapter; v: ReturnType<typeof visits> e
     if (flags.has('line') && !having.includes(chapter)) continue;
     const prefix = flags.has('line') ? prefixOf(chapter) : [];
     const before = old?.chapters.find((c) => c.id === chapter.id);
+    // His own edits since the base are his too (§5.244; recut-small-chapters: a comment last night's batch appended to
+    // and he then edited read as wholly the batch's, its ORDER findings with it): the chapter at each commit of his since.
+    const hisSince = since === undefined ? [] : (() => {
+      const at = chapterAtOf(o, chapter);
+      return commitsOf(o.side.dir, `${since}..HEAD`, o.sid).filter((h) => !isSessionCommit(h) && h.files.includes(chapterPath(o.sid, chapter.id))).flatMap((h) => at(h.hash) ?? []);
+    })();
     for (const v of visits(chapter)) {
       if (!prefix.every((s, i) => v.path[i] === s)) continue;
-      const was = before ? nodeAtSans(before, v.path)?.node.comments ?? [] : [];
+      const was = [...(before ? nodeAtSans(before, v.path)?.node.comments ?? [] : []), ...hisSince.flatMap((h) => nodeAtSans(h, v.path)?.node.comments ?? [])];
       for (const text of v.node.comments) {
         const changed = since === undefined || !was.includes(text);
         if (since !== undefined && !changed) continue;
@@ -2411,7 +2438,7 @@ async function checkClickables(o: Opened, list: readonly CommentAt[], each?: (do
         pos.play(parseSan(pos, san)!);
       }
       trail.push(makeFen(pos.toSetup()));
-      const check = await checkComment({ text: c.text, after: c.v.after, before: c.v.before, side: sideOf(c.chapter), trail, played: c.v.node.san, next: c.v.node.children.map((n) => n.san) }, deps);
+      const check = await checkComment({ text: c.text, after: c.v.after, before: c.v.before, side: sideOf(c.chapter), trail, played: c.v.node.san, next: c.v.node.children.map((n) => n.san), ...(c.kept ? { kept: c.kept } : {}) }, deps);
       each?.(++done);
       return check;
     }),
@@ -2950,17 +2977,47 @@ function commitPush(dir: string, paths: readonly string[], message: string, push
 
 /* ------------------------------------------------------------------ status, the lock */
 
-/** The owner's last commit: the newest that is no session's. */
-function ownerCommit(dir: string): { minutes: number; subject: string } | undefined {
-  const out = tryGit(dir, 'log', '-200', '--format=%x01%ct%x00%s%x00%b%x00%an');
-  if (!out.ok) return undefined;
-  for (const rec of out.out.split('\x01').filter(Boolean)) {
-    const [ct, subject, body, author] = rec.split('\x00');
-    // A session's commit by its subject or its trailers; its merge of the remote by its author.
-    if (isSessionCommit({ subject: subject ?? '', body: body ?? '', author: author ?? '' })) continue;
-    return { minutes: Math.max(0, Math.round((Date.now() - Number(ct) * 1000) / 60000)), subject: (subject ?? '').trim() };
+/**
+ * The commits that touched a file a batch would write (gate.ts), newest first, each with its files: git reads them by
+ * the paths, so a run of training events (`progress/…`) pushes none of them out of the window read.
+ */
+function gateCommits(dir: string, sid: string, cids: readonly string[]): GateCommit[] {
+  const out = tryGit(dir, 'log', '-300', '--format=%x01%H%x00%ct%x00%s%x00%b%x00%an%x00', '--name-only', '--', ...gatePaths(sid, cids));
+  if (!out.ok) return [];
+  return out.out.split('\x01').filter(Boolean).map((rec) => {
+    const [hash, ct, subject, body, author, files] = rec.split('\x00');
+    return { hash: hash ?? '', at: Number(ct) * 1000, subject: subject ?? '', body: body ?? '', author: author ?? '', files: (files ?? '').split('\n').map((f) => f.trim()).filter(Boolean) };
+  });
+}
+
+/** The chapters a batch names (--chapter, given once or several times, or a comma list of ids): none named, none. */
+function chaptersNamed(o: Opened): Chapter[] {
+  const wanted = args.flatMap((a, i) => (a === '--chapter' && args[i + 1] !== undefined ? [args[i + 1]!] : []));
+  return wanted.flatMap((w) => {
+    const one = findChapter(o.study.chapters, w);
+    if (one) return [one];
+    return w.split(',').map((x) => x.trim()).filter(Boolean).map((x) => findChapter(o.study.chapters, x) ?? fail(`no chapter "${x}"; the study has: ${o.study.chapters.map((c) => `${chapterName(c)} (${c.id})`).join(', ')}`));
+  });
+}
+
+/** The gate for the chapters named (none: the whole study), read from the checkout's history. */
+function gateHere(o: Opened): Gate {
+  const cids = [...new Set(chaptersNamed(o).map((c) => c.id))];
+  return gateOf(gateCommits(o.side.dir, o.sid, cids), o.sid, cids, Date.now());
+}
+
+/** Only the gate (§5.244): exit 0 when open, 3 while his device has written a file the batch would write in the last 30 minutes. */
+function gateCommand(): number {
+  const o = open();
+  if (o.side.rev) fail('the gate reads the checkout as it stands');
+  const behindBy = flags.has('no-fetch') ? 0 : behindRemote(o.side.dir);
+  if (behindBy > 0) {
+    say(`WAIT: this checkout is ${behindBy} commit(s) behind the remote: git pull, then gate again`);
+    return 3;
   }
-  return undefined;
+  const g = gateHere(o);
+  say(flags.has('json') ? JSON.stringify(g, null, 1) : gateWords(g));
+  return g.open ? 0 : 3;
 }
 
 function statusCommand(): number {
@@ -2979,12 +3036,11 @@ function statusCommand(): number {
     const exploration = exploredLately(all, n.cid, line, now);
     return { pass: n.pass, cid: n.cid, chapter: n.chapter, line, single: n.single, ...(n.moves ? { moves: n.moves } : {}), ...(exploration ? { exploration } : {}) };
   });
-  const owner = ownerCommit(dir);
   const s = statusOf({
     study: o.study.meta.name,
     sid: o.sid,
     lists: listsOf(o).lists.map(listStand),
-    ...(owner ? { owner } : {}),
+    gate: gateHere(o),
     lock,
     lockMine: lock.state !== 'none' && lock.state !== 'unreadable' && mine !== undefined && mine.session === lock.lock.session && mine.at === lock.lock.at,
     next,
@@ -3080,7 +3136,7 @@ function scratchCommand(): number {
   markScratch(to, { from, rev, at: new Date().toISOString() });
   const dirty = git(o.side.dir, 'status', '--porcelain', '--', 'studies', 'notes').trim();
   say(`Scratch clone of ${from} at ${rev.slice(0, 7)} in ${to}: no remote (nothing can be pushed from it), no lock taken or needed there; apply and review lists write in it only.${dirty ? ' The checkout had uncommitted changes under studies/ or notes/: they are not in the clone.' : ''}`);
-  say(`Prepare and check the batch there with --base ${rev.slice(0, 7)}; then in ${from}, once his last sync is 30 minutes old: audit.ts lock, git pull, apply --ops <the ops> --base ${rev.slice(0, 7)}, check, commit, push, unlock. Delete ${to} at the end.`);
+  say(`Prepare and check the batch there with --base ${rev.slice(0, 7)}; then in ${from}, once the gate of its chapters is open (audit.ts gate --chapter …): audit.ts lock --chapter …, git pull, apply --ops <the ops> --base ${rev.slice(0, 7)}, check, commit, push, unlock. Delete ${to} at the end.`);
   return 0;
 }
 
@@ -3101,6 +3157,17 @@ function lockCommand(): number {
   if (stand.state === 'held' && stand.lock.session !== session) {
     say(`REFUSED: the lock is ${lockWords(stand)}. Another session is writing to this study: stop, and say so.`);
     return 1;
+  }
+  // The gate (§5.244): a lock is not taken while his device has written a file the batch would write (--chapter: those
+  // chapters' files; none named: any file of the study or its review lists) in the last 30 minutes. A session that
+  // holds the lock already renews it whatever the gate says. Exit 3, as gate's own: wait (audit.ts gate) and lock again.
+  if (!(stand.state === 'held' && stand.lock.session === session)) {
+    const g = gateHere(o);
+    if (!g.open) {
+      say(`REFUSED: the gate is closed until ${g.until!.slice(11, 16)} UTC (${g.left} min): ${gateWords(g)}. Wait (audit.ts gate … exits 0 when open), then lock again.`);
+      return 3;
+    }
+    say(`The gate: ${gateWords(g)}.`);
   }
   if (stand.state === 'stale' && stand.lock.session !== session) say(`A stale lock is taken over: it was ${lockWords(stand)}.`);
   const lock: Lock = { v: 1, session, at: new Date().toISOString(), for: what };
@@ -3439,6 +3506,9 @@ async function endsCommand(): Promise<number> {
       if (status !== 0) fail(`Practical ended with status ${status}: run the same command again (it resumes from its report)`);
       book = practicalReportsOf(o, [join(dir, 'ends-practical.json')]);
     }
+    // Nothing asked, said (§5.244; answers-2026-12-01c, fault 4: the folder was not made, and nothing said why).
+    else if (dir && !lacking.length) note(`ends --prepared --dir: nothing asked, ${dir} not written: every BAD end (${bad.length}) has Practical in a kept report.`);
+    else if (dir && lacking.length) note(`ends --prepared --dir: nothing asked (--offline): ${lacking.length} BAD end(s) have no Practical in a kept report.`);
     for (const r of bad) {
       const got = book.read(fenOf(r), [r.path.at(-1)!]);
       const c = got?.candidates[0];
@@ -3447,6 +3517,7 @@ async function endsCommand(): Promise<number> {
     }
     note(`ends --prepared: ${book.files} Practical report file(s) read (${book.positions} positions)${dir ? '' : '; nothing asked (give --dir to ask Practical what no report has)'}`);
   }
+  else if (flags.has('prepared') && flags.has('dir')) note(`ends --prepared --dir: nothing asked, ${flags.get('dir')} not written: no BAD end.`);
   const summary = endsSummary(rows, rule);
   say(`Games: ${look.sourceText}.`);
   say(`The line ends of ${lineOf(chapter, prefix) || chapterName(chapter)} (PLAN.md §5.243; his rule of 2026-12-01, rules.md section 3): our side's score in the games at the position after our last drilled move, worst first. BAD under ${rule.bad}% on ${rule.minGames} games or more, FEW GAMES under ${rule.minGames}; a prepared score is decent from ${rule.prepared}% (${from}). Reach over every move order, as the judge counts it. A path's HOLDS is the deepest move of ours after which the games still score ${rule.bad}% or more on ${rule.minGames}+ (where an earlier deviation is looked for), FALLS the first move of Black's under the bar after it.`);
@@ -3467,9 +3538,19 @@ async function endsCommand(): Promise<number> {
 async function siblingsCommand(): Promise<number> {
   const o = open();
   const chapter = chapterOf(o);
-  const prefix = prefixOf(chapter);
   const state = maybeState(o);
-  const g = graftComments(chapter, prefix);
+  // --line may lead into a comment's clickable line (§5.244; recut-small-chapters: "no such line" for 9. Be2 in a line
+  // written that batch): the chapter with every comment line put in is read, from the commented move down.
+  const wanted = sansOf(flags.get('line') ?? '');
+  const direct = nodeAtSans(chapter, wanted);
+  const whole = direct ? undefined : graftComments(chapter, []);
+  const inGrafted = whole ? nodeAtSans(whole.chapter, wanted) : undefined;
+  if (!direct && !inGrafted) fail(`no such line in ${chapterName(chapter)}, nor in its comments' clickable lines: ${flags.get('line')}`);
+  const prefix = direct ? direct.path : inGrafted!.path;
+  const commentAt = whole ? [...prefix.keys()].map((i) => whole.origin.get(prefix.slice(0, i + 1).join(' '))).find(Boolean) : undefined;
+  const graftAt = commentAt ? commentAt.at : prefix;
+  const g = whole ?? graftComments(chapter, prefix);
+  if (commentAt) note(`siblings: ${flags.get('line')} stands in the comment at ${commentAt.line}: read with the chapter's comment lines put in as moves`);
   const grafted = withChapter(o.study.chapters, g.chapter);
   // The games for shares and reach: the positions the inventory of the line needs, its comment lines' too, and every
   // position of the chapter with Black to move (the twins' reach), from the cache unless asked (--cache, --offline).
@@ -3477,7 +3558,7 @@ async function siblingsCommand(): Promise<number> {
   let source = 'no explorer (--cache not given): shares and reach are "?"';
   if (flags.has('cache')) {
     const look = await lookups();
-    const fens = [...new Set([...positionsNeeded(o.study.chapters, chapter, []), ...commentPositions(o.study.chapters, chapter, prefix)])];
+    const fens = [...new Set([...positionsNeeded(o.study.chapters, chapter, []), ...commentPositions(o.study.chapters, chapter, graftAt)])];
     note(`siblings: ${fens.length} positions' games`);
     games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
     // The positions after the replies whose answers differ: each move's score in the games there.
@@ -3501,10 +3582,10 @@ async function siblingsCommand(): Promise<number> {
     const dir = need('dir');
     if (!state) fail(`${auditStatePath(o.sid)} is missing: Practical is asked with the study's flags (its "practical")`);
     const lacking = siblingAsks({ chapter: g.chapter, prefix, games: (f) => games.get(f) }).filter((a) => !fromBook(a.fen, a.ours, a.other));
-    const tw = twins({ chapter, prefix, reach: () => 0 });
+    const tw = twins({ chapter: g.chapter, origin: g.origin, prefix, reach: () => 0 });
     const twinAsks = tw.flatMap((t) => [{ path: t.a.path, ours: t.a.move, other: t.b.move }, { path: t.b.path, ours: t.b.move, other: t.a.move }]).flatMap((x) => {
-      const at = nodeAtSans(chapter, x.path);
-      return at && parseSan(at.pos, x.other) ? [{ fen: makeFen(at.pos.toSetup()), moves: lineOf(chapter, x.path), ours: x.ours, other: x.other }] : [];
+      const at = nodeAtSans(g.chapter, x.path);
+      return at && parseSan(at.pos, x.other) ? [{ fen: makeFen(at.pos.toSetup()), moves: lineOf(g.chapter, x.path), ours: x.ours, other: x.other }] : [];
     }).filter((a) => !fromBook(a.fen, a.ours, a.other));
     const positions = [
       ...lacking.map((a) => ({ moves: lineOfFen(g.chapter, a.fen), candidates: [a.ours, a.other] })),
@@ -3528,33 +3609,63 @@ async function siblingsCommand(): Promise<number> {
       };
     }
   }
-  // --sf: Stockfish on both moves after each reply outside its group (the screen's engine and nodes).
+  const findingsWith = (sf?: ReadonlyMap<string, { ours: number; other: number }>) => rankSiblings(siblingFindings({ chapter: g.chapter, origin: g.origin, prefix, chapters: o.study.chapters, games: (f) => games.get(f), reach, practical, ...(sf ? { sf } : {}), untouched }));
+  // --sf (§5.244): Stockfish on both moves only where it can change a reading: TRANSPOSES, SAME MOVE POSSIBLE and BETTER BY
+  // (Stockfish makes them NOT PLAYABLE), not the NOT PLAYABLE (illegal) and NOT MEASURED mass, a capture met by the
+  // recapture or his work in progress. On the main chapter it asked every legal reply outside its group (about 1,100
+  // searches) and ran silent for 30 minutes on his PC (batches/ends-2026-12-01). The count first, a line a minute.
   let sf: Map<string, { ours: number; other: number }> | undefined;
   if (flags.has('sf')) {
     sf = new Map();
-    const E = engines();
     const nodes = num('nodes', 1_000_000);
     const side = sideOf(chapter);
     const sign = side === 'white' ? 1 : -1;
-    const asks = siblingAsks({ chapter: g.chapter, prefix, games: (f) => games.get(f) });
-    const scoreOf = async (pos: Position, san: string) => {
-      const m = parseSan(pos, san);
-      if (!m || !isNormal(m)) return Number.NaN;
-      const found = await E.search({ fen: makeFen(pos.toSetup()), nodes, moves: [standardUci(pos, m)] });
-      return (sign * cpOf(found[0]!.score)) / 100;
-    };
-    for (const a of asks) sf.set(sfKey(a.fen, a.ours, a.other), { ours: await scoreOf(a.pos, a.ours), other: await scoreOf(a.pos, a.other) });
-    E.quit();
+    const asks = findingsWith().filter((f) => f.legal && !f.recapture && !f.untouched && (f.kind === 'TRANSPOSES' || f.kind === 'SAME MOVE POSSIBLE' || f.kind === 'BETTER BY')).map((f) => {
+      const at = nodeAtSans(g.chapter, f.reply.path)!;
+      return { fen: makeFen(at.pos.toSetup()), pos: at.pos, ours: f.reply.ours, other: f.move };
+    });
+    note(`siblings --sf: Stockfish at ${nodes.toLocaleString('en')} nodes on ${asks.length} position(s), two moves each (TRANSPOSES, SAME MOVE POSSIBLE, BETTER BY: the readings it can change)`);
+    if (asks.length) {
+      const E = engines();
+      const scoreOf = async (pos: Position, san: string) => {
+        const m = parseSan(pos, san);
+        if (!m || !isNormal(m)) return Number.NaN;
+        const found = await E.search({ fen: makeFen(pos.toSetup()), nodes, moves: [standardUci(pos, m)] });
+        return (sign * cpOf(found[0]!.score)) / 100;
+      };
+      const t0 = Date.now();
+      let shown = t0;
+      for (const [i, a] of asks.entries()) {
+        sf.set(sfKey(a.fen, a.ours, a.other), { ours: await scoreOf(a.pos, a.ours), other: await scoreOf(a.pos, a.other) });
+        if (Date.now() - shown >= 60_000) {
+          shown = Date.now();
+          note(`  siblings --sf: ${i + 1} of ${asks.length} position(s), ${((shown - t0) / 60000).toFixed(1)} min`);
+        }
+      }
+      E.quit();
+      note(`  siblings --sf: ${asks.length} of ${asks.length} position(s), ${((Date.now() - t0) / 60000).toFixed(1)} min`);
+    }
   }
-  const findings = rankSiblings(siblingFindings({ chapter: g.chapter, origin: g.origin, prefix, chapters: o.study.chapters, games: (f) => games.get(f), reach, practical, ...(sf ? { sf } : {}), untouched }));
-  const tw = twins({ chapter, prefix, reach: (p) => via(chapter, p), practical, untouched });
+  const findings = findingsWith(sf);
+  // Twins over the chapter with its comment lines (§5.244): a move of ours in a comment line against a drilled one; two in comment lines are left out.
+  const tw = twins({ chapter: g.chapter, origin: g.origin, prefix, reach, practical, untouched });
   say(`Games: ${source}. Practical: ${book.files} report file(s) read (${book.positions} positions; --practical and the study's batch folders), compared within one report's entry only${flags.has('ask') ? '; what none had asked at depth 7 (--ask)' : ''}.`);
   say(`The same move in similar positions (PLAN.md §5.243; his rule of 2026-12-01, rules.md section 2) in ${lineOf(chapter, prefix) || chapterName(chapter)}. Siblings: at a position with Black to move, the replies that have an answer of ours (drilled, or the first move of ours in a clickable line of the comment there) grouped by that answer; each reply outside the largest group (on a tie, the group whose replies are played most) against the group's move. TRANSPOSES: the group's move there reaches a position the study has by another order (only a move order differs). Practical's gap of ${SAME_GAP} points or less: SAME MOVE POSSIBLE; more: BETTER BY N (ours ahead); NOT PLAYABLE: illegal, or with --sf ${LOSING_PAWNS.toFixed(2)} or more behind ours or under -${LOSING_PAWNS.toFixed(2)}; NOT MEASURED: legal, no report has both, no transposition. A reason in the comment on our move: a sentence naming the group's move, or with "unlike", "as against", "instead of", "rather than", "in place of", "compared"; a sentence with "not" alone is shown, not counted. Twins: positions of ours in two lines (not siblings, not the same position) with every piece of ours on the same square and Black's set-up differing in at most ${TWIN_RULE.pieces} pieces (castling one) and ${TWIN_RULE.pawns} pawn, with ${TWIN_RULE.more} more of Black's pieces and pawns off their first squares in common than apart, met with different moves. Ranked: TRANSPOSES and SAME MOVE POSSIBLE with no reason first, then NOT MEASURED with none, then the rest; most reached first in each.`);
   say(siblingCounts(findings, tw));
   say('\n== siblings');
-  for (const f of findings) say(siblingText(f));
+  for (const f of findings.filter((x) => !x.recapture)) say(siblingText(f));
+  // A capture met by the recapture is no difference worth a line (§5.244): apart, one line each.
+  const back = findings.filter((x) => x.recapture);
+  if (back.length) {
+    say(`\n== met by the recapture (${back.length}, apart: the reply captures and we take back on its square)`);
+    for (const f of back) say(`  ${recaptureText(f)}`);
+  }
   say('\n== twins');
-  for (const t of tw) say(twinText(t));
+  for (const t of tw.filter((x) => !inLine(x))) say(twinText(t));
+  if (tw.some(inLine)) {
+    say("\n== twins with one side in a comment's clickable line (apart; two in comment lines are not paired)");
+    for (const t of tw.filter(inLine)) say(twinText(t));
+  }
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, line: lineOf(chapter, prefix), source, siblings: findings.map(({ reply, ...f }) => ({ ...f, reply: { ...reply } })), twins: tw }, null, 1)}\n`);
   return 0;
 }
@@ -3565,7 +3676,7 @@ function lineOfFen(chapter: Chapter, fen: string): string {
   return '';
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, siblings: siblingsCommand, lf: lfCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, siblings: siblingsCommand, lf: lfCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.

@@ -96,8 +96,11 @@ Before a change:
   a few pieces apart). The siblings' move is taken where it is playable and no other move is significantly
   better (3 points at Practical are too little by themselves to break a pattern: name every position where you
   kept the siblings' move against a higher Practical, with the numbers, in the report). A move that differs
-  carries its reason in one sentence of its comment, naming the other move ("…, not Nf3: …"), which is how
-  `siblings` reads a reason. An existing difference you meet is not changed in passing: it is a question to
+  carries its reason in one sentence of its comment, naming the other move ("…, not Nf3: …"), or in the
+  comment on our move before the reply where the reply stands as a clickable line (a sentence naming the
+  reply), which is how `siblings` reads a reason; a rule named ("by deck rule 2") is one, where the siblings
+  differ by design (his word of 2026-12-01 evening, "where it makes sense"), never for a capture met by the
+  recapture (listed apart). An existing difference you meet is not changed in passing: it is a question to
   him (nothing drastic without him).
 - **A line's end** (his rule of 2026-12-01, `rules.md` section 3): a change that leaves a line ending elsewhere
   gets `$A ends $D --study $S --chapter <cid> --line "<the subtree>" --cache ~/cache/a --prepared --dir $W`

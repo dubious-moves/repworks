@@ -349,7 +349,9 @@ function scratch(dir: string): { repo: string; commit(message: string): string; 
   const write = (movetext: string) => file(`studies/${SID}/chMain01.pgn`, chapterFileText(chapter('chMain01', 'Main', movetext)));
   const commit = (message: string) => {
     git(repo, 'add', '-A');
-    git(repo, 'commit', '-q', '-m', message);
+    // Two hours ago: the owner's edits here are older than the gate's 30 minutes (§5.244).
+    const when = new Date(Date.now() - 120 * 60000).toISOString();
+    spawnSync('git', ['-C', repo, 'commit', '-q', '-m', message], { env: { ...env, GIT_AUTHOR_DATE: when, GIT_COMMITTER_DATE: when } });
     return git(repo, 'rev-parse', '--short', 'HEAD');
   };
   mkdirSync(repo);

@@ -42,9 +42,10 @@ export function parseSteps(text: string): StepLog {
   for (const raw of text.split('\n')) {
     const line = raw.trim();
     if (!line) continue;
-    const n = /^(\S+)\s+(note|fault):\s*(.*)$/.exec(line);
+    // "fault (mine): …" is a fault too (§5.244; recut-nf6-e6 wrote it so, and steps left it unread): the words in brackets kept.
+    const n = /^(\S+)\s+(note|fault)\s*(\([^)]*\))?:\s*(.*)$/.exec(line);
     if (n && Number.isFinite(Date.parse(n[1]!))) {
-      notes.push({ at: Date.parse(n[1]!), kind: n[2] as StepNote['kind'], text: n[3]! });
+      notes.push({ at: Date.parse(n[1]!), kind: n[2] as StepNote['kind'], text: `${n[3] ? `${n[3]} ` : ''}${n[4]!}` });
       continue;
     }
     const m = /^(\S+)\s+(begin|end)\s+(\S+)/.exec(line);

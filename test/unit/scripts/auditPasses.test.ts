@@ -259,7 +259,7 @@ test('the two passes: a chapter\'s moves first, then its subtrees\' structure; a
   assert.deepEqual(parseAuditState(json({ state: 'closed' })), { ok: false, errors: ['chapters.chMain01.moves.state must be todo, open or done'] });
   // status: which pass is next, in its first line and its list.
   const now = Date.parse('2026-11-30T12:00:00Z');
-  const base: StatusIn = { study: 'Test', sid: 'Study001', lists: [], lock: { state: 'none' }, lockMine: false, next: [{ pass: 1, cid: 'chMain01', chapter: 'Main', line: '', single: 3 }, { pass: 2, cid: 'chSide01', chapter: 'Side', line: '', single: 1 }], behind: 0, now };
+  const base: StatusIn = { study: 'Test', sid: 'Study001', lists: [], gate: { open: true, scope: 'x', left: 0 }, lock: { state: 'none' }, lockMine: false, next: [{ pass: 1, cid: 'chMain01', chapter: 'Main', line: '', single: 3 }, { pass: 2, cid: 'chSide01', chapter: 'Side', line: '', single: 1 }], behind: 0, now };
   assert.equal(statusOf(base).line, 'Test: work: pass 1 (the moves) of the chapter "Main"');
   assert.equal(statusOf({ ...base, next: [{ pass: 2, cid: 'chMain01', chapter: 'Main', line: '1. d4 d5', single: 2 }] }).line, 'Test: work: pass 2 (the structure) of 1. d4 d5');
   assert.ok(statusText(statusOf(base)).includes('  1. pass 1 (the moves) of the chapter "Main" (3 single-move in the chapter): ChessDB not explored in the last 7 days\n  2. pass 2 (the structure) of the chapter "Side" (1 single-move)'), statusText(statusOf(base)));

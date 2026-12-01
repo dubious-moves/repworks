@@ -386,6 +386,31 @@ export function lineStamp(chapter: Chapter, prefix: readonly string[]): string {
   return `${parts.length}:${fnv(parts.join('\n'))}`;
 }
 
+/** The key a line is kept under in `lineStamps`: a hash of its moves (short, for a file of a whole chapter's lines). */
+export const lineKey = (path: readonly string[]): string => fnv(path.join(' '));
+
+/**
+ * `lineStamp` of every line at and below `prefix`, by `lineKey` (PLAN.md §5.244): an inventory of a whole chapter keeps
+ * them, so that the judge, cutting it to one subtree, compares that subtree as it stood with the chapter now. With the
+ * whole chapter's stamp alone, one subtree applied made every other line read STALE (recut-main-rest, fault 1). One walk:
+ * in the visits' order a line's moves are the run of visits from its own on.
+ */
+export function lineStamps(chapter: Chapter, prefix: readonly string[]): Record<string, string> {
+  const parts: { path: string[]; text: string }[] = [];
+  for (const v of visits(chapter)) {
+    if (v.path.length < prefix.length || !prefix.every((s, i) => v.path[i] === s)) continue;
+    parts.push({ path: v.path, text: `${v.path.join(' ')}{${v.node.comments.join('|')}}` });
+  }
+  const out: Record<string, string> = { [lineKey(prefix)]: `${parts.length}:${fnv(parts.map((p) => p.text).join('\n'))}` };
+  parts.forEach((p, i) => {
+    if (p.path.length === prefix.length) return;
+    let j = i + 1;
+    while (j < parts.length && parts[j]!.path.length > p.path.length && p.path.every((s, k) => parts[j]!.path[k] === s)) j++;
+    out[lineKey(p.path)] = `${j - i}:${fnv(parts.slice(i, j).map((x) => x.text).join('\n'))}`;
+  });
+  return out;
+}
+
 /** A stamp of every chapter's moves (no comments): another line of the study changed since, which moves where a position continues. */
 export function studyStamp(chapters: readonly Chapter[]): string {
   const parts: string[] = [];

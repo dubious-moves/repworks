@@ -337,6 +337,12 @@ export interface CommentIn {
   /** The commented move, and the moves the chapter has below it. */
   played: string;
   next: readonly string[];
+  /**
+   * The part of the text that is his (lint --since: the comment as it stood before the batch, or as he edited it since;
+   * lint.ts keptPart), `[from, to)`. ORDER ranges over the lines outside it only (§5.244): a session's line goes after
+   * his text, never into it, so it is not asked to stand before his lines.
+   */
+  kept?: { from: number; to: number };
 }
 
 export interface Deps {
@@ -595,7 +601,9 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
   }
 
   // Rule 2: the order, among the lines that start with the opponent's move at one position.
-  for (const g of groups.values()) {
+  const inKept = (l: LineCheck) => c.kept !== undefined && played[l.index]!.line.from >= c.kept.from && played[l.index]!.line.to <= c.kept.to;
+  for (const all of groups.values()) {
+    const g = all.filter((l) => !inKept(l));
     if (g.length < 2) continue;
     if (lines.some((l) => l.starts === 'theirs' && !l.plan && !l.first?.weight && group(l) === group(g[0]!))) continue;
     // The most important line that stays (likely, or critical) and stands after a lesser one with another first move, and the first such line before it.

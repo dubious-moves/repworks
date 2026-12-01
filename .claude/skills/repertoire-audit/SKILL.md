@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.243.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.244.
 ---
 
 # Repertoire audit: the core
@@ -113,8 +113,14 @@ step() { echo "$(date -u +%FT%TZ) $*" >> $B/steps.log; }
 t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; return $s; }
 ```
 
-- **`status`** says whether there is work (no list with an open position, he has been quiet for 30
-  minutes, no other session holds the lock) and what it is. "Nothing done": tell whoever asked its
+- **`status`** says whether there is work (no list with an open position, the gate open, no other
+  session holds the lock) and what it is.
+- **The gate** (the owner, 2026-12-01: "a batch may write to a chapter I'm not editing"): a batch writes a
+  chapter file 30 minutes after his device last wrote it; his edits of other chapters and his training
+  (`phone: 1 event`) never hold it. Name the chapters the batch writes: `$A gate $D --study $S --chapter
+  <cid>` (again for each; exit 0 open, 3 wait, its line says until when), the same `--chapter` to
+  `status` and `lock` (`lock` refuses inside the 30 minutes, exit 3: wait for `gate`, then lock again).
+  Without `--chapter` the gate reads every file of the study and its review lists. "Nothing done": tell whoever asked its
   line, and stop. The session's id: `get_session` with no id, or `CLAUDE_CODE_REMOTE_SESSION_ID`.
   `lock` says `REFUSED` when another session holds it (younger than 6 hours): stop, and say so.
 - **Log every step**: `t <name> <command>` for a command (`t screen $A screen …`); `step begin
@@ -163,8 +169,8 @@ syncing (his commits minutes apart), and the coordinator asks for a batch anyway
 scratch clone: `$A scratch $D --study $S --to ../scratch-<batch>` (a clone at `HEAD` with no remote,
 so nothing can be pushed from it; `apply` and a review list write there without a lock, `lock` and
 `unlock` refuse; your commits there start `session:` too). Write nothing under `studies/` or
-`review/` of the real checkout meanwhile. The batch is applied in the real checkout **30 minutes
-after his last sync** (`status` names his last commit; a wait of 20 minutes is normal): `lock`,
+`review/` of the real checkout meanwhile. The batch is applied in the real checkout **when the gate of
+its chapters is open** (`gate --chapter`; a wait of 20 minutes is normal): `lock --chapter`,
 `git pull`, `apply --ops … --base <the scratch's base>`, the checks, push, `unlock`; then delete the
 scratch folder. When it is not yours to apply, push only the batch folder under `notes/` with a
 `DONE` file and its `base.txt`; the session that applies it runs `apply` with that base, then the

@@ -283,6 +283,14 @@ test('ORDER is by reply: a second, easier line of a reply never turns the order 
   // Control: 2... Nf6 first, ORDER asks for 2... Nc6, and in that order it asks nothing.
   const turned = await checkComment(commentAt('(2... Nf6 3. Nxe5) (2... Nc6 3. Bb5 a6 4. Ba4) (2... Nc6 3. Bc4)'), deps);
   assert.deepEqual(kinds(turned), ['Nc6']);
+  // §5.244: his text first, a session's lines appended after it (recut-nf6-e6): ORDER ranges over the lines after his text
+  // only, so the session's 2... Nc6 lines are not asked to stand before his 2... Nf6.
+  const hisText = '(2... Nf6 3. Nxe5)';
+  const appended = `${hisText} (2... Nc6 3. Bb5 a6 4. Ba4) (2... Nc6 3. Bc4)`;
+  assert.deepEqual(kinds(await checkComment({ ...commentAt(appended), kept: { from: 0, to: hisText.length } }, deps)), []);
+  // Control: the session's own lines among themselves are still held to the order (2... Nc6's easy line first, then a 2... Nf6 of its own).
+  const own = `${hisText} (2... Nf6 3. Nxe5) (2... Nc6 3. Bb5 a6 4. Ba4)`;
+  assert.deepEqual(kinds(await checkComment({ ...commentAt(own), kept: { from: 0, to: hisText.length } }, deps)), ['Nc6']);
 });
 
 test('reachStamp changes when a move order into the line is added elsewhere; untouchedAt finds his work in progress', () => {
