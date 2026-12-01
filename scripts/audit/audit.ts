@@ -310,7 +310,7 @@ function applyBars(o: Opened): void {
 }
 
 /** The bars as the judge's head says them. */
-const barsText = () => `The bars (PLAN.md §5.240; hard from ${barsFrom}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under a bar, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
+const barsText = () => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, both strict, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under the guide's reach or 2 points under its share, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
 
 /** The notes are read as they are checked out, whatever commit the study is read at: they are the session's own, and the newest are the ones that hold. */
 const notesOf = (o: Opened) => worktree(o.side.dir);
@@ -1206,6 +1206,14 @@ async function movesCommand(): Promise<number> {
 
   // 4. Practical on what is to settle: depth 5, then depth 7 where the other is within 3 points or ahead.
   const merged = mergeFlags(found);
+  // His own moves of ours below a flagged move of the tree (§5.241): a change would remove his deeper line, so it is a question to him.
+  const oursBelow = [...visits(chapter)].filter((v) => v.ours).map((v) => v.path);
+  for (const f of merged) {
+    if (f.where !== 'tree' || !f.line) continue;
+    const at = sansOf(f.line).map((x) => x.replace(/[+#!?]/g, ''));
+    const n = oursBelow.filter((p) => p.length > at.length && at.every((x, i) => p[i]!.replace(/[+#!?]/g, '') === x) && whoOf(p).his !== undefined).length;
+    if (n) f.hisBelow = n;
+  }
   const positions = practicalPositions(merged);
   const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
   const explorer = await practicalExplorer();
@@ -1631,7 +1639,7 @@ function judge(): number {
   // The walk's floor (§5.240): a walk made at a rarer bar (1 in 20,000 before, absent in its file) is a superset and is read; one that stopped higher misses replies.
   const walkFloorWas = diff.beyond ? (diff.beyond.floor ?? HARD_REACH_BEFORE) : undefined;
   const walkBars = walkFloorWas !== undefined && walkFloorWas > walkFloor() * (1 + 1e-9);
-  if (walkBars) say(`NOT COMPLETE (the bars): the walk went down to ${oneIn(walkFloorWas)}, and this judge needs ${oneIn(walkFloor())} (the lowest bar's unclear zone): run audit.ts difficulty --inventory again with the same bars (--hard-bar, or audit.json), then judge.`);
+  if (walkBars) say(`NOT COMPLETE (the bars): the walk went down to ${oneIn(walkFloorWas)}, and this judge needs ${oneIn(walkFloor())} (the lowest bar): run audit.ts difficulty --inventory again with the same bars (--hard-bar, or audit.json), then judge.`);
   else if (walkFloorWas !== undefined && walkFloorWas < walkFloor() * (1 - 1e-9)) say(`(The walk went down to ${oneIn(walkFloorWas)}${diff.beyond?.floor === undefined ? ', the bar before PLAN.md §5.240' : ''}: a superset; its replies under ${oneIn(walkFloor())} are left out here, as a walk now would leave them.)`);
   if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, or audit.json), then judge.`);
   const above = inv !== wide ? repliesAbove(chapter, wide, inv.prefix ?? []) : [];

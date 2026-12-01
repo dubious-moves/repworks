@@ -3044,3 +3044,15 @@ The technical calls, each with its reason:
   theory is one of his main goals, and the old bars would have added 508 drilled replies to the main chapter's
   1,015). Replaces, for those replies, "drilled whenever unclear" (2026-11-29). Practical 5 or more above every
   other move stays drilled whatever the class. The number is the study's (`audit.json` `bars.hard`).
+
+## Revision of 2026-12-01 (strict bars; his own moves and single-move branches: PLAN.md §5.241)
+
+- **His own moves are questioned like any built move** (the owner, 2026-12-01: "Generally, I want "my own moves" to be
+  treated the same as any built move - I want them to be questioned to see if there are better alternatives. However,
+  if I've made somewhat deep continuations, it's probably because I think that the position deserves it (although I
+  can be wrong and questioned)."). Replaces "a move of his own or one he decided is never changed unasked and never
+  asked twice" (2026-11-29): now only a move he decided by word is; a change that would remove a deeper line of his
+  below a move is a question to him with `audit.ts cost`'s numbers. His single-move branches are judged as any other
+  ("convert my single-move branches"); his deeper lines stay drilled whatever a bar or the width rule says, and can be
+  questioned. **The mid and hard bars are strict** ("Yes, strict 1 in 5,000"): a move met under 1 in 5,000 makes no
+  reply drilled or unclear (until then one within a quarter under its bar made it unclear, so drilled).

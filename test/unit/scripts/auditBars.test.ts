@@ -36,14 +36,14 @@ test('the hard bar is 1 in 5,000 by default, a setting, and everything that hang
   assert.equal(verdict(1 / 4000, 0.3, 'hard'), 'drill: hard to find');
   assert.equal(verdict(1 / 10000, 0.3, 'hard'), 'clickable');
   assert.equal(lowestBar(), 1 / 5000);
-  assert.equal(walkFloor(), (1 / 5000) * 0.75, "the walk: the lowest bar's unclear zone, 1 in 6,667");
-  assert.equal(pastSafe(), (1 / 5000) * 0.75);
+  assert.equal(walkFloor(), 1 / 5000, 'the walk: the lowest bar itself, strict since §5.241 (its unclear zone, 1 in 6,667, before)');
+  assert.equal(pastSafe(), 1 / 5000);
   assert.equal(notInChapterReach(), 1 / 5000);
   // Control: the bar before, as a setting.
   setHardBar(HARD_REACH_BEFORE);
   assert.equal(verdict(1 / 10000, 0.3, 'hard'), 'drill: hard to find');
   assert.equal(lowestBar(), 1 / 20000);
-  assert.equal(pastSafe(), (1 / 20000) * 0.75);
+  assert.equal(pastSafe(), 1 / 20000);
   // The mid bar stays where it was: a hard bar above it leaves mid's the lowest.
   setHardBar(1 / 2000);
   assert.equal(lowestBar(), 1 / 5000);
@@ -57,9 +57,10 @@ test("a hard reply under the bar is a clickable line, said on the row, and --che
   assert.equal(by(rows, 'c6').belowBar, 'hard 6.0 on Nf3, met 1 in 10,000, under the hard bar of 1 in 5,000');
   assert.ok(judgeRowText(by(rows, 'c6')).includes('UNDER THE HARD BAR: hard 6.0 on Nf3, met 1 in 10,000'), judgeRowText(by(rows, 'c6')));
   const check = judgeCheck(rows, []);
-  assert.deepEqual(check.bars.map((r) => r.path.at(-1)), ['c6'], 'his own (Nc6) is kept and not listed');
+  // His Nc6 is a single-move branch (nothing drilled below it): judged and listed as a session's since §5.241 (auditOwnMoves.test.ts has his deeper ones).
+  assert.deepEqual(check.bars.map((r) => r.path.at(-1)), ['c6', 'Nc6']);
   assert.deepEqual(check.cuts, []);
-  assert.ok(judgeCheckText(check, { id: 'x' } as unknown as Chapter).includes('SAY   drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer): 1'));
+  assert.ok(judgeCheckText(check, { id: 'x' } as unknown as Chapter).includes('SAY   drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer): 2'));
   // Control: at the bar before, ...c6 is drilled and nothing is listed.
   setHardBar(HARD_REACH_BEFORE);
   const before = judge(invOf(reply('c6', 0.3, 1 / 10000)), moves);
@@ -78,9 +79,11 @@ test('unclear with an easy answer is a clickable line; mid, hard or no class sta
   const mid = near(3.5);
   assert.equal(mid.drill, true);
   assert.equal(mid.easyUnclear, undefined);
-  // Hard, met within a quarter under the bar (1 in 6,000): unclear, and drilled.
+  // Hard, met within a quarter under the bar (1 in 6,000): unclear and drilled until §5.241; the bar is strict since, a clickable line.
   const zone = by(judge(invOf(reply('e6', 0.3, 1 / 6000)), [move(`${AT} e6 3. Nc3`, 6)]), 'e6');
-  assert.deepEqual([zone.drill, zone.easyUnclear, zone.unclear], [true, undefined, ['hard on Nc3, met 1 in 6,000: within a quarter of 1 in 5,000']]);
+  assert.deepEqual([zone.drill, zone.easyUnclear, zone.unclear, zone.verdict], [false, undefined, undefined, 'clickable']);
+  // Control: at the bar (1 in 5,000), drilled by the letter.
+  assert.equal(by(judge(invOf(reply('e6', 0.3, 1 / 5000)), [move(`${AT} e6 3. Nc3`, 6)]), 'e6').drill, true);
   // No move of ours measured ("?"): drilled.
   const none = near(undefined);
   assert.deepEqual([none.verdict, none.drill], [undefined, false], 'no measure, no verdict: nothing to be unclear about');
@@ -94,23 +97,23 @@ test('unclear with an easy answer is a clickable line; mid, hard or no class sta
   assert.equal(near(1, [{ line: `${AT} e6`, candidates: [{ san: 'Nc3', value: 70 }, { san: 'Nf3', value: 65.1 }] }]).drill, false);
 });
 
-test("the class of an unclear reply: a hard move of ours within a quarter under its bar is not an easy answer", () => {
-  // The counted hardest is easy; a hard move two moves down is met 1 in 6,000 (under 1 in 5,000, within a quarter): unclear, class hard.
+test("the class of an unclear reply: the counted hardest; a hard move under its bar raises nothing (strict since §5.241)", () => {
+  // The counted hardest is easy; a hard move two moves down is met 1 in 6,000 (under 1 in 5,000): raised to hard until §5.241, easy since.
   const r = { hardest: move(`${AT} e6 3. Nc3`, 1), next: [{ path: sansOf(`${AT} e6 3. Nc3`), expLoss: 1, cls: 'easy' as const, met: 1 / 3000 }, { path: sansOf(`${AT} e6 3. Nc3 Nf6 4. Bg5`), expLoss: 6, cls: 'hard' as const, met: 1 / 6000 }] };
-  assert.equal(unclearClass(r), 'hard');
-  // Control: met 1 in 8,000, out of the zone: the answer is easy.
-  assert.equal(unclearClass({ ...r, next: [r.next[0]!, { ...r.next[1]!, met: 1 / 8000 }] }), 'easy');
+  assert.equal(unclearClass(r), 'easy');
+  // Control: a hard counted hardest is hard.
+  assert.equal(unclearClass({ ...r, hardest: move(`${AT} e6 3. Nc3 Nf6 4. Bg5`, 6) }), 'hard');
   assert.equal(unclearClass({ next: [] }), undefined);
 });
 
 test('a walk made at 1 in 20,000 is a superset: the judge leaves out what a walk now would not list', () => {
   const inv: Inventory = { rows: [], unknown: [] };
   const b = (san: string, reachAll: number, met: 'drilled' | 'line end', share = 0.05) => ({ path: [...sansOf(AT), san], line: `${AT} ${san}`, share, games: 10, reachAll, met });
-  const beyond = [b('e6', 1 / 6000, 'drilled'), b('c6', 1 / 15000, 'drilled'), b('Nc6', 1 / 15000, 'line end', 0.2)];
+  const beyond = [b('e6', 1 / 4500, 'drilled'), b('a6', 1 / 6000, 'drilled'), b('c6', 1 / 15000, 'drilled'), b('Nc6', 1 / 15000, 'line end', 0.2)];
   const rows = judge(inv, [], { beyond });
-  assert.deepEqual(rows.map((r) => r.path.at(-1)), ['e6', 'Nc6'], "1 in 15,000 is under the walk's floor; a likely reply at a line end is listed whatever its reach");
+  assert.deepEqual(rows.map((r) => r.path.at(-1)), ['e6', 'Nc6'], "1 in 6,000 and 1 in 15,000 are under the walk's floor (1 in 5,000, §5.241); a likely reply at a line end is listed whatever its reach");
   setHardBar(HARD_REACH_BEFORE);
-  assert.deepEqual(judge(inv, [], { beyond }).map((r) => r.path.at(-1)), ['e6', 'c6', 'Nc6'], 'control: at the bar before, all three');
+  assert.deepEqual(judge(inv, [], { beyond }).map((r) => r.path.at(-1)), ['e6', 'a6', 'c6', 'Nc6'], 'control: at the bar before, all four');
 });
 
 test("audit.json's bars: read and checked", () => {
@@ -160,8 +163,8 @@ test('judge reads a walk made at 1 in 20,000 as a superset: no HANGS ON IT for a
     const judge = (repo: string, d: string, ...more: string[]) => spawnSync(process.execPath, [script, 'judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', d, ...more], { encoding: 'utf8', env });
     const repo = scratch(join(dir, 'a'), { hard: 5000 });
     const got = judge(repo, f.diff);
-    assert.ok(got.stdout.includes("The bars (PLAN.md §5.240; hard from audit.json's bars): hard from 1 in 5,000, mid from 1 in 5,000"), got.stdout + got.stderr);
-    assert.ok(got.stdout.includes('(The walk went down to 1 in 20,000, the bar before PLAN.md §5.240: a superset; its replies under 1 in 6,667 are left out here'), got.stdout);
+    assert.ok(got.stdout.includes("The bars (PLAN.md §5.240, §5.241; hard from audit.json's bars): hard from 1 in 5,000, mid from 1 in 5,000, both strict"), got.stdout + got.stderr);
+    assert.ok(got.stdout.includes('(The walk went down to 1 in 20,000, the bar before PLAN.md §5.240: a superset; its replies under 1 in 5,000 are left out here'), got.stdout);
     assert.ok(got.stdout.includes('PAST THE INDEX: 1 position(s) at ply 41 or deeper; no decision hangs on them.'), got.stdout);
     assert.ok(!got.stdout.includes('\nHANGS ON IT:'), got.stdout);
     assert.ok(got.stdout.includes("== not in the chapter: the walk past the study's moves (0; 0 the judge would drill)"), '1 in 15,000 is under the walk now: not listed');
@@ -171,11 +174,11 @@ test('judge reads a walk made at 1 in 20,000 as a superset: no HANGS ON IT for a
     assert.ok(old.stdout.includes('hard from --hard-bar): hard from 1 in 20,000'), old.stdout);
     assert.ok(old.stdout.includes("== not in the chapter: the walk past the study's moves (1; "), 'listed at the bar before');
     assert.ok(old.stdout.includes('\nHANGS ON IT: 1 position(s)'), old.stdout);
-    // The walk went to 1 in 20,000; a bar of 1 in 20,000 has its unclear zone to 1 in 26,667, so that walk is short for it.
-    assert.ok(old.stdout.includes('NOT COMPLETE (the bars): the walk went down to 1 in 20,000, and this judge needs 1 in 26,667'), old.stdout);
+    // The walk went to 1 in 20,000, which a strict bar of 1 in 20,000 needs: complete.
+    assert.ok(!old.stdout.includes('NOT COMPLETE'), old.stdout);
     // A walk that stopped higher than this judge needs: NOT COMPLETE, exit 1.
     const high = judge(repo, f.newer);
-    assert.ok(high.stdout.includes('NOT COMPLETE (the bars): the walk went down to 1 in 2,000, and this judge needs 1 in 6,667'), high.stdout);
+    assert.ok(high.stdout.includes('NOT COMPLETE (the bars): the walk went down to 1 in 2,000, and this judge needs 1 in 5,000'), high.stdout);
     assert.equal(high.status, 1);
     assert.equal(judge(repo, f.diff, '--hard-bar', 'x').status, 2);
   } finally {

@@ -41,7 +41,11 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   whether the move is his own (his original file: its moves and its comments' clickable lines; his
   comment), named in `corrections.md`, or under his `exceptions`; for any other move of the tree,
   whose commit brought it (`the move: a session's (…)`, `his (…)`, or `unknown writer (…)`, which
-  reads as his: `ASK`, never `CHANGE?`). On a shallow checkout every move reads `unknown`: fetch the
+  reads as his). **His own moves get the reading a session's gets** (the owner, 2026-12-01: "I want
+  "my own moves" to be treated the same as any built move", PLAN.md §5.241); a move he decided by word
+  (`corrections.md`, his `exceptions`) reads `ASK`; a row with his moves of ours below it says
+  `HIS LINE BELOW` (a `CHANGE?` there reads `ASK`: a question to him with `audit.ts cost --line`'s
+  numbers, never a change you make). On a shallow checkout every move reads `unknown`: fetch the
   history whole first (`git fetch --depth=20000 origin main`);
 - **`MODEL ONLY`**: a row whose Practical gap rests on the model alone (ours and the other both with
   a prior of 0.9 or more), with each side's prior, games and prepared score; the head counts them.
@@ -79,7 +83,7 @@ Each row carries a **reading**, a suggestion in `rules.md`'s terms; the judgemen
 | `KEEP` | ours within 1 point of the best other, or the other's edge rests on no games, or ours is the system move at a rare position | nothing; no note |
 | `CLOSE` | the other within 3 points (or ahead at depth 5, no depth 7) | fit with the repertoire decides (transpositions, the ideas, the theory each needs): keep unless the fit says otherwise |
 | `CHANGE?` | the other 3 or more ahead at depth 7 | change it, unless the fit says otherwise; away from the system move only with an idea card or at a position reached about 1 in 1,000 or more, then marked "look first" |
-| `ASK` | the same, on his own move or one he decided | a question in the list only if he has not answered it before (`corrections.md`); never a change |
+| `ASK` | the same, on a move he decided by word, or with `HIS LINE BELOW` (§5.241) | a question in the list (with `cost`'s numbers when his line is below) only if he has not answered it before (`corrections.md`); never a change |
 | `MARK` | a move shown as what not to play, without its mark | not pass 1's: leave it for pass 2 (its comment's lines) |
 | `NOT RUN` | Practical gave nothing | run `$A practical` on that position yourself, or say so |
 

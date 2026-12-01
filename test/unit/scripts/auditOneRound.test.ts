@@ -34,8 +34,8 @@ import { lineOf, nodeAtSans, sansOf } from '../../../scripts/audit/study.ts';
 import { positionKeyOf } from '../../../src/core/chess/positionKey.ts';
 
 // These fixtures were made at the hard bar of 1 in 20,000 (before PLAN.md §5.240), and the walk went down to it: what they
-// test is not the bar, so they run at 1 in 15,000, whose unclear zone (the walk's floor since §5.240) ends at 1 in 20,000.
-before(() => setBar(BAR_BEFORE * (4 / 3)));
+// test is not the bar, so they run at 1 in 20,000 (the walk's floor is the bar itself since §5.241).
+before(() => setBar(BAR_BEFORE));
 after(() => setBar());
 
 const pgn = (name: string, movetext: string) => `[Event "Test: ${name}"]\n[StudyName "Test"]\n[ChapterName "${name}"]\n[Orientation "white"]\n\n${movetext} *\n`;

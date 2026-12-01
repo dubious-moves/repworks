@@ -124,15 +124,16 @@ export interface PastPosition {
 /**
  * Under this reach a position past the index decides nothing (PLAN.md §5.236): the lowest bar any
  * reading drills at (`lowestBar`: the hard bar and the mid bar, both 1 in 5,000 since 2026-12-01,
- * §5.240), and the judge's unclear zone starts a quarter under a bar (judge.ts UNCLEAR_REACH, 0.75).
+ * §5.240). Strict since 2026-12-01 (§5.241): no unclear zone under a mid or hard bar (a quarter under it
+ * from §5.236 to §5.241, 1 in 6,667).
  * A reply there can only be reached less than the position itself, so under this bound every reply
  * at it and below is judged by reach as a clickable line would be, whatever its share; the judge
  * reads an unknown reach so already. A function: the hard bar is a setting.
  */
-export const pastSafe = (): number => lowestBar() * 0.75;
+export const pastSafe = (): number => lowestBar();
 
 /** The rule, as the tools print it under the positions past the index. */
-export const pastRule = (): string => `A known limit of the local index (it keeps each game's first plies only), not a missing answer: shares and reach at and below such a position are not known ("?"). The rule (PLAN.md §5.236, §5.240): a position that can be reached less than ${oneIn(pastSafe())} games at most (every unknown share taken as all the games) is under every bar's unclear zone (the lowest bar is ${oneIn(lowestBar())}), so its replies are clickable by reach, as the judge reads them; one reached more could carry a decision: HANGS ON IT, judged by hand (Lichess's explorer, --explorer lichess).`;
+export const pastRule = (): string => `A known limit of the local index (it keeps each game's first plies only), not a missing answer: shares and reach at and below such a position are not known ("?"). The rule (PLAN.md §5.236, §5.241): a position that can be reached less than ${oneIn(pastSafe())} games at most (every unknown share taken as all the games) is under every bar (the lowest is ${oneIn(lowestBar())}; strict, §5.241), so its replies are clickable by reach, as the judge reads them; one reached more could carry a decision: HANGS ON IT, judged by hand (Lichess's explorer, --explorer lichess).`;
 
 const isBelow = (path: readonly string[], prefix: readonly string[]) => prefix.every((s, i) => path[i] === s);
 const parseFenPosition = (fen: string) => {

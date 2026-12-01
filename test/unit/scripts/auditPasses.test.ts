@@ -90,8 +90,9 @@ test('unclear, so drilled: near a class limit or a reach bar, the readings diffe
   assert.deepEqual(unclearReasons({ ...base, ...h(0.5), reachAll: 1 / 2400, share: 0.4 }), ["reached 1 in 2,400, within a quarter of the guide's 1 in 2,000, at 40%"]);
   assert.deepEqual(unclearReasons({ ...base, ...h(0.5), reachAll: 1 / 2700, share: 0.4 }), []);
   assert.deepEqual(unclearReasons({ ...base, ...h(0.5), share: 0.085 }), ["played 8.5%, within 2 points of the guide's 10%, reached 1 in 1,000"]);
-  assert.deepEqual(unclearReasons({ ...base, ...h(6), reachAll: 1 / 24000 }), ['hard on Nf3, met 1 in 24,000: within a quarter of 1 in 20,000']);
-  assert.deepEqual(unclearReasons({ ...base, ...h(3.5), reachAll: 1 / 6000 }), ['mid on Nf3, met 1 in 6,000: within a quarter of 1 in 5,000']);
+  // A mid or hard move met within a quarter under its bar: unclear until §5.241, strict since (the owner, 2026-12-01).
+  assert.deepEqual(unclearReasons({ ...base, ...h(6), reachAll: 1 / 24000 }), []);
+  assert.deepEqual(unclearReasons({ ...base, ...h(3.5), reachAll: 1 / 6000 }), []);
   // Practical 5 or more above every other move where the measure says easy.
   const practical = [{ line: '1. d4 d5 2. c4 c6', ours: 'Nf3', value: 70, other: 'e3', otherValue: 63.5, gap: 6.5 }];
   assert.deepEqual(unclearReasons({ ...base, ...h(0.5), practical }), ['Practical has Nf3 6.5 above every other move asked (70.0 against e3 63.5) where the measure calls it easy']);
@@ -205,10 +206,13 @@ test("pass 1's table: flags put together, Practical head to head, depth 7 when c
   const sys = { ...f, reach: 1 / 5000, system: { candidates: [{ san: 'Nb5', neighbours: 3 }, { san: 'e3', neighbours: 0 }], of: 3, system: 'Nb5' } };
   assert.equal(reading(sys, r(58, 63), r(58, 62)).reading, 'KEEP');
   assert.match(reading({ ...sys, reach: 1 / 400 }, r(58, 63), r(58, 62)).why, /e3 is not the system move: a change needs an idea card, or this gain where the position is reached about 1 in 1,000 or more; mark it "look first"/);
-  // His own move, or one he decided: a question at most.
+  // His own move: read as any built move since §5.241; one he decided by word: a question at most.
   const his = { ...f, his: 'his own move (in his original file)' };
-  assert.equal(reading(his, r(58, 63), r(58, 62)).reading, 'ASK');
-  assert.match(reading(his, r(62, 62.5)).why, /never changed unasked, never asked twice/);
+  assert.equal(reading(his, r(58, 63), r(58, 62)).reading, 'CHANGE?');
+  assert.match(reading(his, r(62, 62.5)).why, /read as any built move/);
+  const decided = { ...f, his: 'named in corrections.md (a decision or correction of his)' };
+  assert.equal(reading(decided, r(58, 63), r(58, 62)).reading, 'ASK');
+  assert.match(reading(decided, r(62, 62.5)).why, /never changed unasked, never asked twice/);
   assert.equal(reading(mark).reading, 'MARK');
   assert.equal(reading(f).reading, 'NOT RUN');
 

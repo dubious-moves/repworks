@@ -8,7 +8,6 @@
 // Controls run on this file (2026-11-30), each undone after it failed the test named:
 // - the walk's `stop` ignored (it goes on below a narrow reply) → "the walk and the width rule";
 // - noPractical set whatever Practical was asked → "a drilled reply whose move Practical never saw";
-// - twoNearMisses comparing with the class reached, not the one within 1 → "two near misses";
 // - reportTable skipping a position with no candidates → "a position with no row";
 // - the fresh-move merge in applyOps left out → "apply: an ops file's lines in any order";
 // - parseSteps reading a note as unread → "the step log's notes";
@@ -29,7 +28,7 @@ import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
 import { walkBeyond } from '../../../scripts/audit/beyond.ts';
 import { classOf, type Measure, type MoveRow } from '../../../scripts/audit/difficulty.ts';
-import { judgeRows, judgeRowText, twoNearMisses, widthWalk, WIDTH_DEFAULT } from '../../../scripts/audit/judge.ts';
+import { judgeRows, judgeRowText, unclearReasons, widthWalk, WIDTH_DEFAULT } from '../../../scripts/audit/judge.ts';
 import { standsMatch } from '../../../scripts/audit/lint.ts';
 import { applyOps } from '../../../scripts/audit/ops.ts';
 import { parseSteps, stepsReport } from '../../../scripts/audit/steps.ts';
@@ -108,19 +107,17 @@ test('a drilled reply whose move Practical never saw: said on its row, until Pra
   assert.equal(judged([{ line: '1. d4 d5 2. c4 e6', candidates: [{ san: 'Nc3', value: 60 }, { san: 'Nf3', value: 58 }] }]).noPractical, undefined);
 });
 
-test('two near misses: within 1 of a class limit and met within a quarter under its bar, on a reply neither makes unclear alone', () => {
-  // 3... c4 in "Jobava: 2...c5" (2026-11-30): easy 2.9 on Qe2 (within 1 of mid), Qe2 met 1 in 6,092 (within a quarter under 1 in 5,000).
+test('two near misses (§5.238) are no longer said: the bars are strict since §5.241', () => {
+  // 3... c4 in "Jobava: 2...c5" (2026-11-30): easy 2.9 on Qe2 (within 1 of mid), Qe2 met 1 in 6,092 (under 1 in 5,000).
   const path = sansOf('1. Nc3 d5 2. d4 c5 3. Bf4 c4');
   const hardest: MoveRow = { path: [...path, 'e4', 'e6', 'Qe2'], line: '', ...rated(2.9) };
-  const r = { drill: false, verdict: 'clickable', hardest, reachAll: 1 / 4606, path };
+  const r = { drill: false, verdict: 'clickable', hardest, reachAll: 1 / 4606, path, share: 0.02, practical: [] };
   const reachOf = (p: readonly string[]) => (p.length === path.length + 2 ? 1 / 6092 : undefined);
-  assert.equal(twoNearMisses(r, reachOf), 'expected loss 2.9 on Qe2, within 1 of mid (3), and met 1 in 6,092, within a quarter under mid\'s 1 in 5,000');
-  assert.equal(twoNearMisses(r, () => 1 / 9000), undefined, 'met further under the bar: one near miss');
-  assert.equal(twoNearMisses({ ...r, hardest: { ...hardest, ...rated(1.5) } }, reachOf), undefined);
-  assert.equal(twoNearMisses({ ...r, drill: true }, reachOf), undefined);
-  // On the judge's row: said, the verdict unchanged (rules.md tests each condition alone).
-  const text = judgeRowText({ path, line: '1. Nc3 d5 2. d4 c5 3. Bf4 c4', share: 0.02, reachAll: 1 / 4606, common: false, owner: false, single: true, stand: 'drilled', verdict: 'clickable', drill: false, carries: 0, practical: [], hardest, nearMisses: twoNearMisses(r, reachOf)! });
-  assert.ok(text.includes("TWO NEAR MISSES (not unclear by rules.md's words, which test each alone; a question for the owner): expected loss 2.9 on Qe2"), text);
+  assert.deepEqual(unclearReasons(r, reachOf), [], 'met under the bar: nothing unclear');
+  // Control: met at the bar, the near limit makes it unclear.
+  assert.equal(unclearReasons(r, () => 1 / 4000).length, 1);
+  const text = judgeRowText({ path, line: '1. Nc3 d5 2. d4 c5 3. Bf4 c4', share: 0.02, reachAll: 1 / 4606, common: false, owner: false, single: true, stand: 'drilled', verdict: 'clickable', drill: false, carries: 0, practical: [], hardest });
+  assert.ok(!text.includes('TWO NEAR MISSES'), text);
 });
 
 test('a position with no row: Practical says so in its table, never leaves it out', () => {

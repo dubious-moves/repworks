@@ -25,16 +25,16 @@ t clickables $A clickables $D --study $S --chapter <cid> --line "$L" --cache ~/c
 ```
 
 `inventory` must end without `NOT COMPLETE` (exit 1: an answer is missing). A position past the
-local index's 40 plies is no fault (`PAST THE INDEX`, exit 0): reached less than 1 in 26,667 at
-most it decides nothing and its replies are clickable by reach; one reached more says `HANGS ON IT`
+local index's 40 plies is no fault (`PAST THE INDEX`, exit 0): reached less than 1 in 5,000 at
+most (the lowest bar; strict since §5.241) it decides nothing and its replies are clickable by reach; one reached more says `HANGS ON IT`
 (and `judge` exits 1): judge it by hand with `--explorer lichess`, and say so in the report. A
 line's inventory counts every move order the study has into it (a reply in a comment as it will be
 once drilled along its own line); an inventory of the whole chapter (no `--line`) also serves
 `difficulty --line` and `judge`, cut to the line. Give `difficulty` the `--line` all the same: without
 it the walk is the whole chapter's (it keeps to the chapter's own moves and says what it left out).
 `difficulty --inventory --cache` walks past the study's
-moves through every reply it lacks, reached 1 in 6,667 or more (the lowest bar's unclear zone, PLAN.md
-§5.240; a walk file made at 1 in 20,000 is a superset and is read), down to where our move is easy;
+moves through every reply it lacks, reached 1 in 5,000 or more (the lowest bar, strict, PLAN.md
+§5.241; a walk file made further down, at 1 in 6,667 or 1 in 20,000, is a superset and is read), down to where our move is easy;
 below a reply the width rule makes a clickable line it measures our move and goes no deeper, and a
 place below such a reply of the chapter it does not walk (it prints how many). Where one of our moves
 reaches a position the study drills by another order or in another chapter, the walk plays that move,
@@ -54,10 +54,10 @@ one verdict:
 - **`DRILL`** (common; the measure's hard or mid at its reach; a reply the study lacks with our move
   named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled. Unclear, by the
   tool: any of our next three moves (each at the reach where it is met, and at or above its own
-  class's bar) within 1 under a class limit (3 or 5) where that class drills, or a mid or hard one met
-  within a quarter under its bar; a reach within a quarter under its bar (1 in 2,000 for common, 1 in
-  5,000 for mid and for hard: **the hard bar is 1 in 5,000 since 2026-12-01**, `audit.json`'s
-  `bars.hard`, named in `judge`'s head), or a share within 2 points under 10%; the two readings of the guide differing
+  class's bar) within 1 under a class limit (3 or 5) where that class drills; a reach within a quarter
+  under the guide's 1 in 2,000, or a share within 2 points under 10%. **The mid and hard bars (1 in
+  5,000, `audit.json`'s `bars.hard`, named in `judge`'s head) are strict** (the owner, 2026-12-01:
+  "Yes, strict 1 in 5,000"; §5.241): a move met under its bar makes nothing unclear; the two readings of the guide differing
   (a reply the letter drills under one that is a clickable line: both are drilled); Practical (when
   given, `--practical`) 5 or more above every other move where the measure says easy or mid. **No
   second opinion runs** (`difficulty --engine sf19` is not pass 2's), and nothing is argued.
@@ -76,8 +76,9 @@ one verdict:
   more** as above. Top down: what stands below such a reply goes into its clickable line with it
   (`UNDER A CLICKABLE (the width rule)`, not counted as drilled by `judge --check`). The line shows our
   move, and the `THE WIDTH RULE` line under the row gives our move's difficulty: the comment marks a
-  natural move that loses. Kept whatever it says: his own lines (`O`), his `exceptions`, the lines in
-  `width.keep`, read `drilled: his own` / `kept by name`. **A narrow reply you find sharp** (a trap,
+  natural move that loses. Kept whatever it says: his deeper lines (`O` with two or more of our moves
+  drilled below on some line), his `exceptions`, the lines in `width.keep`, read `drilled: his own` /
+  `kept by name`; his single-move branches are not kept (below). **A narrow reply you find sharp** (a trap,
   only moves, a key idea) is not drilled by you: name it in the report's head, with its share and
   reach, as his to keep drilled (he adds it to `width.keep`). To try other numbers without writing
   the file: `judge --width 5,10,5000` (a fourth number, `5,10,5000,2000`, is a floor: a reply reached
@@ -101,9 +102,15 @@ one verdict:
   against others (the first batch: Practical moved 4 of 81 such moves). Before the ops are written,
   run `audit.ts practical` on those positions with named candidates (ours and the engine's next two,
   `--candidates`), and play Practical's pick; the judge's tail counts them.
-- **`TWO NEAR MISSES`**: within 1 of a class limit and met within a quarter under that class's bar
-  at once. `rules.md` tests each condition alone, so such a reply is not unclear and stays as the
-  judge says; the row says so, as a question for the owner (name it in the report).
+- **`HIS SINGLE-MOVE BRANCH`** (the owner, 2026-12-01: "convert my single-move branches"; §5.241): a
+  drilled reply of his with one move of ours and nothing drilled after it is judged as a session's,
+  and `judge --check` counts it so: make it a clickable line, extend it, or keep it with the reason
+  (`rules.md` section 3). What he named (`width.keep`, his `exceptions`) stays.
+- **`HIS DEEPER LINE`**: a drilled reply of his with two or more of our moves drilled below it stays
+  drilled whatever a bar or the width rule says; `judge --check` lists apart (`SAY his deeper lines
+  …`) those the measure or the width rule reads as a line. Cut none; name in the report's head the few
+  that look unwarranted, as a question to him with `audit.ts cost --line`'s numbers.
+- (`TWO NEAR MISSES`, from §5.238, went with the strict bars in §5.241.)
 - **A position with no row** in Practical's table (`no row: the app's own rows found no move here`):
   no games there and no move of ChessDB's; name the candidates (`--candidates`) to have a value.
 
@@ -111,7 +118,7 @@ Drilled too, whatever the class: a reply that is sharp, whose answer is a trap o
 measure does not see, or that shows a key idea (`rules.md` section 3, "Also drill"); say which in a
 sentence of the comment, not a round of measuring.
 
-Kept whatever the judge says: his own lines and words (`O`: his original file, his decisions, his
+Kept whatever the judge says: his deeper lines and his words (`O`: his original file, his decisions, his
 device's commits, or no known writer, as `moves` reads it; the judge's head counts them, and needs the
 data repo's whole history for it; `clickables` says whose each comment is), his `exceptions`, a reply he decided (`corrections.md`). A finding on any of them
 is a question for the list (step 4), never an edit. A cut the measure asks for on a session's line

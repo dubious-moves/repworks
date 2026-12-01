@@ -15080,3 +15080,37 @@ Unchanged: the width rule and its `keep`, his own lines and exceptions, the guid
 "also drill" (a sharp reply a bar leaves as a line is named for him, not drilled). Tests:
 `test/unit/scripts/auditBars.test.ts` (each with a control; the command on a walk file made before), and the
 fixtures of five older test files run at the bar they were made at (`setHardBar(HARD_REACH_BEFORE)`).
+
+#### 5.241 Strict bars, his single-move branches judged, his own moves questioned (the owner's word, 2026-12-01, built)
+
+His words (about 08:50 UTC): "Yes, strict 1 in 5,000, and convert my single-move branches. Generally, I want "my own
+moves" to be treated the same as any built move - I want them to be questioned to see if there are better alternatives.
+However, if I've made somewhat deep continuations, it's probably because I think that the position deserves it (although
+I can be wrong and questioned)." The first sentence answered the coordinator's two questions: of the 134 replies the
+judge of §5.240 newly drills in the main chapter, 47 were there only because a mid or hard move was met between 1 in
+5,000 and 1 in 6,667 (data repo `batches/measure-2026-12-01/whole-chapter-240.md`).
+
+- **The mid and hard bars are strict.** A move of ours met under its bar never makes a reply drilled or unclear: the
+  unclear causes "a mid or hard move met within a quarter under its bar" and the class raised by one (`unclearClass`) go,
+  and so does `TWO NEAR MISSES` (§5.238), whose second half was that zone. The walk (`walkFloor`), "not in the chapter"
+  and the bound past the index (`pastSafe`) are the lowest bar itself (1 in 5,000, not 6,667). A walk file made further
+  down (1 in 6,667 or 1 in 20,000) is a superset and is read; nothing is `STALE` for this (the stamps are the chapter's).
+  Left as it was (the simplest): the zone under the guide (reach within a quarter of 1 in 2,000, share within 2 points of
+  10%), which concerns easy answers, lines since §5.240, and a reply with no move of ours measured ("?").
+- **His single-move branches are judged as any other.** `judge` marks each drilled reply of his (`owner`) `deep` (a
+  drilled reply below it has a move of ours after it: two or more of our moves on some line) or `single`. A single one
+  is not kept by the width rule, carries nothing, and `judge --check` counts it like a session's (`HIS SINGLE-MOVE
+  BRANCH` on the row and in the lists). What he named stays: `width.keep` at or above it, his `exceptions` (`named`).
+- **His deeper lines are kept**, whatever a bar or the width rule says, and listed apart: `SAY his deeper lines the
+  measure or the width rule reads as a clickable line` (`hisDeep`), the row `HIS DEEPER LINE`. A batch may name the few
+  that look unwarranted as a question to him with `audit.ts cost`'s numbers; nothing cuts them. A reply of his not
+  drilled (in a comment) is kept as before.
+- **His own moves are read as any built move** in pass 1 (`moves.ts` `reading`): the reading a session's move gets.
+  A move he decided by word (`corrections.md`, `audit.json`'s exceptions: `decidedBy`) stays `ASK`, never changed
+  unasked, never asked twice. `audit.ts moves` counts his moves of ours below each flagged move of the tree
+  (`hisBelow`, by the same whose-reading as everywhere): where there are any, a `CHANGE?` reads `ASK` and the row says
+  `HIS LINE BELOW … a question to him with audit.ts cost --line "<line>"'s numbers` (a `CLOSE` says the same).
+
+Smoke run on the kept files of `batches/catchup-nf6-bf5` (no walk): the three "within a quarter" rows go, his five
+single-move branches are now listed with the cuts, 35 deeper lines of his are listed apart. Tests:
+`test/unit/scripts/auditOwnMoves.test.ts` (each with a control) and the older files moved to the strict bars.

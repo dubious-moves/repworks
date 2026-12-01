@@ -56,8 +56,13 @@ export interface MoveFlag {
   /** The position's reach over every move order (the inventory's), when known. */
   reach?: number;
   system?: SystemTest;
-  /** Why it is not to be changed unasked: his own move, a decision of his. */
+  /** Whose it is when his (his own move, a decision of his), in words. Only a decision (`decidedBy`) keeps it from being changed (§5.241). */
   his?: string;
+  /**
+   * His own moves of ours below it in the chapter (§5.241): a change would remove a deeper continuation
+   * of his, so it is a question to him with `audit.ts cost`'s numbers, not a change a session makes.
+   */
+  hisBelow?: number;
   /** Whose the comment is (a comment line), or the move (a move of the tree, §5.236), in words ("his (…)", "a session's (…)", "unknown writer (…)"). */
   writer?: string;
 }
@@ -83,6 +88,7 @@ export function mergeFlags(list: readonly MoveFlag[]): MoveFlag[] {
     had.system ??= f.system;
     had.his ??= f.his;
     had.writer ??= f.writer;
+    had.hisBelow ??= f.hisBelow;
   }
   return [...out.values()];
 }
@@ -169,17 +175,30 @@ export interface MoveRow extends MoveFlag {
   why: string;
 }
 
+/** Whether `his` (MoveFlag) says he decided the move by word: corrections.md or audit.json's exceptions (§5.241). */
+export const decidedBy = (his: string | undefined): boolean => his !== undefined && (his.startsWith('named in') || his.startsWith('his decision'));
+
 /**
  * What the numbers say, in rules.md's terms (section 2): Practical decides (depth 7 when close);
  * an edge that rests on no games is said to be one; another move than the system move needs an
- * idea card or 3 or more at depth 7 at a position reached about 1 in 1,000 games or more; a move of
- * the owner's own or one he decided is a question at most. A suggestion: the session judges.
+ * idea card or 3 or more at depth 7 at a position reached about 1 in 1,000 games or more. A move he
+ * decided by word is a question at most; one of his own is read as any built move (the owner,
+ * 2026-12-01, §5.241), but a change that would remove his line below it is a question to him (`hisBelow`).
+ * A suggestion: the session judges.
  */
 export function reading(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { reading: Reading; why: string } {
+  const read = readingOf(f, p5, p7);
+  if (!f.hisBelow || decidedBy(f.his) || (read.reading !== 'CHANGE?' && read.reading !== 'CLOSE')) return read;
+  const words = ` HIS LINE BELOW: ${f.hisBelow} move(s) of his own below it would go with a change, so a change is a question to him with audit.ts cost --line "${full(f)}"'s numbers, not a change a session makes (§5.241).`;
+  return { reading: read.reading === 'CHANGE?' ? 'ASK' : read.reading, why: read.why + words };
+}
+
+function readingOf(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { reading: Reading; why: string } {
   const r = p7 ?? p5;
   const at = (x: PracticalRead, d: number) => `${f.ours} ${x.ours.toFixed(1)} against ${x.other} ${x.otherValue.toFixed(1)} at depth ${d}`;
   const sys = f.system?.system;
-  const hisWords = f.his ? ` It is ${f.his}: never changed unasked, never asked twice.` : '';
+  const decided = decidedBy(f.his);
+  const hisWords = decided ? ` It is ${f.his}: never changed unasked, never asked twice.` : f.his ? ` It is ${f.his}: read as any built move (§5.241).` : '';
   if (!toSettle(f)) return { reading: 'MARK', why: 'a move shown as what not to play: its mark is what to put right (the comment line, pass 2), not a move to choose.' };
   if (!r) return { reading: 'NOT RUN', why: 'Practical has no answer for it (not run, or the candidates did not play).' };
   const d = p7 ? 7 : 5;
@@ -188,15 +207,15 @@ export function reading(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { 
     const why = few ? `${at(r, d)}, and the other's edge rests on no games (${r.otherGames ?? 0} against ${r.oursGames}): the data-backed move stays.` : `ours holds: ${at(r, d)}.`;
     return { reading: 'KEEP', why: why + hisWords };
   }
-  if (f.his) return { reading: 'ASK', why: `${at(r, d)}.${hisWords} A question in the list only if the gap is real (${CLOSE_POINTS}+ at depth 7) and he has not answered it.` };
-  if (r.gap > -CLOSE_POINTS) return { reading: 'CLOSE', why: `${at(r, d)}: within ${CLOSE_POINTS}; fit with the repertoire decides${sys ? ` (the system move is ${sys}${sys === f.ours ? ': ours' : ''})` : ''}. ${sys === f.ours ? 'Keep, unless an idea card backs the other.' : ''}`.trim() };
-  if (!p7) return { reading: 'CLOSE', why: `${at(r, d)}: the other leads by ${CLOSE_POINTS}+ at depth 5; depth 7 decides (a change needs ${CLOSE_POINTS}+ there).` };
+  if (decided) return { reading: 'ASK', why: `${at(r, d)}.${hisWords} A question in the list only if the gap is real (${CLOSE_POINTS}+ at depth 7) and he has not answered it.` };
+  if (r.gap > -CLOSE_POINTS) return { reading: 'CLOSE', why: `${at(r, d)}: within ${CLOSE_POINTS}; fit with the repertoire decides${sys ? ` (the system move is ${sys}${sys === f.ours ? ': ours' : ''})` : ''}. ${sys === f.ours ? 'Keep, unless an idea card backs the other.' : ''}${hisWords}`.trim() };
+  if (!p7) return { reading: 'CLOSE', why: `${at(r, d)}: the other leads by ${CLOSE_POINTS}+ at depth 5; depth 7 decides (a change needs ${CLOSE_POINTS}+ there).${hisWords}` };
   const reached = f.reach === undefined ? 'its reach not known' : `reached ${oneIn(f.reach)} games`;
   if (sys && bare(sys) !== bare(r.other)) {
     const rare = f.reach !== undefined && f.reach < SYSTEM_REACH * 0.8;
-    return { reading: rare ? 'KEEP' : 'CHANGE?', why: `${at(r, d)}, ${reached}; the system move is ${sys}. ${rare ? `Under about 1 in 1,000 the system move is played unless the other follows an idea card.` : `${r.other} is not the system move: a change needs an idea card, or this gain where the position is reached about 1 in 1,000 or more; mark it "look first".`}` };
+    return { reading: rare ? 'KEEP' : 'CHANGE?', why: `${at(r, d)}, ${reached}; the system move is ${sys}. ${rare ? `Under about 1 in 1,000 the system move is played unless the other follows an idea card.` : `${r.other} is not the system move: a change needs an idea card, or this gain where the position is reached about 1 in 1,000 or more; mark it "look first".`}${hisWords}` };
   }
-  return { reading: 'CHANGE?', why: `${at(r, d)}, ${reached}${sys ? `; ${r.other} is the system move` : '; no system move stands out'}: ${CLOSE_POINTS}+ at depth 7. Change it, unless the repertoire's fit says otherwise.` };
+  return { reading: 'CHANGE?', why: `${at(r, d)}, ${reached}${sys ? `; ${r.other} is the system move` : '; no system move stands out'}: ${CLOSE_POINTS}+ at depth 7. Change it, unless the repertoire's fit says otherwise.${hisWords}` };
 }
 
 /** The flags with what was gathered for each, read. */

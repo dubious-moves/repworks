@@ -35,7 +35,6 @@ import type { Chapter } from '../../../src/core/study/model.ts';
 import { costOf, costText, moveKey, ownerMoves } from '../../../scripts/audit/cost.ts';
 import { HARD_REACH, MID_REACH } from '../../../scripts/audit/difficulty.ts';
 import { inventory, inventoryText, narrowInventory, pastSafe, PositionMap, positionsNeeded, splitPast } from '../../../scripts/audit/inventory.ts';
-import { UNCLEAR_REACH } from '../../../scripts/audit/judge.ts';
 import { modelOnly, modelOnlyText, moveRows, moveWho, moveWriter, movesText, type MoveFlag } from '../../../scripts/audit/moves.ts';
 import { NODES } from '../../../scripts/audit/difficulty.ts';
 import { sansOf, visits } from '../../../scripts/audit/study.ts';
@@ -125,7 +124,7 @@ test('past the index: counted and named with the most it can be reached, exit 0;
   const text = inventoryText({ ...inv, unknown: split.unknown, past: split.past });
   assert.match(text, /NOT COMPLETE: the explorer's answer is missing for 1 position/);
   assert.match(text, /PAST THE INDEX: 2 position\(s\) at ply 9 or deeper; no decision hangs on them/);
-  assert.equal(pastSafe(), Math.min(HARD_REACH, MID_REACH) * UNCLEAR_REACH, "the rule's bound is the lowest bar's unclear zone");
+  assert.equal(pastSafe(), Math.min(HARD_REACH, MID_REACH), "the rule's bound is the lowest bar (strict since §5.241)");
 });
 
 test('a position past the index that could carry a decision: HANGS ON IT', () => {
@@ -319,11 +318,13 @@ test("whose a move is: his original file's comment lines, else the commit that b
   assert.match(moveWriter([], false).how, /an edit not yet committed/);
   assert.match(moveWho(moveWriter([{ commit: c('first upload'), holds: true }], false)).his!, /^a move of no known writer, read as his/);
   assert.equal(moveWho({ by: 'session', how: 'x' }).his, undefined);
-  // The reading: an unknown writer's move is never CHANGE?, it is ASK.
+  // The reading: an unknown writer's move reads as his, and his own as any built move since §5.241: CHANGE? stands.
   const flag: MoveFlag = { before: '1. e4 e5', ours: 'Nf3', where: 'tree', sources: [{ kind: 'FLAG', text: 'x' }], others: ['Bc4'], reach: 0.01, ...moveWho(moveWriter([{ commit: c('first upload'), holds: true }], false)) };
   const p = (ours: number, other: number) => [{ line: '1. e4 e5', candidates: [{ san: 'Nf3', value: ours, games: 100 }, { san: 'Bc4', value: other, games: 100 }] }];
   const [row] = moveRows([flag], { report5: p(50, 60), report7: p(50, 60) });
-  assert.equal(row!.reading, 'ASK');
+  assert.equal(row!.reading, 'CHANGE?');
+  // With his line below it, a change is a question to him (§5.241); control above: none below, CHANGE?.
+  assert.equal(moveRows([{ ...flag, hisBelow: 3 }], { report5: p(50, 60), report7: p(50, 60) })[0]!.reading, 'ASK');
   assert.match(movesText([row!], { chapter: 'x', moves: 1, settings: [] }), /the move: unknown writer \(there since/);
 });
 

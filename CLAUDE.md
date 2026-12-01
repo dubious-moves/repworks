@@ -263,7 +263,11 @@ walk, `judge --check`) in one command. Since §5.240 (the owner, 2026-12-01): th
 `bars.hard`, `--hard-bar N` for one run, named in `judge`'s head; the walk goes to 1 in 6,667 and a walk file made at 1 in
 20,000 is read as a superset); unclear with an easy answer is a clickable line (`clickable: unclear, easy answer`), but
 Practical 5+ above every other move stays drilled; `UNDER THE HARD BAR`; `judge --check` lists both kinds apart; a move
-under its own class's bar makes no reply unclear.
+under its own class's bar makes no reply unclear. Since §5.241 (the owner, 2026-12-01): the mid and hard bars are strict (no unclear
+zone under them, `TWO NEAR MISSES` gone; the walk and the bound past the index at 1 in 5,000, an older walk read as a
+superset); a drilled single-move branch of his is judged as a session's (`HIS SINGLE-MOVE BRANCH`, counted by `judge
+--check`; what he named kept), his deeper lines kept and listed apart (`HIS DEEPER LINE`); `moves` reads his own moves as
+any built move (a move he decided stays `ASK`; `HIS LINE BELOW` makes a `CHANGE?` an `ASK` with `cost`'s numbers).
 
 ## Rules the code keeps
 
