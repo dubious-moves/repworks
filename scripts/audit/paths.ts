@@ -30,3 +30,34 @@ export const pathFrom = (dir: string, file: string): string => {
   const r = relative(resolve(dir), resolve(file));
   return r && !isAbsolute(r) ? r.split(sep).join('/') : resolve(file);
 };
+
+/**
+ * Every whole path in a line a command prints, made as `shownPath` makes one (PLAN.md §5.243): the working directory's own
+ * prefix dropped, the home folder as `~`, a user name left in a path replaced. Batches keep what the commands print (a
+ * scratch clone's first line, Practical's `Cache:` and `Report:`, an echoed command, `wrote …`), and the data repo must hold
+ * no path of the owner's machine. Read in each form Git Bash and Windows write them: `C:\Users\x`, `C:/Users/x`, `/c/Users/x`.
+ */
+export function scrubPaths(text: string, cwd = process.cwd(), home = homedir(), user = userName()): string {
+  const forms = (p: string): string[] => {
+    if (!p) return [];
+    const out = new Set<string>([p, p.replace(/\\/g, '/')]);
+    const drive = /^([A-Za-z]):[\\/](.*)$/.exec(p);
+    if (drive) out.add(`/${drive[1]!.toLowerCase()}/${drive[2]!.replace(/\\/g, '/')}`);
+    const msys = /^\/([a-z])\/(.*)$/.exec(p);
+    if (msys) {
+      out.add(`${msys[1]!.toUpperCase()}:/${msys[2]}`);
+      out.add(`${msys[1]!.toUpperCase()}:\\${msys[2]!.replace(/\//g, '\\')}`);
+    }
+    return [...out].map((x) => x.replace(/[\\/]+$/, '')).filter((x) => x.length > 1).sort((a, b) => b.length - a.length);
+  };
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let out = text;
+  // The working directory first (the longer path), then the home folder; each only where a path segment ends.
+  for (const c of forms(cwd)) out = out.replace(new RegExp(`${esc(c)}(?:[\\\\/]|(?=[\\s'"\`,;:)\\]]|$))`, 'g'), (m) => (/[\\/]$/.test(m) ? '' : '.'));
+  // A folder beside the working directory (the data repo beside repworks): `../name`.
+  const parent = cwd.replace(/[\\/]+$/, '').replace(/[\\/][^\\/]*$/, '');
+  if (parent.replace(/^[A-Za-z]:/, '').replace(/^\/[a-z]$/, '').length > 1) for (const p of forms(parent)) out = out.replace(new RegExp(`${esc(p)}[\\\\/](?=[^\\s'"\`,;:)\\]\\\\/])`, 'g'), '../');
+  for (const h of forms(home)) out = out.replace(new RegExp(`${esc(h)}(?=[\\\\/\\s'"\`,;:)\\]]|$)`, 'g'), '~');
+  if (user.length >= 3) out = out.replace(/(?:[A-Za-z]:)?[\\/~][^\s'"`,;)]*/g, (p) => p.split(user).join('<user>'));
+  return out;
+}

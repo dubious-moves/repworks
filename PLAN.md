@@ -15177,3 +15177,85 @@ made on 2026-11-30, which the tool never followed; it changes no decision of his
 Tests: `test/unit/scripts/auditTopDown.test.ts` (each with a control) and four older files moved to top down. Smoke run on
 `batches/catchup-nf6-bf5` (no walk; the chapter has moved on since): "replies in a comment the judge would drill" 6 to 0,
 12 rows saying "two readings" to none, 11 ends of his deeper lines kept (the same rows the bf5 batch kept by hand).
+
+#### 5.243 `ends` and `siblings` for his two rules of 2026-12-01, his work in progress untouched, and nine faults of the batches (2026-12-01, built)
+
+The coordinator's brief after the batches of 2026-12-01 (`pass2-nc6-four`, `answers-2026-12-01`, `pass2-small-nine`,
+`answers-2026-12-01b`). Two of his rules of that day (rules.md sections 2 and 3) become commands that write nothing.
+
+- **`audit.ts ends`** (his rule: "we don't want to end on a position where white scores badly", and of the bar: "if black
+  scores better than white" = bad). Every end of a drilled line (the position after our last drilled move; no move after
+  it, no "transposes to" note) with our side's score in the explorer's games there (wins and half the draws), the games
+  and its reach over every move order (as the judge counts a reply), worst first (`ends.ts`). `BAD` under `audit.json`'s
+  `ends.bad` (50) on `ends.minGames` (100, my choice: a hundred games give the score about ±5 points, his to change)
+  games or more, `FEW GAMES` under that floor, `PAST THE INDEX` and `NOT KNOWN` as everywhere. For a `BAD` end the path
+  from its subtree's root (audit.json's subtree, else `--line`, else move 1): the score after each move, read with no
+  request beyond the study's own positions (after Black's move: that move's games at the position before; after ours:
+  the games at the position after), `HOLDS` at the deepest move of ours still at the bar on enough games (where an
+  earlier deviation is looked for), `FALLS` at the first move of Black's under it below that. `--prepared`: Practical and
+  the prepared score of our last move at each `BAD` end, read from Practical's reports (`practicalread.ts`: `--practical`
+  files or folders, and the study's batch folders, `--no-batches` to leave them out) or, with `--dir`, asked at depth 7
+  with the study's flags (`ends-positions.json`, `ends-practical.json`; it resumes); the reading `THE PLAYERS` (prepared
+  `ends.prepared`, 52, or more: the games are bad, the prepared line is not: extend the line or say the plan) or `THE
+  POSITION` (both bad: an earlier deviation). The head names the numbers; a `SUMMARY:` line counts the ends, those on
+  enough games, `BAD` at the bar and at 48, 50, 52 and 54 (he asked how much each flags). Run on the main chapter from the
+  cloud with Lichess's explorer (his filter, 2026-12-01): 255 ends, 120 with 100 games or more, `BAD` 2 (at 48: 2, 50: 2,
+  52: 5, 54: 11), 135 with fewer games; the worst is 1. Nc3 d5 2. d4 c6 3. Bf4 Nd7 4. e4 dxe4 5. Nxe4 (46.8% on 19,201),
+  as `pass2-small-nine` found by hand. His local index gives other numbers; the batch's run is the one that counts.
+- **`audit.ts siblings`** (his rule: "Unless there's a move that performs significantly better, we should try to respond
+  with the same move or move order in similar positions", and "we need to explain why when we choose different options
+  in a similar position"). Siblings (`siblings.ts`): at a position with Black to move where two or more replies have an
+  answer of ours (drilled, or the first move of ours in a comment's clickable line, by `graftComments`), the replies
+  grouped by our answer, the largest group first (on a tie, the group whose replies are played most). Each reply outside
+  it is read against the group's move: legal there; `TRANSPOSES` where it reaches a position the study has by another
+  order (any chapter); Practical for both from one report's entry (never two runs or two explorers set against each
+  other; the deepest, then the newest); the games' score of both moves after the reply; Stockfish with `--sf` (the
+  screen's engine and nodes); the comment's reason. Kinds: `NOT PLAYABLE` (illegal, or with `--sf` 1.00 or more behind
+  ours or under -1.00), `BETTER BY N` (ours more than 3 points ahead at Practical: rules.md section 2's 3 points), then
+  `TRANSPOSES`, `SAME MOVE POSSIBLE` (3 or less), `NOT MEASURED` (legal, no report has both). How a reason is read: a
+  sentence of our comment, its clickable lines left out, that names the group's move together with a word of cause or
+  contrast ("not", "unlike", "instead", "rather", "than", "because", "since", "so", "first", "before", "here"), or one with
+  a contrast alone ("unlike", "as against", "instead of", "rather than", "in place of", "compared"); naming the move alone
+  ("Nf3 comes next.") or "not" alone is shown as a maybe, never counted. Twins: positions of ours in two lines (not
+  siblings, not one position) with every piece of ours on the same square and Black's set-up near: at most 2 pieces
+  (castling, king and rook, one) and 1 pawn apart, **and at least one more of Black's pieces and pawns off their first
+  squares in common than apart**. The first two parts alone found 185 pairs on the main chapter, the most reached all at
+  moves 3 and 4, where Black has made two moves; with the third, 118. His pair of 2026-12-01 (11. Qe2 and 11. Qd2 after
+  ...Nc6 and ...Nd7) is a twin at f8e0eb9~1 (castled/not, c7/c6, Nc6/Nd7; 4 in common) with Practical 73.7/64.7 and
+  75.1/68.3 read from the answers batch's reports, and none now that both play 11. Qe2. `--ask` asks Practical at depth 7
+  for what no report has (`siblings-positions.json`, `siblings-practical.json` in `--dir`), never by default. Ranked for
+  the coordinator: `TRANSPOSES` and `SAME MOVE POSSIBLE` with no reason first, then `NOT MEASURED` with none, the rest
+  after; most reached first in each; `COUNTS:` at the head. On the main chapter as it stands, without `--ask`: 388
+  positions, 576 replies outside their group (`TRANSPOSES` 1, `SAME MOVE POSSIBLE` 8, `BETTER BY` 14, `NOT PLAYABLE` 158,
+  `NOT MEASURED` 395), 118 twins. Most siblings differ for a reason of the position (a capture, a move that only one reply
+  allows) or by his design (2... Bf5 3. f3): the report is a list to read, not a list to change.
+- **His work in progress (`untouched`).** `audit.json`'s `untouched`: lines from move 1 at or below which no command
+  judges (his branch at 6... O-O, 1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6 6. Bd3 O-O, until he has compared
+  7. Nf3 and 7. h4). `ends` and `siblings` list what lies there apart (never `BAD`); `judge` keeps its rows as they stand
+  (`UNTOUCHED`, no rides) and `judge --check` counts nothing there, its single-move branches neither; `moves` flags no
+  move there. Small in each, so all four read it (`untouched.ts`).
+- **The faults.** (1) Every line `audit.ts` and `practical.ts` print goes through `scrubPaths` (paths.ts): the working
+  directory's prefix dropped, a folder beside it as `../name`, the home folder as `~`, a user name left in a path
+  replaced, in each form Windows and Git Bash write a path (`C:\Users\x`, `C:/Users/x`, `/c/Users/x`): `scratch`'s first
+  line, `practical`'s `Cache:` and `Report:` and its echoed command, `wrote …` of `clickables`, `lines`, `screen`, `moves`
+  and the others, `cache-pull`, `fail`'s message. Files a command writes were relative already (§5.242). (2) `judge` on a
+  line the chapter lacks (the inventory's or the difficulty file's, or `--line`): one sentence, exit 2; any "no such line"
+  thrown inside a command the same. (3) A note of any chapter keeps the position it leads to going: of the drilled replies
+  there the most reached is `KEPT FOR A NOTE` when no other is (the g6 chapter's note at 5. Bf4 into 5. e5 of the main
+  chapter). (4) An extension that ends a single-move branch is kept where the cut would leave three or more at its
+  position (`pass2-nc6-four`'s 6... cxd6 7. Qg3). (5) `lint --since` reads only what the batch wrote into a comment: the
+  longest earlier text of the move's comment that stands whole in the new one is his, blanked for the comment rules, and
+  a clickable line inside it is not checked (`keptPart`, lint.ts). (6) `ORDER` by reply: a reply's importance is the most
+  important of its lines; compared line by line, a second, easier line of 7... Qd6 made it read less than 7... Nd7 and the
+  order turned over between rounds. (7) A likely reply in no line is named beside drilled replies as at a line's last
+  move (`shownAt`): one reading, whatever stands beside it (6... e6 at 6. Nf3, 58%). (8) `check` names CRLF in
+  audit.json; `audit.ts lf` writes it with LF, nothing else changed; every writer of the tools writes LF, and JSON is read
+  either way. (9) The stamps: `stamp` covers the line's moves and comments; new, `reachStamp` covers every position with
+  the opponent to move on any way into the line by any chapter (what the reach rests on): a file made before a move order
+  into the line was added or cut elsewhere reads `STALE (the ways in)`. Where a note leads and the rest of the study stay
+  `THE STUDY CHANGED`, said, not STALE.
+
+Tests: `test/unit/scripts/auditSiblingsEnds.test.ts` (each with a control; the controls of faults 3, 4, 6 and 7 fail on the
+code before). Untested on Windows: the path forms (built from Node's and Git Bash's rules, tried here with made-up
+Windows paths), `ends --prepared` and `siblings --ask` asking Practical (the spawn is `audit.ts practical`'s), and the
+commands against his local index.

@@ -601,16 +601,22 @@ export async function checkComment(c: CommentIn, deps: Deps): Promise<CommentChe
     // The most important line that stays (likely, or critical) and stands after a lesser one with another first move, and the first such line before it.
     // Lines for the same reply are one reply shown twice: never compared with each other.
     const stays = (l: LineCheck) => !l.unlikely || !!l.critical;
+    // One rule, by reply (PLAN.md §5.243): a reply's importance is the most important of its lines (its likelihood times the
+    // largest cost of a natural wrong answer any of its lines shows), so a second, easier line of a reply (7... Qd6 8. Qd4
+    // Nf3+ beside 7... Qd6 8. Qd4 f6 9. Nb5) never makes the reply read as less important: compared line by line, the order
+    // lint asked for in one round it asked to turn over in the next (pass2-small-nine, 7... Qd6 and 7... Nd7 at 7. Bf4).
+    const ofReply = (x: LineCheck) => Math.max(...g.filter((y) => stays(y) && moveKey(y.first!.san) === moveKey(x.first!.san)).map((y) => y.importance ?? 0), x.importance ?? 0);
+    const costOf = (x: LineCheck) => Math.max(...g.filter((y) => moveKey(y.first!.san) === moveKey(x.first!.san)).map((y) => y.cost ?? 0));
     let worst: { early: LineCheck; late: LineCheck } | undefined;
     for (let j = 1; j < g.length; j++) {
       const late = g[j]!;
       if (!stays(late)) continue;
-      const b = late.importance ?? 0;
-      const i = g.findIndex((x, k) => k < j && moveKey(x.first!.san) !== moveKey(late.first!.san) && b > ORDER_SLACK * (x.importance ?? 0));
-      if (i >= 0 && (!worst || b > (worst.late.importance ?? 0))) worst = { early: g[i]!, late };
+      const b = ofReply(late);
+      const i = g.findIndex((x, k) => k < j && moveKey(x.first!.san) !== moveKey(late.first!.san) && b > ORDER_SLACK * ofReply(x));
+      if (i >= 0 && (!worst || b > ofReply(worst.late))) worst = { early: g[i]!, late };
     }
     if (worst) {
-      const say = (l: LineCheck) => `${l.first!.label} (${pct(l.first!.weight!.share)}${(l.cost ?? 0) > COST_FLOOR ? `, a wrong answer costs ${l.cost!.toFixed(1)} win%` : ''})`;
+      const say = (l: LineCheck) => `${l.first!.label} (${pct(l.first!.weight!.share)}${costOf(l) > COST_FLOOR ? `, a wrong answer costs ${costOf(l).toFixed(1)} win%` : ''})`;
       findings.push({ kind: 'ORDER', line: worst.late.index, text: `${say(worst.late)} stands after ${say(worst.early)}: the line he most needs to know comes first, by likelihood times what a natural wrong answer of ours costs (never counted below ${COST_FLOOR}).` });
     }
   }

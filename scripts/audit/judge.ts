@@ -18,7 +18,7 @@ import { makeFen } from 'chessops/fen';
 import { playedLines } from '../../src/core/repertoire/lines.ts';
 import type { Origin } from './commentlines.ts';
 import { oneIn, type Inventory, type Row } from './inventory.ts';
-import { singlesText, type SinglesAt } from './singles.ts';
+import { SINGLES_FINDING, singlesText, type SinglesAt } from './singles.ts';
 import { nodeAtSans, sansOf } from './study.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { WON_CP } from './engine.ts';
@@ -225,6 +225,8 @@ export interface JudgeRow {
    * (commentlines.ts, PLAN.md §5.226).
    */
   stand: 'drilled' | 'not there' | 'not in the chapter' | 'in a comment';
+  /** At or below a line of his work in progress (audit.json's untouched, PLAN.md §5.243): kept as it stands, counted by no check. */
+  untouched?: string;
   /** For a reply in a comment: the commented move and the line as written. */
   comment?: Origin;
   /** For a reply not in the chapter: it is played at a line's last move. */
@@ -587,6 +589,32 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     const into = (o.noteTargets ?? []).find((t) => starts(t.to, r.path) && !(t.notePath && starts(t.notePath, r.path)));
     if (into) r.kept = `the "transposes to" note at ${into.line} leads into it: cut, that line would end on the opponent's move and its note be dropped`;
   }
+  // An extension that ends a single-move branch (§5.243): the only drilled reply below a reply with one move of ours, at a
+  // position where the cut would leave SINGLES_FINDING single-move branches or more. Cut, `judge --check` would ask for it
+  // and then count the position as a finding: its two lists pulled against each other (pass2-nc6-four, 6... cxd6 7. Qg3 at
+  // 1. Nc3 d5 2. d4 Nc6 3. Bf4 e6 4. e3 Bd6 5. Qg4 Qf6 6. Bxd6). Kept, as the extension the batch made for that rule.
+  const rowAt = new Map(o.inv.rows.map((x) => [x.path.join(' '), x]));
+  for (const r of rows) {
+    if (r.stand !== 'drilled' || r.kept !== undefined || r.path.length < 3) continue;
+    const ours = rowAt.get(r.path.slice(0, -1).join(' '));
+    const above = rowAt.get(r.path.slice(0, -3).join(' '));
+    if (!ours || !above || ours.replies.length !== 1) continue;
+    const reply = above.replies.find((x) => x.san === r.path.at(-3));
+    if (!reply || reply.ours.length !== 1) continue;
+    const singles = above.replies.filter((x) => x.single && x !== reply).length + 1;
+    if (singles < SINGLES_FINDING) continue;
+    r.kept = `it ends the extension of a single-move branch at ${o.lineOf(above.path)}: cut, that position would have ${singles} single-move branches (a finding of the same check)`;
+  }
+  // The position a note leads to keeps going (§5.243): a note of this chapter or another (his g6 chapter's note at 5. Bf4 leads
+  // to 5. e5 here) names a position that must continue in the study, so of the drilled replies there the most reached one is
+  // kept when no other is; cut all, the note would lead to a line end, and apply refuses it.
+  for (const t of o.noteTargets ?? []) {
+    if (t.notePath && starts(t.notePath, t.to)) continue;
+    const at = rows.filter((r) => r.stand === 'drilled' && r.path.length === t.to.length + 1 && starts(r.path, t.to));
+    if (!at.length || at.some((r) => r.kept !== undefined)) continue;
+    const most = [...at].sort((a, b) => (b.reachAll || 0) - (a.reachAll || 0) || b.share - a.share)[0]!;
+    most.kept = `the "transposes to" note at ${t.line} leads to the position before it (${o.lineOf(t.to)}): the most reached reply there keeps that position going; cut every reply there, the note would lead to a line end and apply refuses it`;
+  }
   const asked = (o.practical ?? []).map((p) => ({ p, sans: sansOf(p.line) }));
   for (const r of rows) {
     // Practical on our first move after the reply, and on the hardest of our next three.
@@ -926,6 +954,7 @@ export function judgeRowText(r: JudgeRow): string {
   if (r.his === 'single' && !r.named && (r.verdict === 'clickable' || w?.kind === 'clickable') && !r.drill) out.push(`        HIS SINGLE-MOVE BRANCH (the owner, 2026-12-01): judged as any other: a clickable line, extended, or kept with the reason (rules.md section 3)`);
   if (r.his === 'end' && (r.verdict === 'clickable' || w?.kind === 'kept' || w?.kind === 'clickable')) out.push(`        THE END OF HIS DEEPER LINE (PLAN.md §5.242): a single-move branch of his below a deeper line of his that the judge reads as a clickable line: kept with that line, never a cut`);
   if (r.kept && (r.verdict === 'clickable' || w?.kind === 'kept')) out.push(`        KEPT FOR A NOTE (PLAN.md §5.242): ${r.kept}. Not a cut, not a miss`);
+  if (r.untouched) out.push(`        UNTOUCHED (PLAN.md §5.243): at or below ${r.untouched}, his work in progress (audit.json's untouched): kept as it stands, judged by no check`);
   if (r.walkMove) out.push(`        OUR MOVE FROM THE WALK (PLAN.md §5.242): its class (${r.hardest?.cls} ${r.hardest?.expLoss.toFixed(1)}) comes from ${r.walkMove}, the walk's (the engine's) move, which the study does not have: the verdict hangs on it, so settle that move at Practical before the round`);
   if (r.floor) out.push(`        THE FLOOR: ${r.floor}; judged as before the rule: ${r.unclear?.length ? 'unclear, so drilled' : (r.verdict ?? 'not measured')}`);
   if (r.note?.to) out.push(`        PAST A NOTE: ${r.note.lines.length === 1 ? 'its line ends' : `${r.note.lines.length} of its lines end`} in a "transposes to" note within its next three moves; measured on where the position continues: ${r.note.to.join('; ')}`);
@@ -950,6 +979,14 @@ export function judgeRowText(r: JudgeRow): string {
 
 const MET: Record<Met, string> = { drilled: 'at a drilled position', comment: 'inside a comment line', 'line end': "at the line's last move", 'comment end': "at a comment line's last move", beyond: 'below a reply the walk found' };
 
+/**
+ * Where a likely reply in no line is to be shown in the comment on our move before it (§5.243): at a line's last move, and as
+ * much at a position where the study drills other replies. Read at line ends only, the judge's check on a batch's base missed
+ * 6... e6 at 1. Nc3 d5 2. d4 Bf5 3. f3 c6 4. e4 dxe4 5. fxe4 Bg6 6. Nf3 (58%, 1 in 2,521), which round 1 named once the
+ * replies beside it were cut (pass2-small-nine): one reading, whatever stands beside the reply.
+ */
+export const shownAt = (met: string): boolean => met === 'line end' || met === 'drilled';
+
 /** What the walk found and measured for a reply the study has nowhere, and what the judge asks of it. */
 export function beyondText(r: JudgeRow): string {
   const b = r.beyond!;
@@ -958,7 +995,7 @@ export function beyondText(r: JudgeRow): string {
   if (b.to) return `${head}: our move ${b.ours} reaches a position the study drills: in the study by another order: ${b.to} (the study's move, not the engine's; measured on there): ${r.drill ? `DRILL ${b.oursLine ?? `${r.line} ${b.ours}`}, then a "transposes to" note, never a copy` : 'a clickable line at most, which can say where it goes on'}`;
   const said = r.drill
     ? `DRILL ${b.oursLine ?? `${r.line} ${b.ours}`}${r.under ? ' (by the letter: it stands under a clickable line)' : ''}`
-    : b.met === 'line end' && r.share >= GUIDE_SHARE
+    : shownAt(b.met) && r.share >= GUIDE_SHARE
       ? `a likely reply in no line: show it in the comment at its position with our move, ${b.shown ?? b.ours}`
       : 'a clickable line at most';
   return `${head}: our move ${b.ours} (the measure's engine's best), measured: ${said}`;
@@ -1024,7 +1061,7 @@ export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesA
   const findings = singles.filter((s) => s.kind === 'FINDING');
   // What the width rule makes a clickable line, or carries into one, is neither measured nor shown on its own (§5.238).
   const toMeasure = rows.filter((r) => r.stand === 'not in the chapter' && !r.drill && r.verdict !== 'clickable' && !r.width?.was);
-  const likelyAll = rows.filter((r) => r.stand === 'not in the chapter' && (r.beyond ? r.beyond.met === 'line end' : r.end) && !r.drill && r.verdict === 'clickable' && r.share >= GUIDE_SHARE && r.width?.kind !== 'under');
+  const likelyAll = rows.filter((r) => r.stand === 'not in the chapter' && (r.beyond ? shownAt(r.beyond.met) : r.end) && !r.drill && r.verdict === 'clickable' && r.share >= GUIDE_SHARE && r.width?.kind !== 'under');
   // A floor by reach (§5.242): the batches reached 1 in 20,000 or more often, a plain recapture a sentence.
   const likelyOneIn = opts.likelyOneIn ?? LIKELY_ONE_IN;
   const likely = likelyAll.filter((r) => r.reachAll >= 1 / likelyOneIn);
@@ -1055,7 +1092,7 @@ export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   part(true, 'replies not in the chapter the judge would drill', ' (target 0; measured by the walk past the study\'s moves, through to where our move is easy: drill each with the move named, or explain it)', c.notInChapter.map(row));
   part(true, 'positions with three or more single-move branches', ' (target 0)', c.findings.map((s) => `        ${singlesText(s, chapter)}`));
   part(false, 'replies not in the chapter to measure (drilled if hard or mid)', ': the report gives each one its numbers, or it is measured now', c.toMeasure.map(row));
-  part(false, `likely replies (10% or more${c.likelyFloor ? `, reached ${oneIn(1 / c.likelyFloor.oneIn)} or more` : ''}) at a line's last move in no line`, `${c.likelyFloor?.under ? ` (${c.likelyFloor.under} rarer left out, under audit.json's likely.oneIn)` : ''}: each shown in the comment there with our move (clickables' rule; a plain recapture is a sentence), or the reason said`, c.likely.map((r) => `${row(r)}${r.beyond?.shown ? `; show ${r.beyond.shown}` : ''}`));
+  part(false, `likely replies (10% or more${c.likelyFloor ? `, reached ${oneIn(1 / c.likelyFloor.oneIn)} or more` : ''}) at a line's last move in no line (or beside the drilled replies at a position, §5.243)`, `${c.likelyFloor?.under ? ` (${c.likelyFloor.under} rarer left out, under audit.json's likely.oneIn)` : ''}: each shown in the comment there with our move (clickables' rule; a plain recapture is a sentence), or the reason said`, c.likely.map((r) => `${row(r)}${r.beyond?.shown ? `; show ${r.beyond.shown}` : ''}`));
   part(false, 'drilled replies the measure makes a clickable line', ': a cut it asks for, made or the reason said in the report (his deeper lines left out; his single-move branches counted)', c.cuts.map(row));
   part(false, 'drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer)', `: each cut with everything below it into the comment on our move before it, as a clickable line that shows our move (a sentence where the comment rules make it one); his deeper lines are kept and not listed, his single-move branches are; a reply you find sharp is named in the report's head as his to keep drilled, not drilled by you`, c.bars.map((r) => `${row(r)}; ${r.easyUnclear ? `unclear, easy answer (${r.easyUnclear.join('; ')})` : `under the hard bar (${r.belowBar})`}`));
   part(false, 'drilled replies the width rule makes a clickable line', ': each cut with everything below it, into the comment on our move before it as a clickable line that shows our move (a natural move that loses marked); a narrow reply you find sharp is named in the report\'s head as his to keep drilled, not drilled by you', c.narrow.map((r) => `${row(r)}${r.width?.rides ? `; ${r.width.rides} drilled below it go with it` : ''}`));

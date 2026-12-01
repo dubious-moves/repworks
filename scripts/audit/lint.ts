@@ -279,3 +279,18 @@ export function standsMatch(stands: readonly string[], line: string): boolean {
   const at = key(line);
   return at !== '' && stands.some((s) => key(s) === at);
 }
+
+/**
+ * Where a changed comment still holds the text it had (§5.243): a batch that appends to his comment changes the string, and
+ * `lint --since` read his old sentences as the batch's. The longest comment the move had before that stands whole in the new
+ * text is his part, `[from, to)`; only the rest is the batch's.
+ */
+export function keptPart(text: string, was: readonly string[]): { from: number; to: number } | undefined {
+  const old = [...was].filter((w) => w.trim().length > 0 && text.includes(w)).sort((a, b) => b.length - a.length)[0];
+  if (!old) return undefined;
+  const from = text.indexOf(old);
+  return { from, to: from + old.length };
+}
+
+/** The text with a kept part blanked out (the same length, so every offset stays). */
+export const blanked = (text: string, kept?: { from: number; to: number }) => (kept ? `${text.slice(0, kept.from)}${text.slice(kept.from, kept.to).replace(/[^\n]/g, ' ')}${text.slice(kept.to)}` : text);

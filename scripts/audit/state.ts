@@ -158,6 +158,17 @@ export interface AuditState {
    * batches of 2026-12-01 used).
    */
   likely?: { oneIn?: number };
+  /**
+   * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games
+   * there on `minGames` games or more; the prepared score is decent from `prepared`%. Absent, 50, 100 and 52.
+   */
+  ends?: { bad?: number; minGames?: number; prepared?: number };
+  /**
+   * Lines from move 1 at or below which no command judges (PLAN.md §5.243): the owner's work in progress. `ends` and
+   * `siblings` list what lies there apart; `judge` keeps it as it stands (`UNTOUCHED`), `judge --check` counts nothing
+   * there, `moves` flags nothing there.
+   */
+  untouched?: string[];
   /** Replies the owner decided not to drill, as full lines: a gap scan skips them. */
   exceptions: string[];
   /** Lines to examine when their subtree is audited, each with why. */
@@ -224,6 +235,12 @@ export function parseAuditState(text: string): ReadState {
   }
   if (o.bars !== undefined && (!isMap(o.bars) || !((o.bars as Record<string, unknown>)['hard'] === undefined || (typeof (o.bars as Record<string, unknown>)['hard'] === 'number' && ((o.bars as Record<string, unknown>)['hard'] as number) >= 1)))) errors.push('bars must be { hard (1 in this many games, 1 or more) }');
   if (o.likely !== undefined && (!isMap(o.likely) || !((o.likely as Record<string, unknown>)['oneIn'] === undefined || (typeof (o.likely as Record<string, unknown>)['oneIn'] === 'number' && ((o.likely as Record<string, unknown>)['oneIn'] as number) >= 1)))) errors.push('likely must be { oneIn (1 in this many games, 1 or more) }');
+  if (o.ends !== undefined) {
+    const e = o.ends as Record<string, unknown>;
+    const n = (k: string, lo: number, hi: number) => e[k] === undefined || (typeof e[k] === 'number' && (e[k] as number) >= lo && (e[k] as number) <= hi);
+    if (!isMap(o.ends) || !n('bad', 0, 100) || !n('minGames', 0, Infinity) || !n('prepared', 0, 100)) errors.push('ends must be { bad (percent), minGames (games), prepared (percent) }, each optional');
+  }
+  if (o.untouched !== undefined && (!Array.isArray(o.untouched) || !o.untouched.every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('untouched must be a list of lines from move 1');
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);
   if (o.explorer !== undefined && (typeof o.explorer !== 'string' || !o.explorer.trim())) errors.push('explorer must be a local explorer\'s address ("localhost:9337") or "lichess"');

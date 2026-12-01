@@ -111,6 +111,18 @@ one verdict:
   enough to show the plan. Splitting an end into two one-move branches is no extension.
 - A new drilled line ends on our move, with Black's likely replies as clickable lines in its last
   comment (Practical's `--replies`, or the walk's `show` / `clickables`' `ABSENT`).
+- **Before our move is chosen** (a new drilled line, a move of the walk settled, an extension): `$A siblings
+  $D --study $S --chapter <cid> --line "<the position before our move>" --cache ~/cache/a` first, and the
+  siblings' move where it is playable and not significantly worse (pass 1's step 2, "The same move in
+  similar positions"; his rule of 2026-12-01). A different move says why in one sentence of its comment,
+  naming the other move.
+- **A line's end** (his rule of 2026-12-01): before a line of his or a session's is cut, shortened or left as it
+  ends, `$A ends $D --study $S --chapter <cid> --line "$L" --cache ~/cache/a --prepared --dir $W`: a `BAD` end
+  (under `audit.json`'s `ends.bad`, 50, on `ends.minGames`, 100, games) gets an earlier deviation above the
+  path's `HOLDS` (`THE POSITION`: the prepared score bad too) or more moves until the score is decent (`THE
+  PLAYERS`: the prepared score 52 or more), and the report says what was found. `FEW GAMES` decides nothing.
+- **His work in progress** (`audit.json`'s `untouched`): `judge` keeps every row there as it stands
+  (`UNTOUCHED`), `judge --check` counts nothing there; nothing there is written.
 - **`PRACTICAL NOT ASKED`** on a row the judge drills that the study does not drill yet: our move
   there is the walk's (the engine's best) or a comment line's, and nothing in pass 2 has set it
   against others (the first batch: Practical moved 4 of 81 such moves). Before the ops are written,
@@ -169,7 +181,9 @@ raises it); `judge --check` passes on each subtree (0 replies in a comment it wo
 not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
 run; the likely replies at a line's last move it lists are those reached 1 in 20,000 or more,
 `audit.json`'s `likely.oneIn`, a plain recapture a sentence); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
-`WEAK` fixed; a `CRITICAL` line you keep said in the comment's words and named on the command,
+`WEAK` fixed; `ORDER` is by reply since §5.243: a reply's importance is that of its most important line,
+its likelihood times the largest cost of a natural wrong answer any of its lines shows, and a reply's lines
+stand together, the most important reply first; what the batch appended to his comment is read, his text not; a `CRITICAL` line you keep said in the comment's words and named on the command,
 `--stands "<the comment's line from move 1>"` (or the critical line from move 1, to its reply or
 whole), once for each, so a clean batch exits 0 (a `--stands` that matched nothing is named; the marked
 proof line of the same reply beside it, our natural move marked and its refutation, reads `PROOF LINE,

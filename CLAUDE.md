@@ -275,6 +275,19 @@ a note leads into, `THE END OF HIS DEEPER LINE`; his depth from his file or his 
 position a note leads to (`--drop-notes`), `check` names a note with moves below it; `lint --stands` reads the marked
 `PROOF LINE` beside a kept critical one as none; the likely replies from 1 in 20,000 (`audit.json`'s `likely.oneIn`);
 `OUR MOVE FROM THE WALK`; paths relative; `status` counts an exploration of a line above; an orderly end (untested on Windows).
+Since §5.243: `ends --chapter C [--line L] --cache DIR [--prepared [--dir W]]` (his rule: a line does not end where White
+scores badly): every drilled line's end with our score in the games, `BAD` under `audit.json`'s `ends.bad` (50) on
+`ends.minGames` (100) games, the path's `HOLDS`/`FALLS`, `--prepared`'s `THE PLAYERS`/`THE POSITION` (`ends.prepared`, 52), a
+`SUMMARY` at 48 to 54; `siblings --chapter C [--line L] [--cache DIR] [--sf] [--ask --dir W]` (his rule: the same move in
+similar positions), a report: siblings grouped by our answer (`TRANSPOSES`, `SAME MOVE POSSIBLE`, `BETTER BY N`, `NOT
+PLAYABLE`, `NOT MEASURED`, the comment's reason) and twins (our pieces alike, Black's 2 pieces and 1 pawn apart, more in
+common), Practical read from the kept reports (the study's batch folders, `--practical`), asked only with `--ask`;
+`audit.json`'s `untouched` (his work in progress: listed apart by `ends` and `siblings`, kept as it stands by `judge`, not
+counted by `--check`, not flagged by `moves`); every line printed with its paths relative, `../`, or `~`; `judge` on a line
+the chapter lacks one sentence, exit 2; a note of another chapter keeps its position going; an extension ending a
+single-move branch kept where the cut would leave three; `lint --since` reads only what the batch wrote; `ORDER` by reply; a
+likely reply beside drilled ones named as at a line end; `check` names CRLF in audit.json, `lf` writes LF; `reachStamp`
+(the ways into a line, `STALE (the ways in)`).
 
 ## Rules the code keeps
 

@@ -99,6 +99,8 @@ export interface Inventory {
   prefix?: string[];
   /** The line as it stood when the inventory was made (study.ts lineStamp, PLAN.md §5.239); absent in a file made before. */
   stamp?: string;
+  /** The ways into the line as they stood (`reachStamp`, PLAN.md §5.243); absent in a file made before. */
+  reachStamp?: string;
   /**
    * The replies that stand only in the comments of the subtree, as clickable lines, and the
    * subtree's line ends (commentlines.ts): counted as above, on the chapter with its comment lines
@@ -220,6 +222,22 @@ export function positionsNeeded(chapters: readonly Chapter[], chapter: Chapter, 
   for (const key of insideOf(chapter, at.path)) back(key);
   for (const key of endKeys) back(key);
   return [...fens];
+}
+
+/**
+ * A stamp of what the reach of a line's positions rests on (PLAN.md §5.243): every position with the opponent to move on any
+ * way into the subtree, by any chapter and move order (the positions `positionsNeeded` lists). The line's own stamp
+ * (study.ts lineStamp) covers its moves and comments; a move order into it added or cut elsewhere changes this one, and a
+ * walk or inventory made before reads STALE in the judge. "<positions>:<hash>".
+ */
+export function reachStamp(chapters: readonly Chapter[], chapter: Chapter, prefix: readonly string[]): string {
+  const keys = [...new Set(positionsNeeded(chapters, chapter, prefix).map(fenKey))].sort();
+  let h = 0x811c9dc5;
+  for (const ch of keys.join('\n')) {
+    h ^= ch.charCodeAt(0);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${keys.length}:${h.toString(16).padStart(8, '0')}`;
 }
 
 /**

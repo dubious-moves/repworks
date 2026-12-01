@@ -82,8 +82,10 @@ import { EXPLORER_ENV, explorerSetting, openSource, sourceText, type LocalIndex 
 import { gateText, isLocalUrl, localGate } from './local-gate.ts';
 import { infoAnswers } from './audit/lookups.ts';
 import { closeFetch, exitWhenWritten } from './exit.ts';
+import { scrubPaths } from './audit/paths.ts';
 
-const say = (s: string) => process.stderr.write(s + '\n');
+// Paths relative or from ~ (PLAN.md §5.243): a batch keeps what this prints (Cache:, Report:, the echoed command).
+const say = (s: string) => process.stderr.write(scrubPaths(s) + '\n');
 const args = process.argv.slice(2);
 const flags = new Map<string, string>();
 for (let i = 0; i < args.length; i++) {

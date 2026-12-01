@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.240.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.243.
 ---
 
 # Repertoire audit: the core
@@ -138,6 +138,9 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
 - **His answers first**, when `status` names lists to merge: [merge.md](merge.md).
 - **Then the pass** `status` names: [pass-1-moves.md](pass-1-moves.md) or
   [pass-2-structure.md](pass-2-structure.md).
+- **audit.json** is edited by the tools or by a script that writes LF line ends; `check` names CRLF (a
+  Windows writer), `$A lf $D --study $S` writes it back as LF, nothing else changed. Its `untouched` lines are
+  his work in progress: no command judges there and nothing there is written.
 - **The push** (both passes): `$A scan $D` before **every** push (a token, an address or a personal
   computer's path stops it); `node scripts/validate-data.ts $D`; commits starting `session:`;
   `git -C $D pull --rebase` then `git -C $D push`, never force. Rejected because he pushed: pull; if

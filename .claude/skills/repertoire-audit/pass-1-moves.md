@@ -89,6 +89,23 @@ Each row carries a **reading**, a suggestion in `rules.md`'s terms; the judgemen
 
 Before a change:
 
+- **The same move in similar positions** (his rule of 2026-12-01, `rules.md` section 2): before a move of
+  ours is chosen or changed, `$A siblings $D --study $S --chapter <cid> --line "<the line to the position
+  before our move>" --cache ~/cache/a` (and `--sf`; `--ask --dir $W` when Practical has neither move): what
+  the study plays against the sibling replies there and in the twin positions (our pieces alike, Black's set-up
+  a few pieces apart). The siblings' move is taken where it is playable and no other move is significantly
+  better (3 points at Practical are too little by themselves to break a pattern: name every position where you
+  kept the siblings' move against a higher Practical, with the numbers, in the report). A move that differs
+  carries its reason in one sentence of its comment, naming the other move ("…, not Nf3: …"), which is how
+  `siblings` reads a reason. An existing difference you meet is not changed in passing: it is a question to
+  him (nothing drastic without him).
+- **A line's end** (his rule of 2026-12-01, `rules.md` section 3): a change that leaves a line ending elsewhere
+  gets `$A ends $D --study $S --chapter <cid> --line "<the subtree>" --cache ~/cache/a --prepared --dir $W`
+  on the result; a `BAD` end (our side under 50% on 100 games or more) is not left as it is: `THE POSITION`
+  (the prepared score bad too) looks for an earlier deviation above the path's `HOLDS`, `THE PLAYERS` extends
+  the line or says the plan.
+- **His work in progress** (`audit.json`'s `untouched`, his branch at 6... O-O): `moves` flags nothing there;
+  nothing there is changed or asked.
 - **Two kinds of flag want a check first** (the screen's row says which): the evaluation beyond 1.5
   either way: `node scripts/ideas/cv.ts engine "<the full line>" --depth 24 --lines 3`, saved as
   `$B/engine/<name>.txt` with the command on its first line; both moves winning: the system test,
