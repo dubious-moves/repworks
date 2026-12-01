@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.239.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.240.
 ---
 
 # Repertoire audit: the core
@@ -70,6 +70,8 @@ never, tokens never.
    commits from his by that, and read anything else as his edit.
 9. **Drilled whenever unclear** (pass 2, and wherever a drill-or-clickable question comes up):
    `judge` marks it `UNCLEAR, SO DRILLED` with the reason. No second opinion, no essay on a reply.
+   Except with an easy answer (the owner, 2026-12-01): `clickable: unclear, easy answer`, a line;
+   Practical 5+ above every other move stays drilled. The hard bar is 1 in 5,000 (PLAN.md §5.240).
 10. **A step log and a lean folder.** Every command and every stretch of judgement is logged
     (below); the folder keeps what a later session needs to see why a line is as it is, the rest
     stays in a work folder outside the repos.

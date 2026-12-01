@@ -15047,3 +15047,36 @@ them), and the `--from` case in `auditWidth.test.ts`.
 **Not tested on his PC** (no local index here, no full history of the data repo): the floor, the notes and the walk's
 transpositions on the real chapters; how long `difficulty` takes with the notes followed (one more measure per move of
 ours past each note); `practical.ts`'s end on Windows.
+
+#### 5.240 The hard bar at 1 in 5,000, and unclear with an easy answer a clickable line (the owner's word, 2026-12-01, built)
+
+His words (about 07:55 UTC): "Yes, take both changes, hard bar at 1 in 5,000." The reason: on the whole main chapter
+`judge` would have added 508 drilled replies to its 1,015 (311 by a clear verdict, 257 of them hard, 116 of those
+reached between 1 in 10,000 and 1 in 20,000; 197 only because unclear, 141 with an easy answer), and low theory is one
+of his main goals (the coordinator's counts, data repo `notes/JX3v8kXM/batches/measure-2026-12-01/whole-chapter.md`).
+
+1. **The hard bar is 1 in 5,000** (was 1 in 20,000). `difficulty.ts` `HARD_REACH` is a setting (`setHardBar`):
+   `audit.json`'s `bars.hard` (1 in N games; 5000), or `--hard-bar N` on any audit command for one run; `judge`'s
+   head says the bars and where the hard one came from. What hangs on it follows (each reads it live): the unclear
+   zone (a quarter under), `countedHardest`, the guide's "to measure", "not in the chapter" (`notInChapterReach`,
+   the lowest bar), the bound past the index (`pastSafe()`, the lowest bar's unclear zone, now 1 in 6,667) and the
+   walk (`walkFloor()`, the same: it walks only as far as a verdict can hang, so it is shorter). A walk file records
+   its floor (`beyond.floor`); one without it was made at 1 in 20,000, a superset: `judge` reads it, leaves out what
+   a walk now would not list, and reads `HANGS ON IT` again against today's bound. A walk that stopped higher than
+   the judge needs is `NOT COMPLETE (the bars)`, exit 1. A hard reply the bar now leaves out says `UNDER THE HARD BAR`.
+2. **Unclear with an easy answer is a clickable line** (`easyUnclear`, `clickable: unclear, easy answer`, `UNCLEAR,
+   EASY ANSWER: A CLICKABLE LINE`). The class is the counted hardest of our next three moves, raised by a mid or hard
+   one met within a quarter under its own bar (that made it unclear, so the answer is not easy; `unclearClass`). Mid,
+   hard or no class ("?") stays drilled. Practical 5 or more above every other move stays drilled whatever the class
+   (the coordinator's reading of his rule of 2026-11-28, said to him). The readings-differing rule still runs after
+   it: an easy-unclear reply that carries a reply the letter drills is drilled with it.
+3. **`judge --check`** lists apart (`SAY`) the drilled replies of a session's that these rules make lines, out of
+   "the measure makes a clickable line"; his own are kept and not listed.
+4. **A move too rare for its own class makes no reply unclear** (the question of §5.239's tools session; decided
+   here on the coordinator's recommendation): "within 1 of a class limit" counts a move only where it is met at or
+   above its own class's bar too. With both bars at 1 in 5,000 this changes nothing by default.
+
+Unchanged: the width rule and its `keep`, his own lines and exceptions, the guide (1 in 2,000 at 10%), the mid bar,
+"also drill" (a sharp reply a bar leaves as a line is named for him, not drilled). Tests:
+`test/unit/scripts/auditBars.test.ts` (each with a control; the command on a walk file made before), and the
+fixtures of five older test files run at the bar they were made at (`setHardBar(HARD_REACH_BEFORE)`).

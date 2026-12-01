@@ -3036,3 +3036,11 @@ The technical calls, each with its reason:
   numbers are the study's (`audit.json` `width`), his to change, and a chapter is recut to new numbers
   mechanically ("I assume this is easy to adjust later too"). Replaces, for those replies, "drilled
   whenever unclear" (2026-11-29) and the measure's bars of 1 in 5,000 and 1 in 20,000.
+
+## Revision of 2026-12-01 (the hard bar, and unclear with an easy answer: PLAN.md §5.240)
+
+- **The measure's hard bar is 1 in 5,000, not 1 in 20,000**, and **an unclear reply with an easy answer is a
+  clickable line, not drilled** (the owner, 2026-12-01: "Yes, take both changes, hard bar at 1 in 5,000."; low
+  theory is one of his main goals, and the old bars would have added 508 drilled replies to the main chapter's
+  1,015). Replaces, for those replies, "drilled whenever unclear" (2026-11-29). Practical 5 or more above every
+  other move stays drilled whatever the class. The number is the study's (`audit.json` `bars.hard`).

@@ -10,14 +10,14 @@
 // - at every position of the subtree with its comment lines put in where the opponent is to move
 //   (drilled, inside a comment line, a line's end, a comment line's end): each reply of 2% or more
 //   that neither the chapter nor a comment line has, and that does not lead into a position the study
-//   continues from, when it is reached 1 in 20,000 games or more (the lowest reach at which the
-//   measure drills), and at the chapter's own line ends also when it is played 10% or more there (a
+//   continues from, when it is reached within the lowest bar's unclear zone or more (§5.240: a quarter
+//   under the lowest reach at which the measure drills, 1 in 6,667 with both bars at 1 in 5,000), and at the chapter's own line ends also when it is played 10% or more there (a
 //   likely reply in no line: shown in a comment with our move, by clickables' rule for a line's last
 //   move; a comment line shows one continuation, as far as it is written);
 // - after a reply of a comment line that has no move of ours after it: our move.
 // Our move after such a reply is the measure's engine's best (one search at the measure's nodes),
 // rated by the measure itself. The walk goes on below it (the explorer's replies at the next
-// position, the same bar) while the reply is reached 1 in 20,000 or more and either fewer than three
+// position, the same bar) while the reply is reached that often or more and either fewer than three
 // of our moves stand between it and where the study stopped (the measure's "next three"), or our move
 // was not easy, or the reply is common; at most eight of our moves deep. Reach only falls along a
 // line, so nothing below a reply under the bar can be drilled.
@@ -29,8 +29,8 @@ import { makeSan, parseSan } from 'chessops/san';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
-import { GUIDE_REACH, GUIDE_SHARE, HARD_REACH, type Measure, type MoveRow } from './difficulty.ts';
-import { PAST_SAFE, type PastPosition } from './inventory.ts';
+import { GUIDE_REACH, GUIDE_SHARE, type Measure, type MoveRow } from './difficulty.ts';
+import { pastSafe, type PastPosition } from './inventory.ts';
 import { lineOf } from './study.ts';
 
 /** Where the walk met a reply: where the study stops, or below a reply the walk found itself. */
@@ -74,13 +74,13 @@ export interface Beyond {
   unknown: string[];
   /**
    * Positions past the local index's plies (PLAN.md §5.236) where the walk stopped: a known limit,
-   * not a missing answer. The walk only asks a position reached 1 in 20,000 or more, so a decision
+   * not a missing answer. The walk only asks a position reached at the lowest bar's unclear zone or more, so a decision
    * hangs on each. Absent in a file made before 2026-11-30.
    */
   past?: PastPosition[];
   /** The comment replies with no move of ours after them that the walk answered (their rows are in `rows`). */
   answered: string[][];
-  /** Replies reached 1 in 20,000 or more that lead into a position the study drills elsewhere (§5.239; absent in a file made before). */
+  /** Replies reached at the walk's floor or more that lead into a position the study drills elsewhere (§5.239; absent in a file made before). */
   transposed?: TransposedReply[];
   /**
    * With the width rule (§5.238): the replies of the walk it stopped at (our move measured, nothing
@@ -90,6 +90,12 @@ export interface Beyond {
   narrowed?: number;
   skipped?: number;
   width?: { narrow: number; wide: number; oneIn: number; floor?: number; keep?: readonly string[] };
+  /**
+   * The reach the walk went down to (§5.240): the lowest bar's unclear zone when it was made (1 in
+   * 6,667 with the hard bar at 1 in 5,000). Absent in a file made before: it went to 1 in 20,000 (the
+   * hard bar then), a superset of what a walk at a rarer bar's zone needs.
+   */
+  floor?: number;
 }
 
 /** A place where the study stops with the opponent to move, and the replies there that the study does not have. */
@@ -231,7 +237,8 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
       narrowed++;
       return;
     }
-    if (!(reach >= HARD_REACH) || d >= WALK_DEPTH) return;
+    // As far as a verdict can hang on (§5.240): the lowest bar's unclear zone.
+    if (!(reach >= pastSafe()) || d >= WALK_DEPTH) return;
     if (!(d < NEXT_THREE || rated.cls !== 'easy' || common)) return;
     const after = pos.clone();
     after.play(move);
@@ -241,7 +248,7 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
     if (!ex) {
       if (o.isPast?.(fen)) {
         const parts = fen.split(' ');
-        past.push({ fen, line: lineAt([...path, played]), ply: (Number(parts[5] ?? 1) - 1) * 2 + (parts[1] === 'b' ? 1 : 0), bound: reach, hangs: !(reach < PAST_SAFE) });
+        past.push({ fen, line: lineAt([...path, played]), ply: (Number(parts[5] ?? 1) - 1) * 2 + (parts[1] === 'b' ? 1 : 0), bound: reach, hangs: !(reach < pastSafe()) });
       } else unknown.add(fen);
       return;
     }
@@ -258,7 +265,7 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
       const rr = reach * r.share;
       // A likely reply under the bar is listed at the chapter's own line ends only (clickables' rule for a line's last move); a comment line shows one continuation, as far as it is written.
       const likely = met === 'line end' && r.share >= GUIDE_SHARE;
-      if (!(rr >= HARD_REACH) && !likely) continue;
+      if (!(rr >= pastSafe()) && !likely) continue;
       const move = parseSan(pos, r.san);
       if (!move) continue;
       const after = pos.clone();

@@ -26,7 +26,8 @@
 //                  --moves "<a full line>": our moves along one line, no chapter needed
 //                  --engine sf19 (or --nodes): a second opinion, for the note only: no class is shown
 //                  --inventory inv.json --cache DIR [--offline]: the walk past the study's moves (PLAN.md §5.230): from every
-//                  place the study stops, each reply it lacks reached 1 in 20,000+ (10%+ at a line's last move), our move
+//                  place the study stops, each reply it lacks reached within the lowest bar's unclear zone (1 in 6,667 with
+//                  the hard bar at 1 in 5,000, PLAN.md §5.240; a walk file made at 1 in 20,000 is still read) or 10%+ at a line's last move, our move
 //                  after it (the measure's engine's best) rated, and on down to where our move is easy; below a reply the
 //                  width rule makes a clickable line (audit.json's width, or --width) only our move after it (PLAN.md §5.238)
 //                  a line that ends in a "transposes to" note measured on where its position continues, and our move into a
@@ -38,7 +39,7 @@
 //                  (a wider inventory is cut to the difficulty file's line, or --line; exit 1 where a decision HANGS ON a
 //                  position past the local index's plies)
 //                  [--clickables c.json] [--out j.json] [--check]
-//                  both readings of the guide, the replies reached 1 in 20,000+ the study doesn't have, the first moves to test,
+//                  both readings of the guide, the replies reached at the lowest bar+ the study doesn't have, the first moves to test,
 //                  Practical's gap, the positions with two or more single-move branches (three or more: a finding);
 //                  --check: on a batch's result, a check with targets (exit 1 on a miss): 0 replies in a comment it would
 //                  drill, 0 common replies not in the chapter, 0 positions with three or more single-move branches;
@@ -54,6 +55,9 @@
 //                  rule did and whose the drilled replies are (as moves reads it); PAST A NOTE / ENDS IN A NOTE where a line ends
 //                  in a "transposes to" note; STALE when the inventory or difficulty file was made on another version of the
 //                  line; [--from j.json] with --check: the Practical files that judge read (PLAN.md §5.238, §5.239)
+//                  the bars (PLAN.md §5.240): hard from 1 in 5,000 (audit.json's "bars": { "hard": N }, or [--hard-bar N] for one
+//                  run, any command), mid from 1 in 5,000; the head names them; UNCLEAR, EASY ANSWER: a clickable line, not
+//                  drilled, unless Practical has our move 5+ above every other; UNDER THE HARD BAR where the bar before drilled
 //   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
 //                  [--clickables c.json] [--chessdb-offline] [--games-ask] [--no-practical] [--nodes N] [--explorer ADDRESS]
 //                  whose a flagged move is: his original file (its moves and its comments' lines), else the commit that
@@ -193,10 +197,10 @@ import { commentInventory, commentPositions, measureWithComments, withChapter } 
 import { frontiersOf, NEXT_PLIES, walkBeyond, type Beyond } from './beyond.ts';
 import { measureOn, noteEnds, placesOf, placeText, WINDOW, type NoteRecord } from './notes.ts';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
-import { createMeasure, ENGINE, hardestAfter, NODES, ratedText, rateLine, rateSubtree, type MoveRow } from './difficulty.ts';
+import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, MID_REACH, NODES, ratedText, rateLine, rateSubtree, setHardBar, type MoveRow } from './difficulty.ts';
 import { buildOf, cpOf, createEngines, pawns, WON_CP, type EngineKind } from './engine.ts';
-import { inventory, inventoryText, narrowInventory, oneIn, pastText, PositionMap, positionsNeeded, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
-import { behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
+import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
+import { notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
@@ -272,11 +276,41 @@ function open(): Opened {
   if (!side) fail(`${arg}: not a data repo checkout, or <checkout>@<rev>`);
   try {
     const study = readStudy(side.tree, side.where, need('study'));
-    return { side, study, sid: study.meta.id };
+    const o = { side, study, sid: study.meta.id };
+    applyBars(o);
+    return o;
   } catch (e) {
     fail(e instanceof Error ? e.message : String(e));
   }
 }
+
+/** Where the hard bar of this run came from (PLAN.md §5.240), for the judge's head. */
+let barsFrom = 'the default';
+
+/**
+ * The hard bar for this run (§5.240): `--hard-bar N` (1 in N games, to try another for one run), else
+ * audit.json's `bars.hard`, else the default (1 in 5,000). An audit.json that can't be read is left to
+ * the command that reads it.
+ */
+function applyBars(o: Opened): void {
+  let n: number | undefined;
+  if (flags.has('hard-bar')) {
+    n = Number(flags.get('hard-bar'));
+    if (!(Number.isFinite(n) && n >= 1)) fail('--hard-bar takes one number N: a hard reply is drilled from 1 in N games (5000)');
+    barsFrom = '--hard-bar';
+  } else {
+    const text = notesOf(o).read(auditStatePath(o.sid));
+    const parsed = text === undefined ? undefined : parseAuditState(text);
+    if (parsed?.ok && parsed.state.bars?.hard !== undefined) {
+      n = parsed.state.bars.hard;
+      barsFrom = "audit.json's bars";
+    }
+  }
+  setHardBar(n === undefined ? undefined : 1 / n);
+}
+
+/** The bars as the judge's head says them. */
+const barsText = () => `The bars (PLAN.md §5.240; hard from ${barsFrom}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under a bar, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
 
 /** The notes are read as they are checked out, whatever commit the study is read at: they are the session's own, and the newest are the ones that hold. */
 const notesOf = (o: Opened) => worktree(o.side.dir);
@@ -1387,6 +1421,7 @@ async function difficulty(): Promise<number> {
       }
     }
     look.close();
+    beyond.floor = walkFloor();
     beyond.width = { narrow: width.rule.narrow, wide: width.rule.wide, oneIn: width.rule.oneIn, ...(width.rule.floor ? { floor: width.rule.floor } : {}), ...(width.rule.keep?.length ? { keep: width.rule.keep } : {}) };
     say(`The width rule in the walk: ${beyond.narrowed ?? 0} repl(y/ies) it stopped at (our move measured, nothing below), ${beyond.skipped ?? 0} place(s) below a narrow reply of the chapter not walked.`);
     if (beyond.unknown.length) say(`NOT COMPLETE: the explorer's answer is missing for ${beyond.unknown.length} position(s) past the study: the walk did not go on below them (run without --offline).`);
@@ -1534,7 +1569,8 @@ function judge(): number {
   const unknown = inv.unknown.length + (inv.comments?.unknown.length ?? 0);
   if (unknown) say(`NOT COMPLETE: the inventory lacks the explorer's answer for ${unknown} position(s); the rows that depend on them show "?".`);
   // Past the local index's plies (§5.236): a known limit, judged by the rule; a position a decision hangs on is said, and judged by hand.
-  const past: PastPosition[] = [...(inv.past ?? []), ...(diff.beyond?.past ?? [])];
+  // Whether a decision hangs on each is read again against today's bars (§5.240): a file made at 1 in 20,000 stored its own.
+  const past: PastPosition[] = [...(inv.past ?? []), ...(diff.beyond?.past ?? [])].map((p) => ({ ...p, hangs: !(p.bound < pastSafe()) }));
   const hangs = past.filter((p) => p.hangs);
   if (past.length) say(pastText(past));
   // The replies in comments and at the line ends (PLAN.md §5.226): files made before them hold none, and that is said, never read as none.
@@ -1547,6 +1583,7 @@ function judge(): number {
   if ((inv.prefix ?? []).join(' ') && diff.rows && diff.rows.length && !diff.rows.every((r) => (inv.prefix ?? []).every((x, i) => r.path[i] === x))) fail('the inventory and the difficulty file are of different lines: run both with the same --line (or give the inventory of the whole chapter)');
   say(`What the guide and the measure say about each reply (${diff.engine}, ${diff.nodes.toLocaleString('en')} nodes). A suggestion: sharp lines, key ideas and the owner's own lines are judged by hand.`);
   say(owned.words);
+  say(barsText());
   say('Two readings where they differ: by the letter each reply is judged alone (the verdict shown); top down a reply that is a clickable line carries everything below it (UNDER A CLICKABLE, CARRIES). rules.md says which holds; where it does not, ask.');
   // Practical's files (§5.238): --practical, or those the judge before read (--from its --out), so that --check judges by the same gaps.
   let practicalFiles: string[] | undefined;
@@ -1591,6 +1628,11 @@ function judge(): number {
   const walkWidth = ww && (ww.narrow !== width.rule.narrow || ww.wide !== width.rule.wide || ww.oneIn !== width.rule.oneIn || (ww.floor ?? 0) !== (width.rule.floor ?? 0) || (ww.keep ?? []).join('|') !== (width.rule.keep ?? []).join('|'))
     ? `the walk went by ${ww.narrow}%, ${ww.wide}%, 1 in ${ww.oneIn}${floorText(ww.floor)}${ww.keep?.length ? ` and ${ww.keep.length} kept line(s)` : ''}, and stopped below the replies narrow by them; this judge goes by ${width.rule.narrow}%, ${width.rule.wide}%, 1 in ${width.rule.oneIn}${floorText(width.rule.floor)}${width.rule.keep?.length ? ` and ${width.rule.keep.length} kept line(s)` : ''}`
     : undefined;
+  // The walk's floor (§5.240): a walk made at a rarer bar (1 in 20,000 before, absent in its file) is a superset and is read; one that stopped higher misses replies.
+  const walkFloorWas = diff.beyond ? (diff.beyond.floor ?? HARD_REACH_BEFORE) : undefined;
+  const walkBars = walkFloorWas !== undefined && walkFloorWas > walkFloor() * (1 + 1e-9);
+  if (walkBars) say(`NOT COMPLETE (the bars): the walk went down to ${oneIn(walkFloorWas)}, and this judge needs ${oneIn(walkFloor())} (the lowest bar's unclear zone): run audit.ts difficulty --inventory again with the same bars (--hard-bar, or audit.json), then judge.`);
+  else if (walkFloorWas !== undefined && walkFloorWas < walkFloor() * (1 - 1e-9)) say(`(The walk went down to ${oneIn(walkFloorWas)}${diff.beyond?.floor === undefined ? ', the bar before PLAN.md §5.240' : ''}: a superset; its replies under ${oneIn(walkFloor())} are left out here, as a walk now would leave them.)`);
   if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, or audit.json), then judge.`);
   const above = inv !== wide ? repliesAbove(chapter, wide, inv.prefix ?? []) : [];
   const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles);
@@ -1614,14 +1656,14 @@ function judge(): number {
   if (!diff.beyond) missing.sort((a, b) => b.reachAll - a.reachAll);
   say(
     diff.beyond
-      ? `\n== not in the chapter: the walk past the study's moves (${missing.length}; ${missing.filter((r) => r.drill).length} the judge would drill). From every place the study stops (a drilled position, inside a comment line, a line's or a comment line's last move): each reply it lacks reached 1 in 20,000 games or more (or 10% or more at a last move), with our move after it (the measure's engine's best), measured, and below it while the line is still to be judged, through to where our move is easy. In the walk's order: a reply, then what was found below it.`
-      : `\n== not in the chapter: replies reached 1 in 20,000 games or more (by their own reach, whatever their share) at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`,
+      ? `\n== not in the chapter: the walk past the study's moves (${missing.length}; ${missing.filter((r) => r.drill).length} the judge would drill). From every place the study stops (a drilled position, inside a comment line, a line's or a comment line's last move): each reply it lacks reached ${oneIn(walkFloor())} games or more (the lowest bar's unclear zone; or 10% or more at a last move), with our move after it (the measure's engine's best), measured, and below it while the line is still to be judged, through to where our move is easy. In the walk's order: a reply, then what was found below it.`
+      : `\n== not in the chapter: replies reached ${oneIn(notInChapterReach())} games or more (by their own reach, whatever their share) at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`,
   );
   for (const r of missing) say(judgeRowText(r));
   // Replies the walk did not follow because the study drills their position elsewhere (§5.239): a note where their line stands.
   const transposed = diff.beyond?.transposed ?? [];
   if (transposed.length) {
-    say(`\n== into the study by another order: replies reached 1 in 20,000 or more that the walk did not follow, since the study drills the position they reach elsewhere (${transposed.length}). Where such a reply is drilled or shown, its line ends in a "transposes to" note there, never a copy.`);
+    say(`\n== into the study by another order: replies reached ${oneIn(walkFloor())} or more that the walk did not follow, since the study drills the position they reach elsewhere (${transposed.length}). Where such a reply is drilled or shown, its line ends in a "transposes to" note there, never a copy.`);
     for (const t of transposed) say(`        ${t.line} (${(100 * t.share).toFixed(1)}%, ${oneIn(t.reachAll)}): in the study by another order: ${t.to}`);
   }
   // Single-move branches (rules.md section 3, PLAN.md §5.228): read from the chapter, the subtree the inventory was made for.
@@ -1636,9 +1678,9 @@ function judge(): number {
   if (verdictOfCheck) say(`\n${judgeCheckText(verdictOfCheck, chapter)}`);
   // The Practical files it read, as full paths (§5.238): judge --check --from reads them from here.
   const readPractical = (practicalFiles ?? listOf('practical')).map((f) => resolve(f));
-  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, practical: readPractical, width: width.rule, widthFrom: width.from, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify({ chapter: chapter.id, at: o.side.where, engine: diff.engine, nodes: diff.nodes, practical: readPractical, width: width.rule, widthFrom: width.from, bars: { hard: Math.round(1 / HARD_REACH), from: barsFrom }, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
   if (hangs.length) say(`\nHANGS ON IT: ${hangs.length} position(s) past the local index's plies are reached often enough to carry a decision (above): judge them by hand, with Lichess's explorer (--explorer lichess) or cv.ts, and say so in the report.`);
-  return unknown || hangs.length || notRun || walkNotRun || walkWidth || practicalMissing || stale.length || diff.beyond?.unknown.length || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
+  return unknown || hangs.length || notRun || walkNotRun || walkWidth || walkBars || practicalMissing || stale.length || diff.beyond?.unknown.length || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
 }
 
 /**
@@ -2837,8 +2879,8 @@ function roundCommand(): number {
   const base = ['--study', need('study'), '--chapter', chapter.id, '--line', line];
   const steps: { name: string; args: string[]; out: string; show?: true }[] = [
     { name: 'inventory', args: ['inventory', checkout, ...base, '--cache', need('cache'), '--out', `${at('inv')}.json`, ...shared(['explorer', 'offline'])], out: `${at('inv')}.txt` },
-    { name: 'the walk (difficulty --inventory)', args: ['difficulty', checkout, ...base, '--inventory', `${at('inv')}.json`, '--cache', need('cache'), '--out', `${at('diff')}.json`, ...shared(['sf-cache', 'explorer', 'offline', 'width', 'ort-node'])], out: `${at('diff')}.txt` },
-    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width'])], out: `${at('judge-check')}.txt`, show: true },
+    { name: 'the walk (difficulty --inventory)', args: ['difficulty', checkout, ...base, '--inventory', `${at('inv')}.json`, '--cache', need('cache'), '--out', `${at('diff')}.json`, ...shared(['sf-cache', 'explorer', 'offline', 'width', 'hard-bar', 'ort-node'])], out: `${at('diff')}.txt` },
+    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width', 'hard-bar'])], out: `${at('judge-check')}.txt`, show: true },
   ];
   let code = 0;
   for (const step of steps) {

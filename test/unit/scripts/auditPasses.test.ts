@@ -13,7 +13,8 @@
 // - nextItems emitting a chapter's subtrees before its pass 1 is done → "the two passes";
 // - regionSkeleton leaving out the pass-1 line → the same test (a changed pass read as only behind);
 // - stepsReport summing overlapping steps twice in the covered time → "the step log".
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
+import { HARD_REACH_BEFORE as BAR_BEFORE, setHardBar as setBar } from '../../../scripts/audit/difficulty.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -35,6 +36,10 @@ import { parseAuditState, type AuditState } from '../../../scripts/audit/state.t
 import { statusOf, statusText, type StatusIn } from '../../../scripts/audit/status.ts';
 import { parseSteps, stepsReport } from '../../../scripts/audit/steps.ts';
 import { lineOf, nodeAtSans, sansOf } from '../../../scripts/audit/study.ts';
+
+// These fixtures were made at the hard bar of 1 in 20,000 (before PLAN.md §5.240): what they test is not the bar, so they run at it.
+before(() => setBar(BAR_BEFORE));
+after(() => setBar());
 
 const pgn = (name: string, movetext: string) => `[Event "Test: ${name}"]\n[StudyName "Test"]\n[ChapterName "${name}"]\n[Orientation "white"]\n\n${movetext} *\n`;
 function chapter(id: string, name: string, movetext: string): Chapter {
@@ -61,11 +66,11 @@ const row = (line: string, expLoss: number, pFind = 0.5): MoveRow => ({ path: sa
 // ---- Unclear, so drilled ----
 
 const JUDGE = '1. d4 d5 2. c4 e6 (2... c6 3. Nf3 Nf6 4. Nc3) 3. Nc3 Nf6 4. Bg5 Be7 5. e3';
-const judged = (c6: Record<string, number>, screen = false) => {
+const judged = (c6: Record<string, number>, screen = false, nf6Answer = 1) => {
   const c = chapter('chMain01', 'Main', JUDGE);
   const games = gamesOf({ '1. d4': [100000, { d5: 1000 }], '1. d4 d5 2. c4': [1000, { e6: 500, c6: 50, dxc4: 150 }], '1. d4 d5 2. c4 c6 3. Nf3': [50, c6], '1. d4 d5 2. c4 e6 3. Nc3': [500, { Nf6: 400 }], '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5': [400, { Be7: 300 }] });
   const inv = inventory([c], c, sansOf('1. d4 d5'), games);
-  const hardest = new Map([row('1. d4 d5 2. c4 e6 3. Nc3', 1), row('1. d4 d5 2. c4 c6 3. Nf3', 1), row('1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3', 1), row('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5', 1), row('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3', 0.5)].map((r) => [r.path.slice(0, -1).join(' '), r]));
+  const hardest = new Map([row('1. d4 d5 2. c4 e6 3. Nc3', 1), row('1. d4 d5 2. c4 c6 3. Nf3', 1), row('1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3', nf6Answer), row('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5', 1), row('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3', 0.5)].map((r) => [r.path.slice(0, -1).join(' '), r]));
   const rows = judgeRows({ inv, hardest, has: (p) => nodeAtSans(c, p) !== undefined, next: (p) => nodeAtSans(c, p)?.node.children[0]?.san, lineOf: (p) => lineOf(c, p), ...(screen ? { screen: [{ line: '1. d4 d5 2. c4 c6 3. Nf3', behind: 0.3, top: ['e3 +0.30', 'Nf3 +0.00'], ahead: ['e3'] }] } : {}) });
   return (line: string) => rows.find((r) => r.line === line)!;
 };
@@ -75,7 +80,10 @@ test('unclear, so drilled: near a class limit or a reach bar, the readings diffe
   const h = (expLoss: number, line = '1. d4 d5 2. c4 c6 3. Nf3') => ({ hardest: row(line, expLoss) });
   // Within 1 of mid where mid drills; within 1 of hard where hard drills (a mid move met under 1 in 5,000).
   assert.deepEqual(unclearReasons({ ...base, ...h(2.1) }), ['expected loss 2.1 on Nf3, within 1 of mid (3), and a mid reply is drilled from 1 in 5,000']);
-  assert.deepEqual(unclearReasons({ ...base, ...h(4.2), reachAll: 1 / 10000 }), ['expected loss 4.2 on Nf3, within 1 of hard (5), and a hard reply is drilled from 1 in 20,000']);
+  // A mid move met under mid's own bar (1 in 10,000) makes no reply unclear by the hard limit (§5.240, the coordinator's
+  // recommendation of 2026-12-01: a move too rare to count for its own class decides nothing); met at mid's bar, it does.
+  assert.deepEqual(unclearReasons({ ...base, ...h(4.2), reachAll: 1 / 10000 }), []);
+  assert.deepEqual(unclearReasons({ ...base, ...h(4.2), reachAll: 1 / 4000 }), ['expected loss 4.2 on Nf3, within 1 of hard (5), and a hard reply is drilled from 1 in 20,000']);
   assert.deepEqual(unclearReasons({ ...base, ...h(1.9) }), [], '1.9 is more than 1 under mid');
   assert.deepEqual(unclearReasons({ ...base, ...h(2.5), reachAll: 1 / 8000 }), [], 'mid would not drill it there either');
   // Reach within a quarter under its bar; share within 2 points under 10%.
@@ -91,9 +99,16 @@ test('unclear, so drilled: near a class limit or a reach bar, the readings diffe
   assert.deepEqual(unclearReasons({ ...base, ...h(2.1), drill: true }), []);
   assert.deepEqual(unclearReasons({ ...base, verdict: 'to measure: drilled if hard', share: 0.09, reachAll: 1 / 500 }), []);
 
-  // The two readings: ...c6 is a clear clickable line (5%, its answer easy), and the common reply under it is near the guide:
-  // drilled by the letter, top down it rides in ...c6's line. Unclear, so both are drilled.
-  const by = judged({ Nf6: 45, e6: 5 });
+  // Near the guide with an easy answer (3... Nf6, 1 in 2,222, 4. Nc3 easy): unclear, so a clickable line, not drilled
+  // (§5.240), and ...c6 above it carries nothing.
+  const easy = judged({ Nf6: 45, e6: 5 });
+  assert.deepEqual([easy('1. d4 d5 2. c4 c6 3. Nf3 Nf6').drill, easy('1. d4 d5 2. c4 c6').drill], [false, false]);
+  assert.equal(easy('1. d4 d5 2. c4 c6 3. Nf3 Nf6').easyUnclear?.length, 1);
+  assert.ok(judgeRowText(easy('1. d4 d5 2. c4 c6 3. Nf3 Nf6')).includes('| clickable: unclear, easy answer'));
+  assert.ok(judgeRowText(easy('1. d4 d5 2. c4 c6 3. Nf3 Nf6')).includes("UNCLEAR, EASY ANSWER: A CLICKABLE LINE (the owner, 2026-12-01; drilled before): reached 1 in 2,222, within a quarter of the guide's 1 in 2,000"));
+  // The two readings: ...c6 is a clear clickable line (5%, its answer easy), and the reply under it is mid (4. Nc3 at 3.5,
+  // met at 1 in 2,222): drilled by the letter, top down it rides in ...c6's line. Unclear, so both are drilled.
+  const by = judged({ Nf6: 45, e6: 5 }, false, 3.5);
   assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').drill, true);
   assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').under, '1. d4 d5 2. c4 c6');
   assert.equal(by('1. d4 d5 2. c4 c6').drill, true);

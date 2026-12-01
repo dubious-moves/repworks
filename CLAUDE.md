@@ -80,7 +80,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
   what they report, and keeps his decisions with their dates, the sessions and what is next in
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
-  (the dispatcher is not in use). PLAN.md §5.219 to §5.239.
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.240.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -196,7 +196,7 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.239; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.240; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
@@ -259,7 +259,11 @@ our next three moves, and a reply in a comment is reached as it will be once dri
 whose a move is as `moves` does; `A SENTENCE` for a narrow easy reply; `inventory`/`difficulty` files carry a stamp
 (`STALE` in `judge`); `lint --stands` takes the critical line too and names one that matched nothing; `lines --sf` says
 `WON`, no flag, of a winning move; `round --line L --dir W --from W/judge.json --cache DIR` runs a round (inventory,
-walk, `judge --check`) in one command.
+walk, `judge --check`) in one command. Since §5.240 (the owner, 2026-12-01): the hard bar is 1 in 5,000 (`audit.json`'s
+`bars.hard`, `--hard-bar N` for one run, named in `judge`'s head; the walk goes to 1 in 6,667 and a walk file made at 1 in
+20,000 is read as a superset); unclear with an easy answer is a clickable line (`clickable: unclear, easy answer`), but
+Practical 5+ above every other move stays drilled; `UNDER THE HARD BAR`; `judge --check` lists both kinds apart; a move
+under its own class's bar makes no reply unclear.
 
 ## Rules the code keeps
 

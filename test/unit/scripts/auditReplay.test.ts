@@ -18,7 +18,8 @@
 // - rejudgeSubtree judging the subtree in today's chapter only (no subtree put back) → the same test;
 // - put-chapter not asking for the lock → "the commands: put-chapter";
 // - deckStand counting an open question's warning as a miss → "the deck check".
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
+import { HARD_REACH_BEFORE as BAR_BEFORE, setHardBar as setBar } from '../../../scripts/audit/difficulty.ts';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,6 +42,10 @@ import { continuesIn, rejudgeSubtree, withSubtree } from '../../../scripts/audit
 import { deckStand, parseAuditState, type AuditState } from '../../../scripts/audit/state.ts';
 import { lineOf, nodeAtSans, sansOf } from '../../../scripts/audit/study.ts';
 import { repliesText, type PositionResult } from '../../../scripts/practical-lib.ts';
+
+// These fixtures were made at the hard bar of 1 in 20,000 (before PLAN.md §5.240): what they test is not the bar, so they run at it.
+before(() => setBar(BAR_BEFORE));
+after(() => setBar());
 
 const pgn = (name: string, movetext: string, orientation = 'white') => `[Event "Test: ${name}"]\n[StudyName "Test"]\n[ChapterName "${name}"]\n[Orientation "${orientation}"]\n\n${movetext} *\n`;
 function chapter(id: string, name: string, movetext: string): Chapter {
@@ -122,13 +127,14 @@ test('the judge: both readings of the guide, a reply the study does not have, th
     ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7', 'drill: common'],
     ['1. d4 d5 2. c4 c6 3. Nf3 Nf6', 'drill: common'],
   ]);
-  // ...c6 is 8% at a common position: within 2 points of the guide's 10%, so unclear, and drilled (PLAN.md §5.231). Nothing
-  // above the common reply under it is a clickable line any more (the two readings, and a branch to test first, are
-  // tested in auditPasses.test.ts on a reply that is clearly a clickable line).
+  // ...c6 is 8% at a common position: within 2 points of the guide's 10%, so unclear (PLAN.md §5.231); its answer is easy, so a
+  // clickable line by itself (§5.240), but the common reply under it is drilled by the letter: the readings differ, and ...c6
+  // is drilled to carry it.
   assert.equal(by('1. d4 d5 2. c4 c6').drill, true);
-  assert.deepEqual(by('1. d4 d5 2. c4 c6').unclear, ["played 8.0%, within 2 points of the guide's 10%, reached 1 in 1,250"]);
-  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes("UNCLEAR, SO DRILLED (the owner, 2026-11-29): played 8.0%, within 2 points of the guide's 10%"), judgeRowText(by('1. d4 d5 2. c4 c6')));
-  assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').under, undefined);
+  assert.deepEqual(by('1. d4 d5 2. c4 c6').easyUnclear, ["played 8.0%, within 2 points of the guide's 10%, reached 1 in 1,250"]);
+  assert.deepEqual(by('1. d4 d5 2. c4 c6').unclear, ['the two readings of the guide differ: it carries 1 reply below that the letter drills']);
+  assert.ok(judgeRowText(by('1. d4 d5 2. c4 c6')).includes('UNCLEAR, SO DRILLED (the owner, 2026-11-29): the two readings of the guide differ'), judgeRowText(by('1. d4 d5 2. c4 c6')));
+  assert.equal(by('1. d4 d5 2. c4 c6 3. Nf3 Nf6').under, '1. d4 d5 2. c4 c6');
   assert.equal(by('1. d4 d5 2. c4 e6 3. Nc3 Nf6').under, undefined, 'nothing above it is a clickable line');
   // Replies reached 1 in 20,000 or more at a drilled position that the study has nowhere, whatever their share (§5.228): the guide alone.
   // ...Nc6 is 3% at its position and reached often: under the old bar of 10% it was never listed.

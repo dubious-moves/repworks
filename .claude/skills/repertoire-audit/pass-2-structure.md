@@ -33,7 +33,8 @@ once drilled along its own line); an inventory of the whole chapter (no `--line`
 `difficulty --line` and `judge`, cut to the line. Give `difficulty` the `--line` all the same: without
 it the walk is the whole chapter's (it keeps to the chapter's own moves and says what it left out).
 `difficulty --inventory --cache` walks past the study's
-moves through every reply it lacks, reached 1 in 20,000 or more, down to where our move is easy;
+moves through every reply it lacks, reached 1 in 6,667 or more (the lowest bar's unclear zone, PLAN.md
+§5.240; a walk file made at 1 in 20,000 is a superset and is read), down to where our move is easy;
 below a reply the width rule makes a clickable line it measures our move and goes no deeper, and a
 place below such a reply of the chapter it does not walk (it prints how many). Where one of our moves
 reaches a position the study drills by another order or in another chapter, the walk plays that move,
@@ -52,12 +53,22 @@ one verdict:
 
 - **`DRILL`** (common; the measure's hard or mid at its reach; a reply the study lacks with our move
   named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled. Unclear, by the
-  tool: any of our next three moves (each at the reach where it is met) within 1 under a class limit
-  (3 or 5) where that class drills, or a mid or hard one met within a quarter under its bar; a reach within a quarter under its bar (1 in 2,000 for common, 1 in 5,000 for mid, 1 in
-  20,000 for hard), or a share within 2 points under 10%; the two readings of the guide differing
+  tool: any of our next three moves (each at the reach where it is met, and at or above its own
+  class's bar) within 1 under a class limit (3 or 5) where that class drills, or a mid or hard one met
+  within a quarter under its bar; a reach within a quarter under its bar (1 in 2,000 for common, 1 in
+  5,000 for mid and for hard: **the hard bar is 1 in 5,000 since 2026-12-01**, `audit.json`'s
+  `bars.hard`, named in `judge`'s head), or a share within 2 points under 10%; the two readings of the guide differing
   (a reply the letter drills under one that is a clickable line: both are drilled); Practical (when
   given, `--practical`) 5 or more above every other move where the measure says easy or mid. **No
   second opinion runs** (`difficulty --engine sf19` is not pass 2's), and nothing is argued.
+- **`clickable: unclear, easy answer`** (`UNCLEAR, EASY ANSWER: A CLICKABLE LINE`; the owner, 2026-12-01):
+  unclear where the reply's class (the hardest of our next three moves) is easy: a clickable line, not
+  drilled. With a mid, hard or no class it stays drilled, and Practical 5 or more above every other
+  move keeps it drilled whatever the class. **`UNDER THE HARD BAR`**: a hard reply reached under 1 in
+  5,000 that the bar before drilled: a clickable line that shows our move. `judge --check` lists the
+  drilled replies of a session's that these two make lines apart (`SAY`), as for the width rule; his
+  own are kept. A reply you find sharp that a bar leaves as a line: named in the report's head as his
+  to keep drilled, not drilled by you.
 - **The width rule** (`rules.md` section 3, PLAN.md §5.238; its numbers in `audit.json`'s `width`, which
   `judge`'s head names): a reply **under 5%** at its position is never drilled for difficulty alone
   (hard, mid or unclear) and reads `clickable: narrow, N% at its position (the width rule)`; one of

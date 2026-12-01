@@ -13,7 +13,7 @@ import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import { fenKey } from '../../src/core/explorer/search.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import type { Origin } from './commentlines.ts';
-import { GUIDE_REACH, GUIDE_SHARE, HARD_REACH } from './difficulty.ts';
+import { GUIDE_REACH, GUIDE_SHARE, lowestBar } from './difficulty.ts';
 import { chapterName, isSingle, lineOf, nodeAtSans, sideOf, visits, type TreeNode } from './study.ts';
 
 /** The games at a position by its FEN, or undefined when they are not known. */
@@ -117,21 +117,22 @@ export interface PastPosition {
   ply: number;
   /** The most it can be reached: its reach over every move order with each unknown share taken as 1. */
   bound: number;
-  /** A decision could hang on it: `bound` is at or above PAST_SAFE. */
+  /** A decision could hang on it: `bound` is at or above pastSafe(). */
   hangs: boolean;
 }
 
 /**
  * Under this reach a position past the index decides nothing (PLAN.md §5.236): the lowest bar any
- * reading drills at is the measure's 1 in 20,000 for a hard move, and the judge's unclear zone
- * starts a quarter under a bar (judge.ts UNCLEAR_REACH, 0.75). A reply there can only be reached
- * less than the position itself, so under this bound every reply at it and below is judged by reach
- * as a clickable line would be, whatever its share; the judge reads an unknown reach so already.
+ * reading drills at (`lowestBar`: the hard bar and the mid bar, both 1 in 5,000 since 2026-12-01,
+ * §5.240), and the judge's unclear zone starts a quarter under a bar (judge.ts UNCLEAR_REACH, 0.75).
+ * A reply there can only be reached less than the position itself, so under this bound every reply
+ * at it and below is judged by reach as a clickable line would be, whatever its share; the judge
+ * reads an unknown reach so already. A function: the hard bar is a setting.
  */
-export const PAST_SAFE = HARD_REACH * 0.75;
+export const pastSafe = (): number => lowestBar() * 0.75;
 
 /** The rule, as the tools print it under the positions past the index. */
-export const PAST_RULE = `A known limit of the local index (it keeps each game's first plies only), not a missing answer: shares and reach at and below such a position are not known ("?"). The rule (PLAN.md §5.236): a position that can be reached less than ${oneIn(PAST_SAFE)} games at most (every unknown share taken as all the games) is under every bar's unclear zone (the lowest bar is the measure's 1 in 20,000), so its replies are clickable by reach, as the judge reads them; one reached more could carry a decision: HANGS ON IT, judged by hand (Lichess's explorer, --explorer lichess).`;
+export const pastRule = (): string => `A known limit of the local index (it keeps each game's first plies only), not a missing answer: shares and reach at and below such a position are not known ("?"). The rule (PLAN.md §5.236, §5.240): a position that can be reached less than ${oneIn(pastSafe())} games at most (every unknown share taken as all the games) is under every bar's unclear zone (the lowest bar is ${oneIn(lowestBar())}), so its replies are clickable by reach, as the judge reads them; one reached more could carry a decision: HANGS ON IT, judged by hand (Lichess's explorer, --explorer lichess).`;
 
 const isBelow = (path: readonly string[], prefix: readonly string[]) => prefix.every((s, i) => path[i] === s);
 const parseFenPosition = (fen: string) => {
@@ -450,7 +451,7 @@ export function splitPast(chapters: readonly Chapter[], unknown: readonly string
     const b = key ? bound(key) : Number.NaN;
     const parts = fen.trim().split(/\s+/);
     const ply = (Math.max(1, Number(parts[5] ?? 1)) - 1) * 2 + (parts[1] === 'b' ? 1 : 0);
-    past.push({ fen, line: (key && where.get(key)) ?? fen, ply, bound: b, hangs: !(b < PAST_SAFE) });
+    past.push({ fen, line: (key && where.get(key)) ?? fen, ply, bound: b, hangs: !(b < pastSafe()) });
   }
   return { unknown: rest, past };
 }
@@ -460,7 +461,7 @@ export function pastText(past: readonly PastPosition[], what = 'position(s)'): s
   if (!past.length) return '';
   const hang = past.filter((p) => p.hangs).length;
   return [
-    `PAST THE INDEX: ${past.length} ${what} at ply ${Math.min(...past.map((p) => p.ply))} or deeper${hang ? `; ${hang} reached enough that A DECISION HANGS ON IT` : '; no decision hangs on them'}. ${PAST_RULE}`,
+    `PAST THE INDEX: ${past.length} ${what} at ply ${Math.min(...past.map((p) => p.ply))} or deeper${hang ? `; ${hang} reached enough that A DECISION HANGS ON IT` : '; no decision hangs on them'}. ${pastRule()}`,
     ...past.map((p) => `   ${p.hangs ? 'HANGS ON IT ' : ''}${p.line} | ply ${p.ply} | reached at most ${oneIn(p.bound)}`),
   ].join('\n');
 }

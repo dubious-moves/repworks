@@ -15,7 +15,8 @@
 // - walkBeyond without `transposes` → "the walk at a position the study drills by another order";
 // - ownedInventory not called in judge → "whose a move is: his device's commits";
 // - exitWhenWritten with process.exit at once → "practical.ts ends".
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
+import { HARD_REACH_BEFORE as BAR_BEFORE, setHardBar as setBar } from '../../../scripts/audit/difficulty.ts';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -39,6 +40,10 @@ import { behindText, judgeCheck, judgeRows, judgeRowText, shownVerdict, standsLi
 import { measureOn, noteEnds, placesOf, placeText } from '../../../scripts/audit/notes.ts';
 import { parseAuditState } from '../../../scripts/audit/state.ts';
 import { lineOf, lineStamp, nodeAtSans, sansOf, sideOf, visits } from '../../../scripts/audit/study.ts';
+
+// These fixtures were made at the hard bar of 1 in 20,000 (before PLAN.md §5.240): what they test is not the bar, so they run at it.
+before(() => setBar(BAR_BEFORE));
+after(() => setBar());
 
 const ROOT = new URL('../../../', import.meta.url).pathname;
 const AUDIT = join(ROOT, 'scripts', 'audit', 'audit.ts');

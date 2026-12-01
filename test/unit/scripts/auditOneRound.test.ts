@@ -14,7 +14,8 @@
 // - screenMark ignoring our move's own score → "two winning moves";
 // - resultsText cutting the findings with the details → "the deck check names every failing card";
 // - folderList leaving "~/" as it is → "a comma list of folders".
-import { test } from 'node:test';
+import { after, before, test } from 'node:test';
+import { HARD_REACH_BEFORE as BAR_BEFORE, setHardBar as setBar } from '../../../scripts/audit/difficulty.ts';
 import assert from 'node:assert/strict';
 import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -31,6 +32,11 @@ import { countedHardest, judgeCheck, judgeCheckText, judgeRows, judgeRowText, sc
 import { resultsText } from '../../../scripts/audit/state.ts';
 import { lineOf, nodeAtSans, sansOf } from '../../../scripts/audit/study.ts';
 import { positionKeyOf } from '../../../src/core/chess/positionKey.ts';
+
+// These fixtures were made at the hard bar of 1 in 20,000 (before PLAN.md §5.240), and the walk went down to it: what they
+// test is not the bar, so they run at 1 in 15,000, whose unclear zone (the walk's floor since §5.240) ends at 1 in 20,000.
+before(() => setBar(BAR_BEFORE * (4 / 3)));
+after(() => setBar());
 
 const pgn = (name: string, movetext: string) => `[Event "Test: ${name}"]\n[StudyName "Test"]\n[ChapterName "${name}"]\n[Orientation "white"]\n\n${movetext} *\n`;
 function chapter(movetext: string): Chapter {

@@ -10,7 +10,7 @@
 // - PositionMap.get by the whole FEN (as the plain Map fetchAll returned) → "a second move order into the line";
 // - narrowInventory refusing a wider inventory → "a whole chapter's inventory serves a line";
 // - splitPast keeping every unknown position → "past the index: counted and named, exit 0";
-// - PAST_SAFE made 1.1 (nothing hangs) → "a position past the index that could carry a decision";
+// - pastSafe() made 1.1 (nothing hangs) → "a position past the index that could carry a decision";
 // - costOf keeping the move asked about in the graph → "what a change costs";
 // - ownerMoves without the comments' lines → "whose a move is";
 // - modelOnly with the bar at 1.01 → "MODEL ONLY";
@@ -33,8 +33,8 @@ import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
 import { costOf, costText, moveKey, ownerMoves } from '../../../scripts/audit/cost.ts';
-import { HARD_REACH } from '../../../scripts/audit/difficulty.ts';
-import { inventory, inventoryText, narrowInventory, PAST_SAFE, PositionMap, positionsNeeded, splitPast } from '../../../scripts/audit/inventory.ts';
+import { HARD_REACH, MID_REACH } from '../../../scripts/audit/difficulty.ts';
+import { inventory, inventoryText, narrowInventory, pastSafe, PositionMap, positionsNeeded, splitPast } from '../../../scripts/audit/inventory.ts';
 import { UNCLEAR_REACH } from '../../../scripts/audit/judge.ts';
 import { modelOnly, modelOnlyText, moveRows, moveWho, moveWriter, movesText, type MoveFlag } from '../../../scripts/audit/moves.ts';
 import { NODES } from '../../../scripts/audit/difficulty.ts';
@@ -120,12 +120,12 @@ test('past the index: counted and named with the most it can be reached, exit 0;
   assert.equal(split.unknown.length, 1, 'ply 3 is a missing answer, not the index\'s limit');
   assert.deepEqual(split.past.map((p) => p.ply), [9, 11]);
   // Every share is about 1 in 20 here: at ply 9 the position is reached at most 1 in 20^4.
-  for (const p of split.past) assert.ok(p.bound < PAST_SAFE && !p.hangs, JSON.stringify(p));
+  for (const p of split.past) assert.ok(p.bound < pastSafe() && !p.hangs, JSON.stringify(p));
   assert.match(split.past[0]!.line, /^1\. Nc3 d5 2\. d4 Nf6 3\. Bf4 e6 4\. e3 Bd6 5\. Bd3 \(Main\)$/);
   const text = inventoryText({ ...inv, unknown: split.unknown, past: split.past });
   assert.match(text, /NOT COMPLETE: the explorer's answer is missing for 1 position/);
   assert.match(text, /PAST THE INDEX: 2 position\(s\) at ply 9 or deeper; no decision hangs on them/);
-  assert.equal(PAST_SAFE, HARD_REACH * UNCLEAR_REACH, "the rule's bound is the lowest bar's unclear zone");
+  assert.equal(pastSafe(), Math.min(HARD_REACH, MID_REACH) * UNCLEAR_REACH, "the rule's bound is the lowest bar's unclear zone");
 });
 
 test('a position past the index that could carry a decision: HANGS ON IT', () => {

@@ -208,14 +208,32 @@ export type Verdict = 'drill: common' | 'drill: hard to find' | 'drill: mid, rea
 
 export const GUIDE_REACH = 1 / 2000;
 export const GUIDE_SHARE = 0.1;
-export const HARD_REACH = 1 / 20000;
+/**
+ * The hard bar: a reply whose hardest of our next three moves is hard is drilled for that from this
+ * reach (PLAN.md §5.240: 1 in 5,000 since the owner's word of 2026-12-01, "hard bar at 1 in 5,000";
+ * 1 in 20,000 before). A setting: audit.json's `bars.hard` (1 in that many games) or `--hard-bar N`
+ * set it for a run (`setHardBar`); everything that hangs on it reads it live.
+ */
+export const HARD_REACH_DEFAULT = 1 / 5000;
+/** The hard bar before 2026-12-01: what a walk file made before carries, and what `judge --check` sets the new rules against. */
+export const HARD_REACH_BEFORE = 1 / 20000;
+export let HARD_REACH = HARD_REACH_DEFAULT;
 export const MID_REACH = 1 / 5000;
+
+/** Sets the hard bar for this run (a reach, 1 / N); no argument puts the default back. */
+export function setHardBar(reach: number = HARD_REACH_DEFAULT): void {
+  if (!(reach > 0 && reach <= 1)) throw new Error(`the hard bar must be a reach above 0 and at most 1, not ${reach}`);
+  HARD_REACH = reach;
+}
+
+/** The lowest reach any class drills at (the hard bar and the mid bar, whichever is rarer). */
+export const lowestBar = (): number => Math.min(HARD_REACH, MID_REACH);
 
 /**
  * What the measure and the guide say about one reply (a suggestion: the judgement stays the
  * session's and the owner's). Common: reached 1 in 2,000 games or more and played 10% or more at
- * its position. Otherwise drilled when our next moves are hard and it is reached 1 in 20,000 or
- * more, or mid and 1 in 5,000 or more.
+ * its position. Otherwise drilled when our next moves are hard and it is reached at the hard bar or
+ * more (1 in 5,000 since 2026-12-01), or mid and 1 in 5,000 or more.
  */
 export function verdict(reach: number, share: number, cls: Class): Verdict {
   if (reach >= GUIDE_REACH && share >= GUIDE_SHARE) return 'drill: common';

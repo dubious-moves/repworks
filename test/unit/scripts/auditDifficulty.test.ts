@@ -26,7 +26,7 @@ import { join } from 'node:path';
 import { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
-import { classOf, createMeasure, ENGINE, hardestAfter, HARD, MID, naturalMoves, NODES, rated, verdict, type Class, type MoveRow } from '../../../scripts/audit/difficulty.ts';
+import { classOf, createMeasure, ENGINE, hardestAfter, HARD, HARD_REACH, HARD_REACH_BEFORE, MID, setHardBar, naturalMoves, NODES, rated, verdict, type Class, type MoveRow } from '../../../scripts/audit/difficulty.ts';
 import { createEngines, pawns, winPct } from '../../../scripts/audit/engine.ts';
 import { sansOf } from '../../../scripts/audit/study.ts';
 
@@ -71,8 +71,17 @@ test('per reply the hardest of our next three moves, and what the guide makes of
   ]);
   assert.equal(verdict(1 / 1500, 0.12, 'easy'), 'drill: common');
   assert.equal(verdict(1 / 1500, 0.09, 'easy'), 'clickable', 'reached often, but under 10% at its position');
-  assert.equal(verdict(1 / 15000, 0.3, 'hard'), 'drill: hard to find');
-  assert.equal(verdict(1 / 25000, 0.3, 'hard'), 'clickable');
+  // The hard bar (§5.240): 1 in 5,000 since 2026-12-01, a setting; 1 in 20,000 before.
+  assert.equal(verdict(1 / 4500, 0.3, 'hard'), 'drill: hard to find');
+  assert.equal(verdict(1 / 15000, 0.3, 'hard'), 'clickable', 'under the hard bar of 1 in 5,000');
+  setHardBar(HARD_REACH_BEFORE);
+  try {
+    assert.equal(verdict(1 / 15000, 0.3, 'hard'), 'drill: hard to find', 'the bar before, as a setting');
+    assert.equal(verdict(1 / 25000, 0.3, 'hard'), 'clickable');
+  } finally {
+    setHardBar();
+  }
+  assert.equal(HARD_REACH, 1 / 5000, 'the default put back');
   assert.equal(verdict(1 / 4000, 0.05, 'mid'), 'drill: mid, reached often enough');
   assert.equal(verdict(1 / 6000, 0.3, 'mid'), 'clickable');
 });

@@ -146,6 +146,12 @@ export interface AuditState {
    * (judged as before it); absent, no floor.
    */
   width?: { narrow?: number; wide?: number; oneIn?: number; floor?: number; keep?: string[] };
+  /**
+   * The measure's bars (rules.md section 3, PLAN.md §5.240): `hard`, a reply whose hardest of our next
+   * three moves is hard is drilled for that from 1 in `hard` games (the owner, 2026-12-01: 5000). Absent,
+   * 5000. `audit.ts --hard-bar N` tries another for one run.
+   */
+  bars?: { hard?: number };
   /** Replies the owner decided not to drill, as full lines: a gap scan skips them. */
   exceptions: string[];
   /** Lines to examine when their subtree is audited, each with why. */
@@ -210,6 +216,7 @@ export function parseAuditState(text: string): ReadState {
     else if ((w['narrow'] as number | undefined ?? 5) > (w['wide'] as number | undefined ?? 10)) errors.push('width.narrow must not be above width.wide');
     if (isMap(o.width) && w['keep'] !== undefined && (!Array.isArray(w['keep']) || !(w['keep'] as unknown[]).every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('width.keep must be a list of lines from move 1');
   }
+  if (o.bars !== undefined && (!isMap(o.bars) || !((o.bars as Record<string, unknown>)['hard'] === undefined || (typeof (o.bars as Record<string, unknown>)['hard'] === 'number' && ((o.bars as Record<string, unknown>)['hard'] as number) >= 1)))) errors.push('bars must be { hard (1 in this many games, 1 or more) }');
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);
   if (o.explorer !== undefined && (typeof o.explorer !== 'string' || !o.explorer.trim())) errors.push('explorer must be a local explorer\'s address ("localhost:9337") or "lichess"');
