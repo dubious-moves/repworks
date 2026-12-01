@@ -15098,7 +15098,11 @@ judge of §5.240 newly drills in the main chapter, 47 were there only because a 
   Left as it was (the simplest): the zone under the guide (reach within a quarter of 1 in 2,000, share within 2 points of
   10%), which concerns easy answers, lines since §5.240, and a reply with no move of ours measured ("?").
 - **His single-move branches are judged as any other.** `judge` marks each drilled reply of his (`owner`) `deep` (a
-  drilled reply below it has a move of ours after it: two or more of our moves on some line) or `single`. A single one
+  drilled reply below it has a move of ours after it: two or more of our moves on some line) or `single`, **read as he
+  made it** (the coordinator's correction of 2026-12-01, from the batch on his PC: read as the chapter stands, round after
+  round, a deep line of his would be eaten from its end): from his original file where it has the reply, else from the
+  chapter at the batch's base (`judge --base <rev>`, passed on by `round`; the rev `apply --base` takes), else as the
+  chapter stands; `judge` says how many came from each. So a line of his loses its last reply at most once. A single one
   is not kept by the width rule, carries nothing, and `judge --check` counts it like a session's (`HIS SINGLE-MOVE
   BRANCH` on the row and in the lists). What he named stays: `width.keep` at or above it, his `exceptions` (`named`).
 - **His deeper lines are kept**, whatever a bar or the width rule says, and listed apart: `SAY his deeper lines the
@@ -15111,6 +15115,7 @@ judge of §5.240 newly drills in the main chapter, 47 were there only because a 
   (`hisBelow`, by the same whose-reading as everywhere): where there are any, a `CHANGE?` reads `ASK` and the row says
   `HIS LINE BELOW … a question to him with audit.ts cost --line "<line>"'s numbers` (a `CLOSE` says the same).
 
-Smoke run on the kept files of `batches/catchup-nf6-bf5` (no walk): the three "within a quarter" rows go, his five
+What is left: a reply of his in neither his file nor the base given (no `--base`) is read as the chapter stands, so a
+batch should always pass `--base`. Smoke run on the kept files of `batches/catchup-nf6-bf5` (no walk): the three "within a quarter" rows go, his five
 single-move branches are now listed with the cuts, 35 deeper lines of his are listed apart. Tests:
 `test/unit/scripts/auditOwnMoves.test.ts` (each with a control) and the older files moved to the strict bars.

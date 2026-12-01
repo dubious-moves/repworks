@@ -17,7 +17,7 @@ import { playedLines } from '../../src/core/repertoire/lines.ts';
 import type { Origin } from './commentlines.ts';
 import { oneIn, type Inventory, type Row } from './inventory.ts';
 import { singlesText, type SinglesAt } from './singles.ts';
-import { sansOf } from './study.ts';
+import { nodeAtSans, sansOf } from './study.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { WON_CP } from './engine.ts';
 import { UNLIKELY } from './clickables.ts';
@@ -321,6 +321,12 @@ export interface JudgeIn {
    */
   notes?: readonly { path: readonly string[]; line: string; to?: string }[];
   notesWhy?: string;
+  /**
+   * The depth of a reply of his as he made it (§5.241, the coordinator's correction of 2026-12-01): from his original
+   * file, else the chapter at the batch's base; undefined where neither has it, and the chapter as it stands decides.
+   * So a line of his loses its last reply at most once: what a batch made of the replies below one does not make it single.
+   */
+  madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined;
   /** The reach of the replies past a note or a transposition where the study continues (difficulty's `followReach`). */
   reach?: readonly { path: readonly string[]; reachAll: number }[];
 }
@@ -526,6 +532,11 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
   // His drilled replies, deep or single (§5.241): deep where a drilled reply below it has a move of ours after it.
   for (const r of rows) {
     if (!r.owner || r.stand !== 'drilled') continue;
+    const made = o.madeDepth?.(r.path);
+    if (made) {
+      r.his = made;
+      continue;
+    }
     const deep = o.inv.rows.some((ir) => ir.path.length > r.path.length && starts(ir.path, r.path) && ir.replies.some((x) => x.ours.length > 0 && o.has([...ir.path, x.san])));
     r.his = deep ? 'deep' : 'single';
   }
@@ -611,6 +622,13 @@ export function topDown(rows: JudgeRow[], width?: WidthRule, above?: readonly Ab
     if (r.drill && r.under && !r.unclear?.length) r.unclear = [`the two readings of the guide differ: by the letter it is drilled, top down it rides in the clickable line at ${r.under}`];
     if (r.carries) Object.assign(r, { drill: true, unclear: [...(r.unclear ?? []), `the two readings of the guide differ: it carries ${r.carries} repl${r.carries === 1 ? 'y' : 'ies'} below that the letter drills`] });
   }
+}
+
+/** A reply's depth in one version of a chapter (§5.241): deep with a reply below it that has a move of ours after it; undefined where the version lacks the reply. */
+export function depthIn(chapter: Chapter, path: readonly string[]): 'deep' | 'single' | undefined {
+  const at = nodeAtSans(chapter, path);
+  if (!at) return undefined;
+  return at.node.children.some((ours) => ours.children.some((reply) => reply.children.length > 0)) ? 'deep' : 'single';
 }
 
 /** His and kept as his (§5.241): every reply of his but a drilled single-move branch, which is judged as a session's. */

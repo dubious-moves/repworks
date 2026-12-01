@@ -103,7 +103,9 @@ one verdict:
   run `audit.ts practical` on those positions with named candidates (ours and the engine's next two,
   `--candidates`), and play Practical's pick; the judge's tail counts them.
 - **`HIS SINGLE-MOVE BRANCH`** (the owner, 2026-12-01: "convert my single-move branches"; §5.241): a
-  drilled reply of his with one move of ours and nothing drilled after it is judged as a session's,
+  drilled reply of his with one move of ours and nothing drilled after it **as he made it** (his original
+  file, else the batch's base: always give `judge` and `round` `--base <rev>`, the rev of `apply --base`)
+  is judged as a session's,
   and `judge --check` counts it so: make it a clickable line, extend it, or keep it with the reason
   (`rules.md` section 3). What he named (`width.keep`, his `exceptions`) stays.
 - **`HIS DEEPER LINE`**: a drilled reply of his with two or more of our moves drilled below it stays

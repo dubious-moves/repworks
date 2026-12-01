@@ -38,6 +38,8 @@
 //                  files read; --check --from j.json reads them from the judge's --out before (missing, or neither given: exit 1)
 //                  (a wider inventory is cut to the difficulty file's line, or --line; exit 1 where a decision HANGS ON a
 //                  position past the local index's plies)
+//                  --base <rev>: the batch's base (as apply --base): his drilled replies deep or single as he made them, from his
+//                  original file, else the chapter at the base, else as it stands (PLAN.md §5.241)
 //                  [--clickables c.json] [--out j.json] [--check]
 //                  both readings of the guide, the replies reached at the lowest bar+ the study doesn't have, the first moves to test,
 //                  Practical's gap, the positions with two or more single-move branches (three or more: a finding);
@@ -87,7 +89,7 @@
 //                  (PLAN.md §5.236): the lines below it to their ends; the positions with a move of ours below it, each once;
 //                  of them those another move order or a "transposes to" note still reaches (they stay), the rest go; his own
 //                  among them (his original file, its moves and its comments' lines)
-//   round        --chapter C --line "<moves>" --dir W --from W/judge.json --cache DIR [--sf-cache DIR] [--name N] [--width N,M,K[,F]]
+//   round        --chapter C --line "<moves>" --dir W --from W/judge.json --cache DIR [--sf-cache DIR] [--name N] [--width N,M,K[,F]] [--base REV]
 //                  [--explorer ADDRESS] [--offline]: one round of a batch on its result (PLAN.md §5.239): the line's inventory,
 //                  the walk (difficulty --inventory) and judge --check --from, one after another, each stopping the round on
 //                  its failure; writes W/inv-N.json, diff-N.json, judge-N.json and judge-check-N.txt (N: "round" when not given)
@@ -200,7 +202,7 @@ import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, MID_REACH, NODES, ratedText, rateLine, rateSubtree, setHardBar, type MoveRow } from './difficulty.ts';
 import { buildOf, cpOf, createEngines, pawns, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
-import { notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
+import { depthIn, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
@@ -1495,12 +1497,13 @@ function difficultyFile(path: string): DifficultyFile {
 }
 
 /** The judge's rows for a chapter's subtree from an inventory and a difficulty file, with the screen's and Practical's files when given. */
-function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[]): JudgeRow[] {
+function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined): JudgeRow[] {
   const screens = jsonFiles<{ rows: ScreenRow[] }>('screen').flatMap((x) => x.rows ?? []);
   const reports = (practicalFiles ? readJsonFiles<{ positions: PracticalPosition[] }>('practical', practicalFiles) : jsonFiles<{ positions: PracticalPosition[] }>('practical')).flatMap((x) => x.positions ?? []);
   return judgeRows({
     ...(width ? { width } : {}),
     ...(above.length ? { above } : {}),
+    ...(madeDepth ? { madeDepth } : {}),
     inv,
     ...(inv.comments ? { comments: inv.comments.rows } : {}),
     hardest: new Map([...diff.replies, ...(diff.commentReplies ?? [])].map((r) => [r.path.join(' '), r.hardest])),
@@ -1516,6 +1519,40 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: 
     ...(flags.has('screen') ? { screen: screens } : {}),
     ...(flags.has('practical') || practicalFiles ? { practical: reports } : {}),
   });
+}
+
+/**
+ * The depth of a reply of his as he made it (§5.241, the coordinator's correction of 2026-12-01): his original file
+ * where it has the reply, else the chapter at `--base <rev>` (the batch's base, the rev apply --base takes), else
+ * undefined (the chapter as it stands). Counted by source for the judge's line.
+ */
+function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[]): 'deep' | 'single' | undefined; counts: { file: number; base: number }; base?: string } {
+  const state = maybeState(o);
+  const files = state ? ownerFiles(o, state).filter((f) => f.cid === chapter.id).map((f) => f.chapter) : [];
+  let baseChapter: Chapter | undefined;
+  let base: string | undefined;
+  if (flags.has('base')) {
+    const dir = plain[0]!;
+    const rev = revParse(dir, flags.get('base')!) ?? fail(`no commit ${flags.get('base')} in ${dir}`);
+    const side = openSide(`${dir}@${rev}`) ?? fail(`cannot read ${dir} at ${rev.slice(0, 7)}`);
+    baseChapter = readStudy(side.tree, side.where, o.sid).chapters.find((c) => c.id === chapter.id);
+    if (!baseChapter) fail(`the base ${rev.slice(0, 7)} has no chapter ${chapter.id}`);
+    base = rev.slice(0, 7);
+  }
+  const counts = { file: 0, base: 0 };
+  const of = (path: readonly string[]) => {
+    for (const f of files) {
+      const d = depthIn(f, path);
+      if (d) {
+        counts.file++;
+        return d;
+      }
+    }
+    const d = baseChapter ? depthIn(baseChapter, path) : undefined;
+    if (d) counts.base++;
+    return d;
+  };
+  return { of, counts, ...(base ? { base } : {}) };
 }
 
 /**
@@ -1643,7 +1680,10 @@ function judge(): number {
   else if (walkFloorWas !== undefined && walkFloorWas < walkFloor() * (1 - 1e-9)) say(`(The walk went down to ${oneIn(walkFloorWas)}${diff.beyond?.floor === undefined ? ', the bar before PLAN.md §5.240' : ''}: a superset; its replies under ${oneIn(walkFloor())} are left out here, as a walk now would leave them.)`);
   if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, or audit.json), then judge.`);
   const above = inv !== wide ? repliesAbove(chapter, wide, inv.prefix ?? []) : [];
-  const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles);
+  const made = madeDepthOf(o, chapter);
+  const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles, made.of);
+  const hisRows = rows.filter((r) => r.his);
+  if (hisRows.length) say(`His drilled replies (PLAN.md §5.241), deep or single as he made them: ${made.counts.file} from his original file, ${made.counts.base} from ${made.base ? `the base ${made.base}` : 'no base (--base not given)'}, ${hisRows.length - made.counts.file - made.counts.base} as the chapter stands; ${hisRows.filter((r) => r.his === 'deep').length} deep (kept), ${hisRows.filter((r) => r.his === 'single').length} single-move (judged as any other).`);
   say(widthCountText(widthCount(rows), width.rule, width.from));
   const headAbove = rows.find((r) => r.width?.kind === 'under' && !rows.some((x) => x.line === r.width!.head));
   if (headAbove) say(`THE WIDTH RULE ABOVE THE LINE: ${headAbove.width!.head} is a narrow reply: the whole subtree is one clickable line with it.`);
@@ -2888,7 +2928,7 @@ function roundCommand(): number {
   const steps: { name: string; args: string[]; out: string; show?: true }[] = [
     { name: 'inventory', args: ['inventory', checkout, ...base, '--cache', need('cache'), '--out', `${at('inv')}.json`, ...shared(['explorer', 'offline'])], out: `${at('inv')}.txt` },
     { name: 'the walk (difficulty --inventory)', args: ['difficulty', checkout, ...base, '--inventory', `${at('inv')}.json`, '--cache', need('cache'), '--out', `${at('diff')}.json`, ...shared(['sf-cache', 'explorer', 'offline', 'width', 'hard-bar', 'ort-node'])], out: `${at('diff')}.txt` },
-    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width', 'hard-bar'])], out: `${at('judge-check')}.txt`, show: true },
+    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width', 'hard-bar', 'base'])], out: `${at('judge-check')}.txt`, show: true },
   ];
   let code = 0;
   for (const step of steps) {

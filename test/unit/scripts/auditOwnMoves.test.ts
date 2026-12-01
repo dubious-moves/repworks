@@ -13,10 +13,11 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classOf, setHardBar, type MoveRow } from '../../../scripts/audit/difficulty.ts';
 import type { Inventory, Row } from '../../../scripts/audit/inventory.ts';
-import { judgeCheck, judgeCheckText, judgeRows, judgeRowText, WIDTH_DEFAULT, type JudgeRow, type WidthRule } from '../../../scripts/audit/judge.ts';
+import { depthIn, judgeCheck, judgeCheckText, judgeRows, judgeRowText, WIDTH_DEFAULT, type JudgeRow, type WidthRule } from '../../../scripts/audit/judge.ts';
 import { moveRows, reading, type MoveFlag } from '../../../scripts/audit/moves.ts';
 import { sansOf } from '../../../scripts/audit/study.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
+import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 
 afterEach(() => setHardBar());
 
@@ -104,4 +105,27 @@ test('pass 1: his own move reads as any built move; a decision of his stays a qu
   // Through moveRows, as audit.ts moves reads it.
   const p = (ours: number, other: number) => [{ line: '1. e4 e5', candidates: [{ san: 'Nf3', value: ours, games: 100 }, { san: 'Bc4', value: other, games: 100 }] }];
   assert.deepEqual(moveRows([own, below], { report5: p(50, 60), report7: p(50, 60) }).map((x) => x.reading), ['CHANGE?', 'ASK']);
+});
+
+const chapterOf = (moves: string): Chapter => {
+  const p = parseChapterFile(`[Event "T: M"]\n[StudyName "T"]\n[ChapterName "M"]\n[Orientation "white"]\n\n${moves} *\n`, 'chM00001');
+  if (!p.ok) throw new Error(p.reason);
+  return p.chapter;
+};
+
+test('the depth of a reply of his is read as he made it: a line of his loses its last reply once, never more', () => {
+  // As he made it: 2... c6 3. Nf3 Bf5 4. Qb3: c6 deep, Bf5 single (the line's last reply).
+  const his = chapterOf('1. d4 d5 2. c4 c6 3. Nf3 Bf5 4. Qb3');
+  assert.equal(depthIn(his, sansOf(`${AT} c6`)), 'deep');
+  assert.equal(depthIn(his, sansOf(`${AT} c6 3. Nf3 Bf5`)), 'single');
+  assert.equal(depthIn(his, sansOf(`${AT} e6`)), undefined, 'not in his file: the base or the chapter decides');
+  // After a batch made 3... Bf5 a clickable line, c6 has one move of ours below it as the chapter stands.
+  const now = [row(AT, [reply('c6', 0.3, 1 / 3000, true)])];
+  const moves = [move(`${AT} c6 3. Nf3`, 0.5)];
+  const asMade = judge(now, moves);
+  assert.equal(by(asMade, `${AT} c6`).his, 'single', 'control: read as it stands, the line would lose c6 too');
+  const kept = judgeRows({ inv: { rows: now, unknown: [] } as Inventory, hardest: new Map(), moves, has: () => true, next: () => undefined, lineOf: (p) => p.join(' '), madeDepth: (p) => depthIn(his, p) });
+  assert.equal(by(kept, `${AT} c6`).his, 'deep');
+  assert.deepEqual(judgeCheck(kept, []).cuts, [], 'his deep c6 is kept');
+  assert.deepEqual(judgeCheck(kept, []).hisDeep.map((r) => r.path.at(-1)), ['c6']);
 });
