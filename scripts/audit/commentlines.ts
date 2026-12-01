@@ -24,8 +24,8 @@ import { NULL_SAN, playedLines } from '../../src/core/repertoire/lines.ts';
 import type { Chapter, MoveNode } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { mistakeMark } from './clickables.ts';
-import { hardestAfter, rateSubtree, type Measure, type MoveRow, type ReplyRow } from './difficulty.ts';
-import { inventory, positionsNeeded, type Games, type Row } from './inventory.ts';
+import { GUIDE_REACH, GUIDE_SHARE, hardestAfter, rateSubtree, type Measure, type MoveRow, type ReplyRow } from './difficulty.ts';
+import { inventory, positionsNeeded, reachVia, type Games, type Row } from './inventory.ts';
 import { lineOf, nodeAtSans, sideOf, visits, type TreeNode } from './study.ts';
 
 /** Where a reply stands when it is only in a comment: the commented move and the clickable line as written. */
@@ -142,14 +142,18 @@ export function commentInventory(chapters: readonly Chapter[], chapter: Chapter,
   const g = graftComments(chapter, prefix);
   const full = inventory(withChapter(chapters, g.chapter), g.chapter, prefix, games, owner, [...g.ends, ...g.commentEnds]);
   const commentEnd = new Set(g.commentEnds.map((e) => e.join(' ')));
+  // Each row's reach over the study's orders and its own line (PLAN.md §5.239): what it will be once
+  // drilled along that line, not counted over every other comment line of the subtree too.
+  const via = reachVia(chapters, games);
   const rows: Row[] = [];
   for (const r of full.rows) {
+    const all = via(g.chapter, r.path);
     const replies = r.replies.flatMap((x) => {
       const o = fromComment(g, [...r.path, x.san]);
-      return o ? [{ ...x, inComment: o }] : [];
+      return o ? [{ ...x, reachAll: all * x.share, common: all * x.share >= GUIDE_REACH && x.share >= GUIDE_SHARE, inComment: o }] : [];
     });
     if (!replies.length && !r.end) continue;
-    rows.push({ ...r, replies, ...(commentEnd.has(r.path.join(' ')) ? { commentEnd: true as const } : {}) });
+    rows.push({ ...r, reachAll: all, replies, ...(commentEnd.has(r.path.join(' ')) ? { commentEnd: true as const } : {}) });
   }
   return { rows, unknown: full.unknown, grafted: g };
 }

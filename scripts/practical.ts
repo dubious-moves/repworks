@@ -156,15 +156,23 @@ function onnxSession(path: string, threads: number, node: boolean): Promise<Sess
   const nodeDir = node ? flags.get('ort-node') : undefined;
   if (nodeDir) {
     const ortNode = createRequire(join(resolve(nodeDir), 'x.js'))('onnxruntime-node');
-    return ortNode.InferenceSession.create(path, { intraOpNumThreads: threads }).then((sess: { run(f: Record<string, unknown>): Promise<Record<string, { data: unknown }>> }) => ({
-      run: (f: Feeds) => sess.run(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, new ortNode.Tensor('float32', v.data, v.dims)]))),
-    }));
+    return ortNode.InferenceSession.create(path, { intraOpNumThreads: threads }).then((sess: { run(f: Record<string, unknown>): Promise<Record<string, { data: unknown }>>; release?(): Promise<void> }) => {
+      opened.push(sess);
+      return { run: (f: Feeds) => sess.run(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, new ortNode.Tensor('float32', v.data, v.dims)]))) };
+    });
   }
   ort.env.wasm.numThreads = threads;
-  return ort.InferenceSession.create(readFileSync(path)).then((sess) => ({
-    run: (f: Feeds) => sess.run(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, new ort.Tensor('float32', v.data, v.dims)]))),
-  }));
+  return ort.InferenceSession.create(readFileSync(path)).then((sess) => {
+    opened.push(sess);
+    return { run: (f: Feeds) => sess.run(Object.fromEntries(Object.entries(f).map(([k, v]) => [k, new ort.Tensor('float32', v.data, v.dims)]))) };
+  });
 }
+
+/** The ONNX sessions made, let go before the process ends (§5.239: exiting while their threads close made Node assert on Windows). */
+const opened: { release?(): Promise<void> }[] = [];
+const releaseSessions = async () => {
+  for (const s of opened.splice(0)) await s.release?.().catch(() => undefined);
+};
 
 /** The app's Maia worker in Node: the same batching, model and history. */
 function maiaAsk(model: 'maia3-23m' | 'maia3', threads: number): (fen: string, elo: number, before?: string[]) => Promise<MaiaMove[] | null> {
@@ -373,11 +381,11 @@ const closing = () => {
 main().then(
   () => {
     closing();
-    exitWhenWritten(0);
+    exitWhenWritten(0, releaseSessions);
   },
   (e: unknown) => {
     say(e instanceof Error ? e.message : String(e));
     closing();
-    exitWhenWritten(typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : 1);
+    exitWhenWritten(typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : 1, releaseSessions);
   },
 );

@@ -80,7 +80,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
   what they report, and keeps his decisions with their dates, the sessions and what is next in
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
-  (the dispatcher is not in use). PLAN.md §5.219 to §5.236.
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.239.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -196,7 +196,7 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.236; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.239; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
@@ -250,7 +250,16 @@ by the same rule, its cuts listed apart); `judge --out` keeps the Practical file
 reads them (exit 1 when missing or not given). Also (§5.238, part 2): list flags (`--practical`, `--ops`, `--stands`, …) may be
 given several times; `difficulty --inventory` stops below a reply the width rule makes a clickable line; `judge` says `PRACTICAL
 NOT ASKED` and `TWO NEAR MISSES`; `lint --since --stands "<a comment's line>"` keeps a `CRITICAL` the batch names (exit 0);
-`steps` prints the log's `note:`/`fault:` lines; `scratch` clones with `core.autocrlf=false`.
+`steps` prints the log's `note:`/`fault:` lines; `scratch` clones with `core.autocrlf=false`. Since §5.239: the width rule's floor (`audit.json`'s
+`width.floor`, not set until he decides; `judge --width N,M,K,F`): a reply reached 1 in F or more is never narrow,
+`THE FLOOR` where used; `difficulty` follows a "transposes to" note to where its position continues and measures on there
+(`PAST A NOTE`; one it cannot follow `ENDS IN A NOTE`, neither cut nor counted), and the walk plays our move into a position
+the study drills by another order (`in the study by another order: …`, a note, never a copy); unclear is tested on each of
+our next three moves, and a reply in a comment is reached as it will be once drilled; `judge`, `cost` and the walk read
+whose a move is as `moves` does; `A SENTENCE` for a narrow easy reply; `inventory`/`difficulty` files carry a stamp
+(`STALE` in `judge`); `lint --stands` takes the critical line too and names one that matched nothing; `lines --sf` says
+`WON`, no flag, of a winning move; `round --line L --dir W --from W/judge.json --cache DIR` runs a round (inventory,
+walk, `judge --check`) in one command.
 
 ## Rules the code keeps
 

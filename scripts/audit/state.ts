@@ -142,8 +142,10 @@ export interface AuditState {
    * `narrow`% at its position a reply is never drilled for difficulty alone; `narrow`% to under
    * `wide`% only where reached 1 in `oneIn` games or more. Absent, 5, 10 and 5000. `keep`: lines from
    * move 1 (a reply or a move of ours) he keeps drilled whatever the rule says, with all below them.
+   * `floor` (PLAN.md §5.239): a reply reached 1 in `floor` games or more is never narrow by the rule
+   * (judged as before it); absent, no floor.
    */
-  width?: { narrow?: number; wide?: number; oneIn?: number; keep?: string[] };
+  width?: { narrow?: number; wide?: number; oneIn?: number; floor?: number; keep?: string[] };
   /** Replies the owner decided not to drill, as full lines: a gap scan skips them. */
   exceptions: string[];
   /** Lines to examine when their subtree is audited, each with why. */
@@ -204,7 +206,7 @@ export function parseAuditState(text: string): ReadState {
   if (o.width !== undefined) {
     const w = o.width as Record<string, unknown>;
     const pct = (k: string) => w[k] === undefined || (typeof w[k] === 'number' && (w[k] as number) >= 0 && (w[k] as number) <= 100);
-    if (!isMap(o.width) || !pct('narrow') || !pct('wide') || !(w['oneIn'] === undefined || (typeof w['oneIn'] === 'number' && (w['oneIn'] as number) > 0))) errors.push('width must be { narrow, wide (percent), oneIn (1 in this many games), keep (lines) }, each optional');
+    if (!isMap(o.width) || !pct('narrow') || !pct('wide') || !(w['oneIn'] === undefined || (typeof w['oneIn'] === 'number' && (w['oneIn'] as number) > 0)) || !(w['floor'] === undefined || (typeof w['floor'] === 'number' && (w['floor'] as number) > 0))) errors.push('width must be { narrow, wide (percent), oneIn, floor (1 in this many games), keep (lines) }, each optional');
     else if ((w['narrow'] as number | undefined ?? 5) > (w['wide'] as number | undefined ?? 10)) errors.push('width.narrow must not be above width.wide');
     if (isMap(o.width) && w['keep'] !== undefined && (!Array.isArray(w['keep']) || !(w['keep'] as unknown[]).every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('width.keep must be a list of lines from move 1');
   }

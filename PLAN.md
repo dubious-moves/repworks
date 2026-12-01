@@ -14969,3 +14969,81 @@ numbers; tests: `test/unit/scripts/auditPass2Faults.test.ts`, the `--from` and r
 11. `lint --since … --stands "<the comment's line>"` (given once for each): a `CRITICAL` at that
     comment is a judgement the batch made, its comment saying why the line stays; it is printed as
     `CRITICAL, STANDS` and not counted, so a clean batch exits 0. Any other finding there still counts.
+
+#### 5.239 What three pass 2 batches found wrong in the audit's tools (the audit's coordinator's work order, 2026-12-01, built)
+
+The faults are the sections "What did not work in the tools" of the data repo's `notes/JX3v8kXM/batches/
+pass2-c5-recut`, `pass2-g6-chapter` and `pass2-nf6-e6` (2026-11-30 and 12-01). No rule of the repertoire
+changed but by faults 1 to 4 as the work order describes them; the readings, thresholds, node counts and cache
+keys are as they were. Tests: `test/unit/scripts/auditRounds.test.ts` (each with a control run; the header lists
+them), and the `--from` case in `auditWidth.test.ts`.
+
+1. **The width rule's floor by reach.** A reply reached 1 in F games or more (all orders) is never narrow by the
+   rule, whatever its share: judged as before the rule (2... g6 at 1. Nc3 d5 2. d4 is 1.0% there and reached 1 in
+   376; without a floor the whole branch was one clickable line). `audit.json`'s `width.floor` (optional; **not
+   set**: the owner decides it, the coordinator's recommendation is 2,000), `judge --width N,M,K[,F]` for one run,
+   `difficulty`'s walk and `judge --check` by the same rule (`judge.ts` `widthReason`, `widthFloor`). Where the
+   floor kept a reply out of the rule the judge says `THE FLOOR` under the row (`THE FLOOR ABOVE THE LINE` for a
+   reply above a cut line), and its head counts them. Without the key everything is as before.
+2. **Past a "transposes to" note.** `difficulty` follows every line of the subtree that ends in a note to where the
+   position continues in the study (any chapter or order: the place with the most moves below it, as `check`
+   names it, `notes.ts` `placesOf`) and measures our moves there as the line's next, as far as the next three
+   moves of the reply above reach (five plies after a note on the opponent's move, four after one on ours; a note
+   there is followed again). The rows go into the file's `rows` (with `via`), the notes into `notes`, and the
+   reach each followed reply is met at into `followReach` (the reply's reach before the note times the explorer's
+   shares there, with `--inventory`). The judge reads them as any of our next three moves: `PAST A NOTE` names
+   where. A note whose position continues nowhere, or a difficulty file made before, is `ENDS IN A NOTE`: the
+   judge neither asks to cut the reply nor counts it, and says why.
+3. **The walk at a position the study drills by another order or in another chapter.** Where one of our legal
+   moves reaches a position the study continues from, the walk takes that move (the one with the most below it)
+   in place of the engine's, measures it, measures on where the study continues (as in 2), and goes no deeper;
+   the judge's row says `in the study by another order: <the line there>` and proposes the reply drilled with our
+   move and a "transposes to" note, never a copy. A reply of 1 in 20,000 or more that itself leads into such a
+   position (not walked, as before) is now listed (`beyond.transposed`, the judge's section "into the study by
+   another order").
+4. **The unclear test, stable between rounds.** It now runs on **each** of the reply's next three moves of ours,
+   each at the reach where it is met (`countedHardest`'s `next`), not on the hardest alone: a move within 1 under
+   a class limit (2 to 3 for mid, 4 to 5 for hard) met at that class's bar or more, or a mid or hard move met
+   within a quarter under its bar, makes the reply unclear, so drilled; the reach and share conditions and
+   Practical's gap are as before, and so is `TWO NEAR MISSES` (on any of the three). Which move is the hardest
+   changed once a line was drilled or a deeper move changed, and the verdict with it (6... c5 7. Nb5: 7. Nb5 at
+   2.2, met 1 in 4,682, counted only while it was the hardest). And a reply in a comment is reached as it will be
+   once drilled along its own line: the comments' inventory counted its position over every comment line of the
+   subtree (6... O-O after 5... Nc6 6. Nf3: 1 in 1,948 in a comment, 1 in 3,495 drilled); now over the study's
+   orders and its own line (`inventory.ts` `reachVia`). A result built from the judge's verdicts passes `judge
+   --check` without a reply flipping, as far as the moves in the line are the ones judged (a move changed by
+   Practical is a new line).
+5. **Whose a move is**, in `judge`, `cost` and the walk, as `moves` reads it (`audit.ts` `whoseMoveOf`, one
+   function for all four): his original file's moves and comment lines, his decisions, else the commit that
+   brought it; a move of no known writer reads as his. A drilled reply is his (the inventory's `O`, kept by the
+   width rule and never a cut) where it or our move after it reads so. The judge's head counts them by kind; a
+   chapter with no owner file in `audit.json` is read by the commits alone and the command says so, and a shallow
+   checkout is named (everything older than its history reads as no known writer).
+6. **The smaller ones.** `difficulty --inventory` without `--line` keeps to the chapter's own moves (from where its
+   shared first moves branch) and says which places on the way in it left out; its progress line names the place
+   it walks, of how many. The judge says `A SENTENCE` (not "a clickable line") of a narrow reply under 5% whose
+   next three moves of ours hold none hard: the comment rules show it as no line (lint's `UNLIKELY`), unless an
+   only move makes it `CRITICAL`. `lint --stands` takes the commented move's line or the critical line from move 1
+   (to its first move, or whole) and names each `--stands` that matched nothing. `judge --check --from` prints
+   Practical's files from the `--from` file's folder; a `--from` that is no judge `--out` file is refused in words,
+   and one from before §5.238 without `--practical` says `NOT KNOWN` and exits 1. `inventory --out` and `difficulty
+   --out` carry a stamp of the line (`study.ts` `lineStamp`, its moves and comments) and the difficulty file one
+   of the study's moves: `judge` says `STALE` (exit 1) for a file made on another version of the line, `THE STUDY
+   CHANGED` for the other, `NOT STAMPED` for a file made before. The head's counts add up: `of the chapter's N
+   drilled replies it leaves L (N = heads + below + those the measure cuts anyway + L)`. `lines --sf` says `WON`,
+   no flag, of a move of ours behind the engine's best while it wins too (+2.00 or more), as the screen does.
+7. **`practical.ts` at its end** (exit 127 on Windows once, after its file was written whole: Node asserting
+   `!(handle->flags & UV_HANDLE_CLOSING)` in `src/win/async.c` at shutdown). Not reproduced here. `process.exit()`
+   ran while the ONNX runtime's sessions (Maia) still held threads whose async handles were closing. Now the
+   sessions are released first (`release()`, onnxruntime-web and -node), the exit code is set, and the process
+   ends when its loop is empty; `process.exit()` runs only if something still holds it 3 s later (`exit.ts`
+   `exitWhenWritten(code, settle)`). The audit commands end as before.
+8. **One command for a round**: `audit.ts round --chapter C --line L --dir W --from W/judge.json --cache DIR
+   [--sf-cache DIR] [--name N]` runs the line's inventory, the walk and `judge --check --from`, each as its own
+   process, stopping at an inventory or walk that fails (`ROUND STOPPED`, where its output is); it writes
+   `W/inv-N.json`, `diff-N.json`, `judge-N.json` and each step's text, prints the check and exits with the judge's
+   code.
+
+**Not tested on his PC** (no local index here, no full history of the data repo): the floor, the notes and the walk's
+transpositions on the real chapters; how long `difficulty` takes with the notes followed (one more measure per move of
+ours past each note); `practical.ts`'s end on Windows.

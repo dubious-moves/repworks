@@ -97,6 +97,8 @@ export interface Inventory {
   past?: PastPosition[];
   /** The subtree's first moves. */
   prefix?: string[];
+  /** The line as it stood when the inventory was made (study.ts lineStamp, PLAN.md §5.239); absent in a file made before. */
+  stamp?: string;
   /**
    * The replies that stand only in the comments of the subtree, as clickable lines, and the
    * subtree's line ends (commentlines.ts): counted as above, on the chapter with its comment lines
@@ -343,6 +345,59 @@ export function inventory(chapters: readonly Chapter[], chapter: Chapter, prefix
     rows.push({ chapter: chapterName(chapter), path: e.path, line: lineOf(chapter, e.path), games: ex?.total ?? 0, reach, reachAll: reachOf(positionKeyOf(e.pos)), replies: [], uncovered, end: true });
   }
   return { rows, distinct: afterReplies.size, unknown: [...unknown], prefix: at.path };
+}
+
+/**
+ * The reach of the position after `path` of `chapter` over every move order the study `chapters`
+ * has, and the order of `path` itself, whatever else stands in `chapter` (PLAN.md §5.239). For a
+ * reply in a comment, `chapter` is the chapter with its comment lines put in and `chapters` the study
+ * without them: its reach is then what it will be once drilled along its own line. Counted over every
+ * comment line of the subtree, as the comments' inventory was until 2026-12-01, a reply read 1 in
+ * 1,948 in a comment and 1 in 3,495 once drilled (6... O-O after 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3
+ * Bb4 5. Bd3 Nc6 6. Nf3), and the judge's verdict flipped between two rounds. NaN when a share on the
+ * way is not known.
+ */
+export function reachVia(chapters: readonly Chapter[], games: Games): (chapter: Chapter, path: readonly string[]) => number {
+  const { into, roots } = graph(chapters);
+  const side = new Map<string, 'white' | 'black'>();
+  const shareOf = (fen: string, san: string): number => {
+    const ex = games(fen);
+    return ex ? (ex.total ? gamesOfMove(ex, san) / ex.total : 0) : Number.NaN;
+  };
+  return (chapter, path) => {
+    const start = nodeAtSans(chapter, [])?.pos;
+    if (!start) return Number.NaN;
+    const ours = side.get(chapter.id) ?? sideOf(chapter);
+    side.set(chapter.id, ours);
+    // The path's own edges laid over the study's.
+    const extra = new Map<PositionKey, Edge[]>();
+    const begin = positionKeyOf(start);
+    const pos = start.clone();
+    for (const san of path) {
+      const move = parseSan(pos, san);
+      if (!move) return Number.NaN;
+      const from = positionKeyOf(pos);
+      const fen = makeFen(pos.toSetup());
+      const theirs = pos.turn !== ours;
+      pos.play(move);
+      const to = positionKeyOf(pos);
+      if (!(into.get(to) ?? []).some((e) => e.from === from && e.san === san)) extra.set(to, [...(extra.get(to) ?? []), { from, to, san, theirs, fen }]);
+    }
+    const memo = new Map<PositionKey, number>();
+    const walking = new Set<PositionKey>();
+    const of = (key: PositionKey): number => {
+      const known = memo.get(key);
+      if (known !== undefined) return known;
+      if (walking.has(key)) return 0;
+      walking.add(key);
+      let r = roots.has(key) || key === begin ? 1 : 0;
+      for (const e of [...(into.get(key) ?? []), ...(extra.get(key) ?? [])]) r += of(e.from) * (e.theirs ? shareOf(e.fen, e.san) : 1);
+      walking.delete(key);
+      memo.set(key, r);
+      return r;
+    };
+    return of(positionKeyOf(pos));
+  };
 }
 
 /**

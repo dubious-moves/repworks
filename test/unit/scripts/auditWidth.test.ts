@@ -236,12 +236,14 @@ test("judge --out keeps the Practical files it read, and --check reads them from
     assert.ok(alone.stdout.includes("NOT GIVEN: Practical's files."), alone.stdout);
     const from = judge('--check', '--from', out);
     assert.equal(from.status, 0, from.stdout);
-    assert.ok(from.stdout.includes(`Practical's files: ${f.practical}, ${p2} (as ${out} read them).`), from.stdout);
+    // Named from the --from file's folder, never as the machine's full path (§5.239: the batch keeps this output).
+    assert.ok(from.stdout.includes(`Practical's files: p1.json, p2.json (as ${out} read them, named from its folder).`), from.stdout);
+    assert.ok(!from.stdout.includes(f.practical), 'no full path of the machine');
     assert.ok(from.stdout.includes('Practical: Nf3 60.0 against cxd5 58.0'), 'read and used');
     rmSync(p2);
     const gone = judge('--check', '--from', out);
     assert.equal(gone.status, 1);
-    assert.ok(gone.stdout.includes(`MISSING: Practical's file(s) ${p2}, which the judge before read`), gone.stdout);
+    assert.ok(gone.stdout.includes("MISSING: Practical's file(s) p2.json, which the judge before read"), gone.stdout);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

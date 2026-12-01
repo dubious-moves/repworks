@@ -20,6 +20,8 @@ import { singlesText, type SinglesAt } from './singles.ts';
 import { sansOf } from './study.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { WON_CP } from './engine.ts';
+import { UNLIKELY } from './clickables.ts';
+import { notesUnder } from './notes.ts';
 
 /** The screen's marks (audit.ts screen): ours 0.50 or more behind the engine's best is a FLAG, 0.25 to 0.50 NEAR. */
 export const FLAG_CP = 50;
@@ -61,6 +63,12 @@ export interface WidthRule {
   wide: number;
   /** The reach bar for a reply from `narrow` to under `wide`, as 1 in this many games. */
   oneIn: number;
+  /**
+   * The floor by reach (PLAN.md §5.239): a reply reached 1 in `floor` games or more is never narrow by
+   * the rule, whatever its share (2... g6 at 1. Nc3 d5 2. d4 is 1.0% there and reached 1 in 376): judged
+   * as before the rule. Absent: no floor (the rule as the owner set it on 2026-11-30).
+   */
+  floor?: number;
   /** Lines from move 1 he keeps drilled (audit.json `width.keep`). */
   keep?: readonly string[];
   /** His exceptions (audit.json `exceptions`): his decision on the reply stands. */
@@ -69,15 +77,28 @@ export interface WidthRule {
 export const WIDTH_DEFAULT: WidthRule = { narrow: 5, wide: 10, oneIn: 5000 };
 
 /** The rule's numbers in words, for a command's head. */
-export const widthWords = (w: WidthRule): string => `a reply under ${w.narrow}% at its position is never drilled for difficulty alone; ${w.narrow}% to under ${w.wide}% only where reached ${oneIn(1 / w.oneIn)} or more; ${w.wide}% or more as before`;
+export const widthWords = (w: WidthRule): string => `a reply under ${w.narrow}% at its position is never drilled for difficulty alone; ${w.narrow}% to under ${w.wide}% only where reached ${oneIn(1 / w.oneIn)} or more; ${w.wide}% or more as before${w.floor ? `; none is narrow that is reached ${oneIn(1 / w.floor)} or more (the floor)` : ''}`;
 
-/** Why the width rule makes a reply a clickable line (its share and reach), or undefined: a common reply, one wide enough, one of unknown share. */
-export function widthReason(share: number, reach: number, w: WidthRule): string | undefined {
+/** Why the width rule would make a reply a clickable line without its floor (its share and reach), or undefined. */
+function narrowBy(share: number, reach: number, w: WidthRule): string | undefined {
   if (!(share >= 0)) return undefined;
   const at = `${(100 * share).toFixed(1)}% at its position`;
   if (share < w.narrow / 100) return `narrow, ${at}`;
   if (share < w.wide / 100 && reach < 1 / w.oneIn) return `${at}, reached ${oneIn(reach)}, under ${oneIn(1 / w.oneIn)}`;
   return undefined;
+}
+
+/** Whether the floor keeps a reply out of the rule (§5.239): narrow by its share, reached 1 in `floor` or more. Said where it is used. */
+export function widthFloor(share: number, reach: number, w: WidthRule): string | undefined {
+  if (!w.floor || !(reach >= 1 / w.floor)) return undefined;
+  const why = narrowBy(share, reach, w);
+  return why ? `${why}, but reached ${oneIn(reach)}, at or above the floor of ${oneIn(1 / w.floor)}: not narrow (the width rule's floor)` : undefined;
+}
+
+/** Why the width rule makes a reply a clickable line (its share and reach), or undefined: a common reply, one wide enough, one of unknown share, one at or above the floor. */
+export function widthReason(share: number, reach: number, w: WidthRule): string | undefined {
+  if (w.floor && reach >= 1 / w.floor) return undefined;
+  return narrowBy(share, reach, w);
 }
 
 /**
@@ -108,6 +129,17 @@ export const screenMark = (behindCp: number, oursCp = -Infinity): ScreenMark => 
   const mark: ScreenMark = behindCp >= FLAG_CP ? 'FLAG' : behindCp >= NEAR_CP ? 'NEAR' : '';
   return mark && oursCp >= WON_CP ? 'WON' : mark;
 };
+
+/**
+ * `lines --sf`'s word on a move of ours in a comment's line that is `gap` pawns behind the engine's best
+ * (§5.236, §5.239): a move marked ?!, ? or ?? is shown as what not to play, no flag; one that wins too
+ * (ours at WON_CP or more, from our side) is WON, no flag, as the screen has it; else FLAG from 0.50.
+ */
+export function behindText(san: string, mark: string, gap: number, bestSan: string, oursCp: number): string {
+  if (gap < 0.3) return '';
+  const tail = mark ? ` (marked ${mark}: shown as what not to play, no flag; its mark's strength is lint's MARK/CLAIM)` : gap < 0.5 ? '' : screenMark(gap * 100, oursCp) === 'WON' ? ` WON (ours wins too, ${(oursCp / 100).toFixed(2)}: no flag)` : ' FLAG';
+  return ` | ${san}${mark} is ${gap.toFixed(2)} behind ${bestSan}${tail}`;
+}
 
 /** What the screen prints under a WON row. */
 export const WON_TEXT = `WON: not a finding. Ours wins too (${(WON_CP / 100).toFixed(2)} or more for us at this node count), and the gap between two winning moves at a million nodes is often the search's noise (2026-11-29: three such rows were level, or nearly, at depth 22). Look only if the choice matters (the system test, the move players find), and then with cv.ts engine --depth 22.`;
@@ -184,14 +216,22 @@ export interface JudgeRow {
   comment?: Origin;
   /** For a reply not in the chapter: it is played at a line's last move. */
   end?: true;
-  /** For a reply the walk past the study's moves found (beyond.ts): where it met it, and our move after it that it measured. */
-  beyond?: { met: Met; ours?: string; none?: string; oursLine?: string; shown?: string };
+  /** For a reply the walk past the study's moves found (beyond.ts): where it met it, and our move after it that it measured; `to`: our move reaches a position the study drills elsewhere (§5.239). */
+  beyond?: { met: Met; ours?: string; none?: string; oursLine?: string; shown?: string; to?: string };
+  /**
+   * Its line ends in a "transposes to" note within its next three moves (§5.239). `to`: where the
+   * position continues, and our moves there were measured as the line's next (PAST A NOTE). Without
+   * `to`: not followed (ENDS IN A NOTE): the judge neither cuts it nor counts it, and says why.
+   */
+  note?: { lines: string[]; to?: string[]; why?: string };
   /**
    * The hardest of our next three moves that the reach where it is met leaves out (§5.230): a hard
    * move met less than 1 in 20,000 games, or a mid one less than 1 in 5,000, after a reply below this
    * one. It does not make this reply hard or mid; shown when it is harder than the one that counts.
    */
   rare?: { row: MoveRow; reach: number; after: string };
+  /** Our next three moves after it with the reach each is met at (§5.239): the unclear test reads each, not the hardest alone. Absent: judged from the hardest map (a file made before). */
+  next?: NextMove[];
   /** What audit.ts clickables says of the line it stands in, in a word (UNLIKELY, CRITICAL, ABSENT, ok), when its file was given. */
   clickables?: string;
   hardest?: MoveRow;
@@ -214,6 +254,8 @@ export interface JudgeRow {
   practical: PracticalGap[];
   /** The width rule's word (§5.238), where it applies. */
   width?: WidthWord;
+  /** The width rule's floor kept this reply out of the rule (§5.239): narrow by its share, reached 1 in the floor or more. */
+  floor?: string;
   /**
    * Two near misses at once on a reply that is not unclear (§5.238): our hardest move within 1 under a
    * class limit, and met within a quarter under that class's bar. rules.md tests each condition alone
@@ -264,6 +306,15 @@ export interface JudgeIn {
   width?: WidthRule;
   /** The replies above the inventory's line, when known (a whole chapter's inventory cut to a line). */
   above?: readonly AboveReply[];
+  /**
+   * The subtree's lines that end in a "transposes to" note (§5.239), each with where it continues
+   * (`to`), our moves there being in `moves`. `notesWhy`: why none was followed (a difficulty file made
+   * before), each then ENDS IN A NOTE.
+   */
+  notes?: readonly { path: readonly string[]; line: string; to?: string }[];
+  notesWhy?: string;
+  /** The reach of the replies past a note or a transposition where the study continues (difficulty's `followReach`). */
+  reach?: readonly { path: readonly string[]; reachAll: number }[];
 }
 
 /** The guide alone, for a reply the measure has no line for. */
@@ -307,7 +358,7 @@ const RANK: Record<Class, number> = { easy: 0, mid: 1, hard: 2 };
  * batch catchup-nf6-bf5, asked for while the line stood in a comment and a cut once drilled.
  * `cls` is undefined when no move of ours is rated below the reply.
  */
-export function countedHardest(reply: readonly string[], reach: number, moves: readonly MoveRow[], reachOf: (path: readonly string[]) => number | undefined): { hardest?: MoveRow; cls?: Class; rare?: { row: MoveRow; reach: number; after: string[] } } {
+export function countedHardest(reply: readonly string[], reach: number, moves: readonly MoveRow[], reachOf: (path: readonly string[]) => number | undefined): { hardest?: MoveRow; cls?: Class; rare?: { row: MoveRow; reach: number; after: string[] }; next?: NextMove[] } {
   const mine = moves.filter((m) => m.path.length > reply.length && m.path.length <= reply.length + 5 && reply.every((s, i) => m.path[i] === s));
   if (!mine.length) return {};
   const met = (m: MoveRow) => (m.path.length === reply.length + 1 ? reach : (reachOf(m.path.slice(0, -1)) ?? reach));
@@ -318,7 +369,16 @@ export function countedHardest(reply: readonly string[], reach: number, moves: r
   const hardest = kept.length ? kept.reduce(harder) : undefined;
   const top = left.length ? left.reduce(harder) : undefined;
   const cls: Class = hardest ? (RANK[hardest.cls] > 0 ? hardest.cls : 'easy') : 'easy';
-  return { ...(hardest ? { hardest } : {}), cls, ...(top && (!hardest || top.expLoss > hardest.expLoss) ? { rare: { row: top, reach: met(top), after: top.path.slice(0, -1) } } : {}) };
+  const next = mine.map((m): NextMove => ({ path: m.path, expLoss: m.expLoss, cls: m.cls, met: met(m) }));
+  return { ...(hardest ? { hardest } : {}), cls, ...(top && (!hardest || top.expLoss > hardest.expLoss) ? { rare: { row: top, reach: met(top), after: top.path.slice(0, -1) } } : {}), next };
+}
+
+/** One of our next three moves after a reply (§5.239): its line, its numbers, and the reach where it is met. */
+export interface NextMove {
+  path: string[];
+  expLoss: number;
+  cls: Class;
+  met: number;
 }
 
 const near = (x: number, bar: number) => x < bar && x >= bar * UNCLEAR_REACH;
@@ -328,19 +388,34 @@ const near = (x: number, bar: number) => x < bar && x >= bar * UNCLEAR_REACH;
  * with the numbers; empty when it is clear. `reachOf` gives the reach a deeper move of ours is met
  * at (the reply just before it), as `countedHardest` counts it. Not for a reply still to measure.
  */
-export function unclearReasons(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'rare' | 'reachAll' | 'share' | 'practical' | 'path'>, reachOf: (path: readonly string[]) => number | undefined = () => undefined): string[] {
+export function unclearReasons(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'rare' | 'reachAll' | 'share' | 'practical' | 'path' | 'next'>, reachOf: (path: readonly string[]) => number | undefined = () => undefined): string[] {
   if (r.drill || r.verdict === undefined || r.verdict.startsWith('to measure')) return [];
   const out: string[] = [];
   const h = r.hardest;
-  const met = h ? (h.path.length === r.path.length + 1 ? r.reachAll : (reachOf(h.path.slice(0, -1)) ?? r.reachAll)) : r.reachAll;
-  const on = h ? ` on ${h.path.at(-1)}` : '';
-  if (h && h.expLoss < MID && h.expLoss >= MID - UNCLEAR_LOSS && met >= MID_REACH) out.push(`expected loss ${h.expLoss.toFixed(1)}${on}, within ${UNCLEAR_LOSS} of mid (${MID}), and a mid reply is drilled from ${oneIn(MID_REACH)}`);
-  if (h && h.expLoss < HARD && h.expLoss >= HARD - UNCLEAR_LOSS && met >= HARD_REACH) out.push(`expected loss ${h.expLoss.toFixed(1)}${on}, within ${UNCLEAR_LOSS} of hard (${HARD}), and a hard reply is drilled from ${oneIn(HARD_REACH)}`);
+  const metOf = (m: Pick<MoveRow, 'path'>) => (m.path.length === r.path.length + 1 ? r.reachAll : (reachOf(m.path.slice(0, -1)) ?? r.reachAll));
+  // Each of our next three moves (§5.239), not the hardest alone: which move is the hardest changes once a
+  // line is drilled or a deeper move changes, and the verdict with it (6... c5 7. Nb5 in "Jobava: rare
+  // replies", 2026-12-01: 7. Nb5 at 2.2 met 1 in 4,682 read unclear only while it was the hardest).
+  const moves: NextMove[] = r.next ?? (h ? [{ path: h.path, expLoss: h.expLoss, cls: h.cls, met: metOf(h) }] : []);
+  const says = new Set<string>();
+  const add = (text: string) => {
+    if (!says.has(text)) out.push(text);
+    says.add(text);
+  };
+  for (const m of [...moves].sort((a, b) => b.expLoss - a.expLoss)) {
+    const on = ` on ${m.path.at(-1)}`;
+    if (m.expLoss < MID && m.expLoss >= MID - UNCLEAR_LOSS && m.met >= MID_REACH) add(`expected loss ${m.expLoss.toFixed(1)}${on}, within ${UNCLEAR_LOSS} of mid (${MID}), and a mid reply is drilled from ${oneIn(MID_REACH)}${m.path.length > r.path.length + 1 ? ` (met ${oneIn(m.met)})` : ''}`);
+    if (m.expLoss < HARD && m.expLoss >= HARD - UNCLEAR_LOSS && m.met >= HARD_REACH) add(`expected loss ${m.expLoss.toFixed(1)}${on}, within ${UNCLEAR_LOSS} of hard (${HARD}), and a hard reply is drilled from ${oneIn(HARD_REACH)}${m.path.length > r.path.length + 1 ? ` (met ${oneIn(m.met)})` : ''}`);
+  }
   if (r.share >= GUIDE_SHARE && near(r.reachAll, GUIDE_REACH)) out.push(`reached ${oneIn(r.reachAll)}, within a quarter of the guide's ${oneIn(GUIDE_REACH)}, at ${(100 * r.share).toFixed(0)}%`);
   if (r.reachAll >= GUIDE_REACH && r.share < GUIDE_SHARE && r.share >= UNCLEAR_SHARE) out.push(`played ${(100 * r.share).toFixed(1)}%, within ${Math.round(100 * (GUIDE_SHARE - UNCLEAR_SHARE))} points of the guide's ${100 * GUIDE_SHARE}%, reached ${oneIn(r.reachAll)}`);
-  if (h?.cls === 'hard' && near(met, HARD_REACH)) out.push(`hard${on}, met ${oneIn(met)}: within a quarter of ${oneIn(HARD_REACH)}`);
-  if (h?.cls === 'mid' && near(met, MID_REACH)) out.push(`mid${on}, met ${oneIn(met)}: within a quarter of ${oneIn(MID_REACH)}`);
-  if (r.rare && ((r.rare.row.cls === 'hard' && near(r.rare.reach, HARD_REACH)) || (r.rare.row.cls === 'mid' && near(r.rare.reach, MID_REACH)))) out.push(`${r.rare.row.cls} on ${r.rare.row.path.at(-1)} below, met ${oneIn(r.rare.reach)}: within a quarter of its bar`);
+  for (const m of moves) {
+    const on = ` on ${m.path.at(-1)}`;
+    const below = m.path.length > r.path.length + 1 && h && m.path.join(' ') !== h.path.join(' ') ? ' below' : '';
+    if (m.cls === 'hard' && near(m.met, HARD_REACH)) add(`hard${on}${below}, met ${oneIn(m.met)}: within a quarter of ${oneIn(HARD_REACH)}`);
+    if (m.cls === 'mid' && near(m.met, MID_REACH)) add(`mid${on}${below}, met ${oneIn(m.met)}: within a quarter of ${oneIn(MID_REACH)}`);
+  }
+  if (!r.next && r.rare && ((r.rare.row.cls === 'hard' && near(r.rare.reach, HARD_REACH)) || (r.rare.row.cls === 'mid' && near(r.rare.reach, MID_REACH)))) out.push(`${r.rare.row.cls} on ${r.rare.row.path.at(-1)} below, met ${oneIn(r.rare.reach)}: within a quarter of its bar`);
   const big = r.practical.find((g) => g.gap >= PRACTICAL_JUDGEMENT);
   if (big && h && h.cls !== 'hard') out.push(`Practical has ${big.ours} ${big.gap.toFixed(1)} above every other move asked (${big.value.toFixed(1)} against ${big.other} ${big.otherValue.toFixed(1)}) where the measure calls it ${h.cls}`);
   return out;
@@ -352,12 +427,15 @@ export function unclearReasons(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest'
  * unclear (the first needs the bar met, the second the class reached). 3... c4 in "Jobava: 2...c5"
  * (2026-11-30): easy 2.9 on Qe2, met 1 in 6,092. Undefined otherwise.
  */
-export function twoNearMisses(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'reachAll' | 'path'>, reachOf: (path: readonly string[]) => number | undefined = () => undefined): string | undefined {
+export function twoNearMisses(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'reachAll' | 'path' | 'next'>, reachOf: (path: readonly string[]) => number | undefined = () => undefined): string | undefined {
   const h = r.hardest;
   if (r.drill || !h || r.verdict === undefined || r.verdict.startsWith('to measure')) return undefined;
-  const met = h.path.length === r.path.length + 1 ? r.reachAll : (reachOf(h.path.slice(0, -1)) ?? r.reachAll);
-  for (const [limit, bar, cls] of [[MID, MID_REACH, 'mid'], [HARD, HARD_REACH, 'hard']] as const) {
-    if (h.expLoss < limit && h.expLoss >= limit - UNCLEAR_LOSS && near(met, bar)) return `expected loss ${h.expLoss.toFixed(1)} on ${h.path.at(-1)}, within ${UNCLEAR_LOSS} of ${cls} (${limit}), and met ${oneIn(met)}, within a quarter under ${cls}'s ${oneIn(bar)}`;
+  // Each of our next three moves, as unclearReasons tests them (§5.239).
+  const moves: NextMove[] = r.next ?? [{ path: h.path, expLoss: h.expLoss, cls: h.cls, met: h.path.length === r.path.length + 1 ? r.reachAll : (reachOf(h.path.slice(0, -1)) ?? r.reachAll) }];
+  for (const m of [...moves].sort((a, b) => b.expLoss - a.expLoss)) {
+    for (const [limit, bar, cls] of [[MID, MID_REACH, 'mid'], [HARD, HARD_REACH, 'hard']] as const) {
+      if (m.expLoss < limit && m.expLoss >= limit - UNCLEAR_LOSS && near(m.met, bar)) return `expected loss ${m.expLoss.toFixed(1)} on ${m.path.at(-1)}, within ${UNCLEAR_LOSS} of ${cls} (${limit}), and met ${oneIn(m.met)}, within a quarter under ${cls}'s ${oneIn(bar)}`;
+    }
   }
   return undefined;
 }
@@ -375,14 +453,15 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
   const reaches = new Map<string, number>();
   for (const r of [...o.inv.rows, ...(o.comments ?? [])]) for (const x of r.replies) reaches.set([...r.path, x.san].join(' '), x.reachAll);
   for (const b of o.beyond ?? []) reaches.set(b.path.join(' '), b.reachAll);
+  for (const x of o.reach ?? []) if (!reaches.has(x.path.join(' '))) reaches.set(x.path.join(' '), x.reachAll);
   const reachOf = (path: readonly string[]) => reaches.get(path.join(' '));
   const moves = o.moves;
   // The measure's word on a reply: counted at its own reach (§5.230) when the moves are given, else the hardest as it came.
-  const measured = (path: readonly string[], reach: number, share: number, common: boolean): Pick<JudgeRow, 'hardest' | 'verdict' | 'rare'> => {
+  const measured = (path: readonly string[], reach: number, share: number, common: boolean): Pick<JudgeRow, 'hardest' | 'verdict' | 'rare' | 'next'> => {
     if (moves) {
       const c = countedHardest(path, reach, moves, reachOf);
       const v = c.cls ? verdict(reach, share, c.cls) : common ? 'drill: common' : undefined;
-      return { ...(c.hardest ? { hardest: c.hardest } : {}), ...(v ? { verdict: v } : {}), ...(c.rare ? { rare: { row: c.rare.row, reach: c.rare.reach, after: o.lineOf(c.rare.after) } } : {}) };
+      return { ...(c.hardest ? { hardest: c.hardest } : {}), ...(v ? { verdict: v } : {}), ...(c.rare ? { rare: { row: c.rare.row, reach: c.rare.reach, after: o.lineOf(c.rare.after) } } : {}), ...(c.next ? { next: c.next } : {}) };
     }
     const h = o.hardest.get(path.join(' '));
     const v = h ? verdict(reach, share, h.cls) : common ? 'drill: common' : undefined;
@@ -424,7 +503,15 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     const m = measured(b.path, b.reachAll, b.share, common);
     const v = m.verdict ?? guideVerdict(b.reachAll, b.share);
     const end = b.met === 'line end' || b.met === 'comment end';
-    rows.push({ path: b.path, line: b.line, share: b.share, reachAll: b.reachAll, common, owner: false, single: false, stand: 'not in the chapter', ...(end ? { end: true as const } : {}), beyond: { met: b.met, ...(b.ours ? { ours: b.ours, oursLine: o.lineOf([...b.path, b.ours]) } : {}), ...(b.none ? { none: b.none } : {}), ...(b.shown ? { shown: b.shown } : {}) }, ...m, verdict: v, drill: v !== 'clickable' && !v.startsWith('to measure'), carries: 0, practical: [] });
+    rows.push({ path: b.path, line: b.line, share: b.share, reachAll: b.reachAll, common, owner: false, single: false, stand: 'not in the chapter', ...(end ? { end: true as const } : {}), beyond: { met: b.met, ...(b.ours ? { ours: b.ours, oursLine: o.lineOf([...b.path, b.ours]) } : {}), ...(b.none ? { none: b.none } : {}), ...(b.shown ? { shown: b.shown } : {}), ...(b.to ? { to: b.to } : {}) }, ...m, verdict: v, drill: v !== 'clickable' && !v.startsWith('to measure'), carries: 0, practical: [] });
+  }
+  // The lines that end in a note within a reply's next three moves (§5.239): followed where the position continues, or said.
+  for (const r of rows) {
+    if (r.stand !== 'drilled' && r.stand !== 'not there') continue;
+    const under = notesUnder(r.path, o.notes ?? []);
+    if (!under.length) continue;
+    const lost = under.filter((n) => !n.to);
+    r.note = { lines: under.map((n) => n.line), ...(lost.length || o.notesWhy ? { why: o.notesWhy ?? `${lost.map((n) => n.line).join('; ')}: the note's position continues nowhere in the study` } : { to: [...new Set(under.map((n) => n.to!))] }) };
   }
   const asked = (o.practical ?? []).map((p) => ({ p, sans: sansOf(p.line) }));
   for (const r of rows) {
@@ -545,7 +632,12 @@ export function applyWidth(rows: JudgeRow[], w: WidthRule, above: readonly Above
       continue;
     }
     const why = r.verdict === 'drill: common' || r.common ? undefined : widthReason(r.share, r.reachAll, w);
-    if (!why) continue;
+    if (!why) {
+      // The floor (§5.239): named where it kept a reply out of the rule.
+      const floor = r.verdict === 'drill: common' || r.common ? undefined : widthFloor(r.share, r.reachAll, w);
+      if (floor) r.floor = floor;
+      continue;
+    }
     const kept = keptBy(r);
     if (kept) {
       r.width = { kind: 'kept', text: kept, was: drilled(r), before: before(r) };
@@ -575,10 +667,18 @@ export function widthWalk(w: WidthRule, replies: readonly { path: readonly strin
   return { narrow, below: (path) => heads.some((h) => path.length > h.length && starts(path, h)) };
 }
 
+/**
+ * A reply the width rule makes a clickable line that the comment rules would not show as a line
+ * (§5.239): under clickables' 5% likely and no move of ours in its next three hard, so not CRITICAL by
+ * the measure (lint's UNLIKELY: the line comes out). Its answer goes in a sentence of the comment.
+ * Where an only move makes it CRITICAL, lint says so; the judge cannot see that.
+ */
+export const isSentence = (r: Pick<JudgeRow, 'width' | 'share' | 'next' | 'hardest'>): boolean => r.width?.kind === 'clickable' && r.share >= 0 && r.share < UNLIKELY && !(r.next ?? (r.hardest ? [r.hardest] : [])).some((m) => m.cls === 'hard');
+
 /** The verdict as the judge shows it: the width rule's where it applies and changed something, else the letter's. */
-export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width'>): string {
+export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | 'next' | 'hardest'>): string {
   const w = r.width;
-  if (w?.was && w.kind === 'clickable') return `clickable: ${w.text} (the width rule)`;
+  if (w?.was && w.kind === 'clickable') return `${isSentence(r) ? 'A SENTENCE' : 'clickable'}: ${w.text} (the width rule)`;
   if (w?.was && w.kind === 'under') return 'clickable: below a narrow reply (the width rule)';
   if (w?.was && w.kind === 'kept') return `drilled: ${w.text} (the width rule would make it a clickable line)`;
   return r.verdict ?? 'not measured';
@@ -596,6 +696,8 @@ export interface WidthCount {
   /** The chapter's drilled replies (stand `drilled`), and of them those the rule leaves (not a head, not below one). */
   chapterDrilled: number;
   left: number;
+  /** The chapter's drilled replies the rule makes a line or carries where the judge would not drill them anyway (the measure's own cuts): what makes the head's numbers add up (§5.239). */
+  quiet: number;
   /** Rows the judge drills, before the rule and after it. */
   drillsBefore: number;
   drillsAfter: number;
@@ -621,6 +723,7 @@ export function widthCount(rows: readonly JudgeRow[]): WidthCount {
     kept: rows.filter((r) => r.width?.kind === 'kept' && r.width.was).length,
     chapterDrilled: inChapter.length,
     left: inChapter.filter((r) => !gone(r)).length,
+    quiet: inChapter.filter((r) => gone(r) && !r.width?.was).length,
     drillsBefore: after + rows.filter((r) => gone(r) && wasDrilled(r)).length,
     drillsAfter: after,
   };
@@ -628,7 +731,7 @@ export function widthCount(rows: readonly JudgeRow[]): WidthCount {
 
 /** The count as the judge's head line. */
 export function widthCountText(c: WidthCount, w: WidthRule, from: string): string {
-  return `The width rule (${from}: ${widthWords(w)}): ${c.heads} repl${c.heads === 1 ? 'y' : 'ies'} made clickable lines (${c.drilledHeads} drilled in the chapter now), ${c.under} below them ride in those lines (${c.drilledUnder} drilled now)${c.kept ? `, ${c.kept} kept whatever it says (his own, or named)` : ''}; of the chapter's ${c.chapterDrilled} drilled replies it leaves ${c.left}. The judge drills ${c.drillsAfter} replies (${c.drillsBefore} without the rule).`;
+  return `The width rule (${from}: ${widthWords(w)}): ${c.heads} repl${c.heads === 1 ? 'y' : 'ies'} made clickable lines (${c.drilledHeads} drilled in the chapter now), ${c.under} below them ride in those lines (${c.drilledUnder} drilled now)${c.kept ? `, ${c.kept} kept whatever it says (his own, or named)` : ''}; of the chapter's ${c.chapterDrilled} drilled replies it leaves ${c.left}${c.quiet ? ` (${c.chapterDrilled} = ${c.drilledHeads} + ${c.drilledUnder} it takes + ${c.quiet} it takes that the measure cuts anyway, listed under "drilled replies the measure makes a clickable line" or below them + ${c.left} left)` : ''}. The judge drills ${c.drillsAfter} replies (${c.drillsBefore} without the rule).`;
 }
 
 const pct = (x: number) => (Number.isNaN(x) ? '  ?' : (100 * x).toFixed(0).padStart(3));
@@ -639,9 +742,12 @@ export function judgeRowText(r: JudgeRow): string {
   const tags = `${r.common ? 'C' : ' '}${r.owner ? 'O' : ' '}${r.single ? 'S' : ' '}`;
   const out = [`${(h?.cls ?? '?').padEnd(4)} ${(h ? h.expLoss.toFixed(1) : '?').padStart(5)} | ${r.stand.padEnd(18)} | ${tags} ${pct(r.share)}% ${oneIn(r.reachAll).padStart(13)} | ${shownVerdict(r).padEnd(34)} | ${r.line}${h ? ` | hardest ${h.path.at(-1)} (found by ${(100 * h.pFind).toFixed(0)}%)` : ''}`];
   const w = r.width;
-  if (w?.was && w.kind === 'clickable') out.push(`        THE WIDTH RULE: ${w.text}: not drilled for difficulty alone; a clickable line that shows our move${h ? ` (${h.cls} ${h.expLoss.toFixed(1)} on ${h.path.at(-1)}, found by ${(100 * h.pFind).toFixed(0)}%: the comment marks where a natural move loses)` : ''}. Without the rule: ${w.before}${w.rides ? `; ${w.rides} repl${w.rides === 1 ? 'y' : 'ies'} below that the judge drilled ride in this line` : ''}`);
+  if (w?.was && w.kind === 'clickable') out.push(`        THE WIDTH RULE: ${w.text}: not drilled for difficulty alone; ${isSentence(r) ? `A SENTENCE: under ${100 * UNLIKELY}% and no move of ours in its next three hard, so the comment rules show it as no line (lint's UNLIKELY): a sentence in the comment on our move before it says our answer${h ? ` (${h.cls} ${h.expLoss.toFixed(1)} on ${h.path.at(-1)}, found by ${(100 * h.pFind).toFixed(0)}%)` : ''}, unless lint finds the line CRITICAL (an only move)` : `a clickable line that shows our move${h ? ` (${h.cls} ${h.expLoss.toFixed(1)} on ${h.path.at(-1)}, found by ${(100 * h.pFind).toFixed(0)}%: the comment marks where a natural move loses)` : ''}`}. Without the rule: ${w.before}${w.rides ? `; ${w.rides} repl${w.rides === 1 ? 'y' : 'ies'} below that the judge drilled ride in this line` : ''}`);
   if (w?.was && w.kind === 'under') out.push(`        UNDER A CLICKABLE (the width rule): rides in the clickable line at ${w.head}; not counted as drilled. Without the rule: ${w.before}`);
   if (w?.was && w.kind === 'kept') out.push(`        KEPT (the width rule would make it a clickable line): ${w.text}. Without the rule too: ${w.before}`);
+  if (r.floor) out.push(`        THE FLOOR: ${r.floor}; judged as before the rule: ${r.unclear?.length ? 'unclear, so drilled' : (r.verdict ?? 'not measured')}`);
+  if (r.note?.to) out.push(`        PAST A NOTE: ${r.note.lines.length === 1 ? 'its line ends' : `${r.note.lines.length} of its lines end`} in a "transposes to" note within its next three moves; measured on where the position continues: ${r.note.to.join('; ')}`);
+  else if (r.note) out.push(`        ENDS IN A NOTE (not followed: ${r.note.why}): the judge neither cuts it nor counts it; judge it where the position continues`);
   if (r.nearMisses && !r.drill && !r.width?.was) out.push(`        TWO NEAR MISSES (not unclear by rules.md's words, which test each alone; a question for the owner): ${r.nearMisses}`);
   if (r.noPractical) out.push(`        PRACTICAL NOT ASKED: ${r.noPractical} after it is the ${r.beyond?.ours ? "walk's (the engine's)" : "line's"} move, never set against others: audit.ts practical with named candidates before the ops are written`);
   if (r.drill && r.under) out.push(`        UNDER A CLICKABLE: by the letter this is drilled; top down it rides in the clickable line at ${r.under}. The readings differ: drilled`);
@@ -666,6 +772,7 @@ export function beyondText(r: JudgeRow): string {
   const b = r.beyond!;
   const head = `NOT IN THE CHAPTER (${(100 * r.share).toFixed(1)}% at its position), ${MET[b.met]}, in no comment line`;
   if (!b.ours) return `${head}: no move of ours measured (${b.none ?? 'none'}); the guide alone`;
+  if (b.to) return `${head}: our move ${b.ours} reaches a position the study drills: in the study by another order: ${b.to} (the study's move, not the engine's; measured on there): ${r.drill ? `DRILL ${b.oursLine ?? `${r.line} ${b.ours}`}, then a "transposes to" note, never a copy` : 'a clickable line at most, which can say where it goes on'}`;
   const said = r.drill
     ? `DRILL ${b.oursLine ?? `${r.line} ${b.ours}`}${r.under ? ' (by the letter: it stands under a clickable line)' : ''}`
     : b.met === 'line end' && r.share >= GUIDE_SHARE
@@ -720,7 +827,7 @@ export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesA
   // What the width rule makes a clickable line, or carries into one, is neither measured nor shown on its own (§5.238).
   const toMeasure = rows.filter((r) => r.stand === 'not in the chapter' && !r.drill && r.verdict !== 'clickable' && !r.width?.was);
   const likely = rows.filter((r) => r.stand === 'not in the chapter' && (r.beyond ? r.beyond.met === 'line end' : r.end) && !r.drill && r.verdict === 'clickable' && r.share >= GUIDE_SHARE && r.width?.kind !== 'under');
-  const cuts = rows.filter((r) => r.stand === 'drilled' && r.verdict === 'clickable' && !r.drill && !r.owner && !r.under && !r.width?.was);
+  const cuts = rows.filter((r) => r.stand === 'drilled' && r.verdict === 'clickable' && !r.drill && !r.owner && !r.under && !r.width?.was && !(r.note && !r.note.to));
   const narrow = rows.filter((r) => r.stand === 'drilled' && r.width?.kind === 'clickable' && r.width.was && !r.under);
   const pairs = singles.filter((s) => s.kind === 'JUDGEMENT');
   return { inComment, notInChapter, findings, toMeasure, likely, cuts, narrow, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
@@ -854,6 +961,16 @@ export function linePlaces(text: string, at: readonly string[], after: Position,
     const start = [...(fen(outer) === fen(after) ? at : at.slice(0, -1)), ...(p.lead?.sans ?? [])];
     return [{ index, start, path: [...start, ...p.sans] }];
   });
+}
+
+/**
+ * The lines by which `lint --stands` may name a CRITICAL the batch keeps at a comment (§5.238, §5.239):
+ * the commented move's line from move 1, and the critical line's from move 1, to its first move (the
+ * reply) and whole. `line`: the finding's line index in the comment.
+ */
+export function standsLines(text: string, at: readonly string[], after: Position, before: Position | undefined, line: number | undefined, lineOf: (path: readonly string[]) => string): string[] {
+  const p = linePlaces(text, at, after, before).find((x) => x.index === line);
+  return [lineOf(at), ...(p ? [lineOf(p.path.slice(0, p.start.length + 1)), lineOf(p.path)] : [])];
 }
 
 /** Whether a reply (its path) is one of the opponent's moves a line shows. */

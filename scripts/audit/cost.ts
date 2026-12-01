@@ -105,7 +105,7 @@ function numbered(start: Position, sans: readonly string[]): string {
  * The cost of changing the move at `path` (SANs from the chapter's start, to and with the move) of
  * `chapter`, over the whole study `chapters`. `owner`: ownerMoves of his original files.
  */
-export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: readonly string[], owner: ReadonlyMap<string, string> = new Map()): Cost {
+export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: readonly string[], owner: ReadonlyMap<string, string> = new Map(), whose?: (path: readonly string[]) => string | undefined): Cost {
   const at = nodeAtSans(chapter, path);
   if (!at || !at.path.length) throw new Error(`no such move in ${chapterName(chapter)}: ${path.join(' ')}`);
   const up = nodeAtSans(chapter, at.path.slice(0, -1))!;
@@ -161,12 +161,13 @@ export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: rea
     const k = positionKeyOf(v.before);
     if (positions.has(k)) continue;
     const other = way.get(k);
-    const his = owner.get(moveKey(v.before, v.node.san));
+    // His original file first (by position and move), else whose the move of the chapter is (§5.239: his device's commits, no known writer).
+    const his = owner.get(moveKey(v.before, v.node.san)) ?? whose?.(v.path);
     positions.set(k, { line: lineOf(chapter, v.path), ours: v.node.san, ...(other !== undefined ? { otherWay: other } : {}), ...(his ? { his } : {}) });
   }
   const list = [...positions.values()];
   const go = list.filter((p) => p.otherWay === undefined);
-  const hisMove = ours ? owner.get(moveKey(up.pos, at.path.at(-1)!)) : undefined;
+  const hisMove = ours ? (owner.get(moveKey(up.pos, at.path.at(-1)!)) ?? whose?.(at.path)) : undefined;
   return {
     chapter: chapterName(chapter),
     move: lineOf(chapter, at.path),
@@ -181,7 +182,7 @@ export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: rea
 /** The cost as text: the counts first, then the lines to their ends, then the positions that stay and those that go. */
 export function costText(c: Cost): string {
   const n = c.counts;
-  const head = `${c.move} (${c.chapter}): ${c.ours ? `our move${c.his ? `, HIS OWN (${c.his})` : ''}; if it changes, it goes, and` : "the opponent's move; if it goes,"} ${n.go} position(s) with a move of ours below it go with it (${n.hisGo} of them his own). Below it in the chapter: ${n.below} position(s) with a move of ours, each counted once; ${n.stay} of them still reached by another move order or a "transposes to" note, so they stay; ${n.hisBelow} his own (his original file, its moves and its comments' lines). ${n.comments} comment(s) below it.`;
+  const head = `${c.move} (${c.chapter}): ${c.ours ? `our move${c.his ? `, HIS OWN (${c.his})` : ''}; if it changes, it goes, and` : "the opponent's move; if it goes,"} ${n.go} position(s) with a move of ours below it go with it (${n.hisGo} of them his own). Below it in the chapter: ${n.below} position(s) with a move of ours, each counted once; ${n.stay} of them still reached by another move order or a "transposes to" note, so they stay; ${n.hisBelow} his own (his original file, its moves and its comments' lines; else his decisions, his device's commits, or no known writer, as audit.ts moves reads it). ${n.comments} comment(s) below it.`;
   const out = [head, '', `Lines below it to their ends (${c.lines.length}):`, ...c.lines.map((l) => `  ${l}`)];
   const go = c.positions.filter((p) => p.otherWay === undefined);
   const stay = c.positions.filter((p) => p.otherWay !== undefined);

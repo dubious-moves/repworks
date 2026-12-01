@@ -3,15 +3,36 @@
 // return, and the Stockfish processes and timers it had started kept Node waiting with nothing to
 // do (an hour of a batch on the owner's PC, 2026-11-30). Every audit command and practical.ts end
 // here; the engines' processes are stopped by their own exit hook (engine.ts).
+//
+// With `settle` (PLAN.md §5.239), what holds threads is let go first and the process ends on its own:
+// `audit.ts practical` ended once with exit 127 on Windows after its file was written whole, Node
+// asserting at shutdown ("!(handle->flags & UV_HANDLE_CLOSING)", src/win/async.c): process.exit()
+// called while the ONNX runtime's threads (Maia, in practical.ts) still held async handles that were
+// closing. practical.ts releases its ONNX sessions here, then sets the code and returns, so Node exits
+// when its loop is empty, after every handle has closed; process.exit() is called only if something
+// still holds the loop after a grace period.
+
+/** How long a process that set its code may still run before it is made to exit (something still open). */
+export const GRACE_MS = 3000;
 
 /** Exits with `code` once stdout and stderr have taken what was written (pipes are asynchronous on Windows). */
-export function exitWhenWritten(code: number): void {
+export function exitWhenWritten(code: number, settle?: () => Promise<unknown>): void {
   let left = 2;
   const done = () => {
-    if (--left === 0) process.exit(code);
+    if (--left > 0) return;
+    if (!settle) {
+      process.exit(code);
+      return;
+    }
+    process.exitCode = code;
+    const bounded = Promise.race([settle().catch(() => undefined), new Promise((r) => setTimeout(r, GRACE_MS).unref())]);
+    void bounded.then(() => {
+      // The loop ends on its own when nothing is left open; this timer holds nothing (unref) and only fires if something does.
+      setTimeout(() => process.exit(code), GRACE_MS).unref();
+    });
   };
   // A stream that never drains (a closed pipe) must not keep the process: exit anyway after a moment.
-  setTimeout(() => process.exit(code), 3000).unref();
+  setTimeout(() => process.exit(code), settle ? 3 * GRACE_MS : GRACE_MS).unref();
   process.stdout.write('', done);
   process.stderr.write('', done);
 }

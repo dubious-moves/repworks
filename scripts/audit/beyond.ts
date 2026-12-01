@@ -50,6 +50,21 @@ export interface BeyondReply {
   none?: string;
   /** The reply with our move as a clickable line in a comment at its position: "(11... g5 12. Bxg5)". */
   shown?: string;
+  /**
+   * Our move reaches a position the study drills by another order or in another chapter (§5.239): the
+   * study's move there, taken in place of the engine's, and where the position continues. A "transposes
+   * to" note after our move, never a copy.
+   */
+  to?: string;
+}
+
+/** A reply the walk did not follow: it reaches a position the study drills elsewhere (§5.239). Where its line stands it takes a "transposes to" note. */
+export interface TransposedReply {
+  path: string[];
+  line: string;
+  share: number;
+  reachAll: number;
+  to: string;
 }
 
 export interface Beyond {
@@ -65,6 +80,8 @@ export interface Beyond {
   past?: PastPosition[];
   /** The comment replies with no move of ours after them that the walk answered (their rows are in `rows`). */
   answered: string[][];
+  /** Replies reached 1 in 20,000 or more that lead into a position the study drills elsewhere (§5.239; absent in a file made before). */
+  transposed?: TransposedReply[];
   /**
    * With the width rule (§5.238): the replies of the walk it stopped at (our move measured, nothing
    * below), the places below a narrow reply of the chapter it did not walk, and the rule it went by
@@ -72,7 +89,7 @@ export interface Beyond {
    */
   narrowed?: number;
   skipped?: number;
-  width?: { narrow: number; wide: number; oneIn: number; keep?: readonly string[] };
+  width?: { narrow: number; wide: number; oneIn: number; floor?: number; keep?: readonly string[] };
 }
 
 /** A place where the study stops with the opponent to move, and the replies there that the study does not have. */
@@ -93,6 +110,8 @@ export interface OpenReply {
 export const WALK_SHARE = 0.02;
 export const NEXT_THREE = 3;
 export const WALK_DEPTH = 8;
+/** The plies after our first move that a reply's next three moves of ours reach (plies 3 and 5 below it). */
+export const NEXT_PLIES = 4;
 
 export interface WalkIn {
   /** The chapter with its comment lines put in (commentlines.ts `graftComments`). */
@@ -117,6 +136,25 @@ export interface WalkIn {
   narrow?(path: readonly string[], share: number, reach: number): boolean;
   /** Whether a place the study stops lies below a reply of the chapter the width rule makes a clickable line: not walked. */
   below?(path: readonly string[]): boolean;
+  /** Where the study continues a position (§5.239), in words, with the size of what stands below it there; undefined when nowhere. */
+  transposes?(pos: Position): { to: string; size: number } | undefined;
+  /** Our moves where the study continues the position after `path`, `plies` deep, measured as the line's next (notes.ts measureOn). */
+  follow?(path: readonly string[], pos: Position, before: readonly string[], plies: number): Promise<MoveRow[]>;
+  /** Where the walk is, for the progress line: the place it starts from, of how many. */
+  at?(index: number, of: number, line: string): void;
+}
+
+/** Our legal moves at a position, as SAN (a pawn reaching the last rank promotes to a queen only). */
+function legalSans(pos: Position): string[] {
+  const out: string[] = [];
+  for (const [from, dests] of pos.allDests()) {
+    for (const to of dests) {
+      const piece = pos.board.get(from);
+      const last = piece?.role === 'pawn' && (to >> 3 === 7 || to >> 3 === 0);
+      out.push(makeSan(pos, { from, to, ...(last ? { promotion: 'queen' as const } : {}) }));
+    }
+  }
+  return out;
 }
 
 const fenOf = (p: Position) => makeFen(p.toSetup());
@@ -149,18 +187,44 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
       if (reply) reply.none = 'the game is over';
       return;
     }
-    const san = await o.best(pos.clone());
+    // A move of ours into a position the study drills by another order or in another chapter (§5.239): the study's move, not the engine's.
+    let into: { san: string; to: string; size: number } | undefined;
+    if (o.transposes) {
+      for (const san of legalSans(pos)) {
+        const m = parseSan(pos, san);
+        if (!m) continue;
+        const after = pos.clone();
+        after.play(m);
+        const t = o.transposes(after);
+        if (t && (!into || t.size > into.size)) into = { san, ...t };
+      }
+    }
+    const san = into?.san ?? (await o.best(pos.clone()));
     const move = san === undefined ? undefined : parseSan(pos, san);
     if (!san || !move) {
       if (reply) reply.none = 'the engine gave no move';
       return;
     }
     const played = makeSan(pos, move);
-    if (reply) reply.ours = played;
+    if (reply) {
+      reply.ours = played;
+      if (into) reply.to = into.to;
+    }
     const rated = await o.measure.rate(pos.clone(), [...before], played);
     const row: MoveRow = { path: [...path, played], line: lineAt([...path, played]), ...rated };
     rows.push(row);
     o.each?.(row);
+    if (into) {
+      // Measured on where the study continues, as far as the reply's next three moves reach; the walk goes no deeper here.
+      const after = pos.clone();
+      after.play(move);
+      for (const r of (await o.follow?.([...path, played], after, [...before, fenOf(pos)], NEXT_PLIES)) ?? []) {
+        rows.push(r);
+        o.each?.(r);
+      }
+      if (stop) narrowed++;
+      return;
+    }
     const d = depth + 1;
     const common = reach >= GUIDE_REACH && share >= GUIDE_SHARE;
     if (stop) {
@@ -199,7 +263,15 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
       if (!move) continue;
       const after = pos.clone();
       after.play(move);
-      if (o.continued(after)) continue;
+      if (o.continued(after)) {
+        // Not walked: judged where the study continues it. Named, for the note where its line stands (§5.239).
+        const t = o.transposes?.(after);
+        if (t) {
+          const tpath = [...path, makeSan(pos, move)];
+          transposed.push({ path: tpath, line: lineAt(tpath), share: r.share, reachAll: rr, to: t.to });
+        }
+        continue;
+      }
       const rpath = [...path, makeSan(pos, move)];
       const reply: BeyondReply = { path: rpath, line: lineAt(rpath), share: r.share, games: r.games, reachAll: rr, met };
       replies.push(reply);
@@ -210,7 +282,11 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
 
   let narrowed = 0;
   let skipped = 0;
+  const transposed: TransposedReply[] = [];
+  const places = o.frontiers.length + (o.open?.length ?? 0);
+  let placed = 0;
   for (const f of o.frontiers) {
+    o.at?.(++placed, places, lineAt(f.path));
     const here = at(f.path);
     if (!here || Number.isNaN(f.reachAll)) continue;
     if (o.below?.(f.path)) {
@@ -220,6 +296,7 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
     await theirs(f.path, here.pos, here.before, f.reachAll, 0, f.met, f.replies);
   }
   for (const r of o.open ?? []) {
+    o.at?.(++placed, places, lineAt(r.path));
     const here = at(r.path);
     if (!here || Number.isNaN(r.reachAll)) continue;
     if (o.below?.(r.path)) {
@@ -230,7 +307,7 @@ export async function walkBeyond(o: WalkIn): Promise<Beyond> {
     await ours(r.path, here.pos, here.before, r.reachAll, r.share, 0);
     if (rows.length > n) answered.push(r.path);
   }
-  return { replies, rows, unknown: [...unknown], ...(past.length ? { past } : {}), answered, ...(o.narrow || o.below ? { narrowed, skipped } : {}) };
+  return { replies, rows, unknown: [...unknown], ...(past.length ? { past } : {}), answered, ...(o.transposes ? { transposed } : {}), ...(o.narrow || o.below ? { narrowed, skipped } : {}) };
 }
 
 /**

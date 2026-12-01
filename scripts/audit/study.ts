@@ -355,3 +355,34 @@ export function subtreeCounts(chapter: Chapter, depth: number): SubtreeCount[] {
   walk(chapter.root, []);
   return out;
 }
+
+/** FNV-1a over a text, as 8 hex digits: a stamp, not a security hash. */
+function fnv(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/**
+ * A stamp of a line's subtree as the tools read it (PLAN.md §5.239): every move below `prefix` with its
+ * comments, so a walk or an inventory file made on another version of the line reads as STALE in the
+ * judge. "<moves>:<hash>".
+ */
+export function lineStamp(chapter: Chapter, prefix: readonly string[]): string {
+  const parts: string[] = [];
+  for (const v of visits(chapter)) {
+    if (v.path.length < prefix.length || !prefix.every((s, i) => v.path[i] === s)) continue;
+    parts.push(`${v.path.join(' ')}{${v.node.comments.join('|')}}`);
+  }
+  return `${parts.length}:${fnv(parts.join('\n'))}`;
+}
+
+/** A stamp of every chapter's moves (no comments): another line of the study changed since, which moves where a position continues. */
+export function studyStamp(chapters: readonly Chapter[]): string {
+  const parts: string[] = [];
+  for (const c of chapters) for (const v of visits(c)) parts.push(`${c.id} ${v.path.join(' ')}`);
+  return `${parts.length}:${fnv(parts.join('\n'))}`;
+}

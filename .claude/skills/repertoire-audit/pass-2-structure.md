@@ -28,11 +28,21 @@ t clickables $A clickables $D --study $S --chapter <cid> --line "$L" --cache ~/c
 local index's 40 plies is no fault (`PAST THE INDEX`, exit 0): reached less than 1 in 26,667 at
 most it decides nothing and its replies are clickable by reach; one reached more says `HANGS ON IT`
 (and `judge` exits 1): judge it by hand with `--explorer lichess`, and say so in the report. A
-line's inventory counts every move order the study has into it; an inventory of the whole chapter
-(no `--line`) also serves `difficulty --line` and `judge`, cut to the line. `difficulty --inventory --cache` walks past the study's
+line's inventory counts every move order the study has into it (a reply in a comment as it will be
+once drilled along its own line); an inventory of the whole chapter (no `--line`) also serves
+`difficulty --line` and `judge`, cut to the line. Give `difficulty` the `--line` all the same: without
+it the walk is the whole chapter's (it keeps to the chapter's own moves and says what it left out).
+`difficulty --inventory --cache` walks past the study's
 moves through every reply it lacks, reached 1 in 20,000 or more, down to where our move is easy;
 below a reply the width rule makes a clickable line it measures our move and goes no deeper, and a
-place below such a reply of the chapter it does not walk (it prints how many). **Its time**: about 3
+place below such a reply of the chapter it does not walk (it prints how many). Where one of our moves
+reaches a position the study drills by another order or in another chapter, the walk plays that move,
+measures on where the study continues and stops there: the judge's row says `in the study by another
+order: <line>`, which is a "transposes to" note after our move, never a copy; a reply that itself
+reaches such a position is listed under "into the study by another order". A line that ends in a
+"transposes to" note is measured on where its position continues (`PAST A NOTE`); one the tools
+cannot follow is `ENDS IN A NOTE`, neither cut nor counted (judge it where it continues). A walk or an
+inventory file made on another version of the line reads `STALE` (exit 1): run both again. **Its time**: about 3
 seconds a search on the PC, every search new the first time: 767 searches and 41 minutes for the
 whole of "Jobava: 2...c5" (a 23-position chapter whose walk found 176 replies, 2026-11-30); a subtree
 of 20 to 40 positions is 10 to 20 minutes; later runs on the same lines read `--sf-cache` (2.5 to 15
@@ -42,8 +52,8 @@ one verdict:
 
 - **`DRILL`** (common; the measure's hard or mid at its reach; a reply the study lacks with our move
   named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled. Unclear, by the
-  tool: our hardest of the next three moves within 1 of a class limit (3 or 5) where that class
-  drills; a reach within a quarter under its bar (1 in 2,000 for common, 1 in 5,000 for mid, 1 in
+  tool: any of our next three moves (each at the reach where it is met) within 1 under a class limit
+  (3 or 5) where that class drills, or a mid or hard one met within a quarter under its bar; a reach within a quarter under its bar (1 in 2,000 for common, 1 in 5,000 for mid, 1 in
   20,000 for hard), or a share within 2 points under 10%; the two readings of the guide differing
   (a reply the letter drills under one that is a clickable line: both are drilled); Practical (when
   given, `--practical`) 5 or more above every other move where the measure says easy or mid. **No
@@ -59,7 +69,11 @@ one verdict:
   `width.keep`, read `drilled: his own` / `kept by name`. **A narrow reply you find sharp** (a trap,
   only moves, a key idea) is not drilled by you: name it in the report's head, with its share and
   reach, as his to keep drilled (he adds it to `width.keep`). To try other numbers without writing
-  the file: `judge --width 5,10,5000`.
+  the file: `judge --width 5,10,5000` (a fourth number, `5,10,5000,2000`, is a floor: a reply reached
+  1 in 2,000 or more is never narrow; `audit.json`'s `width.floor` when he sets it; `THE FLOOR` under
+  a row where it kept one). A narrow reply under 5% with no hard move of ours in its next three reads
+  `A SENTENCE`: by the comment rules it is no line (lint's `UNLIKELY`), so its answer goes in a
+  sentence of the comment; the others are a clickable line that shows our move.
 - **`clickable`**: a clickable line in the comment on our move before it, when `rules.md` section 4
   lets it be shown (5% or more likely, or `CRITICAL` with the reason in the comment's words), in
   order of importance, a bad move of ours marked. `clickables` prints the lines as they should
@@ -86,8 +100,9 @@ Drilled too, whatever the class: a reply that is sharp, whose answer is a trap o
 measure does not see, or that shows a key idea (`rules.md` section 3, "Also drill"); say which in a
 sentence of the comment, not a round of measuring.
 
-Kept whatever the judge says: his own lines and words (`O` in the inventory; `clickables` says whose
-each comment is), his `exceptions`, a reply he decided (`corrections.md`). A finding on any of them
+Kept whatever the judge says: his own lines and words (`O`: his original file, his decisions, his
+device's commits, or no known writer, as `moves` reads it; the judge's head counts them, and needs the
+data repo's whole history for it; `clickables` says whose each comment is), his `exceptions`, a reply he decided (`corrections.md`). A finding on any of them
 is a question for the list (step 4), never an edit. A cut the measure asks for on a session's line
 (`SAY … drilled replies the measure makes a clickable line`) is made, and so is one the width rule asks
 for (`SAY … drilled replies the width rule makes a clickable line`: the reply with everything below
@@ -100,17 +115,18 @@ it, into the comment on our move before it).
 ```sh
 t apply  $A apply $D --study $S --ops $B/ops.json --base $(cat $B/base.txt) --dry-run   # then without --dry-run
 t check  $A check $D --study $S --deck --cache ~/cache/a > $B/checks.txt
-# for each subtree, on the result:
-t after  sh -c "$A inventory $D --study $S --chapter <cid> --line \"$L\" --cache ~/cache/a --out $W/inv2.json > /dev/null && \
-  $A difficulty $D --study $S --chapter <cid> --line \"$L\" --sf-cache ~/cache/sf --inventory $W/inv2.json --cache ~/cache/a --out $W/diff2.json > /dev/null && \
-  $A judge $D --study $S --chapter <cid> --inventory $W/inv2.json --difficulty $W/diff2.json --check --from $W/judge.json >> $B/judge-check.txt"
+# for each subtree, on the result (the inventory, the walk and judge --check --from in one command):
+t after  $A round $D --study $S --chapter <cid> --line "$L" --dir $W --name after --from $W/judge.json --cache ~/cache/a --sf-cache ~/cache/sf >> $B/judge-check.txt
 t lint   $A lint $D --study $S --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf > $B/lint.txt
 t lines  $A lines $D --study $S --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $W/lines.txt
 ```
 
 `--from $W/judge.json` (the judge's `--out` before the ops) gives `--check` the Practical files that
-judge read, so a reply it called unclear on Practical's gap is judged the same way; without it (or
-`--practical`), or with a file gone, `--check` exits 1 and says so.
+judge read (named from that file's folder, never as the machine's path), so a reply it called unclear
+on Practical's gap is judged the same way; without it (or `--practical`), or with a file gone, `--check`
+exits 1 and says so. `round` writes `$W/inv-after.json`, `diff-after.json`, `judge-after.json` and each
+step's text; an inventory or walk that fails stops it (`ROUND STOPPED`, where its output is). The same
+command serves each round on a scratch clone (`--name r1`, `r2`, …).
 
 **The gate is the tools**: `check` meets every target (a batch that removed positions with three or
 more single-move branches lowers `targets.singlesMany` in `audit.json` to the new count, never
@@ -118,7 +134,8 @@ raises it); `judge --check` passes on each subtree (0 replies in a comment it wo
 not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
 run); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
 `WEAK` fixed; a `CRITICAL` line you keep said in the comment's words and named on the command,
-`--stands "<the comment's line from move 1>"`, once for each, so a clean batch exits 0; a "transposes to <line from move 1>" note, the form
+`--stands "<the comment's line from move 1>"` (or the critical line from move 1, to its reply or
+whole), once for each, so a clean batch exits 0 (a `--stands` that matched nothing is named); a "transposes to <line from move 1>" note, the form
 `apply` and `check` write, is no finding); `lines` read against each new comment's words. A
 `MISS` is drilled or fixed; one that stands because of his line or decision becomes a question.
 One round should be enough: if a second names something new, the report says what the first

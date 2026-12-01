@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.236.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.239.
 ---
 
 # Repertoire audit: the core
@@ -78,7 +78,8 @@ never, tokens never.
 
 - The data repo beside repworks (`../repworks-data`): `add_repo` with push access, clone, then
   fetch it whole: `git -C ../repworks-data fetch --depth=20000 origin main` (`clickables` needs the
-  history to tell whose a comment is).
+  history to tell whose a comment is, and `moves`, `judge` and `cost` whose a move is: in a shallow
+  checkout a move older than its history reads as of no known writer, so as his).
 - `npm ci` in repworks (Stockfish 19 for the screens and comment lines; the vendored Stockfish 18
   lite for the measure and the deck check). For `scripts/ideas/cv.ts` on single positions:
   `apt-get update && apt-get install -y stockfish`, `export STOCKFISH=/usr/games/stockfish`.
