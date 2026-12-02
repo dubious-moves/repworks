@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.244.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.245.
 ---
 
 # Repertoire audit: the core
@@ -123,6 +123,12 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   Without `--chapter` the gate reads every file of the study and its review lists. "Nothing done": tell whoever asked its
   line, and stop. The session's id: `get_session` with no id, or `CLAUDE_CODE_REMOTE_SESSION_ID`.
   `lock` says `REFUSED` when another session holds it (younger than 6 hours): stop, and say so.
+- **The idea deck has its own lock** (§5.245): a session that writes the deck (`audit.json`'s `deck.study`)
+  runs `status`, `gate`, `lock` and `unlock` with `--study $S --deck` (or `--study <deck id>`), never the audit
+  study's lock; a batch on the study is not held by the deck's lock, nor the deck by the batch's.
+- **A shallow checkout**: the gate never reads the commit where the history is cut as his edit; it says
+  `history is cut at …`, and waits when that commit is under 30 minutes old (`git fetch --deepen=200 origin
+  main`, then ask again).
 - **Log every step**: `t <name> <command>` for a command (`t screen $A screen …`); `step begin
   judging` / `step end judging` around your own reading and writing; a free line `step note: …` or
   `step fault: …` for what you notice as you go. `$A steps $B` prints where the time went, and the

@@ -138,3 +138,19 @@ export function heldHere(dir: string, sid: string, now: number): { ok: true; loc
   if (stand.state === 'stale') return { ok: false, why: `this checkout's lock is older than ${LOCK_HOURS} hours: renew it (audit.ts lock again, with the same --session)` };
   return { ok: true, lock: stand.lock };
 }
+
+/**
+ * What `scratch` says of the checkout's uncommitted changes (`git status --porcelain -- studies notes`), §5.245: a batch's
+ * own folder (`notes/<sid>/batches/…`: its base.txt, steps.log, ops) is its working material, never read from the clone,
+ * so it is left out (answers-2026-12-02 was told its own base.txt was not in the clone). Anything else is named.
+ */
+export function scratchDirtyWords(porcelain: string): string {
+  const paths = porcelain
+    .split('\n')
+    .map((l) => l.slice(3).trim().replace(/^"|"$/g, ''))
+    .filter(Boolean)
+    .map((p) => (p.includes(' -> ') ? p.split(' -> ')[1]! : p))
+    .filter((p) => !/^notes\/[^/]+\/batches\//.test(p));
+  if (!paths.length) return '';
+  return ` The checkout had uncommitted changes under studies/ or notes/ (${paths.slice(0, 3).join(', ')}${paths.length > 3 ? `, and ${paths.length - 3} more` : ''}): they are not in the clone.`;
+}

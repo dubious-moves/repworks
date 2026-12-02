@@ -114,7 +114,9 @@ export function createRootSearch(o: RootSearchOptions): RootSearch {
     return evaluateRow(provider, o.rootFen, row.san, d, opts).then((res) => {
       row.results[d] = res;
       row.depth = d;
-      if (res.state !== 'value' || res.frontier === 0) row.complete = true;
+      // Never complete while likely replies went unvalued (§5.245): "nothing deeper to search" would
+      // read as a finished value resting on the replies ChessDB happened to list.
+      if (res.state !== 'value' || (res.frontier === 0 && !(res.unvalued! > 0))) row.complete = true;
       // Round 1, and catching up to a depth the table already shows, go out at once. A deeper
       // value waits for its round, so rows are only ever compared like with like.
       if (d === 1 || d <= common) publish(row, d, status(row, d));

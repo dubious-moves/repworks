@@ -14,6 +14,7 @@
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
+import { makeSquare } from 'chessops/util';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { oneIn, type Games } from './inventory.ts';
@@ -65,8 +66,10 @@ export interface SiblingFinding {
   played?: { ours?: { score: number; games: number }; other?: { score: number; games: number } };
   /** The sentence of our comment that gives a reason, and how it was read. */
   reason?: { sentence: string; how: string };
-  /** A sentence with "not" alone: shown, not counted as a reason. */
+  /** A sentence with "not" alone, or one naming a move without a word of cause: shown, not counted as a reason. */
   maybe?: string;
+  /** How the maybe was read, when it names the reply in words only (§5.245: "the knight leaves f6"). */
+  maybeHow?: string;
   kind: SiblingKind;
   /** The reply captures and our answer takes back on that square (§5.244): no difference worth a line, listed apart. */
   recapture?: true;
@@ -86,9 +89,16 @@ const sentencesOf = (text: string): string[] => text.replace(/\s+/g, ' ').split(
  * against", "instead of", "rather than", "in place of", "compared"). The clickable lines in parentheses are left out
  * before the sentences are read. A sentence that names the other move without such a word ("Nf3 comes next.") or one with
  * "not" alone is shown as a maybe, never counted. With `reply` (the comment on our move before the reply, §5.244), only the
- * sentences that name the reply are read.
+ * sentences that name the reply are read; there, a sentence that names the reply and our answer (`o.ours`) with a word of cause
+ * is a reason too ("If Black stops it with ...h6, g4 is our first option.", §5.245). A sentence that names the reply in
+ * words only (`o.piece`: "the knight leaves f6") is a maybe, never a reason: it names no move of ours and no cause.
  */
-export function reasonIn(comment: string, other: string, reply?: string): { reason?: { sentence: string; how: string }; maybe?: string } {
+export function reasonIn(
+  comment: string,
+  other: string,
+  reply?: string,
+  o: { ours?: string; piece?: { role: string; from: string } } = {},
+): { reason?: { sentence: string; how: string }; maybe?: string; maybeHow?: string } {
   const nameRe = (san: string) => new RegExp(`(^|[^A-Za-z0-9])(\\d+\\.+\\s*)?${bare(san).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`);
   const names = nameRe(other);
   // Since §5.244: "against" is a word of cause only as Practical's comparison ("68.7 against 59.9 for 4. e3"): read
@@ -105,12 +115,24 @@ export function reasonIn(comment: string, other: string, reply?: string): { reas
   const s = reply === undefined ? all : all.filter((x) => nameRe(reply).test(x));
   const named = s.find((x) => names.test(x) && why.test(x));
   if (named) return { reason: { sentence: named, how: `names ${bare(other)}, "${named.match(why)![0].toLowerCase()}"` } };
+  // The reply and our answer to it in one sentence, with a word of cause: why ours there and not the siblings' move (§5.245).
+  const oursNamed = reply !== undefined && o.ours ? s.find((x) => nameRe(o.ours!).test(x) && why.test(x)) : undefined;
+  if (oursNamed) return { reason: { sentence: oursNamed, how: `names ${bare(reply!)} and ${bare(o.ours!)}, "${oursNamed.match(why)![0].toLowerCase()}"` } };
   const versus = s.find((x) => contrast.test(x));
   if (versus) return { reason: { sentence: versus, how: `"${versus.match(contrast)![0].toLowerCase()}"` } };
   const byRule = s.find((x) => rule.test(x));
   if (byRule) return { reason: { sentence: byRule, how: `names a rule, "${byRule.match(rule)![0]}"` } };
   const maybe = s.find((x) => names.test(x)) ?? s.find((x) => /\bnot\b/i.test(x));
-  return maybe ? { maybe } : {};
+  if (maybe) return { maybe };
+  // The reply in words: its piece leaving its square ("the knight leaves f6", "the f6-knight moves"). Shown only.
+  if (reply !== undefined && o.piece) {
+    const { role, from } = o.piece;
+    const leaves = '(?:leaves|moves|goes|jumps|retreats|is gone|has gone|has left)';
+    const words = new RegExp(`\\b${role}\\b[^.;:]*?\\b${leaves}\\b[^.;:]*?\\b${from}\\b|\\b${role}\\b[^.;:]*?\\b(?:on|from) ${from}\\b[^.;:]*?\\b${leaves}\\b|\\b${from}[- ]${role}\\b[^.;:]*?\\b${leaves}\\b`, 'i');
+    const said = all.find((x) => words.test(x));
+    if (said) return { maybe: said, maybeHow: `names ${bare(reply)} in words ("${said.match(words)![0]}"), no move of ours and no word of cause, not counted` };
+  }
+  return {};
 }
 
 export interface SiblingsIn {
@@ -147,6 +169,8 @@ interface AnsweredAt {
   comment: string;
   /** The comment on our move before the reply, when there is one. */
   before?: { comment: string; line: string };
+  /** The reply's piece (its name in words) and the square it leaves: for a comment that names the reply in words. */
+  piece?: { role: string; from: string };
   /** The reply captures and our answer takes back on its square. */
   recapture: boolean;
 }
@@ -178,7 +202,9 @@ function groupsOf(chapter: Chapter, prefix: readonly string[], games: Games): Gr
       pos.play(m);
       const back = parseSan(pos, r.children[0]!.san);
       const recapture = 'to' in m && 'to' in (back ?? {}) && r.san.includes('x') && r.children[0]!.san.includes('x') && (back as { to: number }).to === m.to;
-      return [{ path: [...at, r.san], san: r.san, ours: r.children[0]!.san, pos, comment: r.children[0]!.comments.join(' '), ...(before ? { before } : {}), recapture }];
+      const role = 'from' in m ? v.before.board.getRole(m.from) : undefined;
+      const piece = role && 'from' in m ? { role, from: makeSquare(m.from) } : undefined;
+      return [{ path: [...at, r.san], san: r.san, ours: r.children[0]!.san, pos, comment: r.children[0]!.comments.join(' '), ...(before ? { before } : {}), ...(piece ? { piece } : {}), recapture }];
     });
     if (answered.length < 2) continue;
     const by = new Map<string, string[]>();
@@ -238,9 +264,10 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
       const sf = played ? o.sf?.get(sfKey(fen, r.ours, move)) : undefined;
       // The comment on our answer first, then the one on our move before the reply, its sentences that name the reply (§5.244).
       const own = reasonIn(r.comment, move);
-      const prior = r.before && !own.reason ? reasonIn(r.before.comment, move, r.san) : {};
+      const prior = r.before && !own.reason ? reasonIn(r.before.comment, move, r.san, { ours: r.ours, ...(r.piece ? { piece: r.piece } : {}) }) : {};
       const reason = own.reason ?? (prior.reason ? { ...prior.reason, how: `${prior.reason.how}, in the comment at ${r.before!.line}` } : undefined);
       const maybe = reason ? undefined : (own.maybe ?? prior.maybe);
+      const maybeHow = reason || own.maybe ? undefined : prior.maybeHow;
       const losing = sf !== undefined && (sf.ours - sf.other >= LOSING_PAWNS || sf.other <= -LOSING_PAWNS);
       const gap = pr ? pr.ours - pr.other : undefined;
       const kind: SiblingKind = !played || losing ? 'NOT PLAYABLE' : gap !== undefined && gap > SAME_GAP ? 'BETTER BY' : transposesTo ? 'TRANSPOSES' : gap !== undefined ? 'SAME MOVE POSSIBLE' : 'NOT MEASURED';
@@ -267,6 +294,7 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
         ...(po || pm ? { played: { ...(po ? { ours: po } : {}), ...(pm ? { other: pm } : {}) } } : {}),
         ...(reason ? { reason } : {}),
         ...(maybe ? { maybe } : {}),
+        ...(maybe && maybeHow ? { maybeHow } : {}),
         kind,
         ...(r.recapture ? { recapture: true as const } : {}),
         ...(untouched ? { untouched } : {}),
@@ -458,7 +486,7 @@ export function siblingText(f: SiblingFinding): string {
   const sc = (x?: { score: number; games: number }) => (x ? `${x.score.toFixed(1)}% on ${x.games.toLocaleString('en')}` : 'no games');
   if (f.played) out.push(`    games: ${f.reply.ours} ${sc(f.played.ours)}, ${f.move} ${sc(f.played.other)}`);
   if (f.sf) out.push(`    Stockfish: ${f.reply.ours} ${f.sf.ours >= 0 ? '+' : ''}${f.sf.ours.toFixed(2)}, ${f.move} ${f.sf.other >= 0 ? '+' : ''}${f.sf.other.toFixed(2)}`);
-  out.push(f.reason ? `    reason in the comment (${f.reason.how}): "${f.reason.sentence}"` : f.maybe ? `    no reason found; a sentence with "not": "${f.maybe}"` : `    no reason in the comment${f.reply.before ? ` on ${f.reply.ours} or at ${f.reply.before.line}` : ''}`);
+  out.push(f.reason ? `    reason in the comment (${f.reason.how}): "${f.reason.sentence}"` : f.maybe ? `    no reason found; ${f.maybeHow ? `a sentence that ${f.maybeHow}` : 'a sentence with "not" or the move named'}: "${f.maybe}"` : `    no reason in the comment${f.reply.before ? ` on ${f.reply.ours} or at ${f.reply.before.line}` : ''}`);
   if (f.untouched) out.push(`    UNTOUCHED: at or below ${f.untouched} (his work in progress): listed, not judged`);
   return out.join('\n');
 }

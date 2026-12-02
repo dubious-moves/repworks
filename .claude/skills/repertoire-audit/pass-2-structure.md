@@ -53,8 +53,8 @@ below a narrow one). Start it first and judge other things beside it. `judge` th
 one verdict:
 
 - **`DRILL`** (common; the measure's hard or mid at its reach; a reply the study lacks with our move
-  named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled. Unclear, by the
-  tool: any of our next three moves (each at the reach where it is met, and at or above its own
+  named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled (its column reads
+  `drill: unclear` since §5.245, not `clickable`). Unclear, by the tool: any of our next three moves (each at the reach where it is met, and at or above its own
   class's bar) within 1 under a class limit (3 or 5) where that class drills; a reach within a quarter
   under the guide's 1 in 2,000, or a share within 2 points under 10%. **The mid and hard bars (1 in
   5,000, `audit.json`'s `bars.hard`, named in `judge`'s head) are strict** (the owner, 2026-12-01:
@@ -112,13 +112,18 @@ one verdict:
   played replies, 6 plies, cut back to where the plan shows), or it becomes a clickable line long
   enough to show the plan. Splitting an end into two one-move branches is no extension.
 - A new drilled line ends on our move, with Black's likely replies as clickable lines in its last
-  comment (Practical's `--replies`, or the walk's `show` / `clickables`' `ABSENT`).
+  comment (Practical's `--replies`, or the walk's `show` / `clickables`' `ABSENT`). Where `judge --check`
+  lists such a reply with `PRACTICAL NOT ASKED` (§5.245: the move shown is the walk's, the engine's), run
+  `audit.ts practical` there with named candidates first, and show Practical's pick.
 - **Before our move is chosen** (a new drilled line, a move of the walk settled, an extension): `$A siblings
   $D --study $S --chapter <cid> --line "<the position before our move>" --cache ~/cache/a` first, and the
   siblings' move where it is playable and not significantly worse (pass 1's step 2, "The same move in
   similar positions"; his rule of 2026-12-01). A different move says why in one sentence of its comment,
   naming the other move; where they differ by design, the comment names the rule (his word of 2026-12-01
   evening, "where it makes sense"), never for a capture met by the recapture (`siblings` lists those apart).
+  A reason `siblings` reads in the comment on our move before the reply: a sentence that names the reply and
+  either the siblings' move or our answer, with a word of cause ("If Black stops it with ...h6, g4 is our first
+  option."). A reply named only in words ("if the knight leaves f6") is shown, not counted: name the move.
   `siblings --line` may name a position inside a comment's clickable line. `--sf` asks Stockfish only on
   `TRANSPOSES`, `SAME MOVE POSSIBLE` and `BETTER BY`, says how many first and prints a line a minute.
 - **A line's end** (his rule of 2026-12-01): before a line of his or a session's is cut, shortened or left as it

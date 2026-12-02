@@ -24,6 +24,7 @@ import type { Chapter } from '../../src/core/study/model.ts';
 import { WON_CP } from './engine.ts';
 import { UNLIKELY } from './clickables.ts';
 import { notesUnder } from './notes.ts';
+import { practicalValued } from '../../src/core/explorer/search.ts';
 
 /** The screen's marks (audit.ts screen): ours 0.50 or more behind the engine's best is a FLAG, 0.25 to 0.50 NEAR. */
 export const FLAG_CP = 50;
@@ -178,7 +179,7 @@ export function movesAhead(oursCp: number, top: readonly { san: string; cp: numb
 export interface PracticalPosition {
   line: string;
   /** `prepScore` (0 to 1, the side to move's) and `prior` as scripts/practical-lib.ts writes them. */
-  candidates: { san: string; state?: string; value?: number; games?: number; prepScore?: number; prior?: number }[];
+  candidates: { san: string; state?: string; value?: number; games?: number; prepScore?: number; prior?: number; unvalued?: number }[];
   /** The local index the games came from (`local:<id>`); absent: Lichess's. */
   source?: string;
 }
@@ -374,7 +375,7 @@ const bare = (s: string) => s.replace(/[+#!?]/g, '');
 
 /** Practical's gap for our move at one position of a report: ours against the best other candidate asked. */
 export function practicalGap(p: PracticalPosition, ours: string, line: string): PracticalGap | undefined {
-  const valued = p.candidates.filter((c) => typeof c.value === 'number' && (c.state === undefined || c.state === 'value'));
+  const valued = p.candidates.filter(practicalValued);
   const mine = valued.find((c) => bare(c.san) === bare(ours));
   const others = valued.filter((c) => c !== mine);
   if (!mine || !others.length) return undefined;
@@ -673,6 +674,16 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     });
     if (!asked) r.noPractical = ours;
   }
+  // The same for a likely reply at a line's last move that the batch shows with the walk's move (§5.245, recut-nf6-e6
+  // fault 1): the move is the engine's, written into the comment unless Practical is asked about it first.
+  for (const r of rows) {
+    if (r.drill || r.noPractical || r.stand !== 'not in the chapter' || !r.beyond?.ours || r.beyond.to || !shownAt(r.beyond.met) || r.share < GUIDE_SHARE) continue;
+    const asked = (o.practical ?? []).some((p) => {
+      const sans = sansOf(p.line);
+      return sans.length === r.path.length && r.path.every((x, i) => bare(x) === bare(sans[i]!));
+    });
+    if (!asked) r.noPractical = r.beyond.ours;
+  }
   return rows;
 }
 
@@ -887,7 +898,7 @@ export const rareEasy = (r: Pick<JudgeRow, 'share' | 'next' | 'hardest'>): boole
 const asSentence = (r: Pick<JudgeRow, 'share' | 'next' | 'hardest'>, v: string): string => ((v === 'clickable' || v === 'clickable: unclear, easy answer') && rareEasy(r) ? `A SENTENCE: ${v === 'clickable' ? 'a clickable line by the measure' : 'unclear, easy answer'}, under ${100 * UNLIKELY}% at its position and no move of ours in its next three hard (the comment rules)` : v);
 
 /** The verdict as the judge shows it: the width rule's where it applies and changed something, else the letter's. */
-export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | 'next' | 'hardest'> & Partial<Pick<JudgeRow, 'easyUnclear' | 'drill' | 'rides' | 'holds' | 'kept' | 'his'>>): string {
+export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | 'next' | 'hardest'> & Partial<Pick<JudgeRow, 'easyUnclear' | 'drill' | 'rides' | 'holds' | 'kept' | 'his' | 'unclear'>>): string {
   const w = r.width;
   if (w?.was && w.kind === 'clickable') return `${isSentence(r) ? 'A SENTENCE' : 'clickable'}: ${w.text} (the width rule)`;
   if (w?.was && w.kind === 'under') return 'clickable: below a narrow reply (the width rule)';
@@ -897,6 +908,9 @@ export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | '
   if (r.kept && r.verdict === 'clickable') return 'drilled: kept for a note';
   if (r.his === 'end' && r.verdict === 'clickable') return 'drilled: the end of his deeper line';
   if (r.easyUnclear && !r.drill) return asSentence(r, 'clickable: unclear, easy answer');
+  // One reply, one reading (§5.245, recut-small-chapters fault 1): a reply the measure calls a line that is drilled as
+  // unclear read `clickable` in its column while the line above said it CARRIES it and --check listed no cut.
+  if (r.drill && r.unclear?.length && (r.verdict === 'clickable' || r.verdict === undefined)) return 'drill: unclear (UNCLEAR, SO DRILLED)';
   return asSentence(r, r.verdict ?? 'not measured');
 }
 
@@ -1103,7 +1117,7 @@ export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   part(true, 'replies not in the chapter the judge would drill', ' (target 0; measured by the walk past the study\'s moves, through to where our move is easy: drill each with the move named, or explain it)', c.notInChapter.map(row));
   part(true, 'positions with three or more single-move branches', ' (target 0)', c.findings.map((s) => `        ${singlesText(s, chapter)}`));
   part(false, 'replies not in the chapter to measure (drilled if hard or mid)', ': the report gives each one its numbers, or it is measured now', c.toMeasure.map(row));
-  part(false, `likely replies (10% or more${c.likelyFloor ? `, reached ${oneIn(1 / c.likelyFloor.oneIn)} or more` : ''}) at a line's last move in no line (or beside the drilled replies at a position, §5.243)`, `${c.likelyFloor?.under ? ` (${c.likelyFloor.under} rarer left out, under audit.json's likely.oneIn)` : ''}: each shown in the comment there with our move (clickables' rule; a plain recapture is a sentence), or the reason said`, c.likely.map((r) => `${row(r)}${r.beyond?.shown ? `; show ${r.beyond.shown}` : ''}`));
+  part(false, `likely replies (10% or more${c.likelyFloor ? `, reached ${oneIn(1 / c.likelyFloor.oneIn)} or more` : ''}) at a line's last move in no line (or beside the drilled replies at a position, §5.243)`, `${c.likelyFloor?.under ? ` (${c.likelyFloor.under} rarer left out, under audit.json's likely.oneIn)` : ''}: each shown in the comment there with our move (clickables' rule; a plain recapture is a sentence), or the reason said`, c.likely.map((r) => `${row(r)}${r.beyond?.shown ? `; show ${r.beyond.shown}` : ''}${r.noPractical ? `; PRACTICAL NOT ASKED: ${r.noPractical} is the walk's (the engine's) move: audit.ts practical with it and the other candidates named before it is written` : ''}`));
   part(false, 'drilled replies the measure makes a clickable line', ': a cut it asks for, made or the reason said in the report (his deeper lines left out; his single-move branches counted)', c.cuts.map(row));
   part(false, 'drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer)', `: each cut with everything below it into the comment on our move before it, as a clickable line that shows our move (a sentence where the comment rules make it one); his deeper lines are kept and not listed, his single-move branches are; a reply you find sharp is named in the report's head as his to keep drilled, not drilled by you`, c.bars.map((r) => `${row(r)}; ${r.easyUnclear ? `unclear, easy answer (${r.easyUnclear.join('; ')})` : `under the hard bar (${r.belowBar})`}`));
   part(false, 'drilled replies the width rule makes a clickable line', ': each cut with everything below it, into the comment on our move before it as a clickable line that shows our move (a natural move that loses marked); a narrow reply you find sharp is named in the report\'s head as his to keep drilled, not drilled by you', c.narrow.map((r) => `${row(r)}${r.width?.rides ? `; ${r.width.rides} drilled below it go with it` : ''}`));

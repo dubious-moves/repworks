@@ -5,7 +5,7 @@
 // both, then the newest. Reading the files is the only impure part.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { fenKey } from '../../src/core/explorer/search.ts';
+import { fenKey, practicalValued } from '../../src/core/explorer/search.ts';
 
 /** One candidate as a report keeps it: `value` is Practical (0 to 100), `prepScore` the prepared score (0 to 1, the side to move's). */
 export interface ReadCandidate {
@@ -15,6 +15,8 @@ export interface ReadCandidate {
   prior?: number;
   games?: number;
   state?: string;
+  /** Reach of the likely replies with no value (§5.245): from `UNVALUED_MAX` the value is not read. */
+  unvalued?: number;
 }
 
 interface ReadPosition {
@@ -96,7 +98,7 @@ export function practicalBook(positions: readonly ReadPosition[], files = 0): Pr
     read(fen, sans) {
       const want = sans.map(bare);
       const found = (byFen.get(fenKey(fen)) ?? [])
-        .map((p) => ({ p, c: want.map((s) => p.candidates.find((c) => bare(c.san) === s && c.value !== undefined && c.state !== 'error')) }))
+        .map((p) => ({ p, c: want.map((s) => p.candidates.find((c) => bare(c.san) === s && practicalValued(c))) }))
         .filter((x) => x.c.every(Boolean))
         .sort((a, b) => depthOf(b.p) - depthOf(a.p) || String(b.p.at ?? '').localeCompare(String(a.p.at ?? '')));
       const best = found[0];

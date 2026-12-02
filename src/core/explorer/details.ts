@@ -45,6 +45,7 @@ function replyLines(r: RowResult, lines: string[], o: DetailOptions, maiaMark = 
   }
   if ((r.tailShare ?? 0) > 0.0005) lines.push(`  others under ${o.replyThreshold}%: ${((r.tailShare ?? 0) * 100).toFixed(1)}% (engine eval)`);
   if ((r.unexplained ?? 0) > 0.0005) lines.push(`  no engine eval: ${((r.unexplained ?? 0) * 100).toFixed(1)}% (left out)`);
+  if ((r.unvalued ?? 0) > 0.0005) lines.push(`  likely replies with no value anywhere: ${((r.unvalued ?? 0) * 100).toFixed(1)}% of the row's reach (left out; never complete)`);
 }
 
 function switchLines(r: RowResult, lines: string[]) {

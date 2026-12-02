@@ -138,6 +138,9 @@
 //   lock         --session ID --for WHAT [--chapter C …] [--no-push]: take the study's lock (committed and pushed); again to
 //                  renew it; refused (exit 3) while the gate for those chapters (none named: the whole study) is closed
 //   unlock       [--no-push]: release it
+//                  status, gate, lock, unlock --deck (§5.245): the idea deck's study (audit.json's deck.study) in place of
+//                  --study's, its own lock (notes/<deck>/lock.json) and gate; --study <deck id> alone does the same. A shallow
+//                  checkout's cut (.git/shallow) is never read as his edit: the gate says the history is cut there.
 //   tally        --list NAME [--note TEXT] [--dry-run]: a list's answers counted into audit.json's batches, before the list is removed;
 //                a position the chapter moved on from counts as his edit only when the commit that did it was not a session's (§5.227)
 //   explore-pgn  --chapter C [--line "<moves>"] --cache DIR --out x.pgn: the PGN cdbexplore wants
@@ -239,7 +242,7 @@ import { parseSteps, stepsReport } from './steps.ts';
 import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, type Lookups } from './lookups.ts';
 import { EXPLORER_ENV, explorerSetting, NO_RATINGS, openSource, sourceText, type ExplorerSetting, type ExplorerSource } from '../explorer-source.ts';
-import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, markScratch, rememberedLock, rememberLock, scratchOf, scratchWords, type Lock } from './lock.ts';
+import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, markScratch, rememberedLock, rememberLock, scratchDirtyWords, scratchOf, scratchWords, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
 import { rejudgeSubtree, withSubtree } from './rejudge.ts';
 import { scanText, stops } from './scan.ts';
@@ -353,8 +356,46 @@ const barsText = () => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom
 /** The notes are read as they are checked out, whatever commit the study is read at: they are the session's own, and the newest are the ones that hold. */
 const notesOf = (o: Opened) => worktree(o.side.dir);
 
+/**
+ * The idea deck's own study (PLAN.md §5.245): `--deck` on gate, status, lock and unlock opens the study `--study` names
+ * as its deck (audit.json's `deck.study`), so a deck session takes the deck's own lock (`notes/<deck id>/lock.json`) and
+ * reads its own gate, never the audit study's. `--study <deck id>` alone does the same. `deckOf` is the audit study whose
+ * deck this is, when one names it.
+ */
+function openGated(): Opened & { deckOf?: string } {
+  const o = open();
+  if (flags.has('deck')) {
+    const d = (stateOrUndefined(o) ?? fail(`--deck: ${auditStatePath(o.sid)} is missing, so no deck is named`)).deck;
+    if (!d) fail(`--deck: ${auditStatePath(o.sid)} names no deck (its "deck")`);
+    try {
+      const study = readStudy(o.side.tree, o.side.where, d.study);
+      return { side: o.side, study, sid: study.meta.id, deckOf: o.sid };
+    } catch (e) {
+      fail(`--deck: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const deckOf = notesOf(o).read(auditStatePath(o.sid)) === undefined ? auditOfDeck(o) : undefined;
+  return deckOf ? { ...o, deckOf } : o;
+}
+
+/** The audit study whose audit.json names this study as its deck, if any (read from notes/<sid>/audit.json of each study). */
+function auditOfDeck(o: Opened): string | undefined {
+  const notes = join(o.side.dir, 'notes');
+  if (!existsSync(notes)) return undefined;
+  for (const sid of readdirSync(notes)) {
+    const text = notesOf(o).read(auditStatePath(sid));
+    const parsed = text === undefined ? undefined : parseAuditState(text);
+    if (parsed?.ok && parsed.state.deck?.study === o.sid) return sid;
+  }
+  return undefined;
+}
+
 /** audit.json when the checkout has one (a made-up study may not); one that can't be read stops the command. */
 function maybeState(o: Opened): AuditState | undefined {
+  return notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
+}
+
+function stateOrUndefined(o: Opened): AuditState | undefined {
   return notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
 }
 
@@ -3003,12 +3044,20 @@ function chaptersNamed(o: Opened): Chapter[] {
 /** The gate for the chapters named (none: the whole study), read from the checkout's history. */
 function gateHere(o: Opened): Gate {
   const cids = [...new Set(chaptersNamed(o).map((c) => c.id))];
-  return gateOf(gateCommits(o.side.dir, o.sid, cids), o.sid, cids, Date.now());
+  return gateOf(gateCommits(o.side.dir, o.sid, cids), o.sid, cids, Date.now(), shallowCuts(o.side.dir));
+}
+
+/** Where a shallow checkout's history is cut (§5.245): the hashes in `.git/shallow`, none in a full clone. */
+function shallowCuts(dir: string): Set<string> {
+  const p = tryGit(dir, 'rev-parse', '--git-path', 'shallow');
+  if (!p.ok) return new Set();
+  const file = isAbsolute(p.out.trim()) ? p.out.trim() : join(dir, p.out.trim());
+  return new Set(existsSync(file) ? readFileSync(file, 'utf8').split('\n').map((x) => x.trim()).filter(Boolean) : []);
 }
 
 /** Only the gate (§5.244): exit 0 when open, 3 while his device has written a file the batch would write in the last 30 minutes. */
 function gateCommand(): number {
-  const o = open();
+  const o = openGated();
   if (o.side.rev) fail('the gate reads the checkout as it stands');
   const behindBy = flags.has('no-fetch') ? 0 : behindRemote(o.side.dir);
   if (behindBy > 0) {
@@ -3021,13 +3070,14 @@ function gateCommand(): number {
 }
 
 function statusCommand(): number {
-  const o = open();
+  const o = openGated();
   if (o.side.rev) fail('status reads the checkout as it stands');
   const dir = o.side.dir;
-  const state = stateOf(o);
   const now = Date.now();
   const lockFile = join(dir, lockPath(o.sid));
   const lock = lockStand(existsSync(lockFile) ? readFileSync(lockFile, 'utf8') : undefined, now);
+  if (o.deckOf) return deckStatus(o as Opened & { deckOf: string }, lock, now);
+  const state = stateOf(o);
   const mine = rememberedLock(dir, o.sid);
   const all = explorations(state.explored ?? [], exploreStates(o));
   // The two passes (§5.231): a chapter's moves first (its whole-chapter exploration, if one was asked), then its subtrees' structure.
@@ -3050,6 +3100,23 @@ function statusCommand(): number {
   say(flags.has('json') ? JSON.stringify(s, null, 1) : statusText(s).trimEnd());
   // Read by a small model too: 0 is work, 3 is nothing to do (the first line says why); anything else is a failure.
   return s.work ? 0 : 3;
+}
+
+/**
+ * status for the idea deck's study (§5.245): no audit of its own (no audit.json, no lists, nothing next), only what a
+ * deck session needs before it writes: the gate of the deck's files and the deck's own lock. Exit 0 when it may write.
+ */
+function deckStatus(o: Opened & { deckOf: string }, lock: ReturnType<typeof lockStand>, now: number): number {
+  const mine = rememberedLock(o.side.dir, o.sid);
+  const lockMine = lock.state !== 'none' && lock.state !== 'unreadable' && mine !== undefined && mine.session === lock.lock.session && mine.at === lock.lock.at;
+  const g = gateHere(o);
+  const behind = flags.has('no-fetch') ? 0 : behindRemote(o.side.dir);
+  const stop = behind > 0 ? `this checkout is ${behind} commit(s) behind the remote: git pull, then status again` : lock.state === 'unreadable' ? lockWords(lock) : lock.state === 'held' && !lockMine ? `another session is writing (the lock is ${lockWords(lock)})` : !g.open ? `the gate: ${gateWords(g)}` : '';
+  const head = `${o.study.meta.name} (${o.sid}), the idea deck of ${o.deckOf}: ${stop ? `nothing done: ${stop}` : 'a deck session may write (lock it first: audit.ts lock --study ' + o.sid + ' …)'}`;
+  if (flags.has('json')) say(JSON.stringify({ study: o.sid, deckOf: o.deckOf, work: !stop, gate: g, lock, lockMine, behind }, null, 1));
+  else say([head, '', `The gate: ${gateWords(g)}`, `The lock: ${lockWords(lock)}${lockMine ? ' (this checkout’s own)' : ''} (the deck's own, ${lockPath(o.sid)}; a batch on ${o.deckOf} takes ${lockPath(o.deckOf)})`, 'No audit of its own: no review lists, nothing next.'].join('\n'));
+  void now;
+  return stop ? 3 : 0;
 }
 
 /** What a change costs (§5.236): the lines below a move to their ends, and the positions with a move of ours that go with it. */
@@ -3134,14 +3201,14 @@ function scratchCommand(): number {
   if (made.status !== 0) fail(`git clone failed: ${made.stderr.trim()}`);
   for (const r of git(to, 'remote').split('\n').map((x) => x.trim()).filter(Boolean)) git(to, 'remote', 'remove', r);
   markScratch(to, { from, rev, at: new Date().toISOString() });
-  const dirty = git(o.side.dir, 'status', '--porcelain', '--', 'studies', 'notes').trim();
-  say(`Scratch clone of ${from} at ${rev.slice(0, 7)} in ${to}: no remote (nothing can be pushed from it), no lock taken or needed there; apply and review lists write in it only.${dirty ? ' The checkout had uncommitted changes under studies/ or notes/: they are not in the clone.' : ''}`);
+  const dirty = scratchDirtyWords(git(o.side.dir, 'status', '--porcelain', '-uall', '--', 'studies', 'notes'));
+  say(`Scratch clone of ${from} at ${rev.slice(0, 7)} in ${to}: no remote (nothing can be pushed from it), no lock taken or needed there; apply and review lists write in it only.${dirty}`);
   say(`Prepare and check the batch there with --base ${rev.slice(0, 7)}; then in ${from}, once the gate of its chapters is open (audit.ts gate --chapter …): audit.ts lock --chapter …, git pull, apply --ops <the ops> --base ${rev.slice(0, 7)}, check, commit, push, unlock. Delete ${to} at the end.`);
   return 0;
 }
 
 function lockCommand(): number {
-  const o = open();
+  const o = openGated();
   if (o.side.rev) fail('the lock is taken in the checkout: give the folder');
   const dir = o.side.dir;
   const scratch = scratchOf(dir);
@@ -3187,12 +3254,12 @@ function lockCommand(): number {
     }
   }
   rememberLock(dir, o.sid, lock);
-  say(`Locked: ${o.study.meta.name} (${o.sid}) by ${session}${what ? ` for ${what}` : ''}, ${push ? 'pushed' : 'committed, not pushed'}. It holds for ${LOCK_HOURS} hours (lock again to renew); release it at the end with audit.ts unlock.`);
+  say(`Locked: ${o.study.meta.name} (${o.sid}) by ${session}${what ? ` for ${what}` : ''}, ${push ? 'pushed' : 'committed, not pushed'}. It holds for ${LOCK_HOURS} hours (lock again to renew); release it at the end with audit.ts unlock${o.deckOf ? ` --study ${o.sid}` : ''}.${o.deckOf ? ` The idea deck's own lock: a batch on ${o.deckOf} is not held by it, nor this by theirs.` : ''}`);
   return 0;
 }
 
 function unlockCommand(): number {
-  const o = open();
+  const o = openGated();
   if (o.side.rev) fail('the lock is released in the checkout: give the folder');
   const dir = o.side.dir;
   const scratch = scratchOf(dir);
@@ -3650,7 +3717,7 @@ async function siblingsCommand(): Promise<number> {
   // Twins over the chapter with its comment lines (§5.244): a move of ours in a comment line against a drilled one; two in comment lines are left out.
   const tw = twins({ chapter: g.chapter, origin: g.origin, prefix, reach, practical, untouched });
   say(`Games: ${source}. Practical: ${book.files} report file(s) read (${book.positions} positions; --practical and the study's batch folders), compared within one report's entry only${flags.has('ask') ? '; what none had asked at depth 7 (--ask)' : ''}.`);
-  say(`The same move in similar positions (PLAN.md §5.243; his rule of 2026-12-01, rules.md section 2) in ${lineOf(chapter, prefix) || chapterName(chapter)}. Siblings: at a position with Black to move, the replies that have an answer of ours (drilled, or the first move of ours in a clickable line of the comment there) grouped by that answer; each reply outside the largest group (on a tie, the group whose replies are played most) against the group's move. TRANSPOSES: the group's move there reaches a position the study has by another order (only a move order differs). Practical's gap of ${SAME_GAP} points or less: SAME MOVE POSSIBLE; more: BETTER BY N (ours ahead); NOT PLAYABLE: illegal, or with --sf ${LOSING_PAWNS.toFixed(2)} or more behind ours or under -${LOSING_PAWNS.toFixed(2)}; NOT MEASURED: legal, no report has both, no transposition. A reason in the comment on our move: a sentence naming the group's move, or with "unlike", "as against", "instead of", "rather than", "in place of", "compared"; a sentence with "not" alone is shown, not counted. Twins: positions of ours in two lines (not siblings, not the same position) with every piece of ours on the same square and Black's set-up differing in at most ${TWIN_RULE.pieces} pieces (castling one) and ${TWIN_RULE.pawns} pawn, with ${TWIN_RULE.more} more of Black's pieces and pawns off their first squares in common than apart, met with different moves. Ranked: TRANSPOSES and SAME MOVE POSSIBLE with no reason first, then NOT MEASURED with none, then the rest; most reached first in each.`);
+  say(`The same move in similar positions (PLAN.md §5.243; his rule of 2026-12-01, rules.md section 2) in ${lineOf(chapter, prefix) || chapterName(chapter)}. Siblings: at a position with Black to move, the replies that have an answer of ours (drilled, or the first move of ours in a clickable line of the comment there) grouped by that answer; each reply outside the largest group (on a tie, the group whose replies are played most) against the group's move. TRANSPOSES: the group's move there reaches a position the study has by another order (only a move order differs). Practical's gap of ${SAME_GAP} points or less: SAME MOVE POSSIBLE; more: BETTER BY N (ours ahead); NOT PLAYABLE: illegal, or with --sf ${LOSING_PAWNS.toFixed(2)} or more behind ours or under -${LOSING_PAWNS.toFixed(2)}; NOT MEASURED: legal, no report has both, no transposition. A reason in the comment on our move: a sentence naming the group's move, or with "unlike", "as against", "instead of", "rather than", "in place of", "compared"; in the comment on our move before the reply, a sentence naming the reply with the group's move or with our answer and a word of cause ("If Black stops it with ...h6, g4 is our first option."); a sentence with "not" alone, or one naming the reply in words only ("if the knight leaves f6"), is shown, not counted. Twins: positions of ours in two lines (not siblings, not the same position) with every piece of ours on the same square and Black's set-up differing in at most ${TWIN_RULE.pieces} pieces (castling one) and ${TWIN_RULE.pawns} pawn, with ${TWIN_RULE.more} more of Black's pieces and pawns off their first squares in common than apart, met with different moves. Ranked: TRANSPOSES and SAME MOVE POSSIBLE with no reason first, then NOT MEASURED with none, then the rest; most reached first in each.`);
   say(siblingCounts(findings, tw));
   say('\n== siblings');
   for (const f of findings.filter((x) => !x.recapture)) say(siblingText(f));

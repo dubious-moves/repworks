@@ -15,7 +15,7 @@ import type { LimiterSnapshot } from '../src/core/explorer/limiter.ts';
 import { configOf, DEFAULT_PREFS, type ExplorerPrefs } from '../src/core/explorer/prefs.ts';
 import { chessdbRateLimited, type CompactExplorer, type ExplorerCache, type Http, type ProviderStats } from '../src/core/explorer/providers.ts';
 import { autoRows } from '../src/core/explorer/rows.ts';
-import { expectedScore, fenKey, moveKey, type ChessdbAnswer, type MaiaMove, type OwnPick, type RowResult, type Side, type Split } from '../src/core/explorer/search.ts';
+import { expectedScore, fenKey, moveKey, UNVALUED_MAX, type ChessdbAnswer, type MaiaMove, type OwnPick, type RowResult, type Side, type Split } from '../src/core/explorer/search.ts';
 import { createExplorerService, type ExplorerConfig, type FromWorker } from '../src/core/explorer/service.ts';
 import { buildTable, type TableRow } from '../src/core/explorer/table.ts';
 import { MAIA_BEFORE } from '../src/core/maia/history.ts';
@@ -270,6 +270,8 @@ export interface CandidateResult {
   replies?: { san: string; share: number; v: number; move: string | null; pick?: OwnPick }[];
   positions?: number;
   frontier?: number;
+  /** Reach of the likely replies with no value anywhere (PLAN.md §5.245); from `UNVALUED_MAX` the value is not read. */
+  unvalued?: number;
 }
 
 export interface PositionResult {
@@ -470,6 +472,7 @@ function candidateOf(san: string, r: RowResult | undefined, row: TableRow | unde
   if (!r) return { ...out, reason: 'no answer' };
   if (r.reason) out.reason = r.reason;
   for (const k of ['value', 'mean', 'engine', 'depth', 'complete', 'stopped', 'positions', 'frontier'] as const) if (r[k] !== undefined && r[k] !== null) (out as unknown as Record<string, unknown>)[k] = r[k];
+  if ((r.unvalued ?? 0) > 0) out.unvalued = r.unvalued!;
   if (r.prep) {
     out.prep = r.prep;
     out.prepScore = expectedScore(r.prep, turn)!;
@@ -533,7 +536,9 @@ export function reportTable(positions: readonly PositionResult[]): string {
     // A position the app gives no row for (§5.238): said, never left out of the table.
     if (!p.candidates.length) lines.push([p.label, `(${NO_ROW})`, '', '', '', '', '', '', '', '', String(p.requests.explorer), String(p.requests.chessdb)]);
     p.candidates.forEach((c, i) => {
-      const note = c.state !== 'value' ? ` (${c.state}${c.reason ? `: ${c.reason}` : ''})` : c.stopped ? ` (stopped: ${c.stopped})` : '';
+      const note =
+        (c.state !== 'value' ? ` (${c.state}${c.reason ? `: ${c.reason}` : ''})` : c.stopped ? ` (stopped: ${c.stopped})` : '') +
+        ((c.unvalued ?? 0) >= UNVALUED_MAX ? ` (UNVALUED ${pct(c.unvalued! * 100, 0)}: likely replies with no ChessDB value, not read)` : '');
       lines.push([
         i === 0 ? p.label : '',
         c.san + note,

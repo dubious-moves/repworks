@@ -30,7 +30,10 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   on a move of ours at +2.00 or more is read as `WON` by today's rule, and whose each comment is is
   read again from the history: `his`, `a session's` or `unknown writer`, in the row);
 - **Practical with Maia** with the study's flags on every flagged move, ours against the
-  alternatives: depth 5, then depth 7 wherever the other is within 3 points or ahead;
+  alternatives: depth 5, then depth 7 wherever the other is within 3 points or ahead. A candidate marked
+  `UNVALUED N%` (§5.245: likely replies of Maia's or the games' that ChessDB has no value for, here or one
+  move on) is read as no value by `moves`, `judge` and `siblings`: its number rests on the replies ChessDB
+  happened to list. Weigh that move by Stockfish at the likely replies, and say so;
 - the **close-call triggers** of `rules.md` section 2: `RATE` (another move scores 3 points or more
   higher over 100+ games each, ChessDB at most 3 win% lower; the games where we move from the cache
   unless `--games-ask`, or the local index), `CRITICAL` (our answer to a reply of 10% or more after

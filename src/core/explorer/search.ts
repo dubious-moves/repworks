@@ -348,6 +348,8 @@ interface SearchNode {
   /** How `move` was chosen (a my-node's), see `OwnPick`. */
   pick?: OwnPick;
   maia?: number;
+  /** The share of this node's value, down its chosen line, that likely replies with no value were left out of (§5.245). */
+  unv?: number;
   replies?: ReplyNode[];
   tailShare?: number;
   unexplained?: number;
@@ -370,6 +372,8 @@ interface ReplyNode {
   move?: string | null;
   pick?: OwnPick;
   sub?: number;
+  /** Its subtree's `unv`, when expanded. */
+  subUnv?: number;
   prep?: Split;
   prior?: number;
   leafGames?: number;
@@ -603,102 +607,135 @@ function makeSearch(provider: SearchProvider, opts: SearchOptions, rootSide: Sid
       all.push({ san: c.san, games: c.games, g, mw, share: (g + mw) / denom, cnt: c.cnt });
     });
     for (const m of all) if (!evals.has(moveKey(m.san)) && m.share >= opts.replyThreshold) analyse(pos, m.san);
-    // Replies with no ChessDB eval are left out of both numbers, so the two differ only in how
-    // leaves are valued.
-    const used = all.filter((m) => evals.has(moveKey(m.san)));
-    if (!used.length) return leaf('no-eval');
+    // A likely reply ChessDB's list here lacks (PLAN.md §5.245): its list holds only what it has
+    // explored, one move after a 2-ply line, while Maia gives 60% to a move it never names. Valued
+    // from the position it leads to, as the expansion below reads it (the same request); one with
+    // no value there either is counted as unvalued, and the row is never complete on the rest.
+    const missing = evals.size ? all.filter((m) => !evals.has(moveKey(m.san)) && m.share >= opts.replyThreshold && reach * m.share >= opts.reachFloor) : [];
+    const filled = missing.length
+      ? Promise.all(
+          missing.map((m) => {
+            let next: string;
+            try {
+              next = provider.child(pos, m.san);
+            } catch {
+              return null;
+            }
+            return Promise.resolve(provider.chessdb(next, { reach: reach * m.share, plies }))
+              .catch(fail)
+              .then((c) => {
+                const win = engineWinOf(c, next, rootSide);
+                if (win != null) evals.set(moveKey(m.san), { san: m.san, uci: '', score: NaN, win });
+              });
+          }),
+        )
+      : null;
+    return filled ? filled.then(valued) : valued();
 
-    const k = used.length;
-    let usedShare = 0;
-    let tailShare = 0;
-    // Heaviest replies first, so their requests are queued first.
-    used.sort((a, b) => b.share - a.share);
-    return Promise.all(
-      used.map((m): ReplyNode | Promise<ReplyNode> => {
-        const share = m.share;
-        const childLeaf = evals.get(moveKey(m.san))!.win;
-        usedShare += share;
-        if (share < opts.replyThreshold) tailShare += share;
-        const worth = share >= opts.replyThreshold && reach * share >= opts.reachFloor;
-        const out: ReplyNode = { san: m.san, share, games: m.games, g: m.g, mw: m.mw, v: childLeaf, expanded: false, maiaOnly: m.g === 0, cnt: m.cnt };
-        const rdr = drawRateOf(m.cnt, dr);
-        if (!worth || depthLeft <= 1) {
-          if (worth) stats.frontier++; // only depth held it back
-          return prepLeaf(out, m.cnt, rdr);
-        }
-        const next = provider.child(pos, m.san);
-        // The positions below can have no more games than this move.
-        return myNode(next, depthLeft - 1, reach * share, childLeaf, path.concat(m.san), m.g, { counts: m.cnt, dr: rdr }).then((n) => {
-          out.v = n.v;
-          out.vm = n.vm;
-          out.expanded = true;
-          out.move = n.move || null;
-          if (n.pick) out.pick = n.pick;
-          out.sub = n.maia || 0;
-          if (n.prep) {
-            out.prep = n.prep;
-            out.prior = n.prior;
-            out.leafGames = n.leafGames;
-          } else {
-            // A my-node that ended the walk (no eval, or out of depth) is a leaf: its games are
-            // this reply's.
-            prepLeaf(out, m.cnt, rdr);
+    function valued(): SearchNode | Promise<SearchNode> {
+      // Shares here, not reach: a node is searched again at other depths and for the moves compared, so its share of the
+      // row is summed down the chosen line (`unv`, as the Maia share), never across the searches.
+      let unvHere = 0;
+      for (const m of missing) if (!evals.has(moveKey(m.san))) unvHere += m.share;
+      // Replies with no ChessDB eval are left out of both numbers, so the two differ only in how
+      // leaves are valued.
+      const used = all.filter((m) => evals.has(moveKey(m.san)));
+      if (!used.length) return { ...leaf('no-eval'), unv: unvHere };
+
+      const k = used.length;
+      let usedShare = 0;
+      let tailShare = 0;
+      // Heaviest replies first, so their requests are queued first.
+      used.sort((a, b) => b.share - a.share);
+      return Promise.all(
+        used.map((m): ReplyNode | Promise<ReplyNode> => {
+          const share = m.share;
+          const childLeaf = evals.get(moveKey(m.san))!.win;
+          usedShare += share;
+          if (share < opts.replyThreshold) tailShare += share;
+          const worth = share >= opts.replyThreshold && reach * share >= opts.reachFloor;
+          const out: ReplyNode = { san: m.san, share, games: m.games, g: m.g, mw: m.mw, v: childLeaf, expanded: false, maiaOnly: m.g === 0, cnt: m.cnt };
+          const rdr = drawRateOf(m.cnt, dr);
+          if (!worth || depthLeft <= 1) {
+            if (worth) stats.frontier++; // only depth held it back
+            return prepLeaf(out, m.cnt, rdr);
           }
-          return out;
-        });
-      }),
-    ).then((replies) => {
-      let sw = 0;
-      let swvm = 0;
-      let swm = 0;
-      let pw = 0;
-      let pd = 0;
-      let pb = 0;
-      let pp = 0;
-      let lg = 0;
-      let prepOk = opts.prep;
-      const items: { w: number; v: number }[] = [];
-      for (const x of replies) {
-        // Uniform smoothing belongs to the games; Maia is already a prior.
-        const w = x.g + x.mw + (gamesOn ? opts.alpha / k : 0);
-        const f = w > 0 ? x.mw / w : 0;
-        sw += w;
-        items.push({ w, v: x.v });
-        swvm += w * (x.vm != null ? x.vm : x.v);
-        // The Maia share and the prepared split stay linear: they say what the value rests on, and
-        // what the games did, not how much it is worth to me.
-        swm += w * (f + (1 - f) * (x.sub || 0));
-        // The prepared split: the same weighted mean. Its prior share has no Maia term, because the
-        // Maia part of a weight is already a reply valued at its prior.
-        if (!x.prep) {
-          prepOk = false;
-          continue;
+          const next = provider.child(pos, m.san);
+          // The positions below can have no more games than this move.
+          return myNode(next, depthLeft - 1, reach * share, childLeaf, path.concat(m.san), m.g, { counts: m.cnt, dr: rdr }).then((n) => {
+            out.v = n.v;
+            out.vm = n.vm;
+            out.expanded = true;
+            out.move = n.move || null;
+            if (n.pick) out.pick = n.pick;
+            out.sub = n.maia || 0;
+          out.subUnv = n.unv || 0;
+            if (n.prep) {
+              out.prep = n.prep;
+              out.prior = n.prior;
+              out.leafGames = n.leafGames;
+            } else {
+              // A my-node that ended the walk (no eval, or out of depth) is a leaf: its games are
+              // this reply's.
+              prepLeaf(out, m.cnt, rdr);
+            }
+            return out;
+          });
+        }),
+      ).then((replies) => {
+        let sw = 0;
+        let swvm = 0;
+        let swm = 0;
+        let pw = 0;
+        let pd = 0;
+        let pb = 0;
+        let pp = 0;
+        let lg = 0;
+        let prepOk = opts.prep;
+        const items: { w: number; v: number }[] = [];
+        for (const x of replies) {
+          // Uniform smoothing belongs to the games; Maia is already a prior.
+          const w = x.g + x.mw + (gamesOn ? opts.alpha / k : 0);
+          const f = w > 0 ? x.mw / w : 0;
+          sw += w;
+          items.push({ w, v: x.v });
+          swvm += w * (x.vm != null ? x.vm : x.v);
+          // The Maia share and the prepared split stay linear: they say what the value rests on, and
+          // what the games did, not how much it is worth to me.
+          swm += w * (f + (1 - f) * (x.sub || 0));
+          // The prepared split: the same weighted mean. Its prior share has no Maia term, because the
+          // Maia part of a weight is already a reply valued at its prior.
+          if (!x.prep) {
+            prepOk = false;
+            continue;
+          }
+          pw += w * x.prep.w;
+          pd += w * x.prep.d;
+          pb += w * x.prep.b;
+          pp += w * x.prior!;
+          lg += x.leafGames!;
         }
-        pw += w * x.prep.w;
-        pd += w * x.prep.d;
-        pb += w * x.prep.b;
-        pp += w * x.prior!;
-        lg += x.leafGames!;
-      }
-      const node: SearchNode = {
-        v: riskMean(items, opts.riskAversion)!,
-        vm: swvm / sw,
-        kind: 'mean',
-        games: total,
-        engine: engine as number,
-        replies,
-        maia: swm / sw,
-        tailShare,
-        unexplained: Math.max(0, 1 - usedShare),
-        own,
-      };
-      if (prepOk) {
-        node.prep = { w: pw / sw, d: pd / sw, b: pb / sw };
-        node.prior = pp / sw;
-        node.leafGames = lg;
-      }
-      return node;
-    });
+        const node: SearchNode = {
+          v: riskMean(items, opts.riskAversion)!,
+          vm: swvm / sw,
+          kind: 'mean',
+          games: total,
+          engine: engine as number,
+          replies,
+          maia: swm / sw,
+          unv: unvHere + replies.reduce((a, x) => a + x.share * (x.subUnv || 0), 0),
+          tailShare,
+          unexplained: Math.max(0, 1 - usedShare),
+          own,
+        };
+        if (prepOk) {
+          node.prep = { w: pw / sw, d: pd / sw, b: pb / sw };
+          node.prior = pp / sw;
+          node.leafGames = lg;
+        }
+        return node;
+      });
+    }
   }
 
   /*
@@ -749,7 +786,7 @@ function makeSearch(provider: SearchProvider, opts: SearchOptions, rootSide: Sid
         const done =
           (c: EvalEntry, pick: OwnPick) =>
           (n: SearchNode): SearchNode => {
-            const r: SearchNode = { v: n.v, vm: n.vm != null ? n.vm : n.v, kind: 'max', move: c.san, pick, maia: n.maia || 0 };
+            const r: SearchNode = { v: n.v, vm: n.vm != null ? n.vm : n.v, kind: 'max', move: c.san, pick, maia: n.maia || 0, unv: n.unv || 0 };
             if (n.prep) {
               r.prep = n.prep;
               r.prior = n.prior;
@@ -794,6 +831,19 @@ function makeSearch(provider: SearchProvider, opts: SearchOptions, rootSide: Sid
   return { opponentNode, myNode };
 }
 
+/**
+ * From this reach of likely replies left with no value (§5.245: Maia's or the games' replies ChessDB lists no eval for,
+ * here or at the position they lead to), a row's Practical is not read by the audit's tools: its value rests on the
+ * replies ChessDB happened to list. My call: a quarter of the row (10. h3 of answers-2026-12-02, asked offline, left 10% with
+ * no value where two positions were not in the cache; 10. Nxd5 there 86%).
+ */
+export const UNVALUED_MAX = 0.25;
+
+/** Whether a reported candidate's Practical value may be read: a value, and not resting on what ChessDB happened to list. */
+export function practicalValued(c: { value?: number; state?: string; unvalued?: number }): boolean {
+  return typeof c.value === 'number' && (c.state === undefined || c.state === 'value') && !((c.unvalued ?? 0) >= UNVALUED_MAX);
+}
+
 export interface ReplyResult {
   san: string;
   share: number;
@@ -825,6 +875,8 @@ export interface RowResult {
   maiaMissing?: boolean;
   tailShare?: number;
   unexplained?: number;
+  /** The row's share, down its chosen lines, of likely replies the search found no value for (§5.245): never complete while above 0. */
+  unvalued?: number;
   replies?: ReplyResult[];
   switches?: Switch[];
   prep?: Split | null;
@@ -871,6 +923,7 @@ export function evaluateRow(provider: SearchProvider, rootFen: string, san: stri
       maiaMissing: stats.maiaMissing,
       tailShare: n.tailShare || 0,
       unexplained: n.unexplained || 0,
+      unvalued: n.unv || 0,
       replies: (n.replies || []).map((r) => {
         const x: ReplyResult = { san: r.san, share: r.share, v: r.v, expanded: r.expanded, move: r.move || null, maiaOnly: !!r.maiaOnly };
         if (r.move && r.pick) x.pick = r.pick;

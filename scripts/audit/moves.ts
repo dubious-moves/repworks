@@ -24,6 +24,7 @@ import { depthText } from './explore.ts';
 import { writerWords, type Whose } from './clickables.ts';
 import { isSessionCommit, type CommitInfo } from './ops.ts';
 import { oneIn } from './inventory.ts';
+import { practicalValued } from '../../src/core/explorer/search.ts';
 
 /** Where a flag comes from: the screen, ChessDB's sweep, or clickables on a comment line. */
 export type MoveSource = 'FLAG' | 'NEAR' | 'CDB' | 'WEAK' | 'MARK' | 'RATE' | 'CRITICAL' | 'TWO';
@@ -147,7 +148,7 @@ export function practicalRead(f: MoveFlag, report: readonly PracticalPosition[])
 
 /** A report's candidate as the table reads it. */
 export function candidateRead(c: PracticalPosition['candidates'][number]): CandidateRead {
-  const valued = typeof c.value === 'number' && (c.state === undefined || c.state === 'value');
+  const valued = practicalValued(c);
   const prep = typeof c.prepScore === 'number' ? c.prepScore * 100 : undefined;
   return {
     san: c.san,

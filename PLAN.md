@@ -15357,3 +15357,67 @@ comment line, `--line` into a comment line, `--sf` counting first; a working-tre
 files moved to the gate (their owner commits dated two hours back) and to `A SENTENCE`. On the real study's data in the
 cloud (no explorer cache: shares and reach "?"): `gate` and `status`, `siblings` on every chapter before and after, `siblings
 --sf` on the main chapter. Untried on his PC: the gate against his devices' live syncs, `--sf` with the local index.
+
+#### 5.245 Practical's early "complete", two reasons `siblings` missed, the deck's own lock, the gate in a shallow checkout (2026-12-02, built)
+
+The coordinator's brief after the batches of 2026-12-02 (`answers-2026-12-02`, `branch-oo-h4`, `idea-card-h4`) and its own
+shallow clone. Practical's search (core, the app's panel too) changes where ChessDB's list is short; the rest are the tools.
+
+- **Practical read a position as finished too early** (answers-2026-12-02). At 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5.
+  Qf3 Bxf4 6. Qxf4 O-O 7. g4 e5 8. dxe5 Nxg4 9. Be2 Qh4 10. h3 the local index has no games, so Maia alone gives the
+  replies (10... g5 58%, 10... Qh6 12%, 10... f5 9%, 10... h5 4%, 10... Qxf2+ 2%), and ChessDB's answer there lists one
+  move, 10... Qxf2+ at -385, from a 2-ply line of its own (the cache's answer). The search left out every reply with no
+  ChessDB eval in the position's list (`used`), so the row rested on 10... Qxf2+ alone: under the 3% threshold, nothing
+  expanded, `frontier` 0, so "complete" at depth 1 with ChessDB's +3.85 (80.5), and 10. Nxd5 (86.7) above it. Now
+  (`replyNode`): a likely reply (3% or more, its reach over the floor: what the search would expand) that the list lacks
+  is valued from the position it leads to, ChessDB's best there (`engineWinOf`), the request the expansion makes anyway.
+  One with no value there either is counted down the chosen line (`unv` on the nodes, as the Maia share; the row's
+  `unvalued`, a share of the row), and a row with any is never `complete` (rounds.ts): the rounds go on to the depth
+  limit and say so. The panel's details name it ("likely replies with no value anywhere"). From `UNVALUED_MAX` (a quarter
+  of the row, my call) the audit's tools do not read the value (`practicalValued`: `moves`, `judge`'s gap, `siblings` and
+  `ends` through practicalread.ts), and practical.ts's table marks it `UNVALUED N%`. Without Maia nothing changes: a
+  position under 50 games is a leaf valued by ChessDB, as before. Checked offline on the real position (the testing data
+  repo's ChessDB cache, nothing asked; no games, as the index had; Maia 3 23M at 2150 from vendor/): 10. h3 92.8 at depths
+  1 to 7 on all five replies (before: 80.5 on one), 10. Nxd5 86.7 with 86% of its likely replies unvalued (offline: those
+  positions are not in the cache), so not read. A live run asks ChessDB where the cache has nothing; not run here, as
+  another session was asking ChessDB.
+- **`siblings` and his comment at 1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6 6. Bd3 O-O 7. h4**
+  (branch-oo-h4). "If Black stops it with ...h6, g4 is our first option." names the reply and our answer with a word of
+  cause ("first"), but §5.244 read a sentence of the comment before the reply only when it named the siblings' move
+  (8. h5): now, there, a sentence that names the reply and our answer with a word of cause is a reason too ("names h6 and
+  g4, "first""). "Against ...h6, g4" stays no reason ("against" alone says what). "Keep an eye out for a greek gift if
+  the knight leaves f6." names no move: it names 7... Ne4 in words (the reply's piece leaving its square: "the knight
+  leaves f6", "the f6-knight moves"), which is read, but as a maybe only ("names Ne4 in words …, no move of ours and no
+  word of cause, not counted"). Reading it as a reason would take the link from the Greek gift to 8. Nf3 (the knight for
+  Ng5), which words alone do not give: not safe. A batch that wants it counted names the move.
+- **The idea deck's own lock** (idea-card-h4 took the audit study's lock, as nothing said a deck has one). `lock --study
+  <deck id>` worked, but `status` stopped on the missing audit.json and nothing said so. Now `status`, `gate`, `lock` and
+  `unlock` take `--deck` (`--study <audit study> --deck`: audit.json's `deck.study`) or `--study <deck id>`: the deck's
+  own gate (its files) and lock (`notes/<deck id>/lock.json`); `status` on a deck says the gate and the lock only ("the
+  idea deck of …", no audit of its own), exit 0 when a deck session may write. A batch on the study and a deck session
+  do not hold each other.
+- **The gate in a shallow checkout** (the coordinator's clone: the boundary commit 9c63c24, a training event, read as his
+  last edit of every chapter file, since at the boundary git lists every file as added). `gateOf` takes the cut hashes
+  (`.git/shallow`): a commit there is never read as his; the gate says "this checkout is shallow and its history is cut
+  at …", open when that commit is older than 30 minutes, else wait (or `git fetch --deepen=200 origin main` and ask
+  again). Checked on a depth-3 clone of the data repo.
+- **`scratch`** no longer counts the batch's own folder (`notes/<sid>/batches/…`) as uncommitted changes, and names the
+  others (up to three).
+- **"One reply, two readings"** (recut-small-chapters fault 1: 6... Nf6 at 1. Nc3 d5 2. d4 g6 3. e4 dxe4 4. Nxe4 Bg7 5.
+  Nf3 Bg4 6. Bc4 read `clickable` while the row of 5... Bg4 said it `CARRIES` it as unclear on the measure, and `--check`
+  listed no cut). Read from the code, not reproduced (the round's files were not kept): a reply the measure calls a line
+  and the judge drills as unclear kept `clickable` in its column, with `UNCLEAR, SO DRILLED` under it. Its column now
+  reads `drill: unclear (UNCLEAR, SO DRILLED)`.
+- **The likely replies at new line ends** (recut-nf6-e6 fault 1): written with the walk's move, the engine's, and nothing
+  asked Practical about it. `judge` now sets `PRACTICAL NOT ASKED` on a likely reply at a line's last move (or beside
+  drilled replies) shown with the walk's move where no Practical report has its position, and `judge --check` says it
+  on that row of its likely replies. `siblings` on those moves is left to the skill's step before our move is chosen.
+
+Tests: `test/unit/core/explorer/unvalued.test.ts` (the 10. h3 position with the cache's ChessDB answers and the report's
+Maia shares: valued from the next positions; unvalued, never complete, the rounds to the limit; a control row complete as
+before), `test/unit/scripts/auditTools1202.test.ts` (the two sentences of his comment and controls; the gate's cut, young
+and old, and his edit after it; `scratch`'s words; the deck's lock, gate and status over a scratch repo, the study's lock
+beside it; `drill: unclear`; `PRACTICAL NOT ASKED` on a likely reply, and asked). Each fails before the change. On the real
+data in the cloud: `siblings` at 7. h4 (both readings as above), `status`/`gate`/`lock`/`unlock` on the deck in a clone, the
+gate in a depth-3 clone, `scratch`'s note, the offline Practical run above. Untried on his PC: Practical with the local index
+and live ChessDB on this position.
