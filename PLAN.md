@@ -15379,8 +15379,9 @@ shallow clone. Practical's search (core, the app's panel too) changes where Ches
   position under 50 games is a leaf valued by ChessDB, as before. Checked offline on the real position (the testing data
   repo's ChessDB cache, nothing asked; no games, as the index had; Maia 3 23M at 2150 from vendor/): 10. h3 92.8 at depths
   1 to 7 on all five replies (before: 80.5 on one), 10. Nxd5 86.7 with 86% of its likely replies unvalued (offline: those
-  positions are not in the cache), so not read. A live run asks ChessDB where the cache has nothing; not run here, as
-  another session was asking ChessDB.
+  positions are not in the cache), so not read. Live (Lichess's explorer, live ChessDB: 27 requests, 0 refusals; Maia):
+  10. h3 92.8 at depth 7, complete, on six replies (10... g5 58% 93.4, Qh6 12%, f5 9%, h5 4%, Nc6 3%, Qxf2+ 2%); 10.
+  Nxd5 90.2 on six (10... Nc6 34% 88.4, Na6 29%, g5 15%, …), nothing unvalued.
 - **`siblings` and his comment at 1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6 6. Bd3 O-O 7. h4**
   (branch-oo-h4). "If Black stops it with ...h6, g4 is our first option." names the reply and our answer with a word of
   cause ("first"), but §5.244 read a sentence of the comment before the reply only when it named the siblings' move
@@ -15419,5 +15420,5 @@ before), `test/unit/scripts/auditTools1202.test.ts` (the two sentences of his co
 and old, and his edit after it; `scratch`'s words; the deck's lock, gate and status over a scratch repo, the study's lock
 beside it; `drill: unclear`; `PRACTICAL NOT ASKED` on a likely reply, and asked). Each fails before the change. On the real
 data in the cloud: `siblings` at 7. h4 (both readings as above), `status`/`gate`/`lock`/`unlock` on the deck in a clone, the
-gate in a depth-3 clone, `scratch`'s note, the offline Practical run above. Untried on his PC: Practical with the local index
-and live ChessDB on this position.
+gate in a depth-3 clone, `scratch`'s note, the offline and live Practical runs above. Untried on his PC: Practical with the
+local index on this position.
