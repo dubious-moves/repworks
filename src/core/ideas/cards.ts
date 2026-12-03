@@ -10,16 +10,12 @@
 // (`explanationOrigin`): a rule card shows the positions of the repertoire where it holds and where
 // it gives way. Pure.
 //
-// One rule, many positions (§5.248, the owner, 2026-12-03): a rule card (or a tactical motif's,
-// `IdeaKind "motif"`) is the one card scheduled for its rule, and it owns a pool of the repertoire's
-// positions where the rule gives the move and the near-misses where it doesn't: its own position,
-// every enrolled card that names it by `IdeaRuleNo`, and each line of its explanation, at the
-// position before the line's last move of ours (that move the answer). Each review draws another
-// position of the pool (`drawIdea`, by the number of reviews so far), so the rule is learnt, not one
-// picture; the cards that name an enrolled rule ride in its pool and are no cards of their own.
+// One rule, many positions (§5.248, the owner, 2026-12-03): a rule may own a pool of positions, the
+// rule card the one card scheduled, each review drawing another position of the pool (`drawIdea`).
+// Nothing is pooled automatically (§5.249: read on the Scandi Gambit deck, the cards naming a rule and
+// the explanation's lines are often no position where the rule decides): a pool is written explicitly,
+// and until that format is decided every card is a card of its own, as before.
 import { Chess, type Position } from 'chessops/chess';
-import { positionKeyOf } from '../chess/positionKey.ts';
-import { outerStart, playedLines, sansFromStart } from '../repertoire/lines.ts';
 import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import type { Move } from 'chessops/types';
@@ -28,7 +24,7 @@ import { ideaCard, parseIdeaCard, type CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
 import type { CardState, DeviceEvent } from '../progress/replay.ts';
 import { SUFFIX } from '../pgn/nags.ts';
-import { emptyNodeData, header, type Chapter, type MoveNode, type Shape } from '../study/model.ts';
+import { header, type Chapter, type MoveNode, type Shape } from '../study/model.ts';
 import { startPosition } from '../study/tree.ts';
 
 /** The kinds a deck's chapters carry (the skill's deck format). */
@@ -113,14 +109,14 @@ export interface Idea {
   rule?: IdeaRule;
   chapter: Chapter;
   /**
-   * A rule card's pool (§5.248): every position the rule is asked at, the rule card's own first, then
-   * the cards that name it, then its explanation's lines, each an `Idea` whose `card` is the rule
-   * card's. Every position of a pool carries the same array.
+   * A rule card's pool (§5.248): every position the rule is asked at, the rule card's own first, each
+   * an `Idea` whose `card` is the rule card's (`poolOf`). Every position of a pool carries the same
+   * array. None yet: pools are to be written explicitly (§5.249).
    */
   pool?: readonly Idea[];
   /** This position's place in its rule's pool (0: the rule card's own). */
   at?: number;
-  /** A position from a line of the rule card's explanation: the moves from move 1 to it, when the line starts there. */
+  /** A pool position's way in: the moves from move 1 to it, when known. */
   way?: readonly string[];
 }
 
@@ -160,27 +156,15 @@ export function readIdea(sid: string, chapter: Chapter, rules?: ReadonlyMap<stri
   };
 }
 
-/**
- * The deck: the enrolled cards whose chapters are found, in the studies' and chapters' order given.
- * An enrolled rule card heads its pool (§5.248); an enrolled card naming it rides in that pool and
- * is no card of its own. A card whose rule card isn't enrolled stays a card.
- */
+/** The deck: the enrolled cards whose chapters are found, in the studies' and chapters' order given. */
 export function ideaDeck(enrolled: ReadonlySet<CardId>, studies: Iterable<{ sid: string; chapters: readonly Chapter[] }>): Idea[] {
   const out: Idea[] = [];
   for (const { sid, chapters } of studies) {
     const rules = deckRules(chapters);
-    const read: Idea[] = [];
     for (const chapter of chapters) {
       if (!enrolled.has(ideaCard(sid, chapter.id))) continue;
       const idea = readIdea(sid, chapter, rules);
-      if (idea) read.push(idea);
-    }
-    const heads = new Map(read.filter((i) => isRuleCard(i.chapter) && i.rule?.no && rules.get(i.rule.no)?.cid === i.cid).map((i) => [i.rule!.no, i]));
-    const pooled = (i: Idea) => !isRuleCard(i.chapter) && !!i.rule && heads.get(i.rule.no)?.cid === i.rule.cid;
-    for (const idea of read) {
-      if (pooled(idea)) continue;
-      const head = idea.rule && heads.get(idea.rule.no) === idea ? idea : undefined;
-      out.push(head ? withPool(head, read.filter((i) => pooled(i) && i.rule!.no === head.rule!.no)) : idea);
+      if (idea) out.push(idea);
     }
   }
   return out;
@@ -188,96 +172,20 @@ export function ideaDeck(enrolled: ReadonlySet<CardId>, studies: Iterable<{ sid:
 
 const keyOfFen = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 
-/** A rule card with its pool: itself, the cards naming it, then its explanation's lines; one position once. */
-function withPool(head: Idea, members: readonly Idea[]): Idea {
+/**
+ * A rule card with a pool (§5.248): itself first, then `positions`, one position once, each scheduled
+ * as the rule card. For the explicit pools to come (§5.249); nothing calls it automatically.
+ */
+export function poolOf(head: Idea, positions: readonly Idea[]): Idea {
   const pool: Idea[] = [];
   const seen = new Set<string>();
-  const add = (i: Idea) => {
+  for (const i of [head, ...positions]) {
     const key = keyOfFen(i.fen);
-    if (seen.has(key)) return;
+    if (seen.has(key)) continue;
     seen.add(key);
     pool.push({ ...i, card: head.card, at: pool.length, pool });
-  };
-  add(head);
-  for (const m of members) add(m);
-  for (const l of ruleLinePositions(head)) add(l);
+  }
   return pool[0]!;
-}
-
-/**
- * The positions a rule card's explanation shows as lines (§5.248): for each line that plays in full
- * (lead-ins such as "Or …" left out: an alternative is no position of the rule), the position before
- * its last move of ours, that move the answer, and the rest of the line after it. A last move of ours
- * marked `?`, `?!` or `??` gives none: it is no answer. The sentence that holds the line is the
- * position's explanation, so "Where it gives way: (…), the bishop first" says which it is.
- */
-export function ruleLinePositions(rule: Idea): Idea[] {
-  const start = startPosition(rule.chapter);
-  if (!start) return [];
-  const out: Idea[] = [];
-  const origin = Chess.default();
-  const originKey = positionKeyOf(origin);
-  for (const text of [...rule.chapter.root.startingComments, ...rule.chapter.root.comments]) {
-    for (const played of playedLines(text, start, explanationOrigin(rule.chapter), false)) {
-      if (!played.placed || played.sans.length < played.line.moves.length) continue;
-      const lead = played.lead?.sans.length ?? 0;
-      const positions = [...(played.lead?.positions ?? []), ...played.positions];
-      const sans = sansFromStart(played);
-      let i = sans.length - 1;
-      while (i >= 0 && positions[i]!.turn !== rule.side) i--;
-      if (i < lead || sans[i] === '--') continue;
-      const glyph = played.line.moves[i - lead]?.glyph ?? '';
-      if (glyph.includes('?')) continue;
-      const pos = positions[i]!;
-      const fromOrigin = positionKeyOf(outerStart(played)!) === originKey && outerStart(played)!.fullmoves === 1;
-      const previous = i > 0 ? { pos: positions[i - 1]!, san: sans[i - 1]! } : undefined;
-      const question = previous && previous.san !== '--' ? `${previous.pos.turn === 'white' ? 'White' : 'Black'} has just played ${previous.pos.fullmoves}${previous.pos.turn === 'white' ? '.' : '...'} ${previous.san}. What do we play, and why?` : 'What do we play here, and why?';
-      const fen = makeFen(pos.toSetup());
-      // The line's own moves from the answer on, as the chapter's main line.
-      let children: MoveNode[] = [];
-      for (let k = sans.length - 1; k >= i; k--) children = [{ ...emptyNodeData(), san: sans[k]!, children }];
-      const chapter: Chapter = {
-        id: `${rule.cid}~${out.length + 1}`,
-        headers: [
-          ['ChapterName', rule.name],
-          ['Orientation', rule.side],
-          ['FEN', fen],
-          ['SetUp', '1'],
-          ['IdeaKind', rule.kind],
-          ['IdeaQuestion', question],
-          ...(rule.rule?.no ? [['IdeaRuleNo', rule.rule.no] as [string, string]] : []),
-        ],
-        root: { ...emptyNodeData(), comments: [sentenceAround(text, played.line.from, played.line.to)], children },
-      };
-      out.push({
-        ...rule,
-        question,
-        fen,
-        explanation: chapter.root.comments,
-        shapes: [],
-        answers: [sans[i]!],
-        selfGraded: false,
-        chapter,
-        ...(fromOrigin ? { way: sans.slice(0, i) } : {}),
-      });
-    }
-  }
-  return out;
-}
-
-/** The sentence of `text` that holds `text.slice(from, to)`: from the end of the sentence before (outside parentheses) to the end of its own. */
-export function sentenceAround(text: string, from: number, to: number): string {
-  const ends: number[] = [];
-  let depth = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '(') depth++;
-    else if (c === ')') depth = Math.max(0, depth - 1);
-    else if (depth === 0 && /[.!?]/.test(c!) && (i + 1 === text.length || /\s/.test(text[i + 1]!))) ends.push(i + 1);
-  }
-  const begin = ends.filter((e) => e <= from).at(-1) ?? 0;
-  const end = ends.find((e) => e >= to) ?? text.length;
-  return text.slice(begin, end).trim();
 }
 
 /** Moves from the game's start as a comment's line (§5.12), `(1. e4 e6 2. d4)`: a pool position's way in, to step through on the board. */

@@ -67,26 +67,15 @@ is a card of its own (PLAN.md §5.246), the first chapter of its idea:
 - No overview chapter in a new deck. The decks made before 2026-12-03 keep theirs: an `overview`
   chapter still reads and makes no card.
 
-## One rule, many positions (the owner, 2026-12-03, PLAN.md §5.248)
+## One rule, many positions (the owner, 2026-12-03, PLAN.md §5.248 and §5.249)
 
-"Today an idea card is one fixed position, so after a few reviews you remember the picture, not the
-rule." The app schedules the rule card alone, and each review asks one position of its **pool**,
-another each time; its back offers "All N positions" in turn. The pool is read from the deck as it
-stands, no other format:
-
-- the rule card's own position;
-- every card that names it by `IdeaRuleNo` (it is no card of its own while its rule card is
-  enrolled: a near-miss is such a card, its explanation saying why the rule gives way);
-- **each line of the rule card's explanation, asked at its last move of ours**: the position before
-  that move, the move its answer, the sentence holding the line its explanation, the question
-  "White has just played 9. d3. What do we play, and why?" from the line's last move before it. So
-  every line ends with our move, the rule's move where it holds and the repertoire's other move where
-  it gives way, unmarked; and the sentence says which ("Where it gives way: (…), the bishop first, as
-  Bb5+ would come."). A line ending on the opponent's move or on a move marked `?` gives no position
-  (the check warns). Lines opening with a lead-in word ("Or …", "Not …") are not asked.
-
-So a rule's lines are its volume: give a rule every position of the repertoire where it gives the
-move (above the floor) and its near-misses, one sentence and one line each.
+The app can schedule a rule card alone and ask, each review, another position of its **pool**, with
+"All N positions" in turn on its back. Pools are **not read automatically**: on the Scandi Gambit deck
+the cards naming a rule were sometimes follow-ups ("rule 3 won the time for this"), not positions where
+the rule decides, and the explanation's lines often run past the decision (§5.249). A pool will be
+written explicitly by a session, in a format the owner is still to approve; until then every card is
+a card of its own, `IdeaRuleNo` only names the rule a card applies, breaks or comes from, and a rule
+card's lines are illustrations.
 - **Tactical motifs work the same way**: `IdeaKind "motif"`, the pattern and its trigger in
   `IdeaRule`, its number in `IdeaRuleNo`, its positions as lines; the `tactic` and `trap` cards
   name it. The app labels it "Motif 4" where a rule reads "Rule of thumb 4".

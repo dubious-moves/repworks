@@ -549,8 +549,6 @@ test('rule cards: the rule, its number, its lines from move 1 on the repertoire,
   const overview = `[ChapterName "0. Rules of thumb"]\n[Orientation "black"]\n[FEN "${AFTER_E5}"]\n[SetUp "1"]\n[IdeaKind "overview"]\n[IdeaSource "test"]\n\n{ 1. Hit the base. } *\n`;
   assert.ok((await texts(`${overview}\n${ruleCard()}\n${hangs('1')}`)).some((t) => t.includes('the rules are cards now')));
   assert.deepEqual(await texts(`${overview}\n${hangs(undefined)}`), []);
-  // A rule's lines are the positions the app asks it at (§5.248): one ending on no move of ours, or on one marked ?, gives none.
-  assert.ok((await texts(`${ruleCard({ lines: `${HOLDS}. Not: (1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4?)` })}\n${hangs('1')}`)).some((t) => t.includes('1 of its lines give the app no position to ask')));
   // A tactical motif is a rule card of its own kind.
   assert.deepEqual(await texts(`${ruleCard().replace('[IdeaKind "rule"]', '[IdeaKind "motif"]')}\n${hangs('1')}`), []);
 });

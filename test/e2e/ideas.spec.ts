@@ -237,56 +237,14 @@ test('a rule card: its rule, and lines from move 1 to where it holds and gives w
   await expect(page.locator('.preview-bar')).toContainText('Bd7');
   await page.locator('.preview-bar').getByRole('button', { name: 'Back' }).click();
   await expect(page.locator('.preview-bar')).toHaveCount(0);
-  // One rule, many positions (§5.248): the card that names rule 1 and the rule's two lines are its pool, no cards of their own.
-  await expect(card.locator('.train-counters')).toContainText('1 of 1 · position 1 of 4');
-  await page.getByTestId('idea-all-positions').click();
-  await expect(card.locator('.train-counters')).toContainText('All positions · 1 of 4');
-  await expect(card).toHaveAttribute('data-phase', 'asking');
-  await play(page, 'c7', 'c5');
-  await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Practice: Good, not recorded.');
   await page.getByRole('button', { name: 'Next (Space)' }).click();
 
   // The card that names rule 1 shows it on its back, with a way to the rule's card.
-  await expect(card).toHaveAttribute('data-chapter', cids[1]!);
-  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
+  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
   await page.getByRole('button', { name: 'Show (Space)' }).click();
   await expect(page.getByTestId('idea-rule')).toContainText('The rule 1: Against the d4-e5 chain');
   await expect(page.getByTestId('idea-rule').getByRole('link', { name: 'Its card' })).toHaveAttribute('href', `#/study/${sid}/${cids[0]}`);
   await expect(card.getByTestId('idea-explanation')).toContainText('Take on d4 first');
-  await page.getByRole('button', { name: 'Good (3)' }).click();
-
-  // Where it holds, from its line: asked with its way in from move 1, which steps on the board.
-  await expect(page.getByTestId('idea-question')).toHaveText('White has just played 5. Nf3. What do we play, and why?');
-  await expect(page.getByTestId('idea-way')).toContainText('1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3');
-  await play(page, 'd8', 'b6');
-  await expect(page.getByTestId('idea-result')).toHaveText('Qb6: right. Practice: Good, not recorded.');
-  await expect(card.getByTestId('idea-explanation')).toContainText('Where it holds');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
-
-  // Where it gives way: a miss, asked again at the end.
-  await expect(page.getByTestId('idea-question')).toHaveText('White has just played 7. cxd4. What do we play, and why?');
-  await play(page, 'c6', 'd4');
-  await expect(page.getByTestId('idea-feedback')).toContainText('Nxd4 isn’t the answer (Again)');
-  await page.getByRole('button', { name: 'Show (Space)' }).click();
-  await expect(page.getByTestId('idea-result')).toContainText('The answer: Bd7.');
-  await expect(card.getByTestId('idea-explanation')).toContainText('Where it gives way');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
-  await expect(card.locator('.train-counters')).toContainText('All positions · 5 of 5');
-  await play(page, 'c8', 'd7');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
-  await expect(page.getByTestId('ideas-positions-done')).toContainText('4 positions answered: 0 easy, 3 good, 0 hard, 1 again.');
-
-  // Back to the cards, where they were left: the rule's card, then done.
-  await page.getByRole('button', { name: 'Back to the cards' }).click();
-  await expect(card).toHaveAttribute('data-chapter', cids[0]!);
-  await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Recorded: Good.');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
-  await expect(page.getByTestId('ideas-done')).toContainText('1 card answered');
-  // The next review draws another of its positions (Train again draws as a review would).
-  await page.getByRole('button', { name: 'Train again' }).click();
-  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
-  await expect(card).not.toHaveAttribute('data-chapter', cids[0]!);
-  await expect(card.locator('.train-counters')).toContainText(/position [234] of 4/);
 
   // The Read view of a deck chapter: the explanation at every move, its lines from move 1 clickable.
   await page.evaluate((h) => (location.hash = h), `#/read/${sid}/${cids[0]}?at=c5,c3,Nc6`);

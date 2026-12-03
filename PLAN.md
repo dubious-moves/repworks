@@ -15571,6 +15571,8 @@ becomes the number of rules, and every review still touches a real line. Tactica
 also be an option (button) to review all the different positions connected to the idea in sequence." And: connecting
 the positions of any deck is not this task, only the feature.
 
+Superseded in part by §5.249: nothing is pooled automatically now.
+
 - **The pool, read from the format of §5.246, no new header**: a rule card's pool is its own position, every enrolled
   card naming it by `IdeaRuleNo`, and each line of its explanation (lead-ins left out, the line played in full) at the
   position before its last move of ours, that move the answer (`ruleLinePositions`). A last move of ours marked `?`,
@@ -15605,3 +15607,31 @@ the positions of any deck is not this task, only the feature.
   its way in, a near-miss missed and asked again, back to the cards, and Train again drawing another position).
 
 Live: TESTING.md.
+
+#### 5.249 No automatic pooling: read on the Scandi Gambit deck (the owner, 2026-12-03, built)
+
+The owner, 2026-12-03, on §5.248: "can you look into if 'every card that names the rule with IdeaRuleNo' or other
+conditions make sense in the example of 'Scandi Gambit' - I'm not sure the pooling process can be automated. I don't
+mind having a claude session updating the pools 'manually'." Read on "Scandi Gambit: main lines ideas" (33 chapters, 15
+rule cards; §5.248 made it 15 cards of 62 positions):
+- **The cards naming a rule**: 15 of 18 are its positions (applications 4b, 4c, 5c, 5d, 10b, 10c, 14b, 14c; near-misses
+  2b, 3c, 5b, 6b, 9b, 12b, 13b). Three use `IdeaRuleNo` for "this follows from it": 2c (…a6 after d5, "rule 2 is where
+  this comes from"), 3b (…Bc5 after Ng1, "rule 3 won the time for this"), 11b (…Bxf2+, "rule 11 set this up"). Asked as
+  the rule they test something else, and pooled they lost their own schedule.
+- **The explanation's lines**, written to illustrate, asked at the last move of ours: rule 15's "same trick" at
+  12…Qd6+ (not 11…Bxh2+), its "nor when a pawn can take" at 10…bxc6, a recapture; rule 11's "same move" ran to
+  8…Bxf2+, so 7…Qb6 never entered the pool; rule 12's at 11…Be6, three moves past the order it shows (8…h6); rule 3's
+  second "does not apply" a Bb5 position. Sentences holding two or three lines made rough explanations.
+- **Decided** (the owner, 2026-12-03: "first switch the automatic pooling off, so the deck trains as before (33 cards)
+  until the pools exist"): `ideaDeck` pools nothing; every enrolled chapter is a card, as before §5.248.
+  `ruleLinePositions`, `sentenceAround` and the check's warning on a line that gives no position are gone. Kept for the
+  explicit pools: `poolOf` (a rule card with given positions, one position once), the draw (`drawOrder`, `drawIdea`,
+  `nextDraw`), All positions (`ideaPositions`, the button shown only on a card with a pool), `way`/`wayText`, and the
+  `motif` kind. The e2e spec is back as it was before §5.248; the pool's draw and pass are unit-tested on a pool built
+  by `poolOf`.
+- **Proposed, waiting for the owner**: a pool written by a session, one chapter per rule (`IdeaKind "pool"`, the rule's
+  `IdeaRuleNo`, from move 1), each move of ours marked `!` a position asked (the rule's move or the near-miss's), its
+  comment and arrows the explanation, a line free to go on past it; the pool the rule card's own position and those;
+  a card folded into a pool only by the session, and then removed; the check on each marked move (our side to move,
+  the repertoire's move, a position of the repertoire).
+

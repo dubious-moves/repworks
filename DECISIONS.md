@@ -3097,3 +3097,14 @@ The technical calls, each with its reason:
   Replaces "every other card is a card" for the cards that name a rule; an older deck is unchanged. A tactical motif
   is `IdeaKind "motif"`, a rule card of its own kind. A pass over all of a rule's positions is practice, nothing
   recorded. No new field in the log: the draw follows the number of the card's reviews.
+
+## Revision of 2026-12-03 (idea decks: no automatic pooling: PLAN.md §5.249)
+
+- **A rule's pool is never read automatically; until explicit pools exist every card is a card of its own** (the
+  owner, 2026-12-03: "I'm not sure the pooling process can be automated. I don't mind having a claude session updating
+  the pools 'manually'", then "first switch the automatic pooling off, so the deck trains as before (33 cards) until the
+  pools exist"). Replaces, of the revision before, the pool read from the cards naming a rule and from the rule card's
+  lines: on the Scandi Gambit deck three of eighteen such cards were follow-ups, not positions of their rule, and the
+  lines often ran past the decision. The draw, All positions and the `motif` kind stay. The format of an explicit pool
+  is the owner's to approve (proposed in §5.249).
+
