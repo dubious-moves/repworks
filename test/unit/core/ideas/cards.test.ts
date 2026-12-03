@@ -14,9 +14,9 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { readImport } from '../../../../src/core/import/plan.ts';
-import { deckRules, explanationOrigin, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, readIdea, sideLineText, type Idea } from '../../../../src/core/ideas/cards.ts';
+import { deckRules, drawIdea, drawOrder, explanationOrigin, ideaDeck, nextDraw, ruleLinePositions, sentenceAround, wayText, ideaEnrolments, ideaQueue, judgeIdeaMove, readIdea, sideLineText, type Idea } from '../../../../src/core/ideas/cards.ts';
 import { playedLines } from '../../../../src/core/repertoire/lines.ts';
-import { askIdea, gradeIdea, leaveIdea, needsGrade, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas } from '../../../../src/core/ideas/session.ts';
+import { askIdea, gradeIdea, ideaPositions, leaveIdea, needsGrade, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas } from '../../../../src/core/ideas/session.ts';
 import { ideaCard, parseIdeaCard } from '../../../../src/core/progress/cards.ts';
 import { formatEvent, parseLog } from '../../../../src/core/progress/events.ts';
 import { Replay, toDeviceEvents } from '../../../../src/core/progress/replay.ts';
@@ -257,4 +257,70 @@ test('rule cards: a card of their own, the rule on the back of each card that na
   assert.equal(makeFen(lines[1]!.positions.at(-1)!.toSetup()), 'r3kbnr/pp1b1ppp/1qn1p3/3pP3/3P4/3B1N2/PP3PPP/RNBQK2R w KQkq - 1 8');
   assert.ok(playedLines(rule!.explanation[0]!, start, undefined).every((l) => !l.placed), 'without the origin they stay text');
   assert.equal(explanationOrigin({ ...RULES[0]!, headers: RULES[0]!.headers.filter(([k]) => k !== 'IdeaKind') }), undefined);
+});
+
+// One rule, many positions (§5.248): the rule card heads a pool of the repertoire's positions, the
+// cards naming it and its explanation's lines, and each review draws another.
+test('a rule’s pool: its own position, the cards that name it, its lines at their last move of ours', () => {
+  const deck = ideaDeck(new Set([ideaCard(SID, 'Rule0'), ideaCard(SID, 'Rule1')]), [{ sid: SID, chapters: RULES }]);
+  assert.equal(deck.length, 1, 'the card naming the rule rides in its pool');
+  const pool = deck[0]!.pool!;
+  assert.deepEqual(
+    pool.map((p) => [p.at, p.cid, p.answers.join(), p.question]),
+    [
+      [0, 'Rule0', 'c5', 'White has just played 3. e5. What do we play, and why?'],
+      [1, 'Rule1', 'cxd4', 'White has just played 6. Bd3. What do we play, and why?'],
+      [2, 'Rule0', 'Qb6', 'White has just played 5. Nf3. What do we play, and why?'],
+      [3, 'Rule0', 'Bd7', 'White has just played 7. cxd4. What do we play, and why?'],
+    ],
+  );
+  assert.ok(pool.every((p) => p.card === ideaCard(SID, 'Rule0') && p.pool === pool && p.rule?.no === '1'));
+  // A line's position: its way in from move 1, the sentence holding it, our move as the main line.
+  const near = pool[3]!;
+  assert.equal(wayText(near.way!), '(1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4 7. cxd4)');
+  assert.deepEqual(near.explanation, ['Where it gives way: (1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4 7. cxd4 Bd7), the bishop first, as Bb5+ would come.']);
+  assert.deepEqual(near.chapter.root.children.map((n) => n.san), ['Bd7']);
+  assert.equal(near.fen, 'r1b1kbnr/pp3ppp/1qn1p3/3pP3/3P4/3B1N2/PP3PPP/RNBQK2R b KQkq - 0 7');
+  assert.equal(judge(near, 'Bd7').kind, 'right');
+  assert.equal(judge(near, 'Nxd4').kind, 'none');
+  // The card naming the rule, without its rule card enrolled, is a card of its own; so is every card of an older deck.
+  assert.deepEqual(ideaDeck(new Set([ideaCard(SID, 'Rule1')]), [{ sid: SID, chapters: RULES }]).map((i) => [i.card, i.pool]), [[ideaCard(SID, 'Rule1'), undefined]]);
+  assert.ok(ideaDeck(new Set(CHAPTERS.map((c) => ideaCard(SID, c.id))), [{ sid: SID, chapters: CHAPTERS }]).every((i) => !i.pool));
+  // A line ending on a move of ours marked ?, or on none of ours, gives no position; one position once.
+  const rule = readIdea(SID, RULES[0]!)!;
+  const marked = { ...rule, chapter: { ...rule.chapter, root: { ...rule.chapter.root, comments: ['Not: (1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4?). Theirs: (1. e4 e6 2. d4 d5 3. e5 c5 4. c3). Again: (3... c5 4. c3 Nc6 5. Nf3 Qb6)'] } } };
+  assert.deepEqual(ruleLinePositions(marked).map((p) => [p.answers.join(), p.way]), [['c5', ['e4', 'e6', 'd4', 'd5', 'e5']], ['Qb6', undefined]]);
+  assert.equal(sentenceAround('One (1. e4). Two (1. d4 d5 2. c4), and so. Three.', 13, 33), 'Two (1. d4 d5 2. c4), and so.');
+});
+
+test('a rule’s pool drawn: each review another position, the rule card’s own first; a retry elsewhere; all positions in turn', () => {
+  const head = ideaDeck(new Set([ideaCard(SID, 'Rule0'), ideaCard(SID, 'Rule1')]), [{ sid: SID, chapters: RULES }])[0]!;
+  const order = drawOrder(head.card, 4);
+  assert.equal(order[0], 0);
+  assert.deepEqual([...order].sort(), [0, 1, 2, 3]);
+  assert.deepEqual(drawOrder(head.card, 4), order, 'the same on every device');
+  assert.deepEqual([0, 1, 2, 3, 4].map((n) => drawIdea(head, n).at), [...order, 0]);
+  assert.equal(nextDraw(drawIdea(head, 1)).at, order[2]);
+  // A retry after Again asks the rule at the pool's next position.
+  let s = startIdeas({ due: [drawIdea(head, 1)], fresh: [] }, 0);
+  const drawn = s.run!.step.idea;
+  s = playIdea(s, { kind: 'none', san: 'a6' }, 'a7a6', 10).session;
+  s = showIdea(s);
+  s = nextIdea(s, 20);
+  assert.equal(s.run!.step.retry, true);
+  assert.equal(s.run!.step.idea.at, nextDraw(drawn).at);
+  assert.notEqual(s.run!.step.idea.at, drawn.at);
+  // All positions: the pool in its order, practice, each position's grade apart; a miss asked again at the same position.
+  let p = ideaPositions(drawIdea(head, 2), 0);
+  assert.deepEqual(p.steps.map((st) => [st.idea.at, st.practice, st.isNew]), [[0, true, false], [1, true, false], [2, true, false], [3, true, false]]);
+  assert.equal(p.positionsOf, 'Rule0');
+  const answer = (sess: typeof p, san: string) => judgeIdeaMove(sess.run!.step.idea, positionOf(sess.run!.step.idea.fen), parseSan(positionOf(sess.run!.step.idea.fen), san) as NormalMove);
+  let r = playIdea(p, answer(p, 'c5'), 'c7c5', 1);
+  assert.equal(r.review, undefined, 'nothing recorded');
+  p = nextIdea(r.session, 2);
+  r = playIdea(p, answer(p, 'a6'), 'a7a6', 3);
+  p = nextIdea(showIdea(r.session), 4);
+  assert.deepEqual([...p.results], [[`${head.card}#0`, 3], [`${head.card}#1`, 1]]);
+  assert.deepEqual(p.steps.at(-1)!.idea.at, 1);
+  assert.equal(p.positionsOf, 'Rule0', 'kept from step to step');
 });

@@ -2417,3 +2417,12 @@ Only you can try these: the index and Windows are on your PC. The skill's `local
   shows the explanation, arrows and line.
 - "Show first" brings back the old way (a new card shown, then "Ask me"); the choice stays on the
   device. A device where you had picked Read keeps showing first until you switch.
+
+### Idea cards: one rule, many positions (PLAN.md §5.248, 2026-12-03)
+- Train a deck with rule cards (made after §5.246): each rule is one card ("position 1 of N" in the counter), the cards
+  that name it no longer come up on their own. The first review asks the rule card's own position; the next ones (on
+  later days, or Train again) another position each: a card naming it, or a position from one of its lines, with "The
+  line: (1. …)" under the question to step through.
+- On the back, "All N positions": every position in turn, nothing recorded, then "Back to the cards" where you were.
+- Is the near-miss's sentence enough on the back of a line's position ("Where it gives way: …")? And should a deck you
+  already have get more positions per rule (a session with the opening-ideas skill)?

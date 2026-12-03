@@ -3086,3 +3086,14 @@ The technical calls, each with its reason:
   able to learn the cards by first guessing and then reading the explanation"). The switch of 2026-10-20 stays,
   renamed "Guess first | Show first"; its default changes from Read (shown first) to Train (asked first). A
   device where Show first was chosen keeps it.
+
+## Revision of 2026-12-03 (idea decks: one rule, many positions: PLAN.md §5.248)
+
+- **A rule card is the one card of its rule, and each review asks another position of its pool** (the owner,
+  2026-12-03: "each rule would own a pool of repertoire positions where it gives the move, plus the near-misses where it
+  doesn't. Each review draws a different one, and the scheduler tracks the rule. … Tactical motifs work the same way").
+  The pool is read from the format of 2026-12-03 as it stands: the rule card's position, the cards naming it by
+  `IdeaRuleNo` (no cards of their own while it is enrolled), and each line of its explanation at its last move of ours.
+  Replaces "every other card is a card" for the cards that name a rule; an older deck is unchanged. A tactical motif
+  is `IdeaKind "motif"`, a rule card of its own kind. A pass over all of a rule's positions is practice, nothing
+  recorded. No new field in the log: the draw follows the number of the card's reviews.

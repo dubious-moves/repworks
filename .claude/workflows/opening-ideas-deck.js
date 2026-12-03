@@ -35,7 +35,7 @@ const W = A.work
 const DECK = A.deck
 const US = A.side === 'white' ? 'White' : 'Black'
 const THEM = A.side === 'white' ? 'Black' : 'White'
-const KINDS = ['rule', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame']
+const KINDS = ['rule', 'motif', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame']
 const CARDS = A.cards
 const SIZE = CARDS ? `at most ${CARDS} cards (the owner's cap for this deck)` : 'a card for every relevant decision (decisions.txt marks them *: 2% reach or more, or 0.5% or more where Maia misses our move; a decision "right after" another rides on its card), however many that makes: the owner would rather have too many and remove some later'
 const hint = (k) => (A.hints && A.hints[k] ? `\nIn this opening, look especially at: ${A.hints[k]}` : '')

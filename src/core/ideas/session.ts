@@ -6,9 +6,13 @@
 // end, ungraded: asked until a move answers it, or shown once when it is self-graded. Train
 // again goes through every card, due or not; one not due is practice, nothing recorded. Pure: the
 // app records what a step returns.
+//
+// A rule's pool (§5.248): a step asks the position its review drew; a retry asks the rule again at
+// the pool's next position. All its positions in turn (`ideaPositions`) is a pass over the pool,
+// practice, nothing recorded.
 import type { CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
-import { moveGrade, type Idea, type IdeaAnswer } from './cards.ts';
+import { moveGrade, nextDraw, type Idea, type IdeaAnswer } from './cards.ts';
 
 export interface IdeaStep {
   idea: Idea;
@@ -54,8 +58,10 @@ export interface IdeaSession {
   steps: IdeaStep[];
   index: number;
   run?: IdeaRun;
-  /** Each card's grade this session (its first, as recorded). */
-  results: Map<CardId, Grade>;
+  /** Each card's grade this session (its first, as recorded); in a pass over a rule's positions, each position's (`<card>#<at>`). */
+  results: Map<string, Grade>;
+  /** A pass over one rule's positions in turn (§5.248): the rule card's chapter. */
+  positionsOf?: string;
 }
 
 /** A review to record. */
@@ -86,6 +92,15 @@ export function practiseIdeas(deck: readonly Idea[], queue: { due: readonly Idea
 }
 
 /**
+ * Every position of a rule's pool in turn (§5.248), the pool's order, each asked (never shown first)
+ * and graded as practice: nothing recorded, a miss asked again at the end.
+ */
+export function ideaPositions(idea: Idea, now: number, mode: IdeaMode = 'train'): IdeaSession {
+  const steps: IdeaStep[] = (idea.pool ?? [idea]).map((i) => ({ idea: i, isNew: false, retry: false, practice: true }));
+  return { mode, steps, index: 0, ...(steps[0] ? { run: runOf(steps[0], mode, now) } : {}), results: new Map(), positionsOf: idea.pool?.[0]?.cid ?? idea.cid };
+}
+
+/**
  * Read or Train from now on. The card in front changes too while nothing has been answered on it:
  * a new card shown is asked at once (Train), a new card asked untouched is shown first (Read).
  */
@@ -105,7 +120,8 @@ export function askIdea(s: IdeaSession, now: number): IdeaSession {
 const withGrade = (s: IdeaSession, run: IdeaRun, g: Grade, now: number): { session: IdeaSession; review?: IdeaReview } => {
   const card = run.step.idea.card;
   const results = new Map(s.results);
-  if (!results.has(card)) results.set(card, g);
+  const key = s.positionsOf === undefined ? card : `${card}#${run.step.idea.at ?? 0}`;
+  if (!results.has(key)) results.set(key, g);
   const session = { ...s, run: { ...run, graded: g }, results };
   if (run.step.practice) return { session };
   return { session, review: { card, g, ms: Math.max(0, now - run.askedAt), ...(run.wrong.length ? { w: run.wrong.map((m) => m.uci) } : {}) } };
@@ -147,10 +163,11 @@ export function nextIdea(s: IdeaSession, now: number): IdeaSession {
   if (!run || needsGrade(run)) return s;
   const steps = [...s.steps];
   const missed = run.step.retry ? !run.step.idea.selfGraded && (run.wrong.length > 0 || run.shown) : run.graded === 1;
-  if (missed) steps.push({ idea: run.step.idea, isNew: false, retry: true, ...(run.step.practice ? { practice: true as const } : {}) });
+  // A rule asked again at another of its positions; a pass over its positions asks the same one again.
+  if (missed) steps.push({ idea: s.positionsOf === undefined ? nextDraw(run.step.idea) : run.step.idea, isNew: false, retry: true, ...(run.step.practice ? { practice: true as const } : {}) });
   const index = s.index + 1;
   const step = steps[index];
-  return { mode: s.mode, steps, index, results: s.results, ...(step ? { run: runOf(step, s.mode, now) } : {}) };
+  return { ...rest(s), steps, index, ...(step ? { run: runOf(step, s.mode, now) } : {}) };
 }
 
 /** Leaves the card ungraded; removed, its retries go too. */
@@ -161,5 +178,8 @@ export function leaveIdea(s: IdeaSession, now: number, removed = false): IdeaSes
   const steps = removed ? s.steps.filter((st, i) => i <= s.index || st.idea.card !== card) : s.steps;
   const index = s.index + 1;
   const step = steps[index];
-  return { mode: s.mode, steps, index, results: s.results, ...(step ? { run: runOf(step, s.mode, now) } : {}) };
+  return { ...rest(s), steps, index, ...(step ? { run: runOf(step, s.mode, now) } : {}) };
 }
+
+/** A session's own fields past its steps and card: its mode, results and what it is a pass over. */
+const rest = (s: IdeaSession): Pick<IdeaSession, 'mode' | 'results' | 'positionsOf'> => ({ mode: s.mode, results: s.results, ...(s.positionsOf !== undefined ? { positionsOf: s.positionsOf } : {}) });

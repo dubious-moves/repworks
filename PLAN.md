@@ -15560,3 +15560,48 @@ then reading the explanation."
   test switches to Show first to keep its walk through a shown card).
 
 Live: TESTING.md.
+
+
+#### 5.248 One rule, many positions (the owner, 2026-12-03, built)
+
+The owner, 2026-12-03: "One rule, many positions. Today an idea card is one fixed position, so after a few reviews you
+remember the picture, not the rule. Instead, each rule would own a pool of repertoire positions where it gives the move,
+plus the near-misses where it doesn't. Each review draws a different one, and the scheduler tracks the rule. Volume
+becomes the number of rules, and every review still touches a real line. Tactical motifs work the same way. It should
+also be an option (button) to review all the different positions connected to the idea in sequence." And: connecting
+the positions of any deck is not this task, only the feature.
+
+- **The pool, read from the format of §5.246, no new header**: a rule card's pool is its own position, every enrolled
+  card naming it by `IdeaRuleNo`, and each line of its explanation (lead-ins left out, the line played in full) at the
+  position before its last move of ours, that move the answer (`ruleLinePositions`). A last move of ours marked `?`,
+  `?!` or `??`, or a line with none, gives no position. One position once (by the FEN's first four fields), the rule
+  card's own and the cards' before the lines'. A line's position has the sentence holding its line as explanation
+  (`sentenceAround`: "Where it gives way: (…), the bishop first, as Bb5+ would come."), the question "White has just
+  played 7. cxd4. What do we play, and why?" from the move before, its moves from the answer on as its main line, and
+  its way in from move 1 (`way`), shown under the question as a line to step through ("The line: (1. e4 … 7. cxd4)").
+- **The scheduler tracks the rule**: the rule card's `i|<sid>|<cid>` is the one card; `ideaDeck` gives it the pool, and
+  a card naming an enrolled rule rides in it, no card of its own (its own state stays in the log, and it comes back as
+  a card if its rule card is removed). Volume is the number of rules in a deck of rule cards; an older deck, or a card
+  naming no rule, is as before. Remove on a pooled card is "Remove the rule".
+- **Each review draws another**: the n-th review (the card's `review` events so far) asks the n-th position of
+  `drawOrder`: the rule card's own first, then the rest in a shuffle seeded by the card's id (the same on every device,
+  pure). A retry after Again asks the rule at the pool's next position (`nextDraw`). Train again draws as a review
+  would. The counter says "position 3 of 7". Nothing new is written to the log.
+- **All N positions** (on the back of a pooled card, `ideaPositions`): every position of the pool in its order, asked
+  (never shown first), graded as practice, nothing recorded, a miss asked again at the end; its end counts the grades
+  and goes back to the cards where they were left ("Back to the cards", also on each position).
+- **Tactical motifs**: `IdeaKind "motif"`, a rule card of its own kind (`RULE_KINDS`): its pattern in `IdeaRule`, its
+  positions as lines, labelled "Motif 4" ("The motif 4" on a card naming it). The check takes it as a rule card.
+- **The check** (`scripts/ideas/check.ts`): `motif` is a kind; a rule card whose lines give the app no position to ask
+  (ending on the opponent's move, or on ours marked `?`) is warned. The skill (`opening-ideas`) says how a rule's lines
+  become its pool, and the workflow's kinds take `motif`.
+- **Where**: `src/core/ideas/cards.ts` (`ideaDeck`, `ruleLinePositions`, `drawOrder`, `drawIdea`, `nextDraw`,
+  `wayText`), `src/core/ideas/session.ts` (`ideaPositions`, `positionsOf`, a retry's draw), `src/app/ideas.ts`
+  (`reviewsOf`, `allPositionsNow`, `backToCards`), `src/ui/Ideas.tsx`. Tests: `test/unit/core/ideas/cards.test.ts`
+  (the pool of the French rule deck: 4 positions, the line's way, sentence and main line, a marked line and one of
+  theirs giving none, a card alone without its rule; the draw order, a retry elsewhere, the pass over all positions),
+  `test/unit/scripts/ideas.test.ts` (a line giving no position, a motif card), `test/e2e/ideas.spec.ts` (desktop and
+  phone: one card for the rule, "position 1 of 4", All 4 positions through the card naming it, a line's position with
+  its way in, a near-miss missed and asked again, back to the cards, and Train again drawing another position).
+
+Live: TESTING.md.

@@ -1,13 +1,15 @@
 // Idea cards (PLAN.md §5.128): the enrolments from the `idea` events, the enrolled studies'
 // chapters read from the working copies (again whenever the data or the enrolments change), the
 // deck and today's queue within the daily limit of new idea cards, and the session, which records
-// each grade at once as a `review` of `i|<sid>|<cid>`.
+// each grade at once as a `review` of `i|<sid>|<cid>`. A rule's card asks the position of its pool
+// that its review draws (§5.248), and All positions is a pass over the pool, the session left for it
+// kept to go back to.
 import { computed, effect, signal } from '@preact/signals';
 import type { Position } from 'chessops/chess';
 import type { NormalMove } from 'chessops/types';
 import { standardUci } from '../core/chess/uci.ts';
-import { enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
-import { askIdea, gradeIdea, leaveIdea, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
+import { drawIdea, enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
+import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../core/progress/cards.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { studiesFromFiles, type StudyChapters } from '../core/repertoire/files.ts';
@@ -97,7 +99,19 @@ export function setIdeaCards(sid: string, cids: readonly string[], on: boolean):
 
 /* ------------------------------------------------------------------ the session */
 
-export const ideaSession = signal<(IdeaSession & { scope?: string }) | undefined>(undefined);
+type ScopedSession = IdeaSession & { scope?: string };
+/** The session; in a pass over a rule's positions, the one it was started from (`paused`), to go back to. */
+export const ideaSession = signal<(ScopedSession & { paused?: ScopedSession }) | undefined>(undefined);
+
+/** How many reviews a card has had: which of a rule's positions its next review draws (§5.248). */
+function reviewsOf(card: string): number {
+  const data = trainData.peek();
+  if (!data) return 0;
+  let n = 0;
+  for (const e of data.eventsOf(card)) if (e.event?.k === 'review') n++;
+  return n;
+}
+const drawn = (ideas: readonly Idea[]) => ideas.map((i) => drawIdea(i, reviewsOf(i.card)));
 
 /**
  * Guess first (Train: every card asked at once, the default since §5.247) or Show first (Read: a
@@ -129,21 +143,38 @@ const record = (r: IdeaReview | undefined) => {
   if (r) void recordEvent({ t: new Date().toISOString(), k: 'review', card: r.card, g: r.g, ms: Math.round(r.ms), ...(r.w ? { w: r.w } : {}) });
 };
 const put = (s: IdeaSession) => {
-  const scope = ideaSession.peek()?.scope;
-  ideaSession.value = { ...s, ...(scope ? { scope } : {}) };
+  const now = ideaSession.peek();
+  const scope = now?.scope;
+  ideaSession.value = { ...s, ...(scope ? { scope } : {}), ...(now?.paused ? { paused: now.paused } : {}) };
 };
 
 /** Today's cards of every study (or one), from the first. */
 export function beginIdeas(scope?: string): void {
   const q = ideaQueueNow(scope);
-  ideaSession.value = { ...startIdeas(q, Date.now(), ideaMode.peek()), ...(scope ? { scope } : {}) };
+  ideaSession.value = { ...startIdeas({ due: drawn(q.due), fresh: drawn(q.fresh) }, Date.now(), ideaMode.peek()), ...(scope ? { scope } : {}) };
 }
 
 /** Train again: every card of every study (or one), due or not; the ones not due are practice. */
 export function practiseAllIdeas(scope?: string): void {
   const deck = scope ? ideasDeck.value.filter((i) => i.sid === scope) : ideasDeck.value;
   const states = trainData.value?.states ?? new Map();
-  ideaSession.value = { ...practiseIdeas(deck, ideaQueueNow(scope), (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), ...(scope ? { scope } : {}) };
+  const q = ideaQueueNow(scope);
+  ideaSession.value = { ...practiseIdeas(drawn(deck), { due: drawn(q.due), fresh: drawn(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), ...(scope ? { scope } : {}) };
+}
+
+/** Every position of the rule in front, in turn, as practice (§5.248); the session is kept to go back to. */
+export function allPositionsNow(): void {
+  const s = ideaSession.peek();
+  const idea = s?.run?.step.idea;
+  if (!s || !idea?.pool || s.positionsOf !== undefined) return;
+  const { paused: _, ...from } = s;
+  ideaSession.value = { ...ideaPositions(idea, Date.now(), ideaMode.peek()), ...(s.scope ? { scope: s.scope } : {}), paused: from };
+}
+
+/** Back from a pass over a rule's positions to the cards, where they were left. */
+export function backToCards(): void {
+  const paused = ideaSession.peek()?.paused;
+  if (paused) ideaSession.value = paused;
 }
 
 export function endIdeas(): void {
@@ -186,6 +217,7 @@ export function removeIdeaCard(): void {
   const s = ideaSession.peek();
   const run = s?.run;
   if (!s || !run) return;
-  void setIdeaCards(run.step.idea.sid, [run.step.idea.cid], false);
+  // The card scheduled: a rule's, whichever of its positions is in front (§5.248).
+  void setIdeaCards(run.step.idea.sid, [parseIdeaCard(run.step.idea.card)!.cid], false);
   put(leaveIdea(s, Date.now(), true));
 }

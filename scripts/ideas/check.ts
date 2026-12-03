@@ -55,11 +55,12 @@ import { STORM, type Band } from '../../src/core/storm/config.ts';
 import { grade as band, wpLoss } from '../../src/core/storm/grade.ts';
 import { header, type Chapter, type MoveNode, type Shape } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
+import { readIdea, ruleLinePositions } from '../../src/core/ideas/cards.ts';
 import { aboveFloor, cardDecision, decisions, FLOOR, GIVEN_AWAY, isRelevant, MISSED, namedMovers, namedSquares, NATURAL, nextDecisions, RELEVANT, transposingMoves, type Policy } from './decide.ts';
 import { cpOf, positionOf, scoreText, type Engine } from './engine.ts';
 import type { Repertoire } from './tree.ts';
 
-export const KINDS = ['rule', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
+export const KINDS = ['rule', 'motif', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
 
 export interface Graded {
   san: string;
@@ -242,7 +243,8 @@ export async function checkDeck(
       if (note.kind === 'long-comment') err(`a comment of ${note.length} characters; Lichess keeps ${LICHESS_COMMENT_LIMIT}`);
     }
     const kind = header(ch, 'IdeaKind');
-    const isRule = kind === 'rule';
+    // A tactical motif is a rule card of its own kind (§5.248): its pattern in IdeaRule, its positions as lines.
+    const isRule = kind === 'rule' || kind === 'motif';
     const side = header(ch, 'Orientation') as Color | undefined;
     if (!header(ch, 'ChapterName')) err('no ChapterName');
     if (side !== 'white' && side !== 'black') err('Orientation is not white or black');
@@ -280,6 +282,11 @@ export async function checkDeck(
         if (off) err(`the rule's line ${off}: a rule shows the repertoire's own positions`);
       }
       if (ruleNo && !rules.has(ruleNo)) rules.set(ruleNo, { label, lines: explained.filter((l) => l.ok) });
+      // The app asks each line at its last move of ours (§5.248): a line that ends on none, or on one marked ?, gives no position to ask.
+      const idea = readIdea('check', ch);
+      const plain = [...ch.root.startingComments, ...ch.root.comments].flatMap((c) => playedLines(c, start, Chess.default(), false)).filter((l) => l.placed && l.sans.length === l.line.moves.length).length;
+      const asked = idea ? ruleLinePositions(idea).length : 0;
+      if (plain > asked) warn(`${plain - asked} of its lines give the app no position to ask: a line in a rule card's explanation is asked at its last move of ours, so it ends with our move (unmarked), the rule's move or the near-miss's`);
     }
     // The rules of thumb make no card: several may stand at the opening's start.
     if (kind !== 'overview') {
