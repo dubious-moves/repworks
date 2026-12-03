@@ -15657,3 +15657,37 @@ most often? These should be candidates for cards." The coordinator's one-off sca
   `deck.questions` ("his misses: N of M"). First run on a study of his, 2026-12-03: 493 moves of ours, 284 reviewed,
   2,070 reviews, 103 with a miss, 37 listed; what he played instead named the very choice he had asked a card for.
 - Tested by `test/unit/scripts/auditMisses.test.ts` (synthetic lines and events).
+
+#### 5.250 A rule's pool chapter (the owner, 2026-12-03, built)
+
+The owner approved §5.249's proposal ("yes, build the pool chapter format and start the session").
+- **The format**: a chapter `IdeaKind "pool"` with its rule's `IdeaRuleNo`, from move 1 (a FEN allowed), our side in
+  `Orientation`, `IdeaSource`, no question. Each move of ours marked `!` (or `!!`) is one position of the rule: the
+  position before it asked, the moves of ours marked so there its answers, another move of ours there a side line (one
+  marked `?` answered with its line and comment). The marked move's comment and arrows are the position's explanation
+  (shown before the move, as a deck chapter's, and not again on it); its own line goes on as the main line. The
+  question is the app's, "White has just played 7. d4. What do we play, and why?", and the way in from the chapter's
+  start is shown under it (`way`; from move 1 when it has no FEN).
+- **The deck** (`ideaDeck`): an enrolled rule card heads a pool when the study has a pool chapter with its number
+  (several are read as one): itself first, then each marked position (`poolPositions`, the tree's order, a position once),
+  every one scheduled as the rule card, a review drawing another (§5.248). A pool chapter makes no card
+  (`makesIdeaCard`); a pool whose rule card isn't enrolled asks nothing. Cards naming the rule stay cards of their own; a
+  session folds one into the pool by marking its position there and removing its chapter.
+- **The check** (`scripts/ideas/check.ts`): `pool` is a kind and no card (no question, explanation or arrow of its own,
+  not counted); errors: no `IdeaRuleNo`, a number no rule card has, no move of ours marked `!`, a move of ours off the
+  repertoire unless marked `?` or a position not in it; warnings: an opponent's move marked `!`, a marked move with no
+  comment, `IdeaRule` or `IdeaQuestion` on a pool. A pool's positions count toward the coverage and toward a card's
+  place on its rule's lines.
+- **The skill** (`opening-ideas`): how a session writes a pool (which positions, the near-misses, explanations, folding
+  a card, a follow-up never a position).
+- Tests: `test/fixtures/ideas/french-advance-pool.pgn` (the French rule deck with a pool of three positions for rule 1, a
+  mistake marked `?` beside one); `test/unit/core/ideas/cards.test.ts` (no card of its own, the positions with their
+  answers, questions, ways, explanations, arrows and side lines, the card naming the rule a card still, nothing without
+  the rule card); `test/unit/scripts/ideas.test.ts` (a good pool, the opponent's `!`, off the repertoire, no marked
+  move, a missing rule, no comment, a card placed by its pool); `test/e2e/ideas.spec.ts` (desktop and phone: one card
+  for the rule beside the card naming it, All 4 positions with the way, explanation and the mistake's comment, back to
+  the cards, Train again drawing another position).
+- **Then**: a session writes the pools of "Scandi Gambit: main lines ideas" (rsxpq5ho) for its 15 rules.
+
+Live: TESTING.md.
+

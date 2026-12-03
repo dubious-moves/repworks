@@ -59,7 +59,7 @@ import { aboveFloor, cardDecision, decisions, FLOOR, GIVEN_AWAY, isRelevant, MIS
 import { cpOf, positionOf, scoreText, type Engine } from './engine.ts';
 import type { Repertoire } from './tree.ts';
 
-export const KINDS = ['rule', 'motif', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
+export const KINDS = ['rule', 'motif', 'pool', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
 
 export interface Graded {
   san: string;
@@ -151,6 +151,44 @@ function explanationLines(ch: Chapter, start: Position): { text: string; ok: boo
 }
 
 /** Where a line from the explanation leaves the repertoire, read against it: a position it doesn't have, or a move of ours it doesn't play. */
+/**
+ * A pool chapter's own findings (§5.250): each move of ours marked `!` is a position the app asks, so it
+ * stands where we are to move in the repertoire and is the repertoire's move; every other move of ours
+ * on its lines is the repertoire's too, unless marked `?`, `?!` or `??` (a tempting mistake beside a
+ * marked move). A move of the opponent's marked `!` is no position (warned), and a marked move with no
+ * comment leaves its position with no explanation (warned). The positions asked, by key.
+ */
+async function poolProblems(ch: Chapter, start: Position, side: Color | undefined, rep: Repertoire | undefined, err: (t: string) => void, warn: (t: string) => void): Promise<string[]> {
+  const keys: string[] = [];
+  const walk = (pos: Position, children: readonly MoveNode[], line: string[]) => {
+    const ours = repertoireMoves(rep, pos);
+    for (const node of children) {
+      const move = parseSan(pos, node.san);
+      if (!move) continue;
+      const mark = glyphs(node);
+      const where = [...line, `${node.san}${mark}`].join(' ');
+      const asked = node.nags.includes(1) || node.nags.includes(3);
+      const inRepertoire = ours && isNormal(move) ? ours.has(standardUci(pos, move)) : false;
+      if (pos.turn === side) {
+        if (asked) {
+          if (!keys.includes(positionKeyOf(pos))) keys.push(positionKeyOf(pos));
+          if (![...node.startingComments, ...node.comments].join('').trim()) warn(`${where}: a position the pool asks, with no comment on the move to explain it`);
+        }
+        if (rep && !mark.includes('?')) {
+          if (!rep.positions.get(positionKeyOf(pos))) err(`${where}: the pool's line has left the repertoire before this move: the position isn't in it`);
+          else if (!inRepertoire) err(`${where}: the repertoire plays ${[...(ours?.values() ?? [])].join(' or ') || 'nothing'} here; a pool's moves of ours are the repertoire's, or marked ? as a mistake`);
+        }
+      } else if (asked) warn(`${where}: the opponent's move marked ${mark}: in a pool only our moves marked ! are asked; leave the glyph off`);
+      const next = pos.clone();
+      next.play(move);
+      walk(next, node.children, [...line, node.san]);
+    }
+  };
+  walk(start, ch.root.children, []);
+  if (!keys.length) err('a pool chapter marks no move of ours with !: it asks no position');
+  return keys;
+}
+
 function offRepertoire(rep: Repertoire, text: string, keys: readonly string[]): string | undefined {
   for (const [i, key] of keys.entries()) {
     const at = rep.positions.get(key);
@@ -193,6 +231,8 @@ export async function checkDeck(
   const hanging: { label: string; no: string; key: string }[] = [];
   const unnumbered: string[] = [];
   const overviews: string[] = [];
+  // The pool chapters (§5.250): the rule each names, and the positions it asks.
+  const pools: { label: string; no: string; keys: string[] }[] = [];
   for (const [i, p] of parsed.entries()) {
     if (!p.ok) {
       findings.push({ chapter: `#${i + 1}`, level: 'error', text: p.reason });
@@ -248,7 +288,11 @@ export async function checkDeck(
     if (!header(ch, 'ChapterName')) err('no ChapterName');
     if (side !== 'white' && side !== 'black') err('Orientation is not white or black');
     if (!kind || !(KINDS as readonly string[]).includes(kind)) err(`IdeaKind "${kind ?? ''}" is not one of ${KINDS.join(', ')}`);
-    if (kind !== 'overview' && !header(ch, 'IdeaQuestion')) err('no IdeaQuestion');
+    const isPool = kind === 'pool';
+    // Neither an overview nor a rule's pool is a card: no question, no position of its own.
+    const isCard = kind !== 'overview' && !isPool;
+    if (isCard && !header(ch, 'IdeaQuestion')) err('no IdeaQuestion');
+    if (isPool && header(ch, 'IdeaQuestion')) warn('a pool chapter asks no question of its own: each position it marks is asked "What do we play, and why?" after the move before it');
     // repworks makes no idea card of an overview chapter: only the rules of thumb are one.
     if (kind === 'overview' && (header(ch, 'IdeaQuestion') || ch.root.children.length)) warn('an overview chapter makes no card, yet this one asks a question or has moves: give it another kind');
     if (!header(ch, 'IdeaSource')) err('no IdeaSource');
@@ -260,9 +304,12 @@ export async function checkDeck(
       else if (ruleText.length > 200) warn(`its rule is ${ruleText.length} characters: a rule is short (about 100), one condition a player can see on the board; the sub-cases go on the cards`);
       if (!ruleNo) err('a rule card has its number in IdeaRuleNo, by which the cards that apply or break it name it');
       else if (rules.has(ruleNo)) err(`two rule cards numbered ${ruleNo} (the other is ${rules.get(ruleNo)!.label})`);
+    } else if (isPool) {
+      if (ruleText) warn('IdeaRule on a pool chapter: the rule is stated on its rule card; the pool names it by IdeaRuleNo');
+      if (!ruleNo) err('a pool chapter names its rule card by IdeaRuleNo');
     } else if (ruleText) warn('IdeaRule on a card that is no rule card: only a rule card states a rule; this card names the one it hangs on by IdeaRuleNo');
     if (kind === 'overview') overviews.push(label);
-    if (!ch.root.comments.join('').trim()) err('no explanation (a comment before the first move)');
+    if (isCard && !ch.root.comments.join('').trim()) err('no explanation (a comment before the first move)');
     const again = parseGames(writeChapter(ch), () => 'x')[0];
     if (!again?.ok || writeChapter(again.chapter) !== writeChapter(ch)) err('does not come back unchanged from the site’s writer');
     const start = startPosition(ch);
@@ -282,8 +329,12 @@ export async function checkDeck(
       }
       if (ruleNo && !rules.has(ruleNo)) rules.set(ruleNo, { label, lines: explained.filter((l) => l.ok) });
     }
+    if (isPool) {
+      const asked = await poolProblems(ch, start, side, o.rep && o.rep.side === side ? o.rep : undefined, err, warn);
+      if (ruleNo) pools.push({ label, no: ruleNo, keys: asked });
+    }
     // The rules of thumb make no card: several may stand at the opening's start.
-    if (kind !== 'overview') {
+    if (isCard) {
       const key = positionKeyOf(start);
       if (!isRule) {
         if (ruleNo) hanging.push({ label, no: ruleNo, key });
@@ -320,7 +371,7 @@ export async function checkDeck(
     }
     const rep = o.rep && o.rep.side === side ? o.rep : undefined;
     for (const t of arrowProblems(start, ch.root.shapes)) warn(`at the start: ${t}`);
-    if (kind !== 'overview' && !ch.root.shapes.length) warn('no arrow or circle at the start');
+    if (isCard && !ch.root.shapes.length) warn('no arrow or circle at the start');
     const walk = async (pos: Position, children: readonly MoveNode[], line: string[], main: boolean) => {
       const ours = repertoireMoves(rep, pos);
       for (const [k, node] of children.entries()) {
@@ -383,11 +434,12 @@ export async function checkDeck(
     for (const h of hanging) {
       const r = rules.get(h.no);
       if (!r) deckWide('error', `it names rule ${h.no} (IdeaRuleNo), and no rule card has that number`, h.label);
-      else if (!r.lines.some((l) => l.keys.includes(h.key))) deckWide('warning', `its position is on none of rule ${h.no}'s lines: the rule card shows, as a line, each position where it holds and gives way (${r.label})`, h.label);
+      else if (!r.lines.some((l) => l.keys.includes(h.key)) && !pools.some((q) => q.no === h.no && q.keys.includes(h.key))) deckWide('warning', `its position is on none of rule ${h.no}'s lines: the rule card shows, as a line, each position where it holds and gives way (${r.label})`, h.label);
     }
     for (const u of unnumbered) deckWide('warning', 'names no rule (IdeaRuleNo): every card applies or breaks one of the rules', u);
     for (const v of overviews) deckWide('warning', 'an overview chapter in a deck of rule cards: the rules are cards now, and an overview only says them again; leave it out', v);
   }
+  for (const q of pools) if (!rules.has(q.no)) deckWide('error', `a pool of rule ${q.no} (IdeaRuleNo), and no rule card has that number`, q.label);
   // The size: set by coverage; `cards` and `maxCards` only where they are given (the owner's word for one deck).
   if (o.maxCards !== undefined && cards > o.maxCards) deckWide('error', `${cards} cards, more than the ${o.maxCards} set for this deck (--max-cards)`);
   else if (o.cards !== undefined && cards > o.cards) deckWide('warning', `${cards} cards, more than the ${o.cards} asked for (--cards)`);
@@ -399,6 +451,7 @@ export async function checkDeck(
       for (const k of [...l.next.keys(), ...l.later.keys()]) covered.add(k);
     }
     for (const r of rules.values()) for (const l of r.lines) for (const k of l.keys) covered.add(k);
+    for (const q of pools) for (const k of q.keys) covered.add(k);
     const ds = await decisions(o.rep, { policy: o.policy, depth: o.depth, minReach: Math.min(FLOOR, o.rare ?? FLOOR) });
     const relevant = ds.filter((d) => isRelevant(d, o.rare));
     // A decision right after a covered one, in the same line, rides on its card (one card per stretch of a line).

@@ -27,6 +27,8 @@ test.afterAll(async () => {
 const DECK = readFileSync(new URL('../fixtures/ideas/french-advance.pgn', import.meta.url), 'utf8');
 // Rule cards (§5.246): a rule of thumb as a card, and a card that names it.
 const RULES = readFileSync(new URL('../fixtures/ideas/french-advance-rules.pgn', import.meta.url), 'utf8');
+// A rule's pool (§5.250): the same deck with a pool chapter for rule 1.
+const POOL = readFileSync(new URL('../fixtures/ideas/french-advance-pool.pgn', import.meta.url), 'utf8');
 
 /** The fixture repo with the deck imported as a reference study, as the Import screen would write it. */
 function deckWorld(text = DECK, name = 'French Advance ideas') {
@@ -256,3 +258,69 @@ test('a rule card: its rule, and lines from move 1 to where it holds and gives w
   await expect(page.locator('.preview-bar')).toContainText('Qb6');
   if (!isMobile) await expect(read).toBeInViewport();
 });
+
+test('a rule’s pool: one card, a position drawn each review, All positions in turn, then back to the cards', async ({ page }) => {
+  const { github, sid, cids } = deckWorld(POOL, 'French pool ideas');
+  await serveGithub(page, github);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('button.chip')).toHaveText(/^synced/);
+  await page.evaluate((h) => (location.hash = h), `#/study/${sid}/${cids[0]}`);
+  await expect(page.locator('.cg-wrap')).toBeVisible();
+  await studyMenu(page, 'Make idea cards');
+  // The pool chapter makes no card.
+  await expect(page.getByText('2 idea cards made')).toBeVisible();
+  await page.evaluate((h) => (location.hash = h), `#/ideas/${sid}`);
+  const card = page.getByTestId('idea-card');
+
+  // The first review asks the rule card's own position.
+  await expect(card).toHaveAttribute('data-chapter', cids[0]!);
+  await expect(card.locator('.train-counters')).toContainText('1 of 2 · position 1 of 4');
+  await play(page, 'c7', 'c5');
+  await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Recorded: Good.');
+
+  // All 4 positions, as practice.
+  await page.getByTestId('idea-all-positions').click();
+  await expect(card.locator('.train-counters')).toContainText('All positions · 1 of 4');
+  await play(page, 'c7', 'c5');
+  await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Practice: Good, not recorded.');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  // A position of the pool chapter: its question, its way in, its explanation on the back.
+  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
+  await expect(page.getByTestId('idea-question')).toHaveText('White has just played 5. Nf3. What do we play, and why?');
+  await expect(page.getByTestId('idea-way')).toContainText('1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3');
+  await play(page, 'd8', 'b6');
+  await expect(card.getByTestId('idea-explanation')).toContainText('The queen is the third piece on d4.');
+  await expect(page.getByTestId('idea-rule')).toContainText('Rule of thumb 1: Against the d4-e5 chain');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  // The near-miss: the mistake beside it answered with its comment, then asked again at the end.
+  await expect(page.getByTestId('idea-question')).toHaveText('White has just played 7. cxd4. What do we play, and why?');
+  await play(page, 'c6', 'd4');
+  await expect(page.getByTestId('idea-feedback')).toContainText('Qxd4 takes our queen');
+  await play(page, 'c8', 'd7');
+  await expect(card.getByTestId('idea-explanation')).toContainText('Here the rule gives way');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(page.getByTestId('idea-question')).toHaveText('White has just played 4. Nf3. What do we play, and why?');
+  await play(page, 'b8', 'c6');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(card.locator('.train-counters')).toContainText('All positions · 5 of 5');
+  await play(page, 'c8', 'd7');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(page.getByTestId('ideas-positions-done')).toContainText('4 positions answered: 0 easy, 3 good, 0 hard, 1 again.');
+
+  // Back to the cards where they were left: the rule's back, then the card that names the rule, a card of its own.
+  await page.getByRole('button', { name: 'Back to the cards' }).click();
+  await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Recorded: Good.');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
+  await expect(card.locator('.train-counters')).not.toContainText('position');
+  await play(page, 'c5', 'd4');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(page.getByTestId('ideas-done')).toContainText('2 cards answered');
+
+  // The next review draws another of the rule's positions (Train again draws as a review would).
+  await page.getByRole('button', { name: 'Train again' }).click();
+  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
+  await expect(card).toHaveAttribute('data-chapter', new RegExp(`^${cids[2]}~`));
+  await expect(card.locator('.train-counters')).toContainText(/position [234] of 4/);
+});
+

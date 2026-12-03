@@ -67,15 +67,51 @@ is a card of its own (PLAN.md §5.246), the first chapter of its idea:
 - No overview chapter in a new deck. The decks made before 2026-12-03 keep theirs: an `overview`
   chapter still reads and makes no card.
 
-## One rule, many positions (the owner, 2026-12-03, PLAN.md §5.248 and §5.249)
+## A rule's pool: one rule, many positions (the owner, 2026-12-03, PLAN.md §5.248 to §5.250)
 
-The app can schedule a rule card alone and ask, each review, another position of its **pool**, with
-"All N positions" in turn on its back. Pools are **not read automatically**: on the Scandi Gambit deck
-the cards naming a rule were sometimes follow-ups ("rule 3 won the time for this"), not positions where
-the rule decides, and the explanation's lines often run past the decision (§5.249). A pool will be
-written explicitly by a session, in a format the owner is still to approve; until then every card is
-a card of its own, `IdeaRuleNo` only names the rule a card applies, breaks or comes from, and a rule
-card's lines are illustrations.
+"Today an idea card is one fixed position, so after a few reviews you remember the picture, not the
+rule." A rule card heads a **pool**: the app schedules the rule card alone and asks, each review,
+another of its positions; on its back, "All N positions" asks them in turn. The pool is written by a
+session as a **pool chapter**, never read automatically (on the Scandi Gambit deck the cards naming a
+rule were sometimes follow-ups of it, and a rule card's lines ran past the decision, §5.249):
+
+```
+[ChapterName "2. The e-pawn: on to e4 against d4 (its positions)"]
+[Orientation "black"]
+[IdeaKind "pool"]
+[IdeaSource "…"]
+[IdeaRuleNo "2"]
+
+1. e4 d5 2. exd5 c6 3. dxc6 Nxc6 4. Nf3 e5 5. Nc3 Nf6 6. Bb5 Bd6 7. d4 e4! { The same push: … [%cal Ge5e4] }
+(7... exd4? 8. … { Why not: … }) 8. Ng5 … (5. d4 … 6... e4! { … }) *
+```
+
+- From move 1 (no FEN), our side in `Orientation`, the rule's number in `IdeaRuleNo`, no question.
+  One pool chapter per rule (two are read as one), placed right after its rule's cards.
+- **Each move of ours marked `!` is one position asked**: the position before it, that move the
+  answer. Mark every position where the rule gives the move, and its **near-misses**, the positions
+  that look the same where the repertoire plays another move (that move marked `!`, its comment
+  saying why the rule gives way). Mark nothing else `!`: not the opponent's moves, not our moves on
+  the way. Several `!` moves at one position are each an answer.
+- **The marked move's comment and arrows are the position's explanation**, on the back after the
+  guess: one or two sentences, the condition seen on the board and the move, claims checked as on
+  any card. A move of ours beside it marked `?` is a tempting mistake: answered with its line and
+  comment when played. The line may go on past the marked move to show what follows; it asks nothing.
+- Every move of ours on a pool's lines is the repertoire's, unless marked `?`; every position is the
+  repertoire's. The question is made by the app ("White has just played 7. d4. What do we play, and
+  why?"), and the way in from move 1 is shown under it.
+- **Which positions**: the repertoire's positions where the rule decides, at the deck's floor or
+  above (2% reach, or 0.5% where Maia misses), and the near-misses a player would confuse with them.
+  A rule's own card is the pool's first position; don't mark it again. A follow-up of the rule (a
+  decision it leads to, "rule 3 won the time for this") is no position of it.
+- **Cards naming the rule**: a card whose position is one of the rule's (an application or a
+  near-miss) may be folded into the pool: its position marked in the pool chapter with its explanation
+  and side lines, and its chapter removed (the owner's trained card goes with it: say which in the
+  report). A card that is a follow-up, or carries more than a pool position can (a long main line, a
+  second idea), stays a card. `IdeaRuleNo` only names the rule a card applies, breaks or comes from.
+- The deck's check reads a pool: an error for a marked move off the repertoire or a pool naming no
+  rule card, a warning for an opponent's move marked `!` or a marked move with no comment; a pool's
+  positions count toward coverage and toward a card's place on its rule.
 - **Tactical motifs work the same way**: `IdeaKind "motif"`, the pattern and its trigger in
   `IdeaRule`, its number in `IdeaRuleNo`, its positions as lines; the `tactic` and `trap` cards
   name it. The app labels it "Motif 4" where a rule reads "Rule of thumb 4".
@@ -307,7 +343,7 @@ inside a value:
 10. h3 Bh5 ( 10... Bxf3? { Too early: … } ) *
 ```
 
-- `IdeaKind` is one of: `rule`, `motif`, `structure`, `break`, `placement`, `maneuver`, `king`,
+- `IdeaKind` is one of: `rule`, `motif`, `pool` (a rule's positions, above), `structure`, `break`, `placement`, `maneuver`, `king`,
   `exchange`, `tactic`, `trap`, `move-order`, `endgame` (`overview` only in the decks made before
   2026-12-03: it makes no card).
 - **The rules of thumb are rule cards** (above): `IdeaKind "rule"`, `IdeaRule`, `IdeaRuleNo`,

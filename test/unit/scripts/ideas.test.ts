@@ -549,6 +549,20 @@ test('rule cards: the rule, its number, its lines from move 1 on the repertoire,
   const overview = `[ChapterName "0. Rules of thumb"]\n[Orientation "black"]\n[FEN "${AFTER_E5}"]\n[SetUp "1"]\n[IdeaKind "overview"]\n[IdeaSource "test"]\n\n{ 1. Hit the base. } *\n`;
   assert.ok((await texts(`${overview}\n${ruleCard()}\n${hangs('1')}`)).some((t) => t.includes('the rules are cards now')));
   assert.deepEqual(await texts(`${overview}\n${hangs(undefined)}`), []);
+  // A rule's pool (§5.250): its marked moves of ours are positions asked, on the repertoire; it names a rule card.
+  const pool = (moves: string, no = '1') => `[ChapterName "1. Its positions"]\n[Orientation "black"]\n[IdeaKind "pool"]\n[IdeaSource "test"]\n[IdeaRuleNo "${no}"]\n\n${moves} *\n`;
+  const good2 = await checkDeck(`${ruleCard()}\n${hangs('1')}\n${pool('1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6! { A third piece on d4. } 6. Bd3 cxd4 7. cxd4 Bd7! { Cover b5 first. } (7... Nxd4? 8. Nxd4)')}`, { depth: 8, rep });
+  assert.deepEqual(good2.findings, []);
+  assert.equal(good2.cards, 2, 'a pool is no card');
+  const poolTexts = await texts(`${ruleCard()}\n${hangs('1')}\n${pool('1. e4 e6 2. d4 d5 3. e5! c5 4. c3 Nc6 5. Nf3 a6! { Off. } 6. Bd3 Qb6')}`);
+  assert.ok(poolTexts.some((t) => t.includes("e5!: the opponent's move marked !")), poolTexts.join('\n'));
+  assert.ok(poolTexts.some((t) => t.includes('a6!: the repertoire plays Qb6 here')), poolTexts.join('\n'));
+  assert.ok(poolTexts.some((t) => t.includes("the pool's line has left the repertoire")), poolTexts.join('\n'));
+  assert.ok((await texts(`${ruleCard()}\n${hangs('1')}\n${pool('1. e4 e6 2. d4 d5 3. e5 c5')}`)).some((t) => t.includes('marks no move of ours with !')));
+  assert.ok((await texts(`${ruleCard()}\n${hangs('1')}\n${pool('1. e4 e6 2. d4 d5 3. e5 c5! 4. c3 Nc6 5. Nf3 Qb6!', '2')}`)).some((t) => t.includes('a pool of rule 2 (IdeaRuleNo), and no rule card has that number')));
+  assert.ok((await texts(`${ruleCard()}\n${hangs('1')}\n${pool('1. e4 e6 2. d4 d5 3. e5 c5!')}`)).some((t) => t.includes('with no comment on the move')));
+  // A card on none of its rule's lines but on its pool is no warning.
+  assert.deepEqual(await texts(`${ruleCard({ lines: HOLDS })}\n${hangs('1')}\n${pool('1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4! { Take first. }')}`), []);
   // A tactical motif is a rule card of its own kind.
   assert.deepEqual(await texts(`${ruleCard().replace('[IdeaKind "rule"]', '[IdeaKind "motif"]')}\n${hangs('1')}`), []);
 });

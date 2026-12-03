@@ -1,0 +1,33 @@
+[Event "Ideas: French Advance (rule cards)"]
+[ChapterName "1. Hit the base of the chain"]
+[Orientation "black"]
+[FEN "rnbqkbnr/ppp2ppp/4p3/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq - 0 3"]
+[SetUp "1"]
+[IdeaKind "rule"]
+[IdeaQuestion "White has just played 3. e5. What do we play, and why?"]
+[IdeaSource "test deck: public opening knowledge"]
+[IdeaRule "Against the d4-e5 chain, hit its base at once: ...c5, then ...Nc6 and ...Qb6 on d4."]
+[IdeaRuleNo "1"]
+
+{ The chain's base is d4: hit it, and pile up on it. Where it holds: (1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6). Where it gives way: (1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4 7. cxd4 Bd7), the bishop first, as Bb5+ would come. [%csl Yd4][%cal Gc7c5] } 3... c5 4. c3 Nc6 { A second piece on d4. [%cal Gc5d4,Gc6d4] } 5. Nf3 Qb6 *
+
+[Event "Ideas: French Advance (rule cards)"]
+[ChapterName "1b. Take on d4 first"]
+[Orientation "black"]
+[FEN "r1b1kbnr/pp3ppp/1qn1p3/2ppP3/3P4/2PB1N2/PP3PPP/RNBQK2R b KQkq - 3 6"]
+[SetUp "1"]
+[IdeaKind "exchange"]
+[IdeaQuestion "White has just played 6. Bd3. What do we play, and why?"]
+[IdeaSource "test deck: public opening knowledge"]
+[IdeaRuleNo "1"]
+
+{ Take on d4 first, then cover b5 before grabbing d4: once the c-file opens, Bb5+ uncovers the queen on d1. [%csl Yb5][%cal Gc5d4] } 6... cxd4 7. cxd4 Bd7 *
+
+[Event "Ideas: French Advance (rule cards)"]
+[ChapterName "1. Hit the base of the chain: its positions"]
+[Orientation "black"]
+[IdeaKind "pool"]
+[IdeaSource "test deck: public opening knowledge"]
+[IdeaRuleNo "1"]
+
+1. e4 e6 2. d4 d5 3. e5 c5 4. c3 (4. Nf3 Nc6! { Against Nf3 too: the knight is the second piece on d4. [%cal Gc6d4] }) 4... Nc6 5. Nf3 Qb6! { The queen is the third piece on d4. [%cal Gb6d4] } 6. Bd3 cxd4 7. cxd4 Bd7! { Here the rule gives way: d4 looks weak, but the knight can't take it yet. Cover b5 first. [%csl Yb5] } (7... Nxd4? 8. Nxd4 Qxd4 9. Bb5+ { The king moves, and Qxd4 takes our queen. }) *

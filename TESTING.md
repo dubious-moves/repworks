@@ -2418,6 +2418,11 @@ Only you can try these: the index and Windows are on your PC. The skill's `local
 - "Show first" brings back the old way (a new card shown, then "Ask me"); the choice stays on the
   device. A device where you had picked Read keeps showing first until you switch.
 
-### Idea cards: no automatic pooling (PLAN.md §5.248 and §5.249, 2026-12-03)
-- Train "Scandi Gambit: main lines ideas": every one of its 33 chapters is a card again, as before §5.248 (no
-  "position 1 of N", no All positions). Rule pools come back once their explicit format is decided and written.
+### Idea cards: a rule's pool (PLAN.md §5.248 to §5.250, 2026-12-03)
+- Once the pool session has written "Scandi Gambit: main lines ideas"'s pools: sync and train it. A rule card shows
+  "position 1 of N" in the counter; the next reviews (later days, or Train again) ask another position each, with "The
+  line: (1. …)" under the question and the pool's own explanation on the back.
+- On a rule's back, "All N positions": every position in turn, nothing recorded, then "Back to the cards" where you were.
+- The pool chapters read in the study like any chapter ("… (its positions)"): each move marked `!` is a position asked.
+  Are the positions the right ones, the near-misses useful, the explanations enough? Cards the session folded into a
+  pool are gone as cards (its report names them).

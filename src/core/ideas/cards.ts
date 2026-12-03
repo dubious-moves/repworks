@@ -10,11 +10,11 @@
 // (`explanationOrigin`): a rule card shows the positions of the repertoire where it holds and where
 // it gives way. Pure.
 //
-// One rule, many positions (§5.248, the owner, 2026-12-03): a rule may own a pool of positions, the
-// rule card the one card scheduled, each review drawing another position of the pool (`drawIdea`).
-// Nothing is pooled automatically (§5.249: read on the Scandi Gambit deck, the cards naming a rule and
-// the explanation's lines are often no position where the rule decides): a pool is written explicitly,
-// and until that format is decided every card is a card of its own, as before.
+// One rule, many positions (§5.248, the owner, 2026-12-03): a rule card heads a pool of positions,
+// the one card scheduled, each review drawing another position (`drawIdea`). Nothing is pooled
+// automatically (§5.249): a pool is written by a session as a pool chapter (§5.250, `IdeaKind "pool"`,
+// the rule's `IdeaRuleNo`, from move 1), each move of ours marked `!` a position asked, its comment and
+// arrows the explanation. The cards naming a rule stay cards of their own.
 import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
@@ -24,17 +24,20 @@ import { ideaCard, parseIdeaCard, type CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
 import type { CardState, DeviceEvent } from '../progress/replay.ts';
 import { SUFFIX } from '../pgn/nags.ts';
-import { header, type Chapter, type MoveNode, type Shape } from '../study/model.ts';
+import { emptyNodeData, header, type Chapter, type MoveNode, type Shape } from '../study/model.ts';
 import { startPosition } from '../study/tree.ts';
 
 /** The kinds a deck's chapters carry (the skill's deck format). */
-export const IDEA_KINDS = ['rule', 'motif', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
+export const IDEA_KINDS = ['rule', 'motif', 'pool', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
 
 /** A chapter of an idea deck: it has an `IdeaKind`. */
 export const isDeckChapter = (chapter: Chapter) => !!header(chapter, 'IdeaKind')?.trim();
 
-/** A chapter that makes a card: a deck's chapter other than the overview. */
-export const makesIdeaCard = (chapter: Chapter) => isDeckChapter(chapter) && header(chapter, 'IdeaKind')!.trim() !== 'overview';
+/** A chapter that makes a card: a deck's chapter other than the overview and a rule's pool. */
+export const makesIdeaCard = (chapter: Chapter) => isDeckChapter(chapter) && !['overview', 'pool'].includes(header(chapter, 'IdeaKind')!.trim());
+
+/** A rule's pool written out (§5.250): `IdeaKind "pool"`. */
+export const isPoolChapter = (chapter: Chapter) => header(chapter, 'IdeaKind')?.trim() === 'pool';
 
 /** The kinds that state a rule and own a pool of positions: a rule of thumb (§5.246) and a tactical motif (§5.248). */
 export const RULE_KINDS: readonly string[] = ['rule', 'motif'];
@@ -111,12 +114,12 @@ export interface Idea {
   /**
    * A rule card's pool (§5.248): every position the rule is asked at, the rule card's own first, each
    * an `Idea` whose `card` is the rule card's (`poolOf`). Every position of a pool carries the same
-   * array. None yet: pools are to be written explicitly (§5.249).
+   * array. Read from the rule's pool chapters (§5.250).
    */
   pool?: readonly Idea[];
   /** This position's place in its rule's pool (0: the rule card's own). */
   at?: number;
-  /** A pool position's way in: the moves from move 1 to it, when known. */
+  /** A pool position's way in: the moves from the pool chapter's start to it (from move 1 when it has no FEN). */
   way?: readonly string[];
 }
 
@@ -156,17 +159,71 @@ export function readIdea(sid: string, chapter: Chapter, rules?: ReadonlyMap<stri
   };
 }
 
-/** The deck: the enrolled cards whose chapters are found, in the studies' and chapters' order given. */
+/**
+ * The deck: the enrolled cards whose chapters are found, in the studies' and chapters' order given. An
+ * enrolled rule card with a pool chapter (§5.250) heads its pool; every other card is a card of its own.
+ */
 export function ideaDeck(enrolled: ReadonlySet<CardId>, studies: Iterable<{ sid: string; chapters: readonly Chapter[] }>): Idea[] {
   const out: Idea[] = [];
   for (const { sid, chapters } of studies) {
     const rules = deckRules(chapters);
+    const pools = chapters.filter(isPoolChapter);
     for (const chapter of chapters) {
       if (!enrolled.has(ideaCard(sid, chapter.id))) continue;
       const idea = readIdea(sid, chapter, rules);
-      if (idea) out.push(idea);
+      if (!idea) continue;
+      const no = isRuleCard(chapter) ? idea.rule?.no : undefined;
+      const mine = no && rules.get(no)?.cid === chapter.id ? pools.filter((c) => header(c, 'IdeaRuleNo')?.trim() === no) : [];
+      out.push(mine.length ? poolOf(idea, mine.flatMap((c) => poolPositions(sid, c, idea))) : idea);
     }
   }
+  return out;
+}
+
+/**
+ * The positions a pool chapter holds (§5.250): at each move of ours marked `!` (or `!!`), the position
+ * before it, asked as a card of the rule. Its answers are the moves of ours marked so there; another move
+ * of ours at that position is a side line (one marked `?`, a tempting mistake, with its comment). The
+ * marked move's comment and arrows are the position's explanation; its own line goes on as the main line.
+ * The question is "White has just played 7. d4. What do we play, and why?" from the move before.
+ */
+export function poolPositions(sid: string, pool: Chapter, rule: Idea): Idea[] {
+  const start = startPosition(pool);
+  if (!start) return [];
+  const out: Idea[] = [];
+  const walk = (pos: Position, children: readonly MoveNode[], path: string[], previous: { pos: Position; san: string } | undefined) => {
+    const asked = pos.turn === rule.side ? children.filter((n) => marked(n, [1, 3])) : [];
+    if (asked.length) {
+      const [first] = asked;
+      const others = children.filter((n) => n !== first);
+      const question = previous ? `${previous.pos.turn === 'white' ? 'White' : 'Black'} has just played ${previous.pos.fullmoves}${previous.pos.turn === 'white' ? '.' : '...'} ${previous.san}. What do we play, and why?` : 'What do we play here, and why?';
+      const fen = makeFen(pos.toSetup());
+      const chapter: Chapter = {
+        id: `${pool.id}~${out.length + 1}`,
+        headers: [
+          ['ChapterName', header(pool, 'ChapterName') ?? rule.name],
+          ['Orientation', rule.side],
+          ['FEN', fen],
+          ['SetUp', '1'],
+          ['IdeaKind', rule.kind],
+          ['IdeaQuestion', question],
+          ...(rule.rule?.no ? [['IdeaRuleNo', rule.rule.no] as [string, string]] : []),
+        ],
+        // The explanation stands before the move, as a deck chapter's does; the move keeps its line.
+        root: { ...emptyNodeData(), comments: [...first!.startingComments, ...first!.comments], shapes: first!.shapes, children: [{ ...first!, comments: [], startingComments: [], shapes: [] }, ...others] },
+      };
+      const idea = readIdea(sid, chapter, rule.rule?.no ? new Map([[rule.rule.no, rule.rule]]) : undefined);
+      if (idea) out.push({ ...idea, cid: pool.id, ...(header(pool, 'FEN') ? {} : { way: path }) });
+    }
+    for (const n of children) {
+      const move = parseSan(pos, n.san);
+      if (!move) continue;
+      const next = pos.clone();
+      next.play(move);
+      walk(next, n.children, [...path, n.san], { pos, san: n.san });
+    }
+  };
+  walk(start, pool.root.children, [], undefined);
   return out;
 }
 
@@ -174,7 +231,7 @@ const keyOfFen = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 
 /**
  * A rule card with a pool (§5.248): itself first, then `positions`, one position once, each scheduled
- * as the rule card. For the explicit pools to come (§5.249); nothing calls it automatically.
+ * as the rule card.
  */
 export function poolOf(head: Idea, positions: readonly Idea[]): Idea {
   const pool: Idea[] = [];

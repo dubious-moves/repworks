@@ -14,7 +14,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { readImport } from '../../../../src/core/import/plan.ts';
-import { deckRules, drawIdea, drawOrder, explanationOrigin, ideaDeck, nextDraw, poolOf, wayText, ideaEnrolments, ideaQueue, judgeIdeaMove, readIdea, sideLineText, type Idea } from '../../../../src/core/ideas/cards.ts';
+import { deckRules, drawIdea, drawOrder, explanationOrigin, ideaDeck, makesIdeaCard, nextDraw, poolOf, wayText, ideaEnrolments, ideaQueue, judgeIdeaMove, readIdea, sideLineText, type Idea } from '../../../../src/core/ideas/cards.ts';
 import { playedLines } from '../../../../src/core/repertoire/lines.ts';
 import { askIdea, gradeIdea, ideaPositions, leaveIdea, needsGrade, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas } from '../../../../src/core/ideas/session.ts';
 import { ideaCard, parseIdeaCard } from '../../../../src/core/progress/cards.ts';
@@ -260,15 +260,14 @@ test('rule cards: a card of their own, the rule on the back of each card that na
 });
 
 // One rule, many positions (§5.248): a rule card may head a pool, each review drawing another of its
-// positions. Nothing is pooled automatically (§5.249): the deck makes every chapter a card, and a pool is
-// built only by `poolOf` (for the explicit pools to come).
+// positions. Nothing is pooled automatically (§5.249): a pool is a chapter of its own (§5.250).
 const pooled = () => {
   const rules = deckRules(RULES);
   const [rule, card] = RULES.map((c) => readIdea(SID, c, rules)) as Idea[];
   return poolOf(rule!, [card!, readIdea(SID, CHAPTERS[2]!)!, readIdea(SID, RULES[0]!)!]);
 };
 
-test('no pool of its own: every chapter of a rule-card deck is a card; a pool is built only explicitly', () => {
+test('no pool of its own: every chapter of a rule-card deck without a pool chapter is a card', () => {
   const deck = ideaDeck(new Set([ideaCard(SID, 'Rule0'), ideaCard(SID, 'Rule1')]), [{ sid: SID, chapters: RULES }]);
   assert.deepEqual(deck.map((i) => [i.card, i.pool]), [[ideaCard(SID, 'Rule0'), undefined], [ideaCard(SID, 'Rule1'), undefined]]);
   const head = pooled();
@@ -309,4 +308,37 @@ test('a rule’s pool drawn: each review another position, the rule card’s own
   assert.deepEqual([...p.results], [[`${head.card}#0`, 3], [`${head.card}#1`, 1]]);
   assert.deepEqual(p.steps.at(-1)!.idea.at, 1);
   assert.equal(p.positionsOf, 'Rule0', 'kept from step to step');
+});
+
+// The pool chapter (§5.250): the French rule deck with a pool for rule 1 written from move 1
+// (test/fixtures/ideas/french-advance-pool.pgn, its three positions marked !, a mistake marked ? beside one).
+const POOLED = readImport(readFileSync(new URL('../../../fixtures/ideas/french-advance-pool.pgn', import.meta.url), 'utf8')).chapters.map((c, i) => ({ ...c.chapter, id: `Pool${i}` }));
+
+test('a pool chapter: no card of its own; each move of ours marked ! a position of its rule, with its explanation, way in and side lines', () => {
+  assert.equal(makesIdeaCard(POOLED[2]!), false);
+  const deck = ideaDeck(new Set(POOLED.map((c) => ideaCard(SID, c.id))), [{ sid: SID, chapters: POOLED }]);
+  // The rule card heads its pool; the card naming the rule stays a card of its own.
+  assert.deepEqual(deck.map((i) => [i.cid, i.pool?.length]), [['Pool0', 4], ['Pool1', undefined]]);
+  const pool = deck[0]!.pool!;
+  assert.deepEqual(
+    pool.map((p) => [p.at, p.cid, p.answers.join(), p.question, p.way && wayText(p.way)]),
+    [
+      [0, 'Pool0', 'c5', 'White has just played 3. e5. What do we play, and why?', undefined],
+      [1, 'Pool2', 'Qb6', 'White has just played 5. Nf3. What do we play, and why?', '(1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3)'],
+      [2, 'Pool2', 'Bd7', 'White has just played 7. cxd4. What do we play, and why?', '(1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4 7. cxd4)'],
+      [3, 'Pool2', 'Nc6', 'White has just played 4. Nf3. What do we play, and why?', '(1. e4 e6 2. d4 d5 3. e5 c5 4. Nf3)'],
+    ],
+  );
+  assert.ok(pool.every((p) => p.card === ideaCard(SID, 'Pool0') && p.rule?.no === '1' && p.kind === 'rule'));
+  // The marked move's comment and arrows are the explanation, said once; its line goes on; a move marked ? beside it is a side line.
+  const near = pool[2]!;
+  assert.deepEqual(near.explanation, ["Here the rule gives way: d4 looks weak, but the knight can't take it yet. Cover b5 first."]);
+  assert.deepEqual(near.shapes, [{ brush: 'yellow', orig: 'b5' }]);
+  assert.deepEqual(near.chapter.root.children.map((n) => [n.san, n.comments]), [['Bd7', []], ['Nxd4', []]]);
+  assert.equal(judge(near, 'Bd7').kind, 'right');
+  const grab = judge(near, 'Nxd4');
+  assert.equal(grab.kind, 'side');
+  assert.equal(sideLineText(positionOf(near.fen), (grab as { node: Chapter['root']['children'][0] }).node), '(7... Nxd4? 8. Nxd4 Qxd4 9. Bb5+) The king moves, and Qxd4 takes our queen.');
+  // Without its rule card enrolled, a pool asks nothing.
+  assert.deepEqual(ideaDeck(new Set([ideaCard(SID, 'Pool1'), ideaCard(SID, 'Pool2')]), [{ sid: SID, chapters: POOLED }]).map((i) => i.cid), ['Pool1']);
 });
