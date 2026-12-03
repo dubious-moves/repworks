@@ -15635,3 +15635,25 @@ rule cards; §5.248 made it 15 cards of 62 positions):
   a card folded into a pool only by the session, and then removed; the check on each marked move (our side to move,
   the repertoire's move, a position of the repertoire).
 
+#### 5.250 His misses in repertoire training, a command of the audit (the owner, 2026-12-03, built)
+
+The owner, 2026-12-03, on the Scandi Gambit deck: "Can we scan my training data and see which positions I get wrong
+most often? These should be candidates for cards." The coordinator's one-off scan gave the deck session a list; then
+"Yes, add the misses scan to the audit tools. And yes, I'm only talking about repertoire train (not storm)."
+- **`audit.ts misses ../repworks-data --study S [--chapter C] [--since YYYY-MM-DD] [--all] [--json] [--out m.json]`**
+  (`scripts/audit/misses.ts`, pure; writes nothing to the study): every device's `progress/` read as the app reads it
+  (`readProgress`), only the `review` events of the repertoire move cards (`r|<position key>|<uci>`) of the chapter's
+  moves of ours; the storm, practice and the idea cards are not read. Without `--chapter`, `audit.json`'s
+  `deck.chapters`, else the whole study.
+- **A row a move**: missed/reviews (a miss is grade 1), lapses (a miss after a 3 or 4: forgotten once known, not a
+  first try), the last five grades, the last miss, what he played in its place (the review's `w`, in SAN, counted), and
+  where `audit.json`'s idea deck has the position: `card N` (a card's own, its FEN), `line of N` (a position before a
+  move on a card's lines or in its comments' lines from move 1), or `not in the deck`. The line is the shortest the
+  chapter has to the move.
+- **Listed**: missed twice or more and in a third of its reviews or more, or forgotten twice or more and missed in a
+  tenth or more (the trunk's few misclicks fall out); `--all` every reviewed move. Most missed first.
+- **For the deck** (the skill `opening-ideas`): a group of his misses gets a card, a line or a better explanation where
+  an idea carries the moves, and none where it is memory alone; such a card counts whatever its reach, named in
+  `deck.questions` ("his misses: N of M"). First run on a study of his, 2026-12-03: 493 moves of ours, 284 reviewed,
+  2,070 reviews, 103 with a miss, 37 listed; what he played instead named the very choice he had asked a card for.
+- Tested by `test/unit/scripts/auditMisses.test.ts` (synthetic lines and events).

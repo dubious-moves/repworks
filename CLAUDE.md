@@ -196,7 +196,7 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.246; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.246 and §5.250; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
@@ -307,7 +307,7 @@ unclear` in its column; `judge --check` says `PRACTICAL NOT ASKED` on a likely r
 2026-12-03): an idea deck's rules of thumb are rule cards (`IdeaKind "rule"`, `IdeaRule`, `IdeaRuleNo`; the other cards
 name their rule by `IdeaRuleNo`; lines from move 1 in a deck's explanation), its size by coverage (a card for every
 relevant decision: 2% reach, or 0.5% where Maia misses), so `audit.json`'s `deck.cards` and `deck.rare` are optional
-overrides; `check --deck` reads both formats, an older deck's coverage only counted. `audit.json`'s `deck.chapters` (chapter ids) reads the deck against those chapters alone, the move orders they only note as transposing counted by the explorer's shares, in `check --deck` and `rep`.
+overrides; `check --deck` reads both formats, an older deck's coverage only counted. `audit.json`'s `deck.chapters` (chapter ids) reads the deck against those chapters alone, the move orders they only note as transposing counted by the explorer's shares, in `check --deck` and `rep`. Since §5.250: `misses [--chapter C] [--since YYYY-MM-DD] [--all]` (his misses in repertoire training, from every device's `progress/`: missed/reviews, lapses, what he played instead, where the idea deck has the position; the storm not read), for a deck's cards.
 
 ## Rules the code keeps
 

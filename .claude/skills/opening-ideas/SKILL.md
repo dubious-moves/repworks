@@ -100,6 +100,14 @@ found the answer 85% of the time or more. So:
   one on a rule card's line is shown there. As many rules as the repertoire's patterns need.
   Was: about 12 cards, never more than 15, at most 8 rules. Only the owner caps a deck
   (`check --max-cards`) or moves its floor (`--rare`).
+- **His own misses are relevant too** (the owner, 2026-12-03: "see which positions I get wrong
+  most often? These should be candidates for cards"). For a deck of a study in the audit, run
+  `audit.ts misses ../repworks-data --study <id>` (PLAN.md §5.250): the moves of ours he gets wrong
+  in repertoire training, with what he played instead and where the deck has the position. Each
+  group of them gets a card, a line on a card, or a better explanation on the card he still misses,
+  where an idea carries the moves; a move that is memory alone, with no idea to teach, gets none,
+  and the report says so. Such a card counts whatever its reach: `audit.json`'s `deck.questions`
+  names it ("his misses: N of M") so the check does not read it as a card under the floor.
 - **The question is neutral; let the board ask.** It may say what the opponent has just played:
   "White has just played 7. Bg5. What do we play, and why?" It never names the square our answer
   goes to or takes on, and never lists our candidates ("d6 or d5?"). It names the piece that moves

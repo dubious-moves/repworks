@@ -163,6 +163,12 @@
 //                  ends, read from Practical's reports (--practical, the study's batch folders) or asked at depth 7 with the
 //                  study's flags into --dir: THE PLAYERS (prepared decent, ends.prepared 52: extend or say the plan), THE POSITION
 //                  (both bad: an earlier deviation); a SUMMARY line with the count at 48, 50, 52 and 54; audit.json's untouched apart
+//   misses       [--chapter C] [--since YYYY-MM-DD] [--all] [--json] [--out m.json] (PLAN.md §5.250; his word of 2026-12-03):
+//                  writes nothing to the study. The chapter's moves of ours he gets wrong in repertoire training, from every
+//                  device's progress/ (the review grades of its move cards; the storm and the idea cards not read): missed/reviews,
+//                  lapses (a miss after a 3 or 4), the last five grades, the last miss, what he played instead, and where audit.json's
+//                  idea deck has the position (card N, line of N, not in the deck); listed: missed 2+ times and in a third of its
+//                  reviews, or forgotten 2+ times and missed in a tenth; --all every reviewed move; no --chapter: deck.chapters, else all
 //   siblings     --chapter C [--line "<moves>"] [--cache DIR [--offline]] [--sf [--nodes N] [--sf-cache DIR]] [--ask --dir W
 //                  [--ort-node DIR]] [--practical X.json|folder] [--no-batches] [--out s.json] (PLAN.md §5.243; his rule of
 //                  2026-12-01): writes nothing. Siblings: at a position with Black to move, the replies with an answer of ours
@@ -223,6 +229,8 @@ import { gitSources, movedBy, type ChapterHistory } from '../chapter-diff-net.ts
 import { git, openSide, readStudy, revParse, worktree, type Side, type StudyAt } from '../data-repo.ts';
 import { maia as askMaia, useModel } from '../ideas/maia.ts';
 import { readTree } from '../read-tree.ts';
+import { readProgress } from '../../src/core/progress/files.ts';
+import { deckPositions, listed, missesOf, missesText } from './misses.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { checkComment, checkText, count, countsText, mistakeMark, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
@@ -3807,7 +3815,34 @@ function lineOfFen(chapter: Chapter, fen: string): string {
   return '';
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, siblings: siblingsCommand, lf: lfCommand };
+/** The moves of ours he gets wrong in repertoire training (§5.250): the progress log against the chapters and the idea deck. */
+function missesCommand(): number {
+  const o = open();
+  const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
+  const named = flags.has('chapter') ? [chapterOf(o)] : undefined;
+  const fromDeck = state?.deck?.chapters?.map((id) => o.study.chapters.find((c) => c.id === id)).filter((c): c is Chapter => c !== undefined);
+  const chapters = named ?? (fromDeck?.length ? fromDeck : o.study.chapters);
+  const files = new Map<string, string>();
+  for (const dev of o.side.tree.list('progress')) for (const f of o.side.tree.list(`progress/${dev}`)) {
+    const text = o.side.tree.read(`progress/${dev}/${f}`);
+    if (text !== undefined) files.set(`progress/${dev}/${f}`, text);
+  }
+  const { events, problems } = readProgress(files);
+  if (problems.length) note(`misses: ${problems.length} progress line(s) could not be read, skipped`);
+  const deckStudy = state?.deck ? readStudy(o.side.tree, o.side.where, state.deck.study) : undefined;
+  const sinceText = flags.get('since');
+  const since = sinceText === undefined ? undefined : Date.parse(`${sinceText}T00:00:00Z`);
+  if (since !== undefined && Number.isNaN(since)) fail(`--since ${sinceText}: a date as YYYY-MM-DD`);
+  const rows = missesOf(chapters, events, deckStudy ? deckPositions(deckStudy.chapters) : undefined, since);
+  const moves = chapters.reduce((n, c) => n + [...visits(c)].filter((v) => v.ours).length, 0);
+  const json = `${JSON.stringify({ study: o.sid, chapters: chapters.map((c) => c.id), at: o.side.where, since: sinceText, deck: deckStudy?.meta.id, rows: flags.has('all') ? rows : rows.filter((r) => listed(r)) }, null, 1)}\n`;
+  if (flags.has('out')) writeFileSync(flags.get('out')!, json);
+  if (flags.has('json')) process.stdout.write(json);
+  else say(`${chapters.map(chapterName).join(', ')} (${o.side.where}${sinceText ? `, reviews from ${sinceText}` : ''})\n${missesText(rows, moves, { all: flags.has('all'), deck: deckStudy?.meta.name })}`);
+  return 0;
+}
+
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.
