@@ -15518,5 +15518,23 @@ Maia missing and finding, `--rare`); `test/e2e/ideas.spec.ts` (desktop and phone
 view once, on the back after a right move at the move played and at the line's end, after Show and along the line;
 a rule card asked with no rule or kind, its rule and its line from move 1 previewed on the back; the card that names
 it with the rule and the link; the Read view of a deck chapter at a move with the explanation and its line).
+
+**A deck for one chapter of a study** (2026-12-03): the deck check read its repertoire from every chapter of the
+audit study merged into one game (`repText`). A deck made for one chapter of a study with several went wrong in two
+ways: every decision of the other chapters was a warning as uncovered, and reach was counted from where the whole
+study first branches, so the chapter's own positions read at a fraction of their reach within it; and a move order
+the chapter holds only as a "transposes to" note passed no games on: the opponent's move that the note names is no
+move of the tree, so the positions below the line it transposes into got none of the games the explorer gives it.
+`audit.json`'s `deck.chapters` (chapter ids of the audit study) reads the repertoire from those chapters alone, in
+the study's order, the trunk rule as before (for one chapter, reach from where it first branches). Past the trunk, at
+every position where the opponent is to move (a line's end too), a move the explorer lists with games that the tree
+lacks there and that leads to a position some move of the chapters stands at (by `positionKeyOf`, the key
+`scripts/ideas/tree.ts` merges by) is added as a leaf with its share; `tree.ts` merges its position with the
+chapter's own and sums the reach of both orders before it flows on. An id the study does not have stops `rep` and
+leaves the deck check not run, naming it. `check --deck` and `rep` both read it, so `rep` writes the repertoire the
+check uses. Opt-in: a deck without `deck.chapters` is read as before, byte for byte (its grades' fingerprint the
+same). Tests: `test/unit/scripts/auditDeckChapters.test.ts` (audit.json's field; `rep` on a synthetic two-chapter
+study with and without it against a stand-in local explorer, the leaf's reach in `tree.ts`; an unknown id).
+
 Live: TESTING.md.
 

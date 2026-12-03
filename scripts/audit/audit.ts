@@ -8,7 +8,8 @@
 //
 //   check        every check against the study's targets (audit.json); exit 1 on a miss
 //                  [--deck --cache DIR [--offline]]: the idea-deck check too (the vendored Stockfish 18 lite on one
-//                  thread, each search from a cleared hash: the same grades on every run; minutes)
+//                  thread, each search from a cleared hash: the same grades on every run; minutes); audit.json's
+//                  deck.chapters reads it against those chapters alone, the move orders they only note counted
 //   ledger       write the generated parts of notes/<sid>/ledger.md  [--check: exit 1 when stale; a part that
 //                  is only behind what others wrote since (his edits and answers, an exploration's report) is said, exit 0]
 //   base         the commit the next merge starts from: the session's last one to the study
@@ -124,7 +125,8 @@
 //                  line>"] (given several times; or the critical line from move 1, to its reply or whole): a CRITICAL there the
 //                  batch keeps, its comment saying why: said, exit 0 for it; a --stands that matched nothing is named
 //   scan         [--since REV]
-//   rep          --out rep.pgn --cache DIR [--offline]
+//   rep          --out rep.pgn --cache DIR [--offline]: the deck check's repertoire (audit.json's deck.chapters: those chapters
+//                  alone, with the move orders they only note as transposing added as leaves with their shares)
 //   close-calls  --chapter C --cache DIR [--offline] [--out cc.json] [--practical positions.json]
 //   add-chapters --from study.pgn [--names "A,B"]
 //   cache-pull   --store DIR [--cache DIR] [--sf-cache DIR]   (no checkout: the store is a folder of a repo for sessions)
@@ -651,9 +653,23 @@ function printResults(results: readonly Result[]): boolean {
   return results.every((r) => r.ok);
 }
 
-/** The study's chapters as one game, the opponent's moves carrying the explorer's shares: the deck check's repertoire. */
-async function repText(o: Opened, look: Lookups): Promise<{ text: string; missing: number; past: string[] }> {
-  const first = o.study.chapters[0] ?? fail('the study has no chapters');
+/** The chapter ids of `ids` the study does not have (audit.json's deck.chapters). */
+const unknownChapters = (o: Opened, ids: readonly string[]): string[] => ids.filter((id) => !o.study.chapters.some((c) => c.id === id));
+
+/** An explorer share as the repertoire writes it: `45`, `4.5` or `0.45` (percent). */
+const shareLabel = (pct: number): string => (pct >= 10 ? pct.toFixed(0) : pct >= 1 ? pct.toFixed(1) : pct.toFixed(2));
+
+/**
+ * The study's chapters as one game, the opponent's moves carrying the explorer's shares: the deck check's repertoire.
+ * `ids` (audit.json's deck.chapters): those chapters alone, in the study's order, and a move the explorer lists that
+ * leads into a position of theirs by another order (one they only note as transposing) added as a leaf with its share,
+ * so scripts/ideas/tree.ts passes its games on where it merges the position. Without `ids`, every chapter as before.
+ */
+async function repText(o: Opened, look: Lookups, ids?: readonly string[]): Promise<{ text: string; missing: number; past: string[]; stubs: number }> {
+  const unknown = ids ? unknownChapters(o, ids) : [];
+  if (unknown.length) fail(`audit.json's deck.chapters names ${unknown.join(', ')}, which the study does not have`);
+  const chosen = ids ? o.study.chapters.filter((c) => ids.includes(c.id)) : o.study.chapters;
+  const first = chosen[0] ?? fail('the study has no chapters');
   const side = sideOf(first);
   const merged: Chapter = { id: 'merged00', headers: [['Event', `${o.study.meta.name} (merged)`], ['ChapterName', `${o.study.meta.name} (merged)`], ['Orientation', side]], root: structuredClone(first.root) };
   const add = (to: TreeNode, from: TreeNode) => {
@@ -663,11 +679,19 @@ async function repText(o: Opened, look: Lookups): Promise<{ text: string; missin
       else to.children.push(structuredClone(c));
     }
   };
-  for (const c of o.study.chapters.slice(1)) add(merged.root, c.root);
+  for (const c of chosen.slice(1)) add(merged.root, c.root);
   // The moves every line shares carry no share: reach is counted from where the study first branches.
   let trunk = 0;
   for (let n: TreeNode = merged.root; n.children.length === 1; n = n.children[0]!) trunk++;
-  const fens = [...new Set([...visits(merged)].filter((v) => !v.ours && v.path.length > trunk).map((v) => makeFen(v.before.toSetup())))];
+  // With `ids`, every position past the trunk where the opponent is to move, a line's end too: the explorer's other moves there.
+  const theirs: { node: TreeNode; pos: Position }[] = [];
+  if (ids) {
+    const start = startPosition(merged);
+    if (start && start.turn !== side && trunk === 0) theirs.push({ node: merged.root, pos: start });
+    for (const v of visits(merged)) if (v.ours && v.path.length >= trunk) theirs.push({ node: v.node, pos: v.after });
+  }
+  const ends = theirs.filter((t) => !t.node.children.length).map((t) => makeFen(t.pos.toSetup()));
+  const fens = [...new Set([...[...visits(merged)].filter((v) => !v.ours && v.path.length > trunk).map((v) => makeFen(v.before.toSetup())), ...ends])];
   note(`rep: ${fens.length} positions' games`);
   const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
   let missing = 0;
@@ -683,10 +707,40 @@ async function repText(o: Opened, look: Lookups): Promise<{ text: string; missin
     }
     const m = ex.moves.find((x) => x.san === v.node.san);
     const pct = ex.total ? (100 * ((m?.white ?? 0) + (m?.draws ?? 0) + (m?.black ?? 0))) / ex.total : 0;
-    const label = pct >= 10 ? pct.toFixed(0) : pct >= 1 ? pct.toFixed(1) : pct.toFixed(2);
+    const label = shareLabel(pct);
     v.node.comments = [`${label}%`, ...v.node.comments.filter((t) => !/^\s*[\d.]+%\s*$/.test(t)).map((t) => t.replace(/^\s*[\d.]+%\s*-\s*/, ''))];
   }
-  return { text: chapterFileText(merged), missing, past };
+  // A line's end whose games are missing is as incomplete as a move without its share (one past the local index's plies is its limit).
+  for (const fen of ends) if (!games.get(fen) && !isPast(fen)) missing++;
+  // The move orders the chapters only note: an explorer move the node lacks that leads to a position some node past the trunk
+  // stands at, by the position key tree.ts merges by. Collected first, then added: a stub never leads to another stub.
+  const at = new Set([...visits(merged)].filter((v) => v.path.length > trunk).map((v) => positionKeyOf(v.after)));
+  const stubs: { node: TreeNode; san: string; label: string }[] = [];
+  for (const t of theirs) {
+    const ex = games.get(makeFen(t.pos.toSetup()));
+    if (!ex?.total) continue;
+    const have = new Set<string>();
+    for (const c of t.node.children) {
+      const move = parseSan(t.pos, c.san);
+      if (!move) continue;
+      const next = t.pos.clone();
+      next.play(move);
+      have.add(positionKeyOf(next));
+    }
+    for (const m of ex.moves) {
+      const n = (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0);
+      const move = n > 0 ? parseSan(t.pos, m.san) : undefined;
+      if (!move) continue;
+      const next = t.pos.clone();
+      next.play(move);
+      const key = positionKeyOf(next);
+      if (have.has(key) || !at.has(key)) continue;
+      have.add(key);
+      stubs.push({ node: t.node, san: makeSan(t.pos, move), label: shareLabel((100 * n) / ex.total) });
+    }
+  }
+  for (const s of stubs) s.node.children.push({ san: s.san, children: [], comments: [`${s.label}%`], shapes: [], nags: [], startingComments: [] });
+  return { text: chapterFileText(merged), missing, past, stubs: stubs.length };
 }
 
 /** The engine the deck's moves are graded with, and what its name is in the check's words. */
@@ -711,11 +765,15 @@ function deckEnv(engine: keyof typeof DECK_ENGINES): NodeJS.ProcessEnv {
 async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   const d = state.deck;
   if (!d) return { name: 'the idea deck', ok: true, text: 'audit.json names no deck' };
+  // A deck made for some chapters of the study (deck.chapters): read against those alone, never every chapter.
+  const unknown = d.chapters ? unknownChapters(o, d.chapters) : [];
+  if (unknown.length) return { name: 'the idea deck', ok: false, text: `not run: audit.json's deck.chapters names ${unknown.join(', ')}, which the study does not have.` };
   const deck = readStudy(o.side.tree, o.side.where, d.study);
   const look = await lookups();
-  const rep = await repText(o, look);
+  const rep = await repText(o, look, d.chapters);
   look.close();
-  if (rep.missing) return { name: 'the idea deck', ok: false, text: `not run: the explorer's answer is missing for ${rep.missing} move(s) of the repertoire (run without --offline)` };
+  if (rep.missing) return { name: 'the idea deck', ok: false, text: `not run: the explorer's answer is missing for ${rep.missing} move(s)${d.chapters ? ' or line end(s)' : ''} of the repertoire (run without --offline)` };
+  const chapterWords = d.chapters ? ` Read against ${d.chapters.join(', ')} alone (deck.chapters), the ${rep.stubs} move order(s) they only note counted by the explorer's shares.` : '';
   // Past the local index's plies (§5.236): those moves carry no share, and cv.ts reads a move without one by its own rule (an even
   // part of what the shared moves leave; an only move all of it), the position below marked approximate. Named, never a refusal.
   const pastWords = rep.past.length ? ` ${rep.past.length} move(s) of the opponent's past the local index's plies carry no share (cv.ts's rule for a move without one: an even part of what the others leave, the reach below approximate): ${rep.past.slice(0, 8).join('; ')}${rep.past.length > 8 ? '; …' : ''}.` : '';
@@ -753,7 +811,7 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   // Every error and every warning that is no open question: each card that fails, named whole (the cards' list is only details).
   const failing = stand.misses.map((l) => l.trim());
   const open = stand.open.length ? ` ${stand.open.length} open question(s) for the owner about the deck${stand.open.some((q) => q.warning) ? ` (${stand.open.filter((q) => q.warning).length} of the warnings are among them: not a miss)` : ''}.` : '';
-  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}.${pastWords} Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, findings: failing, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, marked "look first")'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest).filter((l) => !failing.includes(l.trim()))] };
+  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}.${chapterWords}${pastWords} Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, findings: failing, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, marked "look first")'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest).filter((l) => !failing.includes(l.trim()))] };
 }
 
 async function check(): Promise<number> {
@@ -2840,11 +2898,15 @@ function scan(): number {
 
 async function rep(): Promise<number> {
   const o = open();
+  // The same repertoire the deck check reads: audit.json's deck.chapters when it names some (a study without audit.json: every chapter).
+  const ids = maybeState(o)?.deck?.chapters;
+  const unknown = ids ? unknownChapters(o, ids) : [];
+  if (unknown.length) fail(`audit.json's deck.chapters names ${unknown.join(', ')}, which the study does not have`);
   const look = await lookups();
-  const made = await repText(o, look);
+  const made = await repText(o, look, ids);
   look.close();
   writeFileSync(need('out'), made.text);
-  say(`wrote ${flags.get('out')}${made.missing ? `; NOT COMPLETE: ${made.missing} move(s) have no share (the explorer's answer is missing: run without --offline)` : ''}`);
+  say(`wrote ${flags.get('out')}${ids ? ` (${ids.join(', ')} alone, deck.chapters; ${made.stubs} move order(s) they only note added with their shares)` : ''}${made.missing ? `; NOT COMPLETE: ${made.missing} move(s)${ids ? ' or line end(s)' : ''} have no share (the explorer's answer is missing: run without --offline)` : ''}`);
   return made.missing ? 1 : 0;
 }
 

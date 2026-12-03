@@ -307,7 +307,7 @@ unclear` in its column; `judge --check` says `PRACTICAL NOT ASKED` on a likely r
 2026-12-03): an idea deck's rules of thumb are rule cards (`IdeaKind "rule"`, `IdeaRule`, `IdeaRuleNo`; the other cards
 name their rule by `IdeaRuleNo`; lines from move 1 in a deck's explanation), its size by coverage (a card for every
 relevant decision: 2% reach, or 0.5% where Maia misses), so `audit.json`'s `deck.cards` and `deck.rare` are optional
-overrides; `check --deck` reads both formats, an older deck's coverage only counted.
+overrides; `check --deck` reads both formats, an older deck's coverage only counted. `audit.json`'s `deck.chapters` (chapter ids) reads the deck against those chapters alone, the move orders they only note as transposing counted by the explorer's shares, in `check --deck` and `rep`.
 
 ## Rules the code keeps
 

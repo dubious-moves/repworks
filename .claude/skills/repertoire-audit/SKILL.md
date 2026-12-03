@@ -126,6 +126,8 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
 - **The idea deck has its own lock** (§5.245): a session that writes the deck (`audit.json`'s `deck.study`)
   runs `status`, `gate`, `lock` and `unlock` with `--study $S --deck` (or `--study <deck id>`), never the audit
   study's lock; a batch on the study is not held by the deck's lock, nor the deck by the batch's.
+  `audit.json`'s `deck.chapters` (chapter ids) reads the deck against those chapters alone, the move orders they
+  only note as transposing counted by the explorer's shares, in `check --deck` and `rep`.
 - **A shallow checkout**: the gate never reads the commit where the history is cut as his edit; it says
   `history is cut at …`, and waits when that commit is under 30 minutes old (`git fetch --deepen=200 origin
   main`, then ask again).

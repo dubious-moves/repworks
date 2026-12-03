@@ -124,9 +124,12 @@ export interface AuditState {
    * study asks for `sf19` or `native` (the binary STOCKFISH names, which differs by machine).
    * `questions`: what is open with the owner about a card (see `DeckQuestion`). `cards` (the deck's
    * cap, cv.ts's `--cards` and `--max-cards`) and `rare` (its floor, `--rare`, a percentage) are the
-   * owner's word for one deck; left out, the deck's size is set by coverage (§5.246).
+   * owner's word for one deck; left out, the deck's size is set by coverage (§5.246). `chapters`:
+   * the chapter ids of this study the deck is made for, read alone (in the study's order), with the
+   * move orders they only note as transposing counted by the explorer's shares; left out, every
+   * chapter merged, as before.
    */
-  deck?: { study: string; cards?: number; rare?: number; depth: number; known?: string; engine?: 'lite18' | 'sf19' | 'native'; questions?: DeckQuestion[] };
+  deck?: { study: string; cards?: number; rare?: number; depth: number; known?: string; engine?: 'lite18' | 'sf19' | 'native'; questions?: DeckQuestion[]; chapters?: string[] };
   /**
    * The flags every run of scripts/practical.ts for this study carries (the owner's settings for
    * choosing moves, from rules.md), beyond the positions, the cache, the output and the depth:
@@ -249,6 +252,7 @@ export function parseAuditState(text: string): ReadState {
   if (o.deck !== undefined && (!isMap(o.deck) || typeof o.deck.study !== 'string' || (o.deck.cards !== undefined && !Number.isInteger(o.deck.cards)) || (o.deck.rare !== undefined && typeof o.deck.rare !== 'number'))) errors.push('deck needs study (cards a whole number and rare a number, when given)');
   else if (o.deck?.engine !== undefined && !['lite18', 'sf19', 'native'].includes(o.deck.engine)) errors.push('deck.engine is lite18, sf19 or native');
   if (isMap(o.deck) && o.deck['questions'] !== undefined && (!Array.isArray(o.deck['questions']) || !(o.deck['questions'] as unknown[]).every((q) => isMap(q) && typeof q['match'] === 'string' && q['match'].trim() !== '' && typeof q['text'] === 'string' && (q['asked'] === undefined || typeof q['asked'] === 'string')))) errors.push('deck.questions must be a list of { match, text, asked? }');
+  if (isMap(o.deck) && o.deck['chapters'] !== undefined && (!Array.isArray(o.deck['chapters']) || o.deck['chapters'].length === 0 || !(o.deck['chapters'] as unknown[]).every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('deck.chapters must be a list of chapter ids');
   const count = (x: unknown) => x === undefined || (Number.isInteger(x) && (x as number) >= 0);
   if (o.batches !== undefined && (!Array.isArray(o.batches) || !o.batches.every((b) => isMap(b) && typeof b['name'] === 'string' && /^\d{4}-\d\d-\d\d$/.test(String(b['date'])) && ['positions', 'ok', 'no', 'notes', 'edited', 'sessionEdited', 'open', 'first', 'firstCorrected'].every((k) => count(b[k]))))) errors.push('batches must be a list of { name, date (YYYY-MM-DD), and whole numbers for positions, ok, no, notes, edited, sessionEdited, open, first, firstCorrected where known }');
   if (o.explored !== undefined && (!Array.isArray(o.explored) || !o.explored.every((e) => isMap(e) && typeof e['name'] === 'string' && typeof e['chapter'] === 'string' && typeof e['line'] === 'string' && Number.isFinite(Date.parse(String(e['started'])))))) errors.push('explored must be a list of { name, chapter, line, started (a time) }');
