@@ -21,8 +21,18 @@
 // is the only sensible move (unless Maia misses it: then it is the one move that saves us), whose
 // question names the answer's square, or names the piece that moves when that leaves one sensible
 // move or Maia then finds it `GIVEN_AWAY` of the time (decide.ts). It warns on a card Maia finds
-// unprompted, one under `RARE` reach (or `rare`), and a deck over its cards (an error over `MAX_CARDS`, or
-// `maxCards` where the owner raised the cap for a repertoire).
+// unprompted and one under the floor (`aboveFloor`, or `rare`). The deck's size is set by coverage
+// (the owner, 2026-12-03, §5.246): every relevant decision of the repertoire (`isRelevant`) has a
+// card, or stands on a card's main line or a rule card's line; one that has none is a warning in a
+// deck with rule cards, and only counted in an older deck. `cards` (a warning above) and `maxCards`
+// (an error above) are overrides; there is no cap of their own any more (was 12, never 15).
+//
+// A rule of thumb is a card (§5.246): `IdeaKind "rule"`, the rule in `IdeaRule`, its number in
+// `IdeaRuleNo`, at a position of the repertoire where the rule decides, its explanation showing, as
+// lines from the game's first move, the positions where it holds and where it gives way. Its point
+// is the rule, so it is never refused for being natural (one sensible move, or Maia finds it); it must
+// still be the repertoire's move, its lines must play and keep to the repertoire, and every other
+// card names the rule it hangs on by its number.
 //
 // A card never asks the very next move of another card's line (the owner, 2026-10-25, after
 // 3. Bf4 cxd4 and then 4. cxd4 Qb6 came as two cards): a card at the position after another
@@ -34,7 +44,9 @@ import { parseSan } from 'chessops/san';
 import type { Color } from 'chessops/types';
 import { isNormal } from 'chessops/types';
 import { makeSquare, parseSquare } from 'chessops/util';
+import { Chess } from 'chessops/chess';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
+import { playedLines } from '../../src/core/repertoire/lines.ts';
 import { standardUci } from '../../src/core/chess/uci.ts';
 import { parseGames } from '../../src/core/pgn/parse.ts';
 import { LICHESS_COMMENT_LIMIT } from '../../src/core/pgn/comment.ts';
@@ -43,11 +55,11 @@ import { STORM, type Band } from '../../src/core/storm/config.ts';
 import { grade as band, wpLoss } from '../../src/core/storm/grade.ts';
 import { header, type Chapter, type MoveNode, type Shape } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
-import { cardDecision, CARDS, GIVEN_AWAY, MAX_CARDS, namedMovers, namedSquares, NATURAL, nextDecisions, RARE, transposingMoves, type Policy } from './decide.ts';
-import { cpOf, scoreText, type Engine } from './engine.ts';
+import { aboveFloor, cardDecision, decisions, FLOOR, GIVEN_AWAY, isRelevant, MISSED, namedMovers, namedSquares, NATURAL, nextDecisions, RELEVANT, transposingMoves, type Policy } from './decide.ts';
+import { cpOf, positionOf, scoreText, type Engine } from './engine.ts';
 import type { Repertoire } from './tree.ts';
 
-export const KINDS = ['overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
+export const KINDS = ['rule', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
 
 export interface Graded {
   san: string;
@@ -118,10 +130,56 @@ function repertoireMoves(rep: Repertoire | undefined, pos: Position): Map<string
   return out;
 }
 
+/** A rule card's line in its explanation, played from where it starts: the positions it passes, by key. */
+interface RuleLine {
+  text: string;
+  keys: string[];
+}
+
+/** The lines of a deck chapter's explanation, each played from the card's position or, written from move 1, the game's start (the app's `explanationOrigin`). */
+function explanationLines(ch: Chapter, start: Position): { text: string; ok: boolean; keys: string[]; problem?: string }[] {
+  const out: { text: string; ok: boolean; keys: string[]; problem?: string }[] = [];
+  for (const c of [...ch.root.startingComments, ...ch.root.comments]) {
+    for (const l of playedLines(c, start, Chess.default())) {
+      const text = c.slice(l.line.from, l.line.to);
+      if (!l.placed) out.push({ text, ok: false, keys: [], problem: 'starts neither at the card’s position nor at move 1: it stays text in the app' });
+      else if (l.sans.length < l.line.moves.length) out.push({ text, ok: false, keys: [], problem: `its move ${l.line.moves[l.sans.length]?.san ?? '?'} is not legal there` });
+      else out.push({ text, ok: true, keys: (l.lead ? [...l.lead.positions, ...l.positions] : l.positions).map(positionKeyOf) });
+    }
+  }
+  return out;
+}
+
+/** Where a line from the explanation leaves the repertoire, read against it: a position it doesn't have, or a move of ours it doesn't play. */
+function offRepertoire(rep: Repertoire, text: string, keys: readonly string[]): string | undefined {
+  for (const [i, key] of keys.entries()) {
+    const at = rep.positions.get(key);
+    if (!at) return `${text} leaves the repertoire after its move ${i}: the position isn't in it`;
+    const next = keys[i + 1];
+    if (next !== undefined && at.ours && at.moves.length && !at.next.some((m) => m.key === next && at.moves.some((x) => x.san === m.san))) return `${text} leaves the repertoire at its move ${i + 1}: the repertoire plays ${at.moves.map((m) => m.san).join(' or ')} there`;
+  }
+  return undefined;
+}
+
+/** What the coverage says (§5.246): the relevant decisions, and those with no card, no card's main line and no rule card's line through them. */
+export interface Coverage {
+  relevant: number;
+  uncovered: { path: string; reach: number; found: number; ours: string[] }[];
+  rare?: number;
+}
+
+export function coverageText(c: Coverage, rules: number): string {
+  const pct = (x: number) => `${(x * 100).toFixed(x < 0.01 ? 1 : 0)}%`;
+  const floor = c.rare !== undefined ? `${pct(c.rare)} reach or more` : `${pct(RELEVANT)} reach or more, or ${pct(FLOOR)} or more where Maia finds ours under ${pct(MISSED)}`;
+  const head = `coverage: ${c.relevant} relevant decision(s) of the repertoire (${floor}, neither natural nor forced), ${c.relevant - c.uncovered.length} covered by a card, a card's main line or a rule card's line`;
+  if (!c.uncovered.length) return `${head}.`;
+  return `${head}; ${c.uncovered.length} not${rules ? ' (each a warning above)' : ' (a deck without rule cards, made before 2026-12-03: counted, not warned)'}:\n${c.uncovered.map((u) => `  reach ${pct(u.reach)}, Maia finds ${u.ours.join('/')} ${pct(u.found)}: ${u.path}`).join('\n')}`;
+}
+
 export async function checkDeck(
   text: string,
   o: { engine?: Engine; policy?: Policy; depth: number; rep?: Repertoire; cards?: number; maxCards?: number; rare?: number; log?: (line: string) => void },
-): Promise<{ findings: Finding[]; chapters: number; onRepertoire: number; cards: number }> {
+): Promise<{ findings: Finding[]; chapters: number; onRepertoire: number; cards: number; rules: number; coverage?: Coverage }> {
   const findings: Finding[] = [];
   let onRepertoire = 0;
   let cards = 0;
@@ -130,6 +188,11 @@ export async function checkDeck(
   const starts = new Map<string, string>();
   // Each card's position, the positions of our next move in its line, and those further down its main line.
   const lines: { label: string; key: string; next: Map<string, string>; later: Map<string, string> }[] = [];
+  // The rule cards by number, with their lines; the cards that name a rule.
+  const rules = new Map<string, { label: string; lines: RuleLine[] }>();
+  const hanging: { label: string; no: string; key: string }[] = [];
+  const unnumbered: string[] = [];
+  const overviews: string[] = [];
   for (const [i, p] of parsed.entries()) {
     if (!p.ok) {
       findings.push({ chapter: `#${i + 1}`, level: 'error', text: p.reason });
@@ -140,9 +203,9 @@ export async function checkDeck(
     const err = (t: string) => findings.push({ chapter: label, level: 'error', text: t });
     const warn = (t: string) => findings.push({ chapter: label, level: 'warning', text: t });
     // Is the card a decision, and does its question give the answer away?
-    const decision = async (start: Position) => {
+    const decision = async (start: Position): Promise<number | undefined> => {
       const first = ch.root.children[0];
-      if (!first || glyphs(first).includes('?')) return;
+      if (!first || glyphs(first).includes('?')) return undefined;
       const answers = [first.san, ...ch.root.children.slice(1).filter((n) => glyphs(n).includes('!') && !glyphs(n).includes('?')).map((n) => n.san)];
       const question = header(ch, 'IdeaQuestion') ?? '';
       const squares = namedSquares(question);
@@ -153,7 +216,7 @@ export async function checkDeck(
       // A move that only changes the move order reaches the repertoire too, yet the app would call it wrong.
       const swaps = o.rep && o.rep.side === start.turn ? [...transposingMoves(o.rep, start).values()] : [];
       for (const [san, ...order] of swaps) warn(`${san} only changes the move order (${san} ${order.join(' ')} reaches the repertoire): a player who plays it has found the idea, and the card would call it wrong; choose another position`);
-      if (!o.engine && !o.policy) return;
+      if (!o.engine && !o.policy) return undefined;
       const given = namedMovers(question, start, first.san);
       const d = await cardDecision(start, [...answers, ...swaps.map((s) => s[0]!)], { engine: o.engine, policy: o.policy, depth: o.depth, given });
       const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -163,16 +226,23 @@ export async function checkDeck(
       const missed = d.found !== undefined && d.found < 0.5;
       // One sensible move is a decision still when it isn't the answer (the repertoire is right where Stockfish disagrees).
       const only = (moves: string[] | undefined) => moves !== undefined && moves.every((m) => answers.includes(m));
+      // A rule card's point is the rule: one sensible move, or a move Maia finds, is no fault of it (§5.246).
+      if (isRule) {
+        if (given && d.foundGivenPiece !== undefined && d.foundGivenPiece >= GIVEN_AWAY) err(`the question names the piece that moves, and then the answer is plain: Maia plays ${first.san} ${pct(d.foundGivenPiece)} of the named pieces' moves; ask without naming them`);
+        return d.found;
+      }
       if (only(d.sensible) && !missed) err(`${first.san} is the only sensible move here${maia}: nothing to decide; say it in the rules of thumb, not on a card`);
       else if (given && d.foundGivenPiece !== undefined && d.foundGivenPiece >= GIVEN_AWAY) err(`the question names the piece that moves, and then the answer is plain: Maia plays ${first.san} ${pct(d.foundGivenPiece)} of the named pieces' moves; ask without naming them`);
       else if (given && only(d.pieceSensible) && (d.foundGivenPiece === undefined || d.foundGivenPiece >= 0.5)) err(`the question names the piece that moves, and it has one sensible move (${first.san}, of ${d.pieceMoves}); ask without naming it`);
       else if (d.found !== undefined && d.found >= NATURAL) warn(`Maia plays ${first.san} ${pct(d.found)} here unprompted: a player finds it anyway; a card should be a move one could miss`);
+      return d.found;
     };
     for (const note of p.notes) {
       if (note.kind === 'illegal') err(`illegal move ${note.san} after "${note.path.join(' ')}" (cut)`);
       if (note.kind === 'long-comment') err(`a comment of ${note.length} characters; Lichess keeps ${LICHESS_COMMENT_LIMIT}`);
     }
     const kind = header(ch, 'IdeaKind');
+    const isRule = kind === 'rule';
     const side = header(ch, 'Orientation') as Color | undefined;
     if (!header(ch, 'ChapterName')) err('no ChapterName');
     if (side !== 'white' && side !== 'black') err('Orientation is not white or black');
@@ -181,6 +251,16 @@ export async function checkDeck(
     // repworks makes no idea card of an overview chapter: only the rules of thumb are one.
     if (kind === 'overview' && (header(ch, 'IdeaQuestion') || ch.root.children.length)) warn('an overview chapter makes no card, yet this one asks a question or has moves: give it another kind');
     if (!header(ch, 'IdeaSource')) err('no IdeaSource');
+    // The rule cards and the rules the other cards hang on (§5.246).
+    const ruleText = header(ch, 'IdeaRule')?.trim();
+    const ruleNo = header(ch, 'IdeaRuleNo')?.trim();
+    if (isRule) {
+      if (!ruleText) err('a rule card states its rule in IdeaRule');
+      else if (ruleText.length > 200) warn(`its rule is ${ruleText.length} characters: a rule is short (about 100), one condition a player can see on the board; the sub-cases go on the cards`);
+      if (!ruleNo) err('a rule card has its number in IdeaRuleNo, by which the cards that apply or break it name it');
+      else if (rules.has(ruleNo)) err(`two rule cards numbered ${ruleNo} (the other is ${rules.get(ruleNo)!.label})`);
+    } else if (ruleText) warn('IdeaRule on a card that is no rule card: only a rule card states a rule; this card names the one it hangs on by IdeaRuleNo');
+    if (kind === 'overview') overviews.push(label);
     if (!ch.root.comments.join('').trim()) err('no explanation (a comment before the first move)');
     const again = parseGames(writeChapter(ch), () => 'x')[0];
     if (!again?.ok || writeChapter(again.chapter) !== writeChapter(ch)) err('does not come back unchanged from the site’s writer');
@@ -189,18 +269,36 @@ export async function checkDeck(
       err('the start position is not legal');
       continue;
     }
+    // The explanation's lines (§5.12), from the card's position or from move 1, must play; a rule card's show where it holds and gives way.
+    const explained = explanationLines(ch, start);
+    for (const l of explained) if (!l.ok) err(`the explanation's line ${l.text} ${l.problem}`);
+    if (isRule) {
+      if (!explained.some((l) => l.ok)) err('a rule card shows, as lines in its explanation (from move 1, or from its position), the positions of the repertoire where its rule holds and where it gives way: it has none');
+      const repHere = o.rep && o.rep.side === side ? o.rep : undefined;
+      if (repHere) for (const l of explained) {
+        const off = l.ok ? offRepertoire(repHere, l.text, l.keys) : undefined;
+        if (off) err(`the rule's line ${off}: a rule shows the repertoire's own positions`);
+      }
+      if (ruleNo && !rules.has(ruleNo)) rules.set(ruleNo, { label, lines: explained.filter((l) => l.ok) });
+    }
     // The rules of thumb make no card: several may stand at the opening's start.
     if (kind !== 'overview') {
       const key = positionKeyOf(start);
+      if (!isRule) {
+        if (ruleNo) hanging.push({ label, no: ruleNo, key });
+        else unnumbered.push(label);
+      }
       const twin = starts.get(key);
       if (twin) warn(`starts at the same position as ${twin}: merge them (one card, both side lines)`);
       else starts.set(key, label);
       if (o.rep?.positions.has(key)) onRepertoire++;
       cards++;
-      const at = o.rep?.positions.get(key);
-      if (at && at.reach < (o.rare ?? RARE)) warn(`the card's position is reached in ${(at.reach * 100).toFixed(1)}% of games: too rare to drill; a rule of thumb or a side line can carry it`);
+      const at = o.rep && o.rep.side === side ? o.rep.positions.get(key) : undefined;
+      if (isRule && side && start.turn !== side) err('a rule card asks our move where the rule decides: here the other side is to move');
+      if (isRule && o.rep && o.rep.side === side && !(at?.ours && at.moves.length)) err('a rule card stands at a position of the repertoire where we are to move and the rule decides: this one is not in the repertoire');
       if (side && start.turn === side) {
-        await decision(start);
+        const found = await decision(start);
+        if (at && !aboveFloor(at.reach, found, o.rare)) warn(`the card's position is reached in ${(at.reach * 100).toFixed(1)}% of games${found === undefined ? '' : `, and Maia finds the answer ${Math.round(found * 100)}% of the time`}: under the floor (${o.rare !== undefined ? `${(o.rare * 100).toFixed(1)}%` : `${RELEVANT * 100}%, or ${FLOOR * 100}% where Maia misses it`}), too rare to drill; a rule card's line or a side line can carry it`);
         const next = new Map<string, string>();
         const later = new Map<string, string>();
         const first = ch.root.children[0];
@@ -217,7 +315,7 @@ export async function checkDeck(
           }
         }
         lines.push({ label, key, next, later });
-      }
+      } else if (o.rep?.positions.get(key) && !aboveFloor(o.rep.positions.get(key)!.reach, undefined, o.rare)) warn(`the card's position is reached in ${(o.rep.positions.get(key)!.reach * 100).toFixed(1)}% of games: under the floor, too rare to drill`);
     }
     const rep = o.rep && o.rep.side === side ? o.rep : undefined;
     for (const t of arrowProblems(start, ch.root.shapes)) warn(`at the start: ${t}`);
@@ -278,10 +376,49 @@ export async function checkDeck(
       else if (far) findings.push({ chapter: b.label, level: 'warning', text: `its position is on ${a.label}'s main line (${far}): that card plays its answer already; one card, its explanation saying both, unless the opponent's moves on the way are real choices` });
     }
   }
-  const budget = o.cards ?? CARDS;
-  // The owner may raise the cap for one repertoire (`--max-cards`: the Jobava deck, 2026-11-21).
-  const cap = o.maxCards ?? MAX_CARDS;
-  if (cards > cap) findings.push({ chapter: 'the deck', level: 'error', text: `${cards} cards; a deck has ${budget} or so, never more than ${cap}: keep the decisions worth most (cv.ts decisions)` });
-  else if (cards > budget) findings.push({ chapter: 'the deck', level: 'warning', text: `${cards} cards, more than the ${budget} asked for: keep the decisions worth most (cv.ts decisions)` });
-  return { findings, chapters: parsed.length, onRepertoire, cards };
+  // The rules and the cards that hang on them (§5.246).
+  const deckWide = (level: Finding['level'], t: string, chapter = 'the deck') => findings.push({ chapter, level, text: t });
+  if (rules.size) {
+    for (const h of hanging) {
+      const r = rules.get(h.no);
+      if (!r) deckWide('error', `it names rule ${h.no} (IdeaRuleNo), and no rule card has that number`, h.label);
+      else if (!r.lines.some((l) => l.keys.includes(h.key))) deckWide('warning', `its position is on none of rule ${h.no}'s lines: the rule card shows, as a line, each position where it holds and gives way (${r.label})`, h.label);
+    }
+    for (const u of unnumbered) deckWide('warning', 'names no rule (IdeaRuleNo): every card applies or breaks one of the rules', u);
+    for (const v of overviews) deckWide('warning', 'an overview chapter in a deck of rule cards: the rules are cards now, and an overview only says them again; leave it out', v);
+  }
+  // The size: set by coverage; `cards` and `maxCards` only where they are given (the owner's word for one deck).
+  if (o.maxCards !== undefined && cards > o.maxCards) deckWide('error', `${cards} cards, more than the ${o.maxCards} set for this deck (--max-cards)`);
+  else if (o.cards !== undefined && cards > o.cards) deckWide('warning', `${cards} cards, more than the ${o.cards} asked for (--cards)`);
+  let coverage: Coverage | undefined;
+  if (o.rep && o.policy) {
+    const covered = new Set<string>();
+    for (const l of lines) {
+      covered.add(l.key);
+      for (const k of [...l.next.keys(), ...l.later.keys()]) covered.add(k);
+    }
+    for (const r of rules.values()) for (const l of r.lines) for (const k of l.keys) covered.add(k);
+    const ds = await decisions(o.rep, { policy: o.policy, depth: o.depth, minReach: Math.min(FLOOR, o.rare ?? FLOOR) });
+    const relevant = ds.filter((d) => isRelevant(d, o.rare));
+    // A decision right after a covered one, in the same line, rides on its card (one card per stretch of a line).
+    for (const d of relevant) if (covered.has(d.key)) for (const nx of nextDecisions(o.rep, d.key)) covered.add(nx.key);
+    const open: typeof relevant = [];
+    let forced = 0;
+    for (const d of relevant) {
+      if (covered.has(d.key)) continue;
+      // Forced (one sensible move that Maia finds half the time or more) is a clause of a rule, not a card: asked of the engine only
+      // here, and only in a deck of rule cards (an older deck's coverage is only counted: no searches spent on it).
+      if (o.engine && rules.size && d.found >= MISSED) {
+        const c = await cardDecision(positionOf(d.fen), d.ours, { engine: o.engine, depth: o.depth });
+        if (c.sensible && c.sensible.length <= 1) {
+          forced++;
+          continue;
+        }
+      }
+      open.push(d);
+    }
+    coverage = { relevant: relevant.length - forced, uncovered: open.map((d) => ({ path: d.path, reach: d.reach, found: d.found, ours: d.ours })), ...(o.rare !== undefined ? { rare: o.rare } : {}) };
+    if (rules.size) for (const u of coverage.uncovered) deckWide('warning', `a relevant decision with no card: ${u.path} (reach ${(u.reach * 100).toFixed(1)}%, Maia finds ${u.ours.join('/')} ${Math.round(u.found * 100)}%): a card for it, or a rule card's line through it`);
+  }
+  return { findings, chapters: parsed.length, onRepertoire, cards, rules: rules.size, ...(coverage ? { coverage } : {}) };
 }

@@ -10,11 +10,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Chess } from 'chessops/chess';
-import { parseFen } from 'chessops/fen';
+import { makeFen, parseFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { readImport } from '../../../../src/core/import/plan.ts';
-import { ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, readIdea, sideLineText, type Idea } from '../../../../src/core/ideas/cards.ts';
+import { deckRules, explanationOrigin, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, readIdea, sideLineText, type Idea } from '../../../../src/core/ideas/cards.ts';
+import { playedLines } from '../../../../src/core/repertoire/lines.ts';
 import { askIdea, gradeIdea, leaveIdea, needsGrade, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas } from '../../../../src/core/ideas/session.ts';
 import { ideaCard, parseIdeaCard } from '../../../../src/core/progress/cards.ts';
 import { formatEvent, parseLog } from '../../../../src/core/progress/events.ts';
@@ -225,4 +226,34 @@ test('Train again: every card in the deck’s order, due or not; the ones not du
   assert.deepEqual(playIdea(s, judge(queen!, 'Qb6'), 'd8b6', 3000).review, { card: queen!.card, g: 3, ms: 500 });
   assert.deepEqual(s.results.get(chain!.card), 1);
   assert.equal(practiseIdeas([], { due: [], fresh: [] }, () => false, 0).run, undefined);
+});
+
+// Rule cards (§5.246): a small deck written for the tests from public opening knowledge
+// (test/fixtures/ideas/french-advance-rules.pgn, checked with `cv.ts check --depth 18` against a
+// synthetic repertoire: 0 errors; its 3 warnings are that repertoire's decisions it leaves without a card).
+const RULES = readImport(readFileSync(new URL('../../../fixtures/ideas/french-advance-rules.pgn', import.meta.url), 'utf8')).chapters.map((c, i) => ({ ...c.chapter, id: `Rule${i}` }));
+
+test('rule cards: a card of their own, the rule on the back of each card that names it, the lines from move 1', () => {
+  const rules = deckRules(RULES);
+  assert.deepEqual([...rules.values()], [{ no: '1', text: 'Against the d4-e5 chain, hit its base at once: ...c5, then ...Nc6 and ...Qb6 on d4.', cid: 'Rule0' }]);
+  const [rule, card] = RULES.map((c) => readIdea(SID, c, rules));
+  assert.equal(rule!.kind, 'rule');
+  assert.deepEqual(rule!.answers, ['c5']);
+  assert.equal(rule!.selfGraded, false);
+  assert.deepEqual(rule!.rule, rules.get('1'));
+  // The card that hangs on it carries its rule; read alone (no deck), it has none.
+  assert.deepEqual(card!.rule, rules.get('1'));
+  assert.equal(readIdea(SID, RULES[1]!)!.rule, undefined);
+  assert.deepEqual(ideaDeck(new Set([ideaCard(SID, 'Rule1')]), [{ sid: SID, chapters: RULES }]).map((i) => i.rule?.no), ['1']);
+  // The older decks: an overview makes no card, and no card has a rule.
+  assert.equal(readIdea(SID, CHAPTERS[0]!), undefined);
+  assert.ok(ideas().every((i) => !i?.rule));
+  // The explanation's lines, written from move 1, play from the game's start (only in a deck's chapter).
+  const start = positionOf(rule!.fen);
+  const lines = playedLines(rule!.explanation[0]!, start, explanationOrigin(RULES[0]!));
+  assert.equal(lines.length, 2);
+  assert.ok(lines.every((l) => l.placed && l.sans.length === l.line.moves.length));
+  assert.equal(makeFen(lines[1]!.positions.at(-1)!.toSetup()), 'r3kbnr/pp1b1ppp/1qn1p3/3pP3/3P4/3B1N2/PP3PPP/RNBQK2R w KQkq - 1 8');
+  assert.ok(playedLines(rule!.explanation[0]!, start, undefined).every((l) => !l.placed), 'without the origin they stay text');
+  assert.equal(explanationOrigin({ ...RULES[0]!, headers: RULES[0]!.headers.filter(([k]) => k !== 'IdeaKind') }), undefined);
 });

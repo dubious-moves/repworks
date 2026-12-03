@@ -80,7 +80,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   The audit has a coordinator, the session the owner talks to: it starts the audit's sessions, checks
   what they report, and keeps his decisions with their dates, the sessions and what is next in
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
-  (the dispatcher is not in use). PLAN.md §5.219 to §5.245.
+  (the dispatcher is not in use). PLAN.md §5.219 to §5.246.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
@@ -196,7 +196,7 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.245; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.246; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
@@ -303,7 +303,11 @@ from the position it leads to, and a row resting on replies ChessDB alone listed
 read by the audit from a quarter); `siblings` reads a sentence naming the reply and our answer with a word of cause as a
 reason; `status`, `gate`, `lock` and `unlock --deck` take the idea deck's own study and lock; the gate never reads a
 shallow checkout's cut as his edit; `scratch` ignores the batch's own folder; a reply drilled as unclear reads `drill:
-unclear` in its column; `judge --check` says `PRACTICAL NOT ASKED` on a likely reply shown with the walk's move.
+unclear` in its column; `judge --check` says `PRACTICAL NOT ASKED` on a likely reply shown with the walk's move. Since §5.246 (the owner,
+2026-12-03): an idea deck's rules of thumb are rule cards (`IdeaKind "rule"`, `IdeaRule`, `IdeaRuleNo`; the other cards
+name their rule by `IdeaRuleNo`; lines from move 1 in a deck's explanation), its size by coverage (a card for every
+relevant decision: 2% reach, or 0.5% where Maia misses), so `audit.json`'s `deck.cards` and `deck.rare` are optional
+overrides; `check --deck` reads both formats, an older deck's coverage only counted.
 
 ## Rules the code keeps
 

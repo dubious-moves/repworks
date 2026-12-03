@@ -24,12 +24,14 @@ test.afterAll(async () => {
 });
 
 const DECK = readFileSync(new URL('../fixtures/ideas/french-advance.pgn', import.meta.url), 'utf8');
+// Rule cards (§5.246): a rule of thumb as a card, and a card that names it.
+const RULES = readFileSync(new URL('../fixtures/ideas/french-advance-rules.pgn', import.meta.url), 'utf8');
 
 /** The fixture repo with the deck imported as a reference study, as the Import screen would write it. */
-function deckWorld() {
+function deckWorld(text = DECK, name = 'French Advance ideas') {
   let seed = 7;
   const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  const built = buildImport(readImport(DECK), { name: 'French Advance ideas', kind: 'reference', source: { kind: 'file', name: 'french-advance.pgn' }, sides: new Map() }, { random, taken: new Set(['Rep0Najd']), now: '2026-10-20T08:00:00.000Z' });
+  const built = buildImport(readImport(text), { name, kind: 'reference', source: { kind: 'file', name: 'french-advance.pgn' }, sides: new Map() }, { random, taken: new Set(['Rep0Najd']), now: '2026-10-20T08:00:00.000Z' });
   if (!built.ok) throw new Error(built.error);
   const files = fixtureFiles();
   for (const [path, text] of built.files) files.set(path, text);
@@ -62,7 +64,10 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   // A new card: shown first, its explanation, arrows and side lines, then asked.
   await expect(card).toHaveAttribute('data-phase', 'learn');
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
-  await expect(card).toContainText('A pawn chain is weakest at its base');
+  const explanation = card.getByTestId('idea-explanation');
+  await expect(explanation).toContainText('A pawn chain is weakest at its base');
+  // At the start the explanation is the move's comment: said once, not twice.
+  await expect(card.getByText('A pawn chain is weakest at its base')).toHaveCount(1);
   await expect(card.locator('.read-side-lines')).toContainText('(3... b6) Playable');
   await expect(card.locator('.cg-wrap')).toHaveClass(/orientation-black/);
   await page.getByRole('button', { name: 'Ask me (Space)' }).click();
@@ -83,9 +88,14 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   await expect(card.locator('.read-move')).toContainText('3... c5');
   await expect(card.locator('.cg-wrap')).toHaveClass(/orientation-black/);
   await expect(card.locator('cg-container svg.cg-shapes line')).toHaveCount(1);
-  // A move with arrows of its own shows its own.
+  // The explanation is on the back at the move played, above its comments (§5.246: it was off screen until ←), in view beside the board.
+  await expect(explanation).toContainText('A pawn chain is weakest at its base');
+  if (!isMobile) await expect(explanation).toBeInViewport();
+  // A move with arrows of its own shows its own; the explanation stays.
   await page.getByRole('button', { name: 'End of the line' }).click();
   await expect(card.locator('cg-container svg.cg-shapes line')).toHaveCount(2);
+  await expect(card.locator('.read-comments')).toContainText('A second piece on d4.');
+  await expect(explanation).toContainText('A pawn chain is weakest at its base');
   // On a phone Next is under the board's controls, seen without a scroll; beside the board, in the panel.
   await expect(card.locator(isMobile ? '.train-board' : '.train-panel').getByRole('button', { name: 'Next (Space)' })).toBeInViewport();
   await page.getByRole('button', { name: 'Next (Space)' }).click();
@@ -106,6 +116,12 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   await page.getByRole('button', { name: 'Ask me (Space)' }).click();
   await page.getByRole('button', { name: 'Show (Space)' }).click();
   await expect(page.getByTestId('idea-result')).toHaveText('Shown. The answer: Bd7.');
+  // Shown: the back at the start, the explanation there too, and still there along the line.
+  await expect(explanation).toContainText('Not yet: after ...Nxd4 Nxd4 Qxd4');
+  await page.getByRole('button', { name: 'Next move' }).click();
+  await expect(card.locator('.read-move')).toContainText('7... Bd7');
+  await expect(explanation).toContainText('Not yet: after ...Nxd4 Nxd4 Qxd4');
+  await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.read-side-lines')).toContainText('(7... Nxd4?? 8. Nxd4 Qxd4? 9. Bb5+)');
   await expect(page.getByRole('button', { name: /^Easy/ })).toBeInViewport();
   await page.getByRole('button', { name: /^Hard/ }).click();
@@ -183,4 +199,56 @@ test('Train asks a new card at once; Read shows it first; the choice kept on the
   await page.reload();
   await expect(page.getByRole('group', { name: 'Read or train' }).getByRole('button', { name: 'Train' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('idea-card')).toHaveAttribute('data-phase', 'asking');
+});
+
+test('a rule card: its rule, and lines from move 1 to where it holds and gives way; a card that names it shows the rule; Read keeps the explanation', async ({ page, isMobile }) => {
+  const { github, sid, cids } = deckWorld(RULES, 'French rule ideas');
+  await serveGithub(page, github);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('button.chip')).toHaveText(/^synced/);
+  await page.evaluate((h) => (location.hash = h), `#/study/${sid}/${cids[0]}`);
+  await expect(page.locator('.cg-wrap')).toBeVisible();
+  await studyMenu(page, 'Make idea cards');
+  await expect(page.getByText('2 idea cards made')).toBeVisible();
+  await page.evaluate((h) => (location.hash = h), `#/ideas/${sid}`);
+  const card = page.getByTestId('idea-card');
+  const modes = page.getByRole('group', { name: 'Read or train' });
+  await modes.getByRole('button', { name: 'Train' }).click();
+
+  // Asked like any card: neither the rule nor its kind while it asks.
+  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
+  await expect(card).toHaveAttribute('data-phase', 'asking');
+  await expect(page.getByTestId('idea-question')).toHaveText('White has just played 3. e5. What do we play, and why?');
+  await expect(card).not.toContainText('hit its base');
+  await expect(card.locator('.train-counters')).not.toContainText('rule');
+  await play(page, 'c7', 'c5');
+  await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Recorded: Good.');
+  await expect(card.locator('.train-counters')).toContainText('· rule');
+  await expect(page.getByTestId('idea-rule')).toHaveText('Rule of thumb 1: Against the d4-e5 chain, hit its base at once: ...c5, then ...Nc6 and ...Qb6 on d4.');
+  // Its explanation at the move played, with the lines from move 1: one previews where the rule gives way.
+  const explanation = card.getByTestId('idea-explanation');
+  await expect(card.locator('.read-move')).toContainText('3... c5');
+  await expect(explanation).toContainText('Where it gives way');
+  await explanation.locator('.line-move', { hasText: 'Bd7' }).click();
+  await expect(page.locator('.preview-bar')).toContainText('Bd7');
+  await page.locator('.preview-bar').getByRole('button', { name: 'Back' }).click();
+  await expect(page.locator('.preview-bar')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+
+  // The card that names rule 1 shows it on its back, with a way to the rule's card.
+  await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
+  await page.getByRole('button', { name: 'Show (Space)' }).click();
+  await expect(page.getByTestId('idea-rule')).toContainText('The rule 1: Against the d4-e5 chain');
+  await expect(page.getByTestId('idea-rule').getByRole('link', { name: 'Its card' })).toHaveAttribute('href', `#/study/${sid}/${cids[0]}`);
+  await expect(card.getByTestId('idea-explanation')).toContainText('Take on d4 first');
+
+  // The Read view of a deck chapter: the explanation at every move, its lines from move 1 clickable.
+  await page.evaluate((h) => (location.hash = h), `#/read/${sid}/${cids[0]}?at=c5,c3,Nc6`);
+  const read = page.getByTestId('idea-explanation');
+  await expect(page.locator('.read-move')).toContainText('4... Nc6');
+  await expect(page.locator('.read-comments')).toContainText('A second piece on d4.');
+  await expect(read).toContainText('Where it holds');
+  await read.locator('.line-move', { hasText: 'Qb6' }).first().click();
+  await expect(page.locator('.preview-bar')).toContainText('Qb6');
+  if (!isMobile) await expect(read).toBeInViewport();
 });

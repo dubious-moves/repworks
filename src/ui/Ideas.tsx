@@ -237,7 +237,9 @@ function Asking(props: { s: IdeaSession; run: IdeaRun; counter: ComponentChildre
 
 /**
  * The card's back (or a new card's first showing): the chapter read through, from its start; after
- * a right move, through that move and at it, so the board stays where the move left it.
+ * a right move, through that move and at it, so the board stays where the move left it. The
+ * explanation stays above the move's comments at every move, and the start's arrows are drawn with
+ * the move's own at the first move (§5.246: after a right move it was off screen until ←).
  */
 function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChildren; actions: ComponentChildren }) {
   const { run, grading } = props;
@@ -251,6 +253,18 @@ function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChild
       {props.counter}
       <h2 class="idea-name">{idea.name}</h2>
       <p class="idea-question muted">{idea.question}</p>
+      {/* The rule of thumb: a rule card's own, or the one this card applies or breaks (§5.246). */}
+      {idea.rule && (
+        <p class="idea-rule" data-testid="idea-rule">
+          <strong>{idea.kind === 'rule' ? 'Rule of thumb' : 'The rule'}{idea.rule.no ? ` ${idea.rule.no}` : ''}:</strong> {idea.rule.text}
+          {idea.kind !== 'rule' && idea.rule.cid && (
+            <>
+              {' '}
+              <a href={`#/study/${idea.sid}/${idea.rule.cid}`}>Its card</a>
+            </>
+          )}
+        </p>
+      )}
       {run.phase === 'back' && (
         <p class="feedback idea-result" role="status" data-testid="idea-result">
           {answer?.kind === 'right' ? (run.wrong.length ? `${answer.san}: right, after ${run.wrong.map((w) => w.san).join(', ')}.` : `${answer.san}: right.`) : run.wrong.length ? `Shown after ${run.wrong.map((w) => w.san).join(', ')}.` : 'Shown.'}
@@ -272,6 +286,7 @@ function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChild
       playMs={moveMs(paceSettings.value) * 2}
       orientation={idea.side}
       carryShapes
+      explanation
       primary={
         run.phase === 'learn' ? (
           <button type="button" onClick={askIdeaNow}>

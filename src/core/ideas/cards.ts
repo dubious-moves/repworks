@@ -3,8 +3,13 @@
 // chapter as written: its `IdeaQuestion` asked at its position, turned to its `Orientation`; the
 // comment before the first move the explanation, with its arrows; the main line the idea played
 // out; a side line where it fails, or another playable move. The overview chapter (`IdeaKind
-// "overview"`, the rules of thumb) makes no card. Pure.
-import type { Position } from 'chessops/chess';
+// "overview"`, the rules of thumb of the decks made before 2026-12-03) makes no card. A rule of
+// thumb is a card of its own since then (§5.246): `IdeaKind "rule"`, its rule in `IdeaRule`, its
+// number in `IdeaRuleNo`; every other card names the rule it hangs on by that number, and the app
+// shows the rule on its back. An explanation's lines may be written from the game's first move
+// (`explanationOrigin`): a rule card shows the positions of the repertoire where it holds and where
+// it gives way. Pure.
+import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import type { Move } from 'chessops/types';
@@ -17,13 +22,44 @@ import { header, type Chapter, type MoveNode, type Shape } from '../study/model.
 import { startPosition } from '../study/tree.ts';
 
 /** The kinds a deck's chapters carry (the skill's deck format). */
-export const IDEA_KINDS = ['overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
+export const IDEA_KINDS = ['rule', 'overview', 'structure', 'break', 'placement', 'maneuver', 'king', 'exchange', 'tactic', 'trap', 'move-order', 'endgame'] as const;
 
 /** A chapter of an idea deck: it has an `IdeaKind`. */
 export const isDeckChapter = (chapter: Chapter) => !!header(chapter, 'IdeaKind')?.trim();
 
 /** A chapter that makes a card: a deck's chapter other than the overview. */
 export const makesIdeaCard = (chapter: Chapter) => isDeckChapter(chapter) && header(chapter, 'IdeaKind')!.trim() !== 'overview';
+
+/** A rule of thumb as a card (§5.246): `IdeaKind "rule"`. */
+export const isRuleCard = (chapter: Chapter) => header(chapter, 'IdeaKind')?.trim() === 'rule';
+
+/**
+ * Where a deck chapter's explanation's lines may start besides the card's own position (§5.12's
+ * `before`, which a comment before the first move otherwise lacks): the game's start, so that a line
+ * written from move 1, `(1. e4 d5 2. exd5 … 9. d3 Bg4)`, shows a position of the repertoire away from
+ * the card's (a rule card's "where it holds, where it gives way"). Undefined for any other chapter.
+ */
+export const explanationOrigin = (chapter: Chapter): Position | undefined => (isDeckChapter(chapter) ? Chess.default() : undefined);
+
+/** A rule a card hangs on, as its back shows it. */
+export interface IdeaRule {
+  /** Its number (`IdeaRuleNo`). */
+  no: string;
+  text: string;
+  /** The rule card's chapter, when the study has it. */
+  cid?: string;
+}
+
+/** The rules of a deck's chapters, by number: each rule card's `IdeaRule`. */
+export function deckRules(chapters: readonly Chapter[]): Map<string, IdeaRule> {
+  const out = new Map<string, IdeaRule>();
+  for (const c of chapters) {
+    const no = header(c, 'IdeaRuleNo')?.trim();
+    const text = header(c, 'IdeaRule')?.trim();
+    if (isRuleCard(c) && no && text && !out.has(no)) out.set(no, { no, text, cid: c.id });
+  }
+  return out;
+}
 
 /** The idea cards enrolled (the latest `idea` event of each deciding). */
 export function ideaEnrolments(cards: Iterable<string>, eventsOf: (card: string) => readonly DeviceEvent[]): Set<CardId> {
@@ -58,13 +94,18 @@ export interface Idea {
   answers: string[];
   /** Answered by the owner's own grade: the card's side isn't to move, or no move answers it. */
   selfGraded: boolean;
+  /** The rule of thumb on its back: a rule card's own (`IdeaRule`), else the one it hangs on (`IdeaRuleNo`), when the deck has it. */
+  rule?: IdeaRule;
   chapter: Chapter;
 }
 
 const marked = (node: MoveNode, nags: readonly number[]) => node.nags.some((n) => nags.includes(n));
 
-/** A deck's chapter as a card, or undefined for the overview, a chapter of no deck, or one whose position can't be set up. */
-export function readIdea(sid: string, chapter: Chapter): Idea | undefined {
+/**
+ * A deck's chapter as a card, or undefined for the overview, a chapter of no deck, or one whose
+ * position can't be set up. `rules` are the deck's (`deckRules`), for the rule a card hangs on.
+ */
+export function readIdea(sid: string, chapter: Chapter, rules?: ReadonlyMap<string, IdeaRule>): Idea | undefined {
   if (!makesIdeaCard(chapter)) return undefined;
   const start = startPosition(chapter);
   if (!start) return undefined;
@@ -72,6 +113,9 @@ export function readIdea(sid: string, chapter: Chapter): Idea | undefined {
   const side = orientation === 'white' || orientation === 'black' ? orientation : start.turn;
   const [first, ...others] = chapter.root.children;
   const answers = [...(first && !marked(first, [2, 4]) ? [first.san] : []), ...others.filter((n) => marked(n, [1, 3])).map((n) => n.san)];
+  const no = header(chapter, 'IdeaRuleNo')?.trim();
+  const own = isRuleCard(chapter) ? header(chapter, 'IdeaRule')?.trim() : undefined;
+  const rule: IdeaRule | undefined = own ? { no: no ?? '', text: own, cid: chapter.id } : no ? rules?.get(no) : undefined;
   return {
     card: ideaCard(sid, chapter.id),
     sid,
@@ -85,6 +129,7 @@ export function readIdea(sid: string, chapter: Chapter): Idea | undefined {
     shapes: chapter.root.shapes,
     answers,
     selfGraded: start.turn !== side || answers.length === 0,
+    ...(rule ? { rule } : {}),
     chapter,
   };
 }
@@ -92,12 +137,14 @@ export function readIdea(sid: string, chapter: Chapter): Idea | undefined {
 /** The deck: the enrolled cards whose chapters are found, in the studies' and chapters' order given. */
 export function ideaDeck(enrolled: ReadonlySet<CardId>, studies: Iterable<{ sid: string; chapters: readonly Chapter[] }>): Idea[] {
   const out: Idea[] = [];
-  for (const { sid, chapters } of studies)
+  for (const { sid, chapters } of studies) {
+    const rules = deckRules(chapters);
     for (const chapter of chapters) {
       if (!enrolled.has(ideaCard(sid, chapter.id))) continue;
-      const idea = readIdea(sid, chapter);
+      const idea = readIdea(sid, chapter, rules);
       if (idea) out.push(idea);
     }
+  }
   return out;
 }
 

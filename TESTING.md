@@ -1674,6 +1674,35 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 
 ## 9. Ideas
 
+### Idea cards: the explanation on the back, rule cards, the size by coverage (§5.246, 2026-12-03)
+- **The explanation on the back**: train any idea deck (Train mode) and answer a card with the right
+  move. The board stays at your move, and the explanation now stands above the move's comments, at
+  every move of the line, with the card's arrows still drawn at your move. The same after Show, and
+  on a new card shown first (Read mode). On the phone held upright it is just under the card's name
+  and question, below the board and Next: is it close enough, or should it come first under the
+  board? Held sideways it is beside the board.
+- **The Read view of a deck chapter** (the chapter's ⋯ → Read, or a line read from training): the
+  explanation stays on top as you step through the moves.
+- **Rule cards**, once a deck is rebuilt in the new format (the Scandi Gambit deck is next): each
+  rule of thumb is a card asked like the others. On its back: "Rule of thumb n: …", the
+  explanation, and its lines written from move 1. Tap a move of a line: the board shows that
+  position of your repertoire (where the rule holds, where it gives way); Back returns. A card that
+  applies or breaks a rule shows "The rule n: …" on its back with "Its card", which opens the rule's
+  chapter. Do the positions stick better than the old "0." text chapters? Is the rule's line on
+  the back enough, or should the rule show elsewhere too (on the home, in a list of the deck's
+  rules)?
+- **The size**: the rebuilt deck will be bigger, with a card for every relevant decision (2% of
+  games or more, or 0.5% or more where Maia misses the move). Remove the cards you find
+  unnecessary (the card's Remove the card, or delete the chapter) and say which, so the rule can
+  be tuned.
+- Old decks are unchanged: their "0." overview chapters still read and make no card.
+- **Checked**: unit tests (the core's rule cards and lines from move 1; the check's rule cards,
+  their lines, the rule exemption with Stockfish at depth 8, the coverage on a synthetic French
+  Advance repertoire); Playwright on a desktop and an emulated Pixel 7 (both ways onto the back,
+  a rule card's line previewed, the rule on a card that names it, the Read view); headless
+  screenshots of the back on a desktop, a Pixel 7 upright and held sideways (915×412); `cv.ts
+  check` on the test deck at depth 18 with Maia 2000/2200. Not on a device.
+
 ### Model games: the plans and goals from a position (§5.141, 2026-10-31)
 - Read the pilot summary (`plans-Scandi_gambit_accepted_-_Early_d3.md`, sent in the session): is it
   the right length and depth, are the sections the ones you want, and are the rules of thumb ones

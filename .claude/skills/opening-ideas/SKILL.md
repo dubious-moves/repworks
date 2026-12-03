@@ -38,9 +38,34 @@ study, and trained there as idea cards.
    ("the f8-bishop goes to e7, but here c5, because…").
 3. **Unintuitive decisions:** the moves a player would not find (`decisions`' miss).
 
-A deck spends its cards on 2 and 3, and teaches 1 through its rules and its explanations. A card
-that only applies a rule where nothing breaks it, and that a player would find anyway, is a
-clause of the rule.
+A deck teaches 1 through its rule cards and its explanations, and spends its other cards on 2 and
+3. A card that only applies a rule where nothing breaks it, and that a player would find anyway,
+is a clause of the rule (shown on the rule card's lines), not a card of its own.
+
+## The rules of thumb are cards (the owner, 2026-12-03)
+
+"The format of '0', '0b' would be better if they used the same format as the other cards, so that
+the user can actually see the positions. Simply reading text doesn't stick." So each rule of thumb
+is a card of its own (PLAN.md §5.246), the first chapter of its idea:
+
+- `IdeaKind "rule"`, the rule in `IdeaRule` (about 100 characters, one condition a player can see
+  on the board), its number in `IdeaRuleNo` ("3").
+- Its position is one of the repertoire where the rule decides (the most reached one where a
+  player sees it at work), our move to play; its answer is the repertoire's move; its question is
+  neutral, as any card's; its main line plays the rule out.
+- Its explanation states the rule and shows, as **clickable lines written in full from move 1**,
+  the positions of the repertoire where the rule holds and where it gives way: "Where it holds:
+  (1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6). Where it gives way: (… 6. Bd3 cxd4 7. cxd4
+  Bd7), the bishop first, as Bb5+ would come." The app plays such a line from the game's start
+  (only in a deck's explanation); every move in it is the repertoire's.
+- Every other card names the rule it applies or breaks: `IdeaRuleNo "3"`, the idea's number,
+  its chapter "3b. …". The app shows the rule on that card's back with a link to the rule's card.
+  The card's position should be on one of its rule's lines (the check warns otherwise).
+- A rule card is never refused for being natural (one sensible move, or Maia finds it): its point
+  is the rule. It must still be the repertoire's move at a position of the repertoire, read
+  literally against the rule's own condition; its question names no answer square.
+- No overview chapter in a new deck. The decks made before 2026-12-03 keep theirs: an `overview`
+  chapter still reads and makes no card.
 
 ## A card is a decision (the owner, 2026-10-24)
 
@@ -53,9 +78,15 @@ found the answer 85% of the time or more. So:
   costs: reach × how often Maia 2000/2200 misses it × what Maia's likeliest other move gives up.
   Its last list (natural: Maia finds it 80% of the time or more; forced: one sensible move) is
   rules of thumb, not cards.
-- **About 12 cards a deck, never more than 15, and at most 8 rules.** Cut the cards worth least
-  before adding any. Only the owner raises this, for one repertoire (the Jobava deck, 2026-11-21:
-  about 30 cards and 12 rules, from 0.5% reach): run `check` with `--max-cards` and `--rare`.
+- **The deck's size is set by coverage** (the owner, 2026-12-03: "I'd rather have a big deck if
+  it's needed to cover the relevant decisions. It's better to have 'too many' and later remove
+  those I think are unnecessary."). A card for every **relevant decision**: a candidate of
+  `decisions` (neither natural nor forced) at **2% reach or more, or 0.5% or more where Maia
+  misses our move** (finds it under half the time; the floor of the Jobava deck, 2026-11-21);
+  `decisions` marks them `*`. A relevant decision "right after" another rides on its card, and
+  one on a rule card's line is shown there. As many rules as the repertoire's patterns need.
+  Was: about 12 cards, never more than 15, at most 8 rules. Only the owner caps a deck
+  (`check --max-cards`) or moves its floor (`--rare`).
 - **The question is neutral; let the board ask.** It may say what the opponent has just played:
   "White has just played 7. Bg5. What do we play, and why?" It never names the square our answer
   goes to or takes on, and never lists our candidates ("d6 or d5?"). It names the piece that moves
@@ -68,7 +99,8 @@ found the answer 85% of the time or more. So:
   - its question names the moving piece, and that leaves one sensible move or Maia then finds the
     answer 85% of the time or more.
 
-  It warns on a card Maia finds 80% of the time unprompted, and on one under 2% reach.
+  It warns on a card Maia finds 80% of the time unprompted, and on one under the floor. A rule
+  card is exempt from the first refusal and from that warning.
 - **One card per stretch of a line (the owner, 2026-10-25).** A card never asks the very next
   move of another card: the Anti-c3 deck asked 3. Bf4 …cxd4, then 4. cxd4 …Qb6, two cards for one
   plan. The first card's explanation and main line teach the follow-up ("…cxd4, then …Qb6 hits
@@ -113,8 +145,8 @@ Knowledge decides what to look for and how to say it; it is never the evidence.
 | `profile <pgn> [--engine 18 --top 20]` | what we play, where our pieces stand at the line ends, structures, material, kings, and the engine's eval of the most reached line ends |
 | `develop <pgn> [--piece f8-bishop]` | the development map: each of our pieces and pawns, in the order they come out, with its first squares by reach, the positions where it goes there, what stands on the board there and not at its other squares ("with"/"without"), and its routes to the line ends; `--piece` lists every position with its FEN and setup |
 | `playout <pos> --n 6 --plies 20 --white maia:2000 --black sf:12:25` | short games from a position, with what each side played: model games where none exist |
-| `decisions <pgn> [--min 2] [--depth 14] [--top 40] [--no-engine]` | our positions at 2% reach or more, past the trunk, ranked by value (reach × Maia's miss × the miss's cost): each with its FEN, how often Maia 2000/2200 finds our move (or the same exchange in another order), Maia's likeliest other move and what it gives up, our sensible moves; then the natural or forced ones. About 2.5 minutes on the lite Stockfish for 90 positions |
-| `check <deck.pgn> --rep <repertoire.pgn> [--depth 18] [--cards 12] [--max-cards 15] [--rare 2] [--no-engine] [--no-maia] [--verbose]` | the deck's check (below); `--verbose` prints each card's sensible moves and how often Maia finds its answer; `--max-cards` and `--rare` (a percentage) only where the owner raised the deck's size |
+| `decisions <pgn> [--min 0.5] [--depth 14] [--top N] [--no-engine]` | our positions at 0.5% reach or more (the relevant decisions, which need a card, marked `*`), past the trunk, ranked by value (reach × Maia's miss × the miss's cost): each with its FEN, how often Maia 2000/2200 finds our move (or the same exchange in another order), Maia's likeliest other move and what it gives up, our sensible moves; then the natural or forced ones. About 2.5 minutes on the lite Stockfish for 90 positions |
+| `check <deck.pgn> --rep <repertoire.pgn> [--depth 18] [--cards N] [--max-cards N] [--rare 0.5] [--no-engine] [--no-maia] [--verbose]` | the deck's check (below), with its coverage (every relevant decision and whether a card, a card's main line or a rule card's line covers it); `--verbose` prints each card's sensible moves and how often Maia finds its answer; `--max-cards`, `--cards` and `--rare` (a percentage, one floor) only where the owner set them for a deck |
 
 Stockfish is the vendored lite build, single-threaded (depth 18 with 4 lines takes about 10 s).
 On a machine with a native Stockfish, set `STOCKFISH=/path/to/stockfish` (and
@@ -132,7 +164,7 @@ and a grade near a limit can differ from run to run.
    at 2000–2200). Work in the scratchpad. Never commit a repertoire or a deck to this public
    repository.
 2. **Read the repertoire.** Save `tree --min 0.5`, `profile --engine 18 --top 20`, `develop`
-   and `decisions --min 2 --top 40` to files. They show where the games go, what we play, where
+   and `decisions` (from 0.5% reach, every candidate, the relevant ones marked `*`) to files. They show where the games go, what we play, where
    each piece goes and when, what the line ends look like, how good they are, and which of our
    moves a player misses.
 3. **Find ideas through five lenses**, development first, each position a decision from
@@ -172,12 +204,13 @@ and a grade near a limit can differ from run to run.
      against about 14 for the full run, which takes over a million tokens. The owner settled on
      lean runs for now (2026-10-20; since 2026-10-24 lean runs no lenses: `decisions` finds the
      positions they looked for).
-   - `cards`: optionally the deck's size (default 12).
+   - `cards`: optionally a cap the owner set for this deck (default none: the size by coverage).
 
    Otherwise do the lenses in turn yourself. Use `tree --min 0` to find the reach of a position
    below the saved cutoff.
-4. **Curate** about 12 cards, grouped into at most 8 ideas, each with one rule of thumb (rule n
-   sums up idea n). Take the cards from `decisions` by value:
+4. **Curate** a card for every relevant decision (`decisions`' `*`), grouped into ideas, each
+   with one rule of thumb as its first card (rule n heads idea n). Take the cards from
+   `decisions`:
    - **Development first,** in the order the pieces come out (`develop`'s order). A piece
      whose first square depends on the setup is one idea, with a card for each square that is a
      real decision; a square that is natural or forced there is a clause of its rule. Pieces
@@ -191,7 +224,9 @@ and a grade near a limit can differ from run to run.
      tools. Every opponent setup with 5% or
      more reach is covered by an idea or a rule.
    - A rule is short (about 100 characters) and states one condition a player can see on the
-     board; sub-cases go on the cards. A development rule names the piece and each square
+     board; sub-cases go on the cards. Each rule is a rule card at the position where it decides,
+     its lines showing where it holds and gives way; each relevant decision it settles without a
+     card of its own stands on one of those lines. A development rule names the piece and each square
      with its condition ("f8-bishop: d6 against Bb5 with Nf3; c5 against Bc4; e7 against
      Be2").
 5. **Verify each idea as a skeptic:**
@@ -210,7 +245,8 @@ and a grade near a limit can differ from run to run.
    - Spot-check 8 or more claims with the tools.
    - Check that each card is a real decision, asked neutrally (`check --verbose` prints its
      sensible moves and how often Maia finds the answer), and has one answer on the board.
-   - Check the size: about 12 cards and at most 8 rules.
+   - Check the coverage: `check` lists every relevant decision with no card, no card's main line
+     and no rule card's line through it (a warning each); add a card or a rule's line for each.
    - Check that no card asks the next move of another card's line, and that each card's
      explanation says what follows it (the plan, not just the move).
    - Check that each card is a pattern, a break of one, or a move a player would miss, and that
@@ -230,7 +266,7 @@ and a grade near a limit can differ from run to run.
    "Make idea cards" trains it. Say what was checked with the engine and at what depth, and
    what rests on judgement.
 
-## The deck format (approved by the owner, 2026-10-19)
+## The deck format (approved by the owner, 2026-10-19; the rules as cards and the size by coverage, 2026-12-03)
 
 One game per chapter, Lichess dialect. The headers come in this order, with no double quotes
 inside a value:
@@ -244,18 +280,31 @@ inside a value:
 [IdeaKind "placement"]
 [IdeaQuestion "White has just played d3. Where does your light-squared bishop go, and why now?"]
 [IdeaSource "repertoire 6.4% (...9. d3); grade d20: Bg4 great; Maia 2000: 30% play d3 here"]
+[IdeaRuleNo "3"]
 
 { Explanation in 1-3 plain sentences. [%csl Yd4][%cal Gc8g4,Gc6d4] } 9... Bg4 { Why this move. }
 10. h3 Bh5 ( 10... Bxf3? { Too early: … } ) *
 ```
 
-- `IdeaKind` is one of: `overview`, `structure`, `break`, `placement`, `maneuver`, `king`,
-  `exchange`, `tactic`, `trap`, `move-order`, `endgame`. Only the rules of thumb are `overview`:
-  repworks makes no card of one.
-- **The rules of thumb** are two `overview` chapters at the opening's starting position, with
-  the rules numbered in their comments and no moves. "0. Rules of thumb: where the pieces go"
-  holds the development rules. "0b. Rules of thumb: plans and tactics" holds the rest, its
-  numbers going on from the first. Each stays under 1500 characters. They make no cards.
+- `IdeaKind` is one of: `rule`, `structure`, `break`, `placement`, `maneuver`, `king`,
+  `exchange`, `tactic`, `trap`, `move-order`, `endgame` (`overview` only in the decks made before
+  2026-12-03: it makes no card).
+- **The rules of thumb are rule cards** (above): `IdeaKind "rule"`, `IdeaRule`, `IdeaRuleNo`,
+  after `IdeaSource`; the idea's first chapter ("3. …"):
+
+  ```
+  [ChapterName "3. The light-squared bishop: pin on g4 against d3"]
+  …
+  [IdeaKind "rule"]
+  [IdeaQuestion "White has just played 9. d3. What do we play, and why?"]
+  [IdeaSource "…"]
+  [IdeaRule "The c8-bishop pins on g4 once White's d-pawn shuts in his own bishop."]
+  [IdeaRuleNo "3"]
+
+  { The rule, then where it holds: (1. e4 … 9. d3 Bg4) and where it gives way: (1. e4 … 9. h3 Be6), and why. [%cal Gc8g4] } 9... Bg4 … *
+  ```
+
+  Every other card carries `IdeaRuleNo` of the rule it applies or breaks.
 - **More positions of the same idea** are their own chapters, named "3b. … (another position)".
   "Where it fails" is a side line with a move marked `?` (or `??`), or its own chapter, named
   "3d. … (where it fails)". Two chapters never start at the same position: merge them into one
@@ -275,6 +324,9 @@ inside a value:
   - yellow (Y) circles: key squares
 
   Every arrow starts on a piece, or where another arrow of the same comment ends (a route).
+- **Lines in a comment** are written `(9... Bg4 10. h3 Bh5)` from the position they start at
+  (§5.12), or, in a card's explanation only, in full from `1.`: the app plays those from the
+  game's start.
 - **The question** is neutral (see "A card is a decision"): what the opponent has just played,
   then "What do we play, and why?". No square of our answer, no list of candidates, and the piece
   named only where it still has a real choice.
@@ -297,11 +349,23 @@ inside a value:
   - a card at the position after another card's answer and the opponent's reply (its main
     line's, or the repertoire's for half the games): an error, one card for both; a card further
     down another card's main line (a warning)
-  - an `overview` chapter with a question or moves (a warning: it would make no card)
+  - an `overview` chapter with a question or moves (a warning: it would make no card), or beside
+    rule cards (a warning: the rules are cards now)
+  - a rule card: no `IdeaRule` or `IdeaRuleNo`, two of one number, not at a position of the
+    repertoire with our move, no line in its explanation, a line that leaves the repertoire's
+    moves (errors); a rule over 200 characters (a warning)
+  - a line in any explanation that doesn't play (illegal, or starting neither at the card nor at
+    move 1): an error
+  - another card naming a rule no card has (an error), naming none, or standing on none of its
+    rule's lines (warnings, in a deck with rule cards)
   - a card whose answer another capture of ours reaches by taking the same exchange in another
     order (a warning: the card would call that move wrong; `decisions` counts it as found)
   - a card that is no decision: its answer the only sensible move (unless Maia misses it), its
     question naming the answer's square, or naming the moving piece when that leaves one
     sensible move or Maia then finds it 85% of the time (errors); Maia finding it 80% of the
-    time unprompted, or a position under 2% reach (warnings)
-  - more cards than `--cards` (a warning), or more than 15 (an error)
+    time unprompted, or a position under the floor (warnings). A rule card is not refused for
+    the only sensible move nor warned for Maia finding it; the rest holds for it
+  - the coverage: every relevant decision of the repertoire without a card, a card's main line or
+    a rule card's line through it (a warning each in a deck with rule cards; an older deck's are
+    only counted)
+  - more cards than `--cards` (a warning) or `--max-cards` (an error), only when given

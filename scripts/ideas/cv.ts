@@ -13,8 +13,8 @@
 //   node scripts/ideas/cv.ts profile <repertoire.pgn> [--side black] [--engine 16] [--top 10]
 //   node scripts/ideas/cv.ts develop <repertoire.pgn> [--side black] [--piece f8-bishop]
 //   node scripts/ideas/cv.ts playout <pos> [--n 6] [--plies 24] [--white maia:2000] [--black sf:12[:30]] [--seed 1] [--judge 14]
-//   node scripts/ideas/cv.ts decisions <repertoire.pgn> [--side black] [--min 2] [--depth 14] [--top 40] [--no-engine]
-//   node scripts/ideas/cv.ts check   <deck.pgn> [--rep repertoire.pgn | --games model-games.pgn] [--depth 16] [--cards 12] [--max-cards 15] [--rare 2] [--no-engine] [--no-maia] [--verbose]
+//   node scripts/ideas/cv.ts decisions <repertoire.pgn> [--side black] [--min 0.5] [--depth 14] [--top N] [--no-engine]
+//   node scripts/ideas/cv.ts check   <deck.pgn> [--rep repertoire.pgn | --games model-games.pgn] [--depth 16] [--cards N] [--max-cards N] [--rare 0.5] [--no-engine] [--no-maia] [--verbose]
 //   node scripts/ideas/cv.ts games   <model-games.pgn> [--after "10. Ne4 Rad8"] [--with f5] [--window 15] [--depth 4] [--min 2] [--at 10,20,30,40] [--jump 100] [--maia 2000,2200] [--game 7]
 //
 // `tree`, `profile`, `develop` and `decisions` read model games (Lc0 against Maia, from the owner's
@@ -32,8 +32,8 @@ import type { Color } from 'chessops/types';
 import { parseSquare } from 'chessops/util';
 import { parseUciMove } from '../../src/core/chess/uci.ts';
 import { legalMoves } from '../../src/core/maia/encode.ts';
-import { checkDeck, gradeMoves } from './check.ts';
-import { CARDS, decisions, NATURAL, SENSIBLE_LOSS } from './decide.ts';
+import { checkDeck, coverageText, gradeMoves } from './check.ts';
+import { decisions, FLOOR, isRelevant, MISSED, NATURAL, RELEVANT, SENSIBLE_LOSS } from './decide.ts';
 import { Engine, positionOf, scoreText, whiteWinPct } from './engine.ts';
 import { maia, MAIA_FLOOR, maiaPolicy } from './maia.ts';
 import { parsePlayer, playouts } from './playout.ts';
@@ -283,7 +283,7 @@ async function main(): Promise<number> {
     case 'decisions': {
       const rep = repertoireOf(args[0]!, flags);
       const engine = flags.has('no-engine') ? undefined : new Engine();
-      const min = Number(flags.get('min') ?? 2) / 100;
+      const min = Number(flags.get('min') ?? FLOOR * 100) / 100;
       const ds = await decisions(rep, { policy: maiaPolicy(), engine, depth: depth(14), minReach: min });
       engine?.quit();
       const trunk = trunkOf(rep);
@@ -291,9 +291,10 @@ async function main(): Promise<number> {
       const cards = ds.filter((d) => !forced(d));
       console.log(`Our decisions at ${pct(min)} reach or more${trunk.length ? `, after the trunk ${numbered(trunk, 1, 'white')}` : ''}: ${ds.length} positions. Ranked by value = reach × Maia's miss × the miss's cost (a miss that costs nothing counts half).`);
       console.log(`found: Maia 2000/2200 plays the repertoire's move (or one that only changes the move order); miss: Maia's likeliest other move, and the win% it gives up against ours${engine ? ` (Stockfish depth ${depth(14)})` : ''}; sensible: our moves within ${SENSIBLE_LOSS}% of the best.`);
-      console.log(`\nCandidates for cards (${cards.length}; a deck has about ${CARDS}):`);
-      for (const d of cards.slice(0, Number(flags.get('top') ?? 40))) {
-        console.log(`  value ${(d.value * 100).toFixed(1).padStart(4)}  reach ${pct(d.reach).padStart(4)}  ours ${d.ours.join('/')}  found ${pct(d.found)}${d.transposing ? ` (with ${d.transposing.map((o) => o.join(' ')).join(', ')}: the same position)` : ''}${d.miss ? `  miss ${d.miss.san} ${pct(d.miss.prob)}${d.cost === undefined ? '' : ` (gives up ${d.cost.toFixed(0)}%)`}` : ''}${d.sensible ? `  sensible ${d.sensible.join(' ')}` : ''}`);
+      const relevant = cards.filter((d) => isRelevant(d));
+      console.log(`\nCandidates for cards (${cards.length}). The deck's size is set by coverage: a card for every relevant decision, ${relevant.length} here (${pct(RELEVANT)} reach or more, or ${pct(FLOOR)} or more where Maia finds ours under ${pct(MISSED)}), marked *; one card per stretch of a line, so a decision "right after" another rides on its card:`);
+      for (const d of cards.slice(0, flags.get('top') ? Number(flags.get('top')) : undefined)) {
+        console.log(`${isRelevant(d) ? '* ' : '  '}value ${(d.value * 100).toFixed(1).padStart(4)}  reach ${pct(d.reach).padStart(4)}  ours ${d.ours.join('/')}  found ${pct(d.found)}${d.transposing ? ` (with ${d.transposing.map((o) => o.join(' ')).join(', ')}: the same position)` : ''}${d.miss ? `  miss ${d.miss.san} ${pct(d.miss.prob)}${d.cost === undefined ? '' : ` (gives up ${d.cost.toFixed(0)}%)`}` : ''}${d.sensible ? `  sensible ${d.sensible.join(' ')}` : ''}`);
         console.log(`      ${d.path}\n      FEN ${d.fen}`);
         if (d.after) console.log(`      right after ${d.after.ours.join('/')} at ${d.after.path}, in the same line: one card for both, its explanation saying the follow-up`);
       }
@@ -306,11 +307,12 @@ async function main(): Promise<number> {
       const engine = flags.has('no-engine') ? undefined : new Engine();
       const rep = flags.get('rep') ? readRepertoire(readFileSync(flags.get('rep')!, 'utf8')) : flags.get('games') && flags.get('games') !== 'true' ? repertoireOf(flags.get('games')!, flags, true) : undefined;
       const policy = flags.has('no-maia') ? undefined : maiaPolicy();
-      const r = await checkDeck(readFileSync(args[0]!, 'utf8'), { engine, policy, depth: depth(16), rep, cards: Number(flags.get('cards') ?? CARDS), maxCards: flags.get('max-cards') ? Number(flags.get('max-cards')) : undefined, rare: flags.get('rare') ? Number(flags.get('rare')) / 100 : undefined, log: flags.has('verbose') ? (l) => console.log(l) : undefined });
+      const r = await checkDeck(readFileSync(args[0]!, 'utf8'), { engine, policy, depth: depth(16), rep, cards: flags.get('cards') ? Number(flags.get('cards')) : undefined, maxCards: flags.get('max-cards') ? Number(flags.get('max-cards')) : undefined, rare: flags.get('rare') ? Number(flags.get('rare')) / 100 : undefined, log: flags.has('verbose') ? (l) => console.log(l) : undefined });
       engine?.quit();
       for (const f of r.findings) console.log(`${f.level === 'error' ? 'ERROR' : 'warn '} ${f.chapter}: ${f.text}`);
+      if (r.coverage) console.log(coverageText(r.coverage, r.rules));
       const errors = r.findings.filter((f) => f.level === 'error').length;
-      console.log(`${r.chapters} chapters, ${r.cards} cards: ${errors} errors, ${r.findings.length - errors} warnings${engine ? `, moves graded at depth ${depth(16)}` : ', no engine'}${policy ? ', Maia 2000/2200' : ''}${rep ? `; ${r.onRepertoire} cards start at a repertoire position` : ''}.`);
+      console.log(`${r.chapters} chapters, ${r.cards} cards${r.rules ? ` (${r.rules} rule cards)` : ''}: ${errors} errors, ${r.findings.length - errors} warnings${engine ? `, moves graded at depth ${depth(16)}` : ', no engine'}${policy ? ', Maia 2000/2200' : ''}${rep ? `; ${r.onRepertoire} cards start at a repertoire position` : ''}.`);
       return errors ? 1 : 0;
     }
     case 'games': {

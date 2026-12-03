@@ -3279,6 +3279,29 @@ a.button.primary {
   margin: 6px 0;
 }
 
+/* The explanation pinned above the move's comments (§5.246): the why, at every move of the back. */
+.read-explanation {
+  font-size: 1.15rem;
+  line-height: 1.5;
+  background: var(--surface);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-card);
+  padding: 4px 12px;
+  margin: 8px 0;
+  max-height: 40dvh;
+  overflow-y: auto;
+}
+
+.read-explanation p {
+  margin: 6px 0;
+}
+
+/* The rule of thumb on a card's back: a rule card's own, or the one the card applies or breaks. */
+.idea-rule {
+  margin: 6px 0;
+  line-height: 1.4;
+}
+
 .read-side-lines {
   line-height: 1.5;
   padding: 0 12px;

@@ -7,6 +7,7 @@
 // "+" sit in the ☰ menu (§5.88). The head's switch goes to training as Qchess's Move Trainer
 // does. Play a move to extend a line or branch from it; a move's other edits are in its menu
 // (right-click or long-press) and the comment dialog.
+import { explanationOrigin } from '../core/ideas/cards.ts';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { makeFen } from 'chessops/fen';
@@ -80,7 +81,7 @@ function enterLinesHere(): boolean {
   const path = at.peek();
   const node = c && nodeAt(c, path);
   if (!c || !node) return false;
-  return enterCommentLines('chapter', pathKey(path), node.comments, positionAt(c, path), path.length ? positionAt(c, path.slice(0, -1)) : undefined);
+  return enterCommentLines('chapter', pathKey(path), node.comments, positionAt(c, path), path.length ? positionAt(c, path.slice(0, -1)) : explanationOrigin(c));
 }
 
 export function ChapterView() {

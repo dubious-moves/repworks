@@ -2,6 +2,7 @@
 // on rows of their own, as Qchess's study page shows them. Each move reads its own "current"
 // signal, so stepping through a line redraws the move left and the move reached, not the tree.
 // Right-click (long-press on the phone) opens a move's menu; on a comment, its move's.
+import { explanationOrigin } from '../core/ideas/cards.ts';
 import { effect, signal, type Signal } from '@preact/signals';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { at, chapter, doc, goTo, study } from '../app/editor.ts';
@@ -102,7 +103,8 @@ const badgeTitle = (orders: number, chapters: number) =>
 function positionsOf(path: Path) {
   const c = chapter.peek();
   const after = c && positionAt(c, path);
-  return c && after ? { after, before: path.length ? positionAt(c, path.slice(0, -1)) : undefined } : undefined;
+  // Before the first move of an idea deck's chapter, a line may start at the game's start too (§5.246).
+  return c && after ? { after, before: path.length ? positionAt(c, path.slice(0, -1)) : explanationOrigin(c) } : undefined;
 }
 
 function Comment(props: { text: string; path: Path; row?: boolean }) {

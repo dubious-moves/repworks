@@ -6932,6 +6932,9 @@ skill and its tools, then idea cards in the app.
   ours beside it shows why another square is worse there, and never grades better. The
   site keeps the headers as imported, so no format changes: a deck imports today as a reference
   study (§4.10, §5.76).
+- **Since 2026-12-03** (§5.246): the rules of thumb are rule cards (`IdeaKind "rule"`, `IdeaRule`,
+  `IdeaRuleNo`), not overview chapters, and a deck's size is set by coverage, not "about 12, never
+  more than 15". What follows is the format and check as first built; §5.246 says what changed.
 - **The check** (`check <deck> --rep <repertoire>`) fails the run on any of these:
   - at a repertoire position: a card's answer, or a main line's move, that isn't the
     repertoire's move, or the repertoire's move marked `?`
@@ -15422,3 +15425,98 @@ beside it; `drill: unclear`; `PRACTICAL NOT ASKED` on a likely reply, and asked)
 data in the cloud: `siblings` at 7. h4 (both readings as above), `status`/`gate`/`lock`/`unlock` on the deck in a clone, the
 gate in a depth-3 clone, `scratch`'s note, the offline and live Practical runs above. Untried on his PC: Practical with the
 local index on this position.
+
+#### 5.246 Idea cards: the explanation on the back, the rules of thumb as cards, the size by coverage (the owner, 2026-12-03, built)
+
+Three requests of the owner's, from training the decks (2026-12-03), built together. The approved deck format
+(§5.128) changes, at his word: DECISIONS.md's revision of 2026-12-03.
+
+**1. The explanation was not shown after a right move** ("We ask the question 'why' but we don't show why").
+- **Cause** (the coordinator's reading, confirmed in the code and by the existing e2e test): a deck's explanation is
+  the chapter's root comment. After a right move the back opens at the move played (`Answer`'s `useState(played ? 1
+  : 0)`, §5.128's request of 2026-10-21 that the board not jump back), and `LineReader` showed only the current
+  node's comments, so the explanation sat behind ←. After Show the back started at ply 0 and showed it.
+- **Built**: `LineReader` takes `explanation`: the root comment stays above the move's comments at every move, in a
+  box of its own (`.read-explanation`, `data-testid="idea-explanation"`), and at the start, where it is the move's
+  comment, it is not said twice. The board stays at the move played. `carryShapes` now draws the start's arrows and
+  circles together with the first move's own (each square pair once, the move's own first): before, the start's
+  were drawn only when the move had none. An idea card's back passes it (after a right move, after Show, and a new
+  card shown first), and the Read view passes it for any deck chapter (`isDeckChapter`). On a phone held upright the
+  box comes under the card's name, question and result, which follow the board, its step buttons and Next; held
+  sideways and on a desktop, beside the board in view.
+
+**2. The rules of thumb as cards with positions** ("Simply reading text doesn't stick").
+- **Decided**:
+  - **The kind**: a new `IdeaKind "rule"`. The rule is in a new header `IdeaRule` (about 100 characters, one
+    condition a player can see on the board; the check warns above 200) and its number in `IdeaRuleNo`. A rule
+    card is a card like the others (`makesIdeaCard`): a position of the repertoire where the rule decides, our move
+    to play, a neutral question, the repertoire's move as its answer, a main line. Its kind is hidden while it asks
+    and shows on the back ("· rule"), as any kind.
+  - **How the rule's text is shown**: on the back, above the explanation: "Rule of thumb 3: …" on the rule card;
+    "The rule 3: … Its card" on a card that names it, the link opening the rule card's chapter. Never while
+    asking: it gives the answer away.
+  - **Where it holds and gives way**: as clickable lines in the rule card's explanation, written in full from
+    move 1, `(1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6)`. A comment before the first move had no position
+    before it (§5.12's `before`); in a deck's chapter that is now the game's start (`explanationOrigin`), so such
+    a line is placed by its number as any other and plays from there, previewed on the board with ← → and Back.
+    Only in a deck chapter's explanation: other comments, other chapters and the audit's reading of comment lines
+    are unchanged. The chapter view and the Read view place them the same way.
+  - **Rule cards and the cards that break them**: every other card carries `IdeaRuleNo` of the rule it applies or
+    breaks (its idea's number, its chapter "3b. …"); `deckRules` reads the study's rule cards and `ideaDeck` gives
+    each card its rule. The rule card refers to its cards by its lines: the check warns on a card whose position is
+    on none of its rule's lines.
+  - **The overview chapter**: none in a new deck (the check warns on one beside rule cards: it only says the rules
+    again). The decks already made keep theirs: an `overview` chapter still reads and makes no card, and a card
+    with no rule shows none.
+- **The check** (`scripts/ideas/check.ts`):
+  - a rule card is never refused for being natural: neither "the only sensible move" nor the warning that Maia
+    finds it unprompted. The named-piece and named-square refusals, the repertoire's move as its answer, the claim
+    checks and the grades hold;
+  - errors: a rule card with no `IdeaRule` or no `IdeaRuleNo`, two of one number, its side not to move, not at a
+    position of the repertoire where we move, no line in its explanation, a line whose positions or our moves leave
+    the repertoire's; any explanation's line that doesn't play (illegal, or placed neither at the card nor at move
+    1); a card naming a rule no card has;
+  - warnings: a rule over 200 characters; `IdeaRule` on another card; in a deck with rule cards, a card naming no
+    rule, one on none of its rule's lines, an overview chapter.
+  - The audit's `check --deck` runs this check, so it takes the new format as it is; nothing else reads a deck's
+    chapters by kind (`makesIdeaCard` makes the cards, `StudyMenu` offers Make idea cards on any deck chapter).
+
+**3. The deck's size by coverage** ("I'd rather have a big deck if it's needed to cover the relevant decisions").
+- **Decided**: a card for every **relevant decision**: a candidate of `decisions` (neither natural, found 80% or
+  more, nor forced, one sensible move found half the time or more) at **2% reach or more**, or at **0.5% or more
+  where Maia finds our move under half the time** (`RELEVANT`, `FLOOR`, `MISSED` in `decide.ts`; 0.5% is the 1.Nc3
+  deck's floor of 2026-11-21). One card per stretch of a line still holds: a decision right after a covered one
+  rides on its card, and one on a rule card's line is shown there. As many rules as the patterns need.
+- **`decisions`** reads from 0.5% by default, lists every candidate (`--top` to cut) and marks the relevant ones `*`.
+- **The check**: with the repertoire and Maia, it lists the relevant decisions and whether a card, a card's main line
+  (or the decision right after it) or a rule card's line covers each (`coverage: …`, printed before the summary).
+  In a deck with rule cards each one not covered is a warning (the engine first asked, there only, whether it is
+  forced); in an older deck they are only counted, so its check and the audit's stay as they were. The floor
+  replaces the 2% "too rare" warning: a card under 2% where Maia finds its answer half the time or more, or under
+  0.5% at all, is warned. No cap of the check's own: `--cards` (a warning above) and `--max-cards` (an error above)
+  only where given, and `--rare` sets one floor in place of both. `audit.json`'s `deck.cards` and `deck.rare` are
+  optional now (left out: the size by coverage).
+- When the owner removes a card he finds unnecessary, its decision comes back as a warning; the audit's deck check
+  reads a warning as a miss unless `deck.questions` names it, so a coordinator records his removal there (or the
+  rule card's line through it carries it).
+
+**The skill and the workflow** (`.claude/skills/opening-ideas/SKILL.md`, `.claude/workflows/opening-ideas-deck.js`):
+the rule cards (format, example, position, lines from move 1, `IdeaRuleNo` on every card), the size by coverage in
+the curating, writing and critic's steps, the check's new findings. The other rules stay: one card per stretch of a
+line, neutral questions, the repertoire is right, development first.
+
+Tests: `test/unit/core/ideas/cards.test.ts` (a rule-card deck written for the tests from public opening knowledge,
+`test/fixtures/ideas/french-advance-rules.pgn`, checked with `cv.ts check --depth 18` and Maia 2000/2200 against a
+synthetic repertoire: 0 errors, 3 warnings, the decisions of that repertoire the two-card deck leaves; the rule on
+both cards, the lines from move 1 placed only with the origin, an older deck with no rules);
+`test/unit/scripts/ideas.test.ts` (rule cards: the headers, two of one number, lines none, illegal, off the
+repertoire, from the card's own position, the side to move, a card naming a missing rule, none, or off its rule's
+lines, an overview beside them; the natural exemption with Stockfish at depth 8, a `break` card at the same
+position warned as control; the coverage: 9 relevant decisions, 6 covered by the rule's lines and the card after
+5... Qb6, 3 warned, and an older deck's 7 only counted; the size: no cap, `--cards`, `--max-cards`, the floor with
+Maia missing and finding, `--rare`); `test/e2e/ideas.spec.ts` (desktop and phone: the explanation in the learn
+view once, on the back after a right move at the move played and at the line's end, after Show and along the line;
+a rule card asked with no rule or kind, its rule and its line from move 1 previewed on the back; the card that names
+it with the rule and the link; the Read view of a deck chapter at a move with the explanation and its line).
+Live: TESTING.md.
+

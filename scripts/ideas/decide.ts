@@ -37,11 +37,23 @@ export const GIVEN_AWAY = 0.85;
 export const NATURAL = 0.8;
 /** An opponent's reply this many of the games take is the line's own: our next move after it is the same card's (`nextDecisions`). */
 export const MAIN_REPLY = 0.5;
-/** A card at a repertoire position under this reach is too rare to drill (a warning). */
-export const RARE = 0.02;
-/** Cards a deck has by default (a warning above), and never more than `MAX_CARDS` (an error). */
-export const CARDS = 12;
-export const MAX_CARDS = 15;
+/**
+ * The deck's size by coverage (the owner, 2026-12-03: "I'd rather have a big deck if it's needed to
+ * cover the relevant decisions"; §5.246). A relevant decision is a candidate of `decisions` (not
+ * natural, not forced) at `RELEVANT` reach or more, or at `FLOOR` or more where Maia misses our move
+ * (finds it under `MISSED`): the Jobava deck's 0.5% (2026-11-21). Each one has a card, or stands on a
+ * card's main line or a rule card's line. A card under the same floor is too rare to drill (a
+ * warning; `--rare` sets one floor in place of both). Was: about 12 cards, never more than 15.
+ */
+export const RELEVANT = 0.02;
+export const FLOOR = 0.005;
+export const MISSED = 0.5;
+
+/** Whether a position of ours with this reach, where Maia finds our move `found` of the time, is a relevant decision (before the natural and forced are left out). */
+export const aboveFloor = (reach: number, found: number | undefined, rare?: number) => (rare !== undefined ? reach >= rare : reach >= RELEVANT || (reach >= FLOOR && (found === undefined || found < MISSED)));
+
+/** A decision of `decisions` that needs a card: above the floor, neither natural nor forced. */
+export const isRelevant = (d: Pick<Decision, 'reach' | 'found' | 'sensible'>, rare?: number) => aboveFloor(d.reach, d.found, rare) && d.found < NATURAL && !(d.sensible !== undefined && d.sensible.length <= 1 && d.found >= MISSED);
 
 const ROLES: Record<string, Role> = { pawn: 'pawn', knight: 'knight', bishop: 'bishop', rook: 'rook', queen: 'queen', king: 'king' };
 

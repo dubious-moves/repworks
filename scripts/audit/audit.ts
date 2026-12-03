@@ -726,7 +726,9 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   const engine = d.engine ?? 'lite18';
   const env = deckEnv(engine);
   const cv = join(import.meta.dirname, '..', 'ideas', 'cv.ts');
-  const args = (file: string) => [cv, 'check', join(dir, file), '--rep', join(dir, 'rep.pgn'), '--cards', String(d.cards), '--max-cards', String(d.cards), '--rare', String(d.rare), '--depth', String(d.depth), '--verbose'];
+  // The deck's size by coverage (§5.246); a cap or a floor only where audit.json gives one (his word for the deck).
+  const size = [...(d.cards !== undefined ? ['--cards', String(d.cards), '--max-cards', String(d.cards)] : []), ...(d.rare !== undefined ? ['--rare', String(d.rare)] : [])];
+  const args = (file: string) => [cv, 'check', join(dir, file), '--rep', join(dir, 'rep.pgn'), ...size, '--depth', String(d.depth), '--verbose'];
   // The cards' searches side by side first (every answer is kept, and a search from a cleared hash is the same whoever runs it); then the check itself, which finds them all.
   const parts = Math.min(4, availableParallelism(), texts.length);
   if (parts > 1) {

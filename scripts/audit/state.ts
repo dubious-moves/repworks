@@ -122,9 +122,11 @@ export interface AuditState {
    * The idea deck checked against the study after every batch. `engine`: the Stockfish its moves
    * are graded with, `lite18` (the vendored build, the same file on every machine) unless the
    * study asks for `sf19` or `native` (the binary STOCKFISH names, which differs by machine).
-   * `questions`: what is open with the owner about a card (see `DeckQuestion`).
+   * `questions`: what is open with the owner about a card (see `DeckQuestion`). `cards` (the deck's
+   * cap, cv.ts's `--cards` and `--max-cards`) and `rare` (its floor, `--rare`, a percentage) are the
+   * owner's word for one deck; left out, the deck's size is set by coverage (§5.246).
    */
-  deck?: { study: string; cards: number; rare: number; depth: number; known?: string; engine?: 'lite18' | 'sf19' | 'native'; questions?: DeckQuestion[] };
+  deck?: { study: string; cards?: number; rare?: number; depth: number; known?: string; engine?: 'lite18' | 'sf19' | 'native'; questions?: DeckQuestion[] };
   /**
    * The flags every run of scripts/practical.ts for this study carries (the owner's settings for
    * choosing moves, from rules.md), beyond the positions, the cache, the output and the depth:
@@ -244,7 +246,7 @@ export function parseAuditState(text: string): ReadState {
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);
   if (o.explorer !== undefined && (typeof o.explorer !== 'string' || !o.explorer.trim())) errors.push('explorer must be a local explorer\'s address ("localhost:9337") or "lichess"');
-  if (o.deck !== undefined && (!isMap(o.deck) || typeof o.deck.study !== 'string' || !Number.isInteger(o.deck.cards))) errors.push('deck needs study and cards');
+  if (o.deck !== undefined && (!isMap(o.deck) || typeof o.deck.study !== 'string' || (o.deck.cards !== undefined && !Number.isInteger(o.deck.cards)) || (o.deck.rare !== undefined && typeof o.deck.rare !== 'number'))) errors.push('deck needs study (cards a whole number and rare a number, when given)');
   else if (o.deck?.engine !== undefined && !['lite18', 'sf19', 'native'].includes(o.deck.engine)) errors.push('deck.engine is lite18, sf19 or native');
   if (isMap(o.deck) && o.deck['questions'] !== undefined && (!Array.isArray(o.deck['questions']) || !(o.deck['questions'] as unknown[]).every((q) => isMap(q) && typeof q['match'] === 'string' && q['match'].trim() !== '' && typeof q['text'] === 'string' && (q['asked'] === undefined || typeof q['asked'] === 'string')))) errors.push('deck.questions must be a list of { match, text, asked? }');
   const count = (x: unknown) => x === undefined || (Number.isInteger(x) && (x as number) >= 0);

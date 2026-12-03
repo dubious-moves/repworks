@@ -16,8 +16,8 @@ import { dataVersion } from '../app/sync.ts';
 import { chapterPath } from '../core/data/layout.ts';
 import { glyphSymbol } from '../core/pgn/nags.ts';
 import { parseChapterFile } from '../core/pgn/parse.ts';
-import { sideLineText } from '../core/ideas/cards.ts';
-import { header, type Chapter } from '../core/study/model.ts';
+import { explanationOrigin, isDeckChapter, sideLineText } from '../core/ideas/cards.ts';
+import { header, type Chapter, type Shape } from '../core/study/model.ts';
 import { lineThrough, nodeAt, positionAt, startPosition } from '../core/study/tree.ts';
 import { pathKey } from '../core/study/notation.ts';
 import { Board } from './Board.tsx';
@@ -91,7 +91,7 @@ export function ReadView(props: { sid: string; cid: string; at: string[]; from?:
           <span class="study-title">Read · {header(ok.chapter, 'ChapterName') ?? cid}</span>
         </div>
       </div>
-      <LineReader chapter={ok.chapter} line={ok.line} ply={shown} onPly={setPly} onEscape={toChapter}>
+      <LineReader chapter={ok.chapter} line={ok.line} ply={shown} onPly={setPly} onEscape={toChapter} explanation={isDeckChapter(ok.chapter)}>
         <button type="button" onClick={() => open({ name: 'play', sid, cid, at: props.at, from: shown })}>
           Quiz from here
         </button>
@@ -121,21 +121,27 @@ export function ReadView(props: { sid: string; cid: string; at: string[]; from?:
  * body, the training screen's Read (the owner's request, 2026-10-09), and an idea card's back
  * (§5.128), which adds a head above the move, the side lines branching at the move shown as a
  * comment's lines (§5.12), Play, which steps the line at `playMs` a move, its own `orientation`, and
- * `carryShapes`: the line's first move, when it has no arrows or circles, shows the start's (the
- * card's arrows stay on after its answer is played). `children` are the actions.
+ * `carryShapes`: the line's first move shows the start's arrows and circles with its own (the
+ * card's arrows stay on after its answer is played). `explanation` (an idea deck's chapter, §5.246):
+ * the comment before the first move, the idea's explanation, stays above the move's comments at
+ * every move, so the back opened at the move played still says why; its lines may start from the
+ * game's first move (`explanationOrigin`). `children` are the actions.
  */
-export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; primary?: ComponentChildren; children?: ComponentChildren }) {
+export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; explanation?: boolean; primary?: ComponentChildren; children?: ComponentChildren }) {
   const { chapter, line } = props;
   const last = line.length;
   const shown = Math.max(0, Math.min(props.ply, last));
   const path = line.slice(0, shown);
+  // Where a comment's lines start: after the move and before it; before the first move, a deck chapter's explanation also from the game's start.
+  const positionsAt = (p: readonly string[]) => ({ after: positionAt(chapter, p)!, before: p.length ? positionAt(chapter, p.slice(0, -1)) : explanationOrigin(chapter) });
 
   // The keys read the latest step through a ref: an effect re-registered after each render would
   // let a quick Escape leave at the move before.
   // Line jumping (§5.12): → on the line's last move, or ↓ on any, enters the first line of its comments.
   const jump = () => {
     const node = nodeAt(chapter, path);
-    return !!node && enterCommentLines('read', pathKey(path), [...node.startingComments, ...node.comments], positionAt(chapter, path), path.length ? positionAt(chapter, path.slice(0, -1)) : undefined);
+    const at = positionsAt(path);
+    return !!node && enterCommentLines('read', pathKey(path), [...node.startingComments, ...node.comments], at.after, at.before);
   };
   const latest = useRef({ last, jump, shown, onPly: props.onPly, onEscape: props.onEscape });
   latest.current = { last, jump, shown, onPly: props.onPly, onEscape: props.onEscape };
@@ -184,17 +190,19 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
   const names = useMemo(() => labels(chapter, line), [chapter, line]);
 
   const node = nodeAt(chapter, path);
-  const comments = node ? [...node.startingComments, ...node.comments] : [];
+  // The explanation, pinned: at the start it is the move's comments, so they aren't said twice.
+  const pinned = props.explanation ? [...chapter.root.startingComments, ...chapter.root.comments].filter((c) => c.trim()) : [];
+  const comments = node && !(pinned.length && shown === 0) ? [...node.startingComments, ...node.comments] : [];
   const glyphs = node && path.length ? node.nags.map(glyphSymbol).join('') : '';
   const side = props.orientation ?? (header(chapter, 'Orientation') === 'black' ? 'black' : 'white');
-  const shapes = node?.shapes.length || !props.carryShapes || shown !== 1 ? (node?.shapes ?? []) : chapter.root.shapes;
+  const shapes = props.carryShapes && shown === 1 ? withStart(node?.shapes ?? [], chapter.root.shapes) : (node?.shapes ?? []);
   const shownLine = previewBoard('read');
   const go = (n: number) => {
     setPlaying(false);
     endPreview();
     props.onPly(n);
   };
-  const positions = () => ({ after: positionAt(chapter, path)!, before: path.length ? positionAt(chapter, path.slice(0, -1)) : undefined });
+  const positions = () => positionsAt(path);
   // Play: a move every `playMs`, to the line's end; any step taken stops it.
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
@@ -249,6 +257,15 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
       </div>
       <div class="train-panel">
         {props.head}
+        {pinned.length > 0 && (
+          <div class="read-explanation" data-testid="idea-explanation" aria-label="The idea">
+            {pinned.map((c, i) => (
+              <p key={i}>
+                <CommentText text={c} owner="read" id={commentId(pathKey([]), c)} positions={() => positionsAt([])} />
+              </p>
+            ))}
+          </div>
+        )}
         <p class="read-move" aria-live="polite">
           {shown === 0 ? 'Start' : names[shown - 1]}
           {glyphs && <span class="glyphs">{glyphs}</span>}
@@ -257,17 +274,19 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
             {shown} / {last}
           </span>
         </p>
-        <div class="read-comments" aria-label="Comments">
-          {comments.length ? (
-            comments.map((c, i) => (
-              <p key={i}>
-                <CommentText text={c} owner="read" id={commentId(pathKey(path), c)} positions={positions} />
-              </p>
-            ))
-          ) : (
-            <p class="muted">No comment.</p>
-          )}
-        </div>
+        {!(pinned.length && shown === 0) && (
+          <div class="read-comments" aria-label="Comments">
+            {comments.length ? (
+              comments.map((c, i) => (
+                <p key={i}>
+                  <CommentText text={c} owner="read" id={commentId(pathKey(path), c)} positions={positions} />
+                </p>
+              ))
+            ) : (
+              <p class="muted">No comment.</p>
+            )}
+          </div>
+        )}
         {sides.length > 0 && (
           <div class="read-side-lines" aria-label="Other moves here">
             {sides.map((text, i) => (
@@ -294,4 +313,11 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
       </div>
     </div>
   );
+}
+
+/** A move's own arrows and circles, then the start's that it doesn't draw itself (the card's, kept on at its answer). */
+function withStart(own: readonly Shape[], start: readonly Shape[]): Shape[] {
+  const key = (s: Shape) => `${s.orig}${s.dest ?? ''}`;
+  const drawn = new Set(own.map(key));
+  return [...own, ...start.filter((s) => !drawn.has(key(s)))];
 }

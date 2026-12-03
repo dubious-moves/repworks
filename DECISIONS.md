@@ -3056,3 +3056,27 @@ The technical calls, each with its reason:
   ("convert my single-move branches"); his deeper lines stay drilled whatever a bar or the width rule says, and can be
   questioned. **The mid and hard bars are strict** ("Yes, strict 1 in 5,000"): a move met under 1 in 5,000 makes no
   reply drilled or unclear (until then one within a quarter under its bar made it unclear, so drilled).
+
+## Revision of 2026-12-03 (idea decks: the rules of thumb as cards, the size by coverage: PLAN.md §5.246)
+
+- **The deck format approved on 2026-10-19 changes: each rule of thumb is a card** (the owner, 2026-12-03:
+  "The format of '0', '0b' would be better if they used the same format as the other cards, so that the
+  user can actually see the positions. Simply reading text doesn't stick."). A rule card is `IdeaKind
+  "rule"` with the rule in `IdeaRule` and its number in `IdeaRuleNo`, at a position of the repertoire where
+  the rule decides, asked neutrally like any card, its explanation showing as lines written from move 1
+  the positions where the rule holds and where it gives way; every other card names the rule it applies
+  or breaks by `IdeaRuleNo`, and the app shows the rule on its back. No overview chapter in a new deck.
+  The check never refuses a rule card for being natural (its point is the rule), but it must be the
+  repertoire's move at a position of the repertoire, its lines on the repertoire's moves. Replaces the two
+  `overview` chapters "0." and "0b." (2026-10-19 and 2026-10-20); decks already made keep working as they
+  are: an `overview` chapter still reads and makes no card.
+- **A deck's size is set by coverage, not a number** (the owner, 2026-12-03: "About the deck size, I'd
+  rather have a big deck if it's needed to cover the relevant decisions. It's better to have 'too many'
+  and later remove those I think are unnecessary."). A card for every relevant decision: a candidate of
+  `decisions` (neither natural nor forced) at 2% reach or more, or 0.5% or more where Maia finds our move
+  under half the time (the floor of the 1.Nc3 deck, 2026-11-21); as many rules as the patterns need.
+  Replaces "about 12 cards, never more than 15, at most 8 rules" (2026-10-24) and makes the 2026-11-21
+  exception the rule; `--max-cards`, `--cards` and `--rare` stay as the owner's overrides for one deck.
+  The skill's other rules stay: one card per stretch of a line, neutral questions, the repertoire is
+  right, development first.
+

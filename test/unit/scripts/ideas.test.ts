@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { parseSquare } from 'chessops/util';
-import { checkDeck, gradeMoves } from '../../../scripts/ideas/check.ts';
+import { checkDeck, coverageText, gradeMoves } from '../../../scripts/ideas/check.ts';
 import { decisions, namedMovers, namedPieces, namedSquares, transposingMoves, type Policy } from '../../../scripts/ideas/decide.ts';
 import { play, readPosition, tokens } from '../../../scripts/ideas/cv.ts';
 import { Engine, positionOf } from '../../../scripts/ideas/engine.ts';
@@ -416,24 +416,28 @@ const neutral = (name: string, fen: string, movetext: string, question: string) 
 { Explained. [%csl Yd4] } ${movetext}
 `;
 
-test('a card is a decision: the question names no square, the deck keeps to its size', async () => {
+test('a card is a decision: the question names no square; the size by coverage, the caps only as overrides', async () => {
   const leak = neutral('1. Leak', 'rnbqkbnr/3p1ppp/1P6/4p3/1P6/8/P3PPPP/RNBQKBNR b KQkq - 0 6', '6... Bxb4+ *', 'His other pawn stands on b4. Where does the f8-bishop go?');
   const { findings } = await checkDeck(leak, { depth: 8 });
   assert.deepEqual(findings.map((f) => f.text), ['the question names b4, where the answer Bxb4+ goes: let the board ask it']);
-  // Thirteen cards at thirteen positions: over the twelve asked for; sixteen: over fifteen.
+  // Sixteen cards at sixteen positions: no cap of the check's own any more (§5.246: was 12, never 15).
   const firsts = legalMoves(Chess.default()).filter((m) => !['e4', 'e3'].includes(m.san)).map((m) => m.san);
   const deck = (n: number) => firsts.slice(0, n).map((w, i) => neutral(`${i + 1}. Card`, (() => { const p = Chess.default(); play(p, [w]); return makeFen(p.toSetup()); })(), '1... e5 *', 'What do we play?')).join('\n');
-  const over = await checkDeck(deck(13), { depth: 8 });
-  assert.equal(over.cards, 13);
-  assert.deepEqual(over.findings.map((f) => `${f.level} ${f.text.slice(0, 41)}`), ['warning 13 cards, more than the 12 asked for: kee']);
-  assert.ok((await checkDeck(deck(16), { depth: 8 })).findings.some((f) => f.level === 'error' && f.text.startsWith('16 cards; a deck has 12 or so, never more than 15')));
-  // The owner raised the cap for one repertoire: sixteen of thirty is no error, only over the size asked for.
-  assert.deepEqual((await checkDeck(deck(16), { depth: 8, cards: 14, maxCards: 30 })).findings.map((f) => `${f.level} ${f.text.slice(0, 19)}`), ['warning 16 cards, more than']);
-  // A card under 2% of the repertoire's games is too rare to drill.
-  const rare = readRepertoire('[Orientation "black"]\n\n1. e4 { 1% } (1. d4 { 99% } 1... d5) 1... e5 *');
+  const big = await checkDeck(deck(16), { depth: 8 });
+  assert.equal(big.cards, 16);
+  assert.deepEqual(big.findings, []);
+  // The owner's word for one deck still holds: over --cards a warning, over --max-cards an error.
+  assert.deepEqual((await checkDeck(deck(13), { depth: 8, cards: 12 })).findings.map((f) => `${f.level} ${f.text}`), ['warning 13 cards, more than the 12 asked for (--cards)']);
+  assert.deepEqual((await checkDeck(deck(16), { depth: 8, maxCards: 15 })).findings.map((f) => `${f.level} ${f.text}`), ['error 16 cards, more than the 15 set for this deck (--max-cards)']);
+  // The floor: 1% of the games is drilled where Maia misses our move, not where it finds it; 0.3% never.
+  const rare = readRepertoire('[Orientation "black"]\n\n1. e4 { 1% } (1. d4 { 98.7% } 1... d5) (1. c4 { 0.3% } 1... e5) 1... e5 *');
   const e4 = neutral('1. Rare', 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', '1... e5 *', 'What do we play?');
-  assert.ok((await checkDeck(e4, { depth: 8, rep: rare })).findings.some((f) => f.level === 'warning' && f.text.includes('reached in 1.0% of games: too rare')));
-  assert.ok(!(await checkDeck(e4, { depth: 8, rep: rare, rare: 0.005 })).findings.some((f) => f.text.includes('too rare')));
+  const c4 = neutral('2. Rarer', 'rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1', '1... e5 *', 'What do we play?');
+  const floor = (r: Awaited<ReturnType<typeof checkDeck>>) => r.findings.filter((f) => f.text.includes('under the floor')).map((f) => f.chapter);
+  assert.deepEqual(floor(await checkDeck(`${e4}\n${c4}`, { depth: 8, rep: rare, policy: fakePolicy({ e5: 0.2 }) })), ['#2 2. Rarer']);
+  assert.deepEqual(floor(await checkDeck(`${e4}\n${c4}`, { depth: 8, rep: rare, policy: fakePolicy({ e5: 0.7 }) })), ['#1 1. Rare', '#2 2. Rarer']);
+  // --rare sets one floor in place of both.
+  assert.deepEqual(floor(await checkDeck(`${e4}\n${c4}`, { depth: 8, rep: rare, policy: fakePolicy({ e5: 0.7 }), rare: 0.003 })), []);
 });
 
 test('a card is a decision: Maia and Stockfish on what the question leaves to decide', { timeout: 120_000 }, async () => {
@@ -483,4 +487,101 @@ test('a card never asks the very next move of another card’s line', async () =
   const ds = await decisions(rep, { policy: fakePolicy({}), depth: 8, minReach: 0 });
   assert.deepEqual(ds.find((d) => d.ours[0] === 'Qb6')!.after?.ours, ['cxd4']);
   assert.equal(ds.find((d) => d.ours[0] === 'Nc6' && d.path.includes('Qxd4'))!.after, undefined);
+});
+
+// Rule cards (§5.246, the owner, 2026-12-03: "Simply reading text doesn't stick"): a rule of thumb is a card
+// at a position of the repertoire, its explanation showing as lines from move 1 where it holds and gives way;
+// every other card names the rule it hangs on. A synthetic French Advance repertoire for Black.
+const FRENCH = `[Orientation "black"]
+
+1. e4 e6 2. d4 d5 3. e5 { 70% } (3. Nc3 { 30% } 3... Nf6) 3... c5 4. c3 { 80% } (4. Nf3 { 20% } 4... Nc6 5. Bd3 { 100% } 5... cxd4) 4... Nc6 5. Nf3 { 100% } 5... Qb6 6. a3 { 50% } (6. Bd3 { 50% } 6... cxd4 7. cxd4 Bd7) 6... c4 *`;
+const AFTER_E5 = 'rnbqkbnr/ppp2ppp/4p3/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq - 0 3';
+const AFTER_BD3 = 'r1b1kbnr/pp3ppp/1qn1p3/2ppP3/3P4/2PB1N2/PP3PPP/RNBQK2R b KQkq - 3 6';
+const HOLDS = '(1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6)';
+const GIVES_WAY = '(1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4 7. cxd4 Bd7)';
+const ruleCard = (o: { no?: string; rule?: string; lines?: string; fen?: string; movetext?: string } = {}) => `[ChapterName "1. Hit the base of the chain"]
+[Orientation "black"]
+[FEN "${o.fen ?? AFTER_E5}"]
+[SetUp "1"]
+[IdeaKind "rule"]
+[IdeaQuestion "White has just played 3. e5. What do we play, and why?"]
+[IdeaSource "test"]
+${o.rule === '' ? '' : `[IdeaRule "${o.rule ?? 'Against the d4-e5 chain, hit its base at once: ...c5, then ...Nc6 and ...Qb6 on d4.'}"]\n`}${o.no === '' ? '' : `[IdeaRuleNo "${o.no ?? '1'}"]\n`}
+{ The chain's base is d4. Where it holds: ${o.lines ?? `${HOLDS}. Where it gives way: ${GIVES_WAY}, the bishop first, against Bb5+.`} [%csl Yd4][%cal Gc7c5] } ${o.movetext ?? '3... c5 4. c3 Nc6 *'}
+`;
+const hangs = (no: string | undefined, fen = AFTER_BD3, movetext = '6... cxd4 7. cxd4 Bd7 *') => `[ChapterName "1b. Take on d4 first"]
+[Orientation "black"]
+[FEN "${fen}"]
+[SetUp "1"]
+[IdeaKind "exchange"]
+[IdeaQuestion "White has just played 6. Bd3. What do we play, and why?"]
+[IdeaSource "test"]
+${no === undefined ? '' : `[IdeaRuleNo "${no}"]\n`}
+{ Rule 1 gives way: Bb5+ comes once the c-file opens. [%csl Yb5] } ${movetext}
+`;
+
+test('rule cards: the rule, its number, its lines from move 1 on the repertoire, and the cards that name it', async () => {
+  const rep = readRepertoire(FRENCH);
+  const texts = async (deck: string) => (await checkDeck(deck, { depth: 8, rep })).findings.map((f) => `${f.level} ${f.chapter}: ${f.text}`);
+  const good = await checkDeck(`${ruleCard()}\n${hangs('1')}`, { depth: 8, rep });
+  assert.deepEqual(good.findings, []);
+  assert.equal(good.rules, 1);
+  assert.equal(good.cards, 2);
+  // The rule's text and number are required; two rules of one number are one too many.
+  const bare = await texts(ruleCard({ rule: '', no: '' }));
+  assert.ok(bare.some((t) => t.includes('a rule card states its rule in IdeaRule')), bare.join('\n'));
+  assert.ok(bare.some((t) => t.includes('a rule card has its number in IdeaRuleNo')), bare.join('\n'));
+  assert.ok((await texts(`${ruleCard()}\n${ruleCard({ fen: AFTER_BD3, movetext: '6... cxd4 *', lines: GIVES_WAY })}`)).some((t) => t.includes('two rule cards numbered 1')));
+  // Its lines: one at least; each plays and keeps to the repertoire's own moves.
+  assert.ok((await texts(ruleCard({ lines: 'nowhere' }))).some((t) => t.includes('it has none')));
+  assert.ok((await texts(ruleCard({ lines: '(1. e4 e6 2. d4 d5 3. e5 Qa5)' }))).some((t) => t.includes('its move Qa5 is not legal there')));
+  assert.ok((await texts(ruleCard({ lines: '(1. e4 e6 2. d4 d5 3. e5 b6)' }))).some((t) => t.includes('leaves the repertoire at its move 6: the repertoire plays c5 there')));
+  assert.ok((await texts(ruleCard({ lines: '(1. e4 e6 2. d4 d5 3. e5 c5 4. Qg4)' }))).some((t) => t.includes("leaves the repertoire after its move 7: the position isn't in it")));
+  // A line from the card's own position is placed by its number, as the app does (§5.12).
+  assert.deepEqual(await texts(ruleCard({ lines: '(3... c5 4. c3 Nc6 5. Nf3 Qb6 6. Bd3 cxd4)' }) + '\n' + hangs('1')), []);
+  // A rule card stands at a position of the repertoire where we move.
+  assert.ok((await texts(ruleCard({ fen: 'rnbqkbnr/ppp2ppp/4p3/3pP3/3P4/8/PPP2PPP/RNBQKBNR w KQkq - 0 3' }))).some((t) => t.includes('here the other side is to move')));
+  // The cards that hang on a rule: a number no rule has is an error; none, or a position on none of its lines, a warning.
+  assert.ok((await texts(`${ruleCard()}\n${hangs('2')}`)).some((t) => t.startsWith('error #2 1b. Take on d4 first: it names rule 2 (IdeaRuleNo), and no rule card has that number')));
+  assert.ok((await texts(`${ruleCard()}\n${hangs(undefined)}`)).some((t) => t.startsWith('warning #2 1b. Take on d4 first: names no rule')));
+  assert.ok((await texts(`${ruleCard({ lines: HOLDS })}\n${hangs('1')}`)).some((t) => t.includes("on none of rule 1's lines")));
+  // An overview beside rule cards only says them again; without rule cards (an older deck) it is as before.
+  const overview = `[ChapterName "0. Rules of thumb"]\n[Orientation "black"]\n[FEN "${AFTER_E5}"]\n[SetUp "1"]\n[IdeaKind "overview"]\n[IdeaSource "test"]\n\n{ 1. Hit the base. } *\n`;
+  assert.ok((await texts(`${overview}\n${ruleCard()}\n${hangs('1')}`)).some((t) => t.includes('the rules are cards now')));
+  assert.deepEqual(await texts(`${overview}\n${hangs(undefined)}`), []);
+});
+
+test('rule cards: never refused for being natural; the other cards are', { timeout: 120_000 }, async () => {
+  const engine = new Engine();
+  try {
+    const rep = readRepertoire(FRENCH);
+    // Maia finds ...c5 95% of the time: a placement card is warned, the rule card is not.
+    const policy = fakePolicy({ c5: 0.95 });
+    const asRule = await checkDeck(ruleCard({ movetext: '3... c5 *' }), { engine, policy, depth: 8, rep });
+    assert.ok(!asRule.findings.some((f) => f.text.includes('unprompted') || f.text.includes('only sensible')), asRule.findings.map((f) => f.text).join('\n'));
+    const asCard = await checkDeck(ruleCard({ movetext: '3... c5 *' }).replace('[IdeaKind "rule"]', '[IdeaKind "break"]').replace(/\[IdeaRule "[^"]*"\]\n/, ''), { engine, policy, depth: 8, rep });
+    assert.ok(asCard.findings.some((f) => f.text.startsWith('Maia plays c5 95% here unprompted')), asCard.findings.map((f) => f.text).join('\n'));
+  } finally {
+    engine.quit();
+  }
+});
+
+test('the size by coverage: every relevant decision has a card, a card’s line or a rule card’s line', async () => {
+  const rep = readRepertoire(FRENCH);
+  // Maia never finds our move (it plays ...a6): every position of ours at 0.5% or more is a relevant decision.
+  const policy = fakePolicy({ a6: 1 });
+  const ruled = await checkDeck(`${ruleCard()}\n${hangs('1')}`, { depth: 8, rep, policy });
+  const cov = ruled.coverage!;
+  // Ours past the trunk (1. e4 e6 2. d4 d5): 3. e5, 3. Nc3, 4. c3, 4. Nf3, 5. Bd3 (after 4. Nf3 Nc6), 5. Nf3, 6. a3, 6. Bd3, 7. cxd4.
+  assert.equal(cov.relevant, 9);
+  // The rule's lines pass 3. e5, 4. c3, 5. Nf3, 6. Bd3 and 7. cxd4; 6. a3 comes right after 5... Qb6 (half the games): the same card.
+  assert.deepEqual(cov.uncovered.map((u) => u.path), ['1. e4 e6 2. d4 d5 3. Nc3', '1. e4 e6 2. d4 d5 3. e5 c5 4. Nf3', '1. e4 e6 2. d4 d5 3. e5 c5 4. Nf3 Nc6 5. Bd3']);
+  assert.deepEqual(ruled.findings.filter((f) => f.text.startsWith('a relevant decision with no card')).length, 3);
+  assert.match(coverageText(cov, 1), /^coverage: 9 relevant decision\(s\) of the repertoire \(2% reach or more, or 0\.5% or more where Maia finds ours under 50%, neither natural nor forced\), 6 covered/);
+  // A deck without rule cards (made before 2026-12-03) is counted, not warned.
+  const old = await checkDeck(hangs(undefined), { depth: 8, rep, policy });
+  // The card at 6. Bd3 and its main line's 7. cxd4.
+  assert.equal(old.coverage!.uncovered.length, 7);
+  assert.ok(!old.findings.some((f) => f.text.startsWith('a relevant decision')));
+  assert.match(coverageText(old.coverage!, 0), /made before 2026-12-03: counted, not warned/);
 });
