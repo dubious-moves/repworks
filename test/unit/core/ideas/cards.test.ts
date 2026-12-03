@@ -115,7 +115,7 @@ test('the enrolments, the `idea` event, and today’s queue within the limit of 
 
 test('the session: shown first when new, graded by a move, retried ungraded at the end', () => {
   const [, chain, queen] = ideas() as Idea[];
-  let s = startIdeas({ due: [queen!], fresh: [chain!] }, 0);
+  let s = startIdeas({ due: [queen!], fresh: [chain!] }, 0, 'read');
   assert.deepEqual(
     s.steps.map((x) => [x.idea.cid, x.isNew]),
     [
@@ -181,8 +181,9 @@ test('Show and the owner’s grade; a self-graded card takes no move; a card rem
   assert.equal(s.run, undefined);
 });
 
-test('Train asks a new card at once; switching changes the card in front only while nothing is answered', () => {
+test('Train (Guess first) asks a new card at once, the default; switching changes the card in front only while nothing is answered', () => {
   const [, chain, queen] = ideas() as Idea[];
+  assert.deepEqual([startIdeas({ due: [], fresh: [chain!] }, 0).mode, startIdeas({ due: [], fresh: [chain!] }, 0).run!.phase], ['train', 'asking'], 'guess first by default (§5.247)');
   let s = startIdeas({ due: [], fresh: [chain!, queen!] }, 0, 'train');
   assert.equal(s.run!.phase, 'asking', 'new, asked at once');
   assert.deepEqual(playIdea(s, judge(chain!, 'c5'), 'c7c5', 2000).review, { card: chain!.card, g: 3, ms: 2000 });

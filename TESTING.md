@@ -1766,7 +1766,8 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
   hidden until the answer?
 - Train (the switch beside the title, Read | Train): every card is asked at once, new ones too,
   with no answer shown first. Switch it on the first new card: it should be asked at once. The
-  choice stays on the device. Is Read still the right default?
+  choice stays on the device. Is Read still the right default? (Since §5.247 the switch reads
+  "Guess first | Show first" and Guess first is the default: see below.)
 - A card missed comes back at the session's end, not graded. Is that welcome, or should it wait
   for another day?
 - Is 5 new idea cards a day the right default? On the phone, is the answer screen too long
@@ -2409,3 +2410,10 @@ Only you can try these: the index and Windows are on your PC. The skill's `local
   124,000 games of Lichess's 2024-01, 40,413 kept): `practical.ts`, `audit.ts inventory` and `moves`
   on a scratch study, the server stopped before and during a run; unit tests with recorded answers.
   **Not** on Windows, not on your index, not on your study.
+
+### Idea cards: guess first by default (PLAN.md §5.247, 2026-12-03)
+- Train an idea deck with new cards: the first new card should be asked at once, no arrows or
+  explanation, the switch beside the title on "Guess first". Play a move or Show: the back then
+  shows the explanation, arrows and line.
+- "Show first" brings back the old way (a new card shown, then "Ask me"); the choice stays on the
+  device. A device where you had picked Read keeps showing first until you switch.

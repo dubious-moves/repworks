@@ -43,7 +43,10 @@ export interface IdeaRun {
   graded?: Grade;
 }
 
-/** Read: a new card shown before it is asked. Train: every card asked at once. */
+/**
+ * Read ("Show first"): a new card shown before it is asked. Train ("Guess first", the default since
+ * §5.247): every card asked at once, its explanation read after the guess.
+ */
 export type IdeaMode = 'read' | 'train';
 
 export interface IdeaSession {
@@ -67,7 +70,7 @@ export interface IdeaReview {
 const shownFirst = (step: IdeaStep, mode: IdeaMode) => mode === 'read' && step.isNew && !step.retry;
 const runOf = (step: IdeaStep, mode: IdeaMode, now: number): IdeaRun => ({ step, phase: shownFirst(step, mode) ? 'learn' : 'asking', askedAt: now, wrong: [], shown: false });
 
-export function startIdeas(queue: { due: readonly Idea[]; fresh: readonly Idea[] }, now: number, mode: IdeaMode = 'read'): IdeaSession {
+export function startIdeas(queue: { due: readonly Idea[]; fresh: readonly Idea[] }, now: number, mode: IdeaMode = 'train'): IdeaSession {
   const steps = [...queue.due.map((idea) => ({ idea, isNew: false, retry: false })), ...queue.fresh.map((idea) => ({ idea, isNew: true, retry: false }))];
   return { mode, steps, index: 0, ...(steps[0] ? { run: runOf(steps[0], mode, now) } : {}), results: new Map() };
 }
@@ -76,7 +79,7 @@ export function startIdeas(queue: { due: readonly Idea[]; fresh: readonly Idea[]
  * Every card of the deck in its order, due or not (Train again): the ones in today's queue are
  * recorded as ever, the rest are practice.
  */
-export function practiseIdeas(deck: readonly Idea[], queue: { due: readonly Idea[]; fresh: readonly Idea[] }, reviewed: (card: CardId) => boolean, now: number, mode: IdeaMode = 'read'): IdeaSession {
+export function practiseIdeas(deck: readonly Idea[], queue: { due: readonly Idea[]; fresh: readonly Idea[] }, reviewed: (card: CardId) => boolean, now: number, mode: IdeaMode = 'train'): IdeaSession {
   const today = new Set([...queue.due, ...queue.fresh].map((i) => i.card));
   const steps: IdeaStep[] = deck.map((idea) => ({ idea, isNew: !reviewed(idea.card), retry: false, ...(today.has(idea.card) ? {} : { practice: true as const }) }));
   return { mode, steps, index: 0, ...(steps[0] ? { run: runOf(steps[0], mode, now) } : {}), results: new Map() };

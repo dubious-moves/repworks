@@ -3080,3 +3080,9 @@ The technical calls, each with its reason:
   The skill's other rules stay: one card per stretch of a line, neutral questions, the repertoire is
   right, development first.
 
+## Revision of 2026-12-03 (idea cards: guess first by default: PLAN.md §5.247)
+
+- **A new idea card is asked first, not shown first, by default** (the owner, 2026-12-03: "the user should be
+  able to learn the cards by first guessing and then reading the explanation"). The switch of 2026-10-20 stays,
+  renamed "Guess first | Show first"; its default changes from Read (shown first) to Train (asked first). A
+  device where Show first was chosen keeps it.

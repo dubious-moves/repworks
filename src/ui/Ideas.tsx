@@ -3,8 +3,8 @@
 // answers it (right the first time Good, wrong Again), or Show turns it over and the owner grades
 // it. Its back is the chapter read through (the Read view's body): the explanation and its
 // arrows, the main line stepped or played at the pace, and the side lines at each move as a
-// comment's lines. Read, a new card is shown first, then asked; Train, every card is asked at once
-// (the switch in the head, per device). Keys: Space or Enter for Show, Ask me
+// comment's lines. Guess first (the default, §5.247), every card is asked at once and its back read
+// after the guess; Show first, a new card is shown, then asked (the switch in the head, per device). Keys: Space or Enter for Show, Ask me
 // and Next; 1–4 for a grade; ← → through the line.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -63,7 +63,7 @@ export function IdeasScreen(props: { sid?: string }) {
   );
 }
 
-/** Read: a new card's answer shown before it is asked. Train: asked at once. */
+/** Guess first: every card asked at once, the default. Show first: a new card's answer shown, then asked. */
 function ReadOrTrain() {
   const mode = ideaMode.value;
   const pick = (m: typeof mode, label: string, title: string) => (
@@ -72,9 +72,9 @@ function ReadOrTrain() {
     </button>
   );
   return (
-    <div class="mode-switch" role="group" aria-label="Read or train">
-      {pick('read', 'Read', 'A new card shows its answer and line first, then asks')}
-      {pick('train', 'Train', 'Every card asks at once, new ones too')}
+    <div class="mode-switch" role="group" aria-label="New cards">
+      {pick('train', 'Guess first', 'Every card asks at once, new ones too: guess, then read the explanation')}
+      {pick('read', 'Show first', 'A new card shows its answer, arrows and line first, then asks')}
     </div>
   );
 }

@@ -1,10 +1,11 @@
 // Idea cards (PLAN.md §5.128), on a desktop viewport and an emulated phone: a small French Advance
 // deck (test/fixtures/ideas, public opening knowledge) imported as a reference study, its cards
-// made from the ☰ menu, then asked from the study's Train button on the home: each new card shown
-// first, then asked; a side line's move answered with its comment (Again), the answer found, a `!`
+// made from the ☰ menu, then asked from the study's Train button on the home, switched to Show
+// first: each new card shown first, then asked; a side line's move answered with its comment (Again), the answer found, a `!`
 // move beside the first right (Good), Show and the owner's grade (Hard), and the card missed asked
 // again at the end, ungraded. The events synced, then the cards removed from the same menu. And
-// Train: every card asked at once, new ones too, the switch kept on the device.
+// Guess first, the default (§5.247): every card asked at once, new ones too, the switch kept on the
+// device.
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { buildImport, readImport } from '../../src/core/import/plan.ts';
@@ -60,6 +61,9 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   await expect(page.getByTestId('home-ideas')).toContainText('Ideas: 0 due · 3 new');
   await page.getByRole('link', { name: 'Train French Advance ideas' }).click();
   const card = page.getByTestId('idea-card');
+  // Guess first by default: switched to Show first, the new card in front is shown, nothing answered on it.
+  await expect(card).toHaveAttribute('data-phase', 'asking');
+  await page.getByRole('group', { name: 'New cards' }).getByRole('button', { name: 'Show first' }).click();
 
   // A new card: shown first, its explanation, arrows and side lines, then asked.
   await expect(card).toHaveAttribute('data-phase', 'learn');
@@ -162,7 +166,7 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   expect(log()).toContain(`"card":"i|${sid}|${cids[3]}","g":2`);
 });
 
-test('Train asks a new card at once; Read shows it first; the choice kept on the device', async ({ page }) => {
+test('Guess first, the default, asks a new card at once; Show first shows it first; the choice kept on the device', async ({ page }) => {
   const { github, sid, cids } = deckWorld();
   await serveGithub(page, github);
   await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
@@ -173,32 +177,32 @@ test('Train asks a new card at once; Read shows it first; the choice kept on the
   await expect(page.getByText('3 idea cards made')).toBeVisible();
   await page.evaluate((h) => (location.hash = h), `#/ideas/${sid}`);
   const card = page.getByTestId('idea-card');
-  const modes = page.getByRole('group', { name: 'Read or train' });
-  await expect(modes.getByRole('button', { name: 'Read' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(card).toHaveAttribute('data-phase', 'learn');
+  const modes = page.getByRole('group', { name: 'New cards' });
 
-  // Train: the card shown is asked at once, its answer not shown; the next new card too.
-  await modes.getByRole('button', { name: 'Train' }).click();
+  // Guess first by default: the new card is asked at once, its answer not shown, then its back after the guess.
+  await expect(modes.getByRole('button', { name: 'Guess first' })).toHaveAttribute('aria-pressed', 'true');
   await expect(card).toHaveAttribute('data-phase', 'asking');
   await expect(page.getByTestId('idea-question')).toHaveText("White's pawns on d4 and e5 cramp you. Which pawn break attacks them?");
   await expect(card).not.toContainText('A pawn chain is weakest');
   await play(page, 'c7', 'c5');
   await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Recorded: Good.');
+  await expect(card.getByTestId('idea-explanation')).toContainText('A pawn chain is weakest at its base');
   await page.getByRole('button', { name: 'Next (Space)' }).click();
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[2]}`);
   await expect(card).toHaveAttribute('data-phase', 'asking');
   await expect(card).toContainText('new');
 
-  // Read, while nothing is answered: the card is shown first.
-  await modes.getByRole('button', { name: 'Read' }).click();
+  // Show first, while nothing is answered: the card is shown first; back to Guess first: asked.
+  await modes.getByRole('button', { name: 'Show first' }).click();
   await expect(card).toHaveAttribute('data-phase', 'learn');
-  await modes.getByRole('button', { name: 'Train' }).click();
+  await modes.getByRole('button', { name: 'Guess first' }).click();
   await expect(card).toHaveAttribute('data-phase', 'asking');
 
-  // Kept on the device: a new visit trains.
+  // Show first kept on the device: a new visit shows the new card first.
+  await modes.getByRole('button', { name: 'Show first' }).click();
   await page.reload();
-  await expect(page.getByRole('group', { name: 'Read or train' }).getByRole('button', { name: 'Train' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('idea-card')).toHaveAttribute('data-phase', 'asking');
+  await expect(page.getByRole('group', { name: 'New cards' }).getByRole('button', { name: 'Show first' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('idea-card')).toHaveAttribute('data-phase', 'learn');
 });
 
 test('a rule card: its rule, and lines from move 1 to where it holds and gives way; a card that names it shows the rule; Read keeps the explanation', async ({ page, isMobile }) => {
@@ -212,8 +216,8 @@ test('a rule card: its rule, and lines from move 1 to where it holds and gives w
   await expect(page.getByText('2 idea cards made')).toBeVisible();
   await page.evaluate((h) => (location.hash = h), `#/ideas/${sid}`);
   const card = page.getByTestId('idea-card');
-  const modes = page.getByRole('group', { name: 'Read or train' });
-  await modes.getByRole('button', { name: 'Train' }).click();
+  const modes = page.getByRole('group', { name: 'New cards' });
+  await expect(modes.getByRole('button', { name: 'Guess first' })).toHaveAttribute('aria-pressed', 'true');
 
   // Asked like any card: neither the rule nor its kind while it asks.
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);

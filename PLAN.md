@@ -7205,7 +7205,8 @@ skill and its tools, then idea cards in the app.
   - **The session** (`src/core/ideas/session.ts`, pure):
     - Due cards first, then new ones; a new card opens on its back ("Ask me" then asks it).
     - **Read or Train** (asked for 2026-10-20): a switch in the screen's head, kept per device
-      (`localStorage`, like the pace), default Read. Read is the above; Train asks every card at
+      (`localStorage`, like the pace), default Read (since §5.247: default Train, the switch
+      named "Guess first | Show first"). Read is the above; Train asks every card at
       once, new ones too, so the answer isn't seen first. Switching changes the card in front
       only while nothing is answered on it (a new card shown is asked; a new card asked untouched
       is shown first), then every card after. A retry is asked in both.
@@ -15538,3 +15539,24 @@ study with and without it against a stand-in local explorer, the leaf's reach in
 
 Live: TESTING.md.
 
+
+#### 5.247 Idea cards: guess first by default (the owner, 2026-12-03, built)
+
+The owner, 2026-12-03: "When learning an idea deck, the user is 'spoiled' with the arrows and has to press 'Ask me'
+to hide them. Maybe this could be a setting, but the user should be able to learn the cards by first guessing and
+then reading the explanation."
+
+- **What was there**: the switch of §5.128 (2026-10-20), "Read | Train" in the ideas screen's head, default Read:
+  a new card opened on its back (explanation, arrows, line) and "Ask me" asked it. Train already asked every card at
+  once; its name did not say so, and it was not the default.
+- **Built** (decided here): the default is Train, so a new card is asked first and its back, the explanation with
+  its arrows and line, is read after the guess or Show. The switch is named for what it does: "Guess first | Show
+  first" (group "New cards"), Guess first first. The stored values stay `train` and `read`: a device where Read was
+  chosen keeps it; any other device (nothing stored, or Train) guesses first. A new card's first guess is graded as
+  a due card's (right Good, wrong Again, Show and grade), as Train always did.
+- **Where**: `src/app/ideas.ts` (`readMode`), `src/core/ideas/session.ts` (`startIdeas`/`practiseIdeas`'s
+  default), `src/ui/Ideas.tsx` (`ReadOrTrain`). Tests: `test/unit/core/ideas/cards.test.ts` (the default),
+  `test/e2e/ideas.spec.ts` (Guess first by default, its back after the move, Show first kept on reload; the long
+  test switches to Show first to keep its walk through a shown card).
+
+Live: TESTING.md.

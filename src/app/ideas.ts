@@ -99,15 +99,18 @@ export function setIdeaCards(sid: string, cids: readonly string[], on: boolean):
 
 export const ideaSession = signal<(IdeaSession & { scope?: string }) | undefined>(undefined);
 
-/** Read (a new card shown first) or Train (every card asked at once), per device. */
+/**
+ * Guess first (Train: every card asked at once, the default since §5.247) or Show first (Read: a
+ * new card shown, then asked), per device.
+ */
 const MODE_KEY = 'repworks.ideaMode';
 function readMode(): IdeaMode {
   try {
-    if (localStorage.getItem(MODE_KEY) === 'train') return 'train';
+    if (localStorage.getItem(MODE_KEY) === 'read') return 'read';
   } catch {
     // Storage blocked: the default.
   }
-  return 'read';
+  return 'train';
 }
 export const ideaMode = signal<IdeaMode>(readMode());
 /** Read or Train, from the card in front when nothing is answered on it yet. */
