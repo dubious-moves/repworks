@@ -12,6 +12,7 @@ import { carryOverLocalLists } from './checklist.ts';
 import { closeDialogsOnBackdrop } from './lightDismiss.ts';
 import { takeLichessCallback } from './lichess.ts';
 import { installSelectFocusRelease } from './selectFocus.ts';
+import { trackStudyOpens } from './recentStudies.ts';
 import { takeSetupFromAddress } from './setup.ts';
 import { shellVersion, updateReady } from './shell.ts';
 import { startApp } from './state.ts';
@@ -26,6 +27,8 @@ const lichessCallback = takeLichessCallback();
 
 applyTheme();
 render(h(App, {}), document.getElementById('app')!);
+// The home's studies by when each was last opened (§5.252).
+trackStudyOpens();
 // The tab's title names the screen (§5.164).
 keepTitle();
 closeDialogsOnBackdrop();

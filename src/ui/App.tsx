@@ -6,6 +6,8 @@ import { modeHash } from '../core/app/fsm.ts';
 import { findConflicts } from '../app/overview.ts';
 import { offlineOn, online, shellVersion, updateReady } from '../app/shell.ts';
 import { device, fatal, localStore, ready, starting, studies, type StudyRow } from '../app/state.ts';
+import { studyOpened } from '../app/recentStudies.ts';
+import { byRecency } from '../core/study/recency.ts';
 import { queueOf, studyMovesOf, trainData } from '../app/train.ts';
 import type { StudyMoves } from '../core/train/stats.ts';
 import { dataVersion } from '../app/sync.ts';
@@ -347,7 +349,11 @@ function EndgamesLink() {
 
 /** The studies of one kind, as a panel of their own: the repertoire to train, the reference to read. */
 function StudyGroup(props: { kind: StudyRow['kind']; title: string; empty: string }) {
-  const rows = studies.value.filter((s) => s.kind === props.kind);
+  // The study opened last first, on this device (§5.252); those never opened here after, by name.
+  const rows = byRecency(
+    studies.value.filter((s) => s.kind === props.kind),
+    studyOpened.value,
+  );
   const id = `study-group-${props.kind}`;
   return (
     <section class={`study-group group-${props.kind}`} aria-labelledby={id}>

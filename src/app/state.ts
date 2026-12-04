@@ -9,6 +9,7 @@ import type { SetupParse, SetupRequest } from '../core/sync/setup.ts';
 import { cryptoRandom } from '../platform/browser.ts';
 import { IdbStore, type DeviceRecord, type RemoteSettings } from '../platform/idbStore.ts';
 import { finishLichessLogin } from './lichess.ts';
+import { noteStudiesOpened } from './recentStudies.ts';
 import { applySetup, publicRepoWarning, takeSetupFromAddress, type Notice } from './setup.ts';
 import { dataVersion, SyncController } from './sync.ts';
 import { refreshTrainData, startSession, type SessionKind } from './train.ts';
@@ -149,6 +150,8 @@ export async function saveImport(reading: ImportReading, choices: ImportChoices)
   const result = buildImport(reading, choices, { random: cryptoRandom, taken, now: new Date().toISOString() });
   if (!result.ok) return result;
   await saveFiles(result.files);
+  // A study just imported is at the top of the home's list (§5.252).
+  noteStudiesOpened(result.studies.map((s) => s.meta.id));
   return result;
 }
 

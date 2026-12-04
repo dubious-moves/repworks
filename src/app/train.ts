@@ -95,7 +95,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
       if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, cids: meta.value.chapters });
     } else if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
   }
-  // The study list's order (by name), chapters in their study's order: the index's order.
+  // Studies by name, chapters in their study's order: the index's order.
   metas.sort((a, b) => a.name.localeCompare(b.name) || (a.sid < b.sid ? -1 : 1));
   const chapters = new Map<string, Chapter>();
   const studyNames = new Map<string, string>();

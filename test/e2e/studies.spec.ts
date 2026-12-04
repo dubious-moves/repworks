@@ -448,3 +448,37 @@ test('train ↔ study from the chapter view: a repertoire study selects the line
   await asked(page);
   await expect(page.locator('.train-line')).toContainText('1. e4 c5 2. c3');
 });
+
+// The home's studies by recency (PLAN.md §5.252): the one opened last first, kept across a reload.
+// Control run (2026-12-04): the home's rows sorted by name again (`byRecency` not called) fails it
+// at the first order checked.
+test('the studies by recency: the one opened last comes first in its panel', async ({ page }) => {
+  await setUp(page);
+  const reference = page.getByRole('region', { name: /^Reference/ });
+  const names = () => reference.locator('.study-card-title');
+  const before = await names().allTextContents();
+  const make = async (name: string) => {
+    await page.getByRole('button', { name: '+ New study' }).click();
+    const dialog = page.getByRole('dialog', { name: 'New study' });
+    await dialog.getByLabel('Study name').fill(name);
+    await dialog.getByLabel('Reference').check();
+    await dialog.getByLabel('First chapter').fill('One');
+    await dialog.getByLabel('Study name').press('Enter');
+    await expect(page).toHaveURL(/#\/study\//);
+    await page.locator('.chapter-head .back').click();
+  };
+  // Made (and so opened) Alpha, then Zulu: Zulu first, the studies never opened after them by name.
+  await make('Alpha');
+  await make('Zulu');
+  await expect(names()).toHaveText(['Zulu', 'Alpha', ...[...before].sort((a, b) => a.localeCompare(b))]);
+  // Alpha opened from its card: first.
+  await card(page, 'Alpha').getByRole('link', { name: 'Alpha', exact: true }).click();
+  await expect(page.locator('.chapter-view .study-title').first()).toContainText('Alpha');
+  await page.locator('.chapter-head .back').click();
+  await expect(names().first()).toHaveText('Alpha');
+  await expect(names().nth(1)).toHaveText('Zulu');
+  // Kept on the device across a reload.
+  await page.reload();
+  await expect(names().first()).toHaveText('Alpha');
+  await expect(names().nth(1)).toHaveText('Zulu');
+});

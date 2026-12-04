@@ -32,6 +32,12 @@ later change replaced are folded into the later item; items already reported wor
 
 ## 1. Home and Today
 
+### The studies by recency (§5.252, 2026-12-04)
+- On the home, each panel's studies: the one you opened last on this device first. Open a study
+  lower down (or train it from its card), come back: it is at the top. The phone and the PC
+  each keep their own order (nothing is synced); studies not opened since this build follow by
+  name. Is per device right, or should the order follow you across devices?
+
 ### A study's card: how far it is learned (§5.169, 2026-11-12)
 - On the home, each repertoire study's card has a thin bar and "n of m moves started · k
   mature" under its counts. Do the numbers fit what you know of each study (the ones you have
