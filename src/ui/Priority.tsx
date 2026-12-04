@@ -4,7 +4,7 @@
 // list (a chapter's ⋯, or the list's own Prioritize button).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { mode, open } from '../app/mode.ts';
-import { applyChanges, applyPriority, closePriority, linesOf, priorityPanel, priorityPrefs, priorityRun, rankingOf, RATINGS, runPriority, setPriorityPrefs, sidesOf, SPEEDS, stopPriority, type PriorityScope } from '../app/priority.ts';
+import { applyChanges, applyPriority, closePriority, linesOf, orderError, priorityPanel, priorityPrefs, priorityRun, rankingOf, RATINGS, runPriority, setPriorityPrefs, sidesOf, SPEEDS, stopPriority, type PriorityScope } from '../app/priority.ts';
 import { trainData, type TrainData } from '../app/train.ts';
 import type { Color } from '../core/games/record.ts';
 import { coverageOf, keptLines } from '../core/repertoire/priority.ts';
@@ -152,7 +152,7 @@ function Ranked(props: { run: Extract<NonNullable<typeof priorityRun.value>, { p
   const unpausing = changes.length - pausing;
   const [applied, setApplied] = useState<number | undefined>(undefined);
   const starts = useMemo(() => new Map([...data.chapters].map(([k, c]) => [k, startPosition(c)])), [data]);
-  const apply = async () => setApplied(await applyPriority(ranking, count, prefs.keepLearned));
+  const apply = async () => setApplied(await applyPriority(run, ranking, count, prefs.keepLearned));
   return (
     <>
       <label class="priority-count">
@@ -165,18 +165,25 @@ function Ranked(props: { run: Extract<NonNullable<typeof priorityRun.value>, { p
       </label>
       {applied === undefined ? (
         <div class="actions">
-          <button type="button" disabled={changes.length === 0} onClick={() => void apply()}>
-            {changes.length === 0 ? 'Nothing to change' : `Apply: pause ${pausing}${unpausing ? `, unpause ${unpausing}` : ''}`}
+          <button type="button" onClick={() => void apply()}>
+            {changes.length === 0 ? 'Apply: save the review order' : `Apply: pause ${pausing}${unpausing ? `, unpause ${unpausing}` : ''}`}
           </button>
           <button type="button" class="secondary" onClick={closePriority}>
             Close
           </button>
+          <p class="muted">Apply also saves this ranking as the review order: with Review order “By priority” (training settings), the day's reviews go best-ranked line first.</p>
         </div>
       ) : (
         <div class="actions">
           <p class="muted" role="status">
-            Applied: {applied} line{applied === 1 ? '' : 's'} changed. Paused lines stay in the study; Unpause all lines (a chapter's ⋯) undoes it.
+            Applied: {applied} line{applied === 1 ? '' : 's'} changed. Paused lines stay in the study; Unpause all lines (a chapter's ⋯) undoes it.{' '}
+            {orderError.value ? '' : 'Reviews follow this ranking.'}
           </p>
+          {orderError.value && (
+            <p class="error" role="alert">
+              {orderError.value}
+            </p>
+          )}
           <button type="button" onClick={closePriority}>
             Done
           </button>

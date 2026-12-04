@@ -132,7 +132,8 @@ Static site. No server to run or secure. Revisit only if other people are ever t
   (name, kind, chapter order), and the progress logs (below). Every sync is a commit, batching
   the edits made since the last one, which gives history and undo.
   - Layout: `studies/<sid>/study.json`, `studies/<sid>/<cid>.pgn`,
-    `progress/<device>/<YYYY-MM-DD>.jsonl`, `devices/<device>.json`.
+    `progress/<device>/<YYYY-MM-DD>.jsonl`, `devices/<device>.json`; a study's review order
+    `priority/<sid>.json` (2026-12-04, PLAN.md §5.251).
   - IDs are 8 random characters.
   - A chapter file keeps every header as imported, `StudyName` included, so a stored chapter
     is its Lichess export. `study.json` is the truth for the study's name, and a rename
@@ -3116,3 +3117,13 @@ The technical calls, each with its reason:
   explanation. The rule card heads the pool and is the one card scheduled; a pool chapter is no card; cards naming the
   rule stay cards unless a session folds one into the pool and removes it. Adds to the deck format of 2026-12-03.
 
+## Revision of 2026-12-04 (prioritized review: PLAN.md §5.251)
+
+- **A study's review order is a file of the data repo**, `priority/<sid>.json` (the owner, 2026-12-04, asked for
+  "prioritized review", the review order by the Prioritize ranking, and chose a synced file over a device-only store or
+  a ranking worked out again at each session): its lines in rank order per side, written by Prioritize's Apply and by
+  "Add the next N", replaced on the next run, merged like any file outside `studies/` (theirs when both devices
+  changed it), deleted with its study. D4's layout gains it. **Reviews go chapter by chapter, the chapter holding the
+  best-ranked due line first**, its lines best first (his choice over strict line-by-line order, which makes the
+  board jump between chapters); studies with no file keep §5.115's order by recall. A per-device setting, Review order,
+  by priority unless set to by recall.

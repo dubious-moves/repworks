@@ -11,6 +11,7 @@ import { newCard, State } from '../../../../src/core/progress/fsrs.ts';
 import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { indexStudies, type RepertoireIndex } from '../../../../src/core/repertoire/index.ts';
+import { lineRanks } from '../../../../src/core/repertoire/priorityFile.ts';
 import { planSession, withoutAnswered, type SessionPlan } from '../../../../src/core/train/plan.ts';
 import { knownCardsOf, statusOf, todaysQueue, type DailyQueue, type Day } from '../../../../src/core/train/queue.ts';
 import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
@@ -258,4 +259,63 @@ test('review chapters come weakest first: the chapter whose due card has the low
   states.set(card('e4 e5 Nf3'), notDue);
   states.set(card('c4 e5 Nc3 Nf6'), dueNow);
   assert.deepEqual(plan(ix, states).plan.lines.map((l) => `${l.line.sid}/${l.line.cid}`), ['Study001/Chapter1', 'Study001/Chapter1', 'Study002/Chapter1']);
+});
+
+test('reviews by priority (§5.251): the chapter of the best-ranked due line first, its lines by rank; unranked chapters after, by recall', () => {
+  const ix = indexStudies([
+    { sid: 'Study001', kind: 'repertoire', chapters: [chapter('Chapter1', 'white', '1. d4 d5 2. c4 (2. Nf3) 2... e6 3. Nc3'), chapter('Chapter2', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5')] },
+    { sid: 'Study002', kind: 'repertoire', chapters: [chapter('Chapter1', 'black', '1. c4 e5 2. Nc3 Nf6'), chapter('Chapter2', 'black', '1. Nf3 d5 2. g3 Nf6')] },
+  ]);
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('d4 d5 c4'), dueNow);
+  states.set(card('d4 d5 Nf3'), dueNow);
+  states.set(card('c4 e5 Nc3 Nf6'), reviewed(start - 7 * DAY));
+  states.set(card('e4 e5 Nf3'), reviewed(start + 2 * HOUR));
+  const queue = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
+  // Study001 is prioritized: the e4 line best, then 2. Nf3, then 2. c4. Study002 is not.
+  const side = { made: '2026-12-04T10:00:00.000Z', ratings: [2000], speeds: ['blitz'], natural: true };
+  const rankOf = lineRanks(new Map([['Study001', { sides: { white: { ...side, lines: [{ cid: 'Chapter2', moves: 'e4 e5 Nf3 Nc6 Bb5' }, { cid: 'Chapter1', moves: 'd4 d5 Nf3' }, { cid: 'Chapter1', moves: 'd4 d5 c4 e6 Nc3' }] } } }]]));
+  assert.deepEqual(show(planSession(ix, queue, states, rankOf)), [
+    'review: e4 e5 Nf3 Nc6 Bb5 | ask 1 teach 0',
+    'review: d4 d5 Nf3 | ask 1 teach 0',
+    'review: d4 d5 c4 e6 Nc3 | ask 1 teach 0',
+    'review: c4 e5 Nc3 Nf6 | ask 1 teach 0',
+  ]);
+  // Without it, by recall (§5.115), as before.
+  assert.deepEqual(show(planSession(ix, queue, states))[0], 'review: c4 e5 Nc3 Nf6 | ask 1 teach 0');
+  // A chapter's best rank counts only among its lines holding a due card: with the e4 line not due,
+  // Chapter1 (best due rank 1) leads, and the unranked study still comes after.
+  states.set(card('e4 e5 Nf3'), notDue);
+  const later = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
+  assert.deepEqual(
+    planSession(ix, later, states, rankOf).lines.map((l) => `${l.line.sid}/${l.line.cid}`),
+    ['Study001/Chapter1', 'Study001/Chapter1', 'Study002/Chapter1'],
+  );
+});
+
+test('random repertoires by priority: every due card asked exactly once, on the best-ranked line holding it in its chapter', () => {
+  for (let seed = 1; seed <= 100; seed++) {
+    const random = mulberry32(seed);
+    const chapters = Array.from({ length: 1 + Math.floor(random() * 4) }, (_, i) => randomChapter(random, `Rand000${i}`, { maxDepth: 10, maxChildren: 3 }));
+    const ix = indexStudies([{ sid: 'Study001', kind: 'repertoire', chapters }]);
+    const states = randomStates(ix, random);
+    const queue = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: Math.floor(random() * 15) }, day);
+    // A random ranking of some of the lines.
+    const ranks = new Map(ix.lines.filter(() => random() < 0.7).map((l) => [l, Math.floor(random() * 1000)] as const));
+    const p = planSession(ix, queue, states, (l) => ranks.get(l));
+    const { all } = covers(queue, p);
+    assert.equal(new Set(all).size, all.length, `seed ${seed}`);
+    const reviewLines = p.lines.filter((l) => l.kind === 'review');
+    const reviewAsks = reviewLines.flatMap((l) => l.ask);
+    for (const d of queue.due) assert.ok(reviewAsks.includes(d.card), `seed ${seed}: due ${d.card}`);
+    // Within each chapter's block, ranked lines come best first and before the unranked.
+    for (let i = 1; i < reviewLines.length; i++) {
+      const [a, b] = [reviewLines[i - 1]!.line, reviewLines[i]!.line];
+      if (a.cid !== b.cid) continue;
+      assert.ok((ranks.get(a) ?? Infinity) <= (ranks.get(b) ?? Infinity), `seed ${seed}: ${a.path.join(' ')} before ${b.path.join(' ')}`);
+    }
+    // Each chapter is one block.
+    const order = reviewLines.map((l) => l.line.cid).filter((c, i, xs) => i === 0 || xs[i - 1] !== c);
+    assert.equal(new Set(order).size, order.length, `seed ${seed}: a chapter split`);
+  }
 });

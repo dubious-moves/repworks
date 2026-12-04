@@ -196,7 +196,8 @@ test('a study prioritized: ranked from the explorer, two lines kept, the third p
   await expect(rows.nth(2)).toContainText('Alapin · Line 1');
   await expect(rows.nth(2)).toContainText('30%');
   await expect(dialog.locator('.priority-gaps')).toContainText('1. d4');
-  await expect(dialog.getByRole('button', { name: 'Nothing to change' })).toBeDisabled();
+  // No mark to change: Apply still saves the review order (§5.251).
+  await expect(dialog.getByRole('button', { name: 'Apply: save the review order' })).toBeEnabled();
   // The checkboxes are drawn as checkboxes, not as 44 px text fields that hide whether they're ticked.
   const keepLearned = dialog.getByRole('checkbox', { name: /Keep lines already learned/ });
   expect((await keepLearned.boundingBox())!.width).toBeLessThan(30);
@@ -222,4 +223,59 @@ test('a study prioritized: ranked from the explorer, two lines kept, the third p
     ['line', ALAPIN, 'paused'],
     ['line', ALAPIN, 'none'],
   ]);
+});
+
+test('prioritized review (§5.251): Apply saves the ranking as the review order, synced, and the day’s queue follows it', async ({ page }) => {
+  const { git, github } = world();
+  await page.clock.install({ time: DAY });
+  await serveGithub(page, github);
+  const ex = fakeExplorer();
+  // 2. c3 is the likelier reply here, so the Alapin ranks first.
+  ex.games.set(fourFields([]), [games([], 'e4', 600), games([], 'd4', 400)]);
+  ex.games.set(fourFields(['e4', 'c5']), [games(['e4', 'c5'], 'c3', 700), games(['e4', 'c5'], 'Nf3', 300)]);
+  await serveExplorer(page, ex);
+  await lichessLogin(page);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('.chip')).toHaveText(/^synced/);
+
+  // By recall (as before): 1... c5, due, is on both chapters, and the Main line comes first.
+  await page.goto(`${site.url}#/train/Rep0Najd`);
+  await asked(page);
+  await expect(page.locator('.train-line strong')).toHaveText('Main line');
+
+  const list = await lines(page, true);
+  await list.getByRole('group', { name: 'Priority' }).getByRole('button', { name: 'Prioritize…' }).click();
+  const dialog = page.getByRole('dialog', { name: /Prioritize: Test repertoire/ });
+  await dialog.getByRole('button', { name: 'Rank 3 lines' }).click();
+  await expect(dialog.locator('.priority-table tbody tr').nth(0)).toContainText('Alapin · Line 1');
+  // Every line kept: Apply changes no mark, and saves the order.
+  await dialog.getByRole('button', { name: 'Apply: save the review order' }).click();
+  await expect(dialog).toContainText('Applied: 0 lines changed');
+  await expect(dialog).toContainText('Reviews follow this ranking.');
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await sync(page);
+  const file = JSON.parse(git.textsOf().get('priority/Rep0Najd.json')!) as { format: number; sides: { black: { ratings: number[]; natural: boolean; lines: { cid: string; moves: string }[] } } };
+  expect(file.format).toBe(1);
+  expect(Object.keys(file.sides)).toEqual(['black']);
+  expect(file.sides.black.natural).toBe(true);
+  expect(file.sides.black.lines).toHaveLength(3);
+  expect(file.sides.black.lines[0]).toEqual({ cid: 'Ch2Alapn', moves: 'e4 c5 c3 Nf6' });
+  expect(pushed(git)).toHaveLength(0);
+
+  // The day's queue made afresh: by priority (the default), the Alapin first.
+  await page.reload();
+  await asked(page);
+  await expect(page.locator('.train-line strong')).toHaveText('Alapin');
+
+  // Set to "By recall" in the training settings: the Main line first again.
+  await page.goto(`${site.url}#/`);
+  await page.locator('.train-card').getByRole('button', { name: 'Training settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Training settings' });
+  await expect(settings.getByRole('combobox', { name: 'Review order' })).toHaveValue('priority');
+  await settings.getByRole('combobox', { name: 'Review order' }).selectOption('recall');
+  await settings.getByRole('button', { name: 'Save' }).click();
+  await expect(settings).toHaveCount(0);
+  await page.goto(`${site.url}#/train/Rep0Najd`);
+  await asked(page);
+  await expect(page.locator('.train-line strong')).toHaveText('Main line');
 });

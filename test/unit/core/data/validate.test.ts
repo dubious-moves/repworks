@@ -68,11 +68,15 @@ test('other problems: unknown format, unlisted chapter, missing device, a clashi
   files.set('notes/Rep0Najd/batches/batch-6/ops.json', '{}');
   files.set('notes/readme.md', 'stray');
   files.set('studies/Rep0Najd/Ch1Najdf.conflict-Phone001.pgn', '[Event "x"]\n\n1. e4 *\n');
+  // A study's review order (§5.251): read, and one that can't be read is named.
+  files.set('priority/Rep0Najd.json', '{ "format": 1, "sides": {} }\n');
+  files.set('priority/Rep0Othr.json', '{ "format": 1, "sides": { "red": {} } }\n');
   const report = validateDataRepo(files);
   assert.deepEqual(messages(report.errors), ['repworks.json: format 2: this code reads format 1']);
   assert.deepEqual(messages(report.warnings), [
     'notes.txt: not part of format 1: the app ignores it',
     'notes/readme.md: not part of format 1: the app ignores it',
+    "priority/Rep0Othr.json: this version can't read it as a review order (sides.red: a side is white or black): reviews go by recall, and the file is never rewritten",
     "studies/Rep0Najd/Ch1Najdf.conflict-Phone001.pgn: a copy of chapter Ch1Najdf kept from device Phone001 when it couldn't be merged: resolve it, then delete it",
     "studies/Rep0Najd/Ch3Extra.pgn: not in study.json's chapter list: it is shown after the listed ones",
     'progress/Desktop1/2026-10-06.jsonl: n 2 also appears, different, in progress/Desktop1/2026-10-05.jsonl',

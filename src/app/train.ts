@@ -14,6 +14,7 @@ import { readProgress } from '../core/progress/files.ts';
 import { DEFAULT_PARAMS } from '../core/progress/fsrs.ts';
 import { Replay, toDeviceEvents, type CardState, type DeviceEvent } from '../core/progress/replay.ts';
 import { combineIndex, indexChapter, type ChapterIndexing, type Line, type RepertoireIndex } from '../core/repertoire/index.ts';
+import { lineRanks, parsePriorityFile, type PriorityFile, type RankOf } from '../core/repertoire/priorityFile.ts';
 import { header, type Chapter, type StudyKind } from '../core/study/model.ts';
 import { parseStudyMeta, reconcileChapterOrder } from '../core/study/studyMeta.ts';
 import { lineThrough, startPosition } from '../core/study/tree.ts';
@@ -66,21 +67,30 @@ export interface TrainData {
   alternatives: Set<CardId>;
   /** Line marks (§5.70) that cover no line any more: kept, and counted in the debug panel. */
   orphanMarks: string[];
+  /** Each line's place in its study's review order (§5.251), from `priority/<sid>.json`. */
+  rankOf: RankOf;
+  /** The studies with a review order that can be read. */
+  ranked: Set<string>;
 }
 
 /** Each chapter file's parse and index part, kept while its text is the same (§5.1). */
 const parts = new Map<string, { text: string; chapter?: Chapter; part: ChapterIndexing }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
-  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p === SETTINGS_FILE);
+  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p === SETTINGS_FILE);
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
   const began = performance.now();
   const metas: { sid: string; name: string; kind: string; cids: string[] }[] = [];
   const present = new Map<string, string[]>();
+  const priorities = new Map<string, PriorityFile>();
   for (const [path, text] of files) {
     const where = classifyPath(path);
-    if (where.kind === 'study') {
+    if (where.kind === 'priority') {
+      // One that can't be read leaves its study's reviews by recall (§5.251).
+      const read = parsePriorityFile(text);
+      if (read.ok) priorities.set(where.sid, read.value);
+    } else if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
       if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, cids: meta.value.chapters });
     } else if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
@@ -118,7 +128,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const eventsOf = (card: string) => replay.eventsOf(card);
   // Paused and must-learn lines (§5.70) are marked on the index the queue, the plan and the list read.
   const { index, orphans } = markLines(combineIndex(indexing), lineMarksOf(replay.states.keys(), eventsOf));
-  return { index, states: replay.states, settings, chapters, studyNames, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans };
+  return { index, states: replay.states, settings, chapters, studyNames, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()) };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */
@@ -305,7 +315,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     ({ plan, index } = played);
     // The chapter may be a reference study's, which the training data leaves out.
     data = { ...data, chapters: new Map(data.chapters).set(`${of.sid}/${of.cid}`, played.chapter) };
-  } else if (of.kind === 'queue' || of.kind === 'show') plan = planSession(data.index, queueOf(data, now, scope), data.states);
+  } else if (of.kind === 'queue' || of.kind === 'show') plan = planSession(data.index, queueOf(data, now, scope), data.states, trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined);
   else if (of.kind === 'line') {
     const line = findLine(data.index, of.sid, of.cid, of.at);
     if (!line) {

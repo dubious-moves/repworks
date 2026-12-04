@@ -9,6 +9,7 @@ import { parseSettings } from '../train/settings.ts';
 import { parseSharedFile } from '../storm/shared.ts';
 import { gameMonth, parseGamesFile } from '../games/dataFile.ts';
 import { parseReviewList } from '../study/reviewList.ts';
+import { parsePriorityFile } from '../repertoire/priorityFile.ts';
 import { classifyPath, DATA_FORMAT, FORMAT_FILE, isNotesPath, utcDay, utcMonth } from './layout.ts';
 
 export interface Issue {
@@ -152,6 +153,11 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
         const read = parseReviewList(text);
         if (!read.ok) warn(path, `this version can't read it as a review list (${read.error}): the app doesn't show it`);
         else if (read.list.sid !== where.sid || read.list.name !== where.name) warn(path, `says it is ${read.list.sid}/${read.list.name}: the app doesn't show it`);
+        break;
+      }
+      case 'priority': {
+        const read = parsePriorityFile(text);
+        if (!read.ok) warn(path, `this version can't read it as a review order (${read.errors.join('; ')}): reviews go by recall, and the file is never rewritten`);
         break;
       }
       case 'other':

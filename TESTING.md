@@ -832,6 +832,11 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 - A paused line picked from the list: practised, nothing recorded; Unpause from there.
 - "Add the next 10" once the active lines are learned; and a line's ⋯ (right-click on the desktop)
   with Pause and Must learn.
+- Prioritized review (§5.251): after Apply (or "Apply: save the review order"), the data repo has
+  `priority/<sid>.json` after a sync. On a day with reviews due in several chapters, does the queue
+  open on the chapter of the best-ranked due line, and go through its lines best first? On the phone
+  after a sync, the same order. Training settings → Review order → By recall: weakest first again.
+  Does the order feel right, or should the board jump less (or more)?
 
 ### Alternative moves (§5.18)
 - Desktop and phone: a wrong move saved as an alternative from the training screen, taken back

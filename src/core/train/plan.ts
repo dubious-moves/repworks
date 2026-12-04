@@ -7,6 +7,10 @@
 //   too, and graded); short of a move never answered there, which waits for its own day as new
 //   material. Consecutive lines then share prefixes, so the board's positions follow on from each
 //   other.
+// - Reviews by priority (§5.251, given a study's review order, `RankOf`): the chapter holding the
+//   best-ranked line with a due card first, and within a chapter its ranked lines in rank order,
+//   then its unranked ones in the index's order; chapters with no ranked line holding a due card
+//   come after, by recall as above. A due card lying on several lines is asked on the best-ranked.
 // - Then today's new lines (§5.3), walked whole; then the known pool, line by line, each up to
 //   its last card never reviewed.
 // On the way, a card never answered is taught where it is first met (§5.6), or asked if it is
@@ -16,6 +20,7 @@
 import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
+import type { RankOf } from '../repertoire/priorityFile.ts';
 import { knownCardsOf, statusOf, type DailyQueue } from './queue.ts';
 
 /** `pick`: a line picked from the training screen's list (§5.16). */
@@ -40,7 +45,8 @@ export interface SessionPlan {
   gradeOnly?: CardId[];
 }
 
-export function planSession(index: RepertoireIndex, queue: DailyQueue, states: ReadonlyMap<string, CardState>): SessionPlan {
+/** `rankOf`: the review order by priority (§5.251); without it, by recall alone. */
+export function planSession(index: RepertoireIndex, queue: DailyQueue, states: ReadonlyMap<string, CardState>, rankOf?: RankOf): SessionPlan {
   const lines = index.lines.filter((l) => queue.scope === undefined || l.sid === queue.scope);
   const due = new Set<CardId>(queue.due.map((d) => d.card));
   const known = knownCardsOf(index);
@@ -89,7 +95,7 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
     return Math.max(end, to);
   };
 
-  for (const chapter of byRecall(lines, queue)) {
+  for (const chapter of rankOf ? byPriority(lines, queue, rankOf) : byRecall(lines, queue)) {
     for (const line of chapter) {
       const end = endAt(line, (c) => due.has(c));
       if (end > 0) walk('review', line, tailEnd(line, end));
@@ -127,6 +133,27 @@ function byRecall(lines: readonly Line[], queue: DailyQueue): Line[][] {
     .filter((c) => c.weakest !== Infinity)
     .sort((a, b) => a.weakest - b.weakest || a.at - b.at)
     .map((c) => c.lines);
+}
+
+/**
+ * The chapters of `byRecall` in priority's order (§5.251): those holding a ranked line with a due
+ * card first, by their best such rank (ties by recall's order), each chapter's lines by rank, its
+ * unranked lines after in the index's order; then the other chapters as `byRecall` has them.
+ */
+function byPriority(lines: readonly Line[], queue: DailyQueue, rankOf: RankOf): Line[][] {
+  const due = new Set<CardId>(queue.due.map((d) => d.card));
+  const chapters = byRecall(lines, queue).map((chapter, at) => {
+    let best = Infinity;
+    for (const line of chapter) {
+      const r = rankOf(line);
+      if (r !== undefined && r < best && line.cards.some((c) => due.has(c))) best = r;
+    }
+    const order = chapter.map((line, i) => ({ line, i, r: rankOf(line) ?? Infinity }));
+    order.sort((a, b) => a.r - b.r || a.i - b.i);
+    return { lines: best === Infinity ? chapter : order.map((o) => o.line), best, at };
+  });
+  chapters.sort((a, b) => a.best - b.best || a.at - b.at);
+  return chapters.map((c) => c.lines);
 }
 
 /**

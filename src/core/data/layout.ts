@@ -14,6 +14,8 @@
 //                                      (scripts/games-to-data.mjs): never by a device, never merged
 //   review/<sid>/<name>.json           a reviewing session's list for a study (§5.216): written only
 //                                      by the session (scripts/chapter-diff.ts), never by a device
+//   priority/<sid>.json                a study's review order (§5.251): its lines ranked by
+//                                      Prioritize, per side, written by a device on Apply
 //   notes/<sid>/…                      a reviewing session's own notes on a study (§5.219: its
 //                                      rules, ledger, audit state and each batch's evidence), in
 //                                      any form and depth: never read or written by the app, which
@@ -56,6 +58,7 @@ export type DataPath =
   | { kind: 'storm'; dev: string; day: string; k: number }
   | { kind: 'games'; month: string }
   | { kind: 'review'; sid: string; name: string }
+  | { kind: 'priority'; sid: string }
   | { kind: 'other' };
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -93,6 +96,10 @@ export function classifyPath(path: string): DataPath {
   if (parts.length === 3 && top === 'review' && isId(a) && b !== undefined) {
     const m = /^([a-z0-9][a-z0-9-]{0,39})\.json$/.exec(b);
     if (m) return { kind: 'review', sid: a, name: m[1]! };
+  }
+  if (parts.length === 2 && top === 'priority' && a !== undefined) {
+    const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
+    if (m) return { kind: 'priority', sid: m[1]! };
   }
   return { kind: 'other' };
 }

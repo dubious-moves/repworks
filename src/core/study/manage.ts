@@ -38,14 +38,15 @@ export function createStudy(s: NewStudy): Edit<FileChange> {
 }
 
 /**
- * Deleting a study: every file under its folder (study.json, its chapters, any conflict copies),
+ * Deleting a study: every file under its folder (study.json, its chapters, any conflict copies), and
+ * its review order (§5.251),
  * in one change. A device that edited it meanwhile gets it back by the merge (§4.7).
  */
 export function deleteStudy(sid: string, paths: Iterable<string>): FileChange {
   const out: FileChange = new Map();
   for (const path of paths) {
     const where = classifyPath(path);
-    if ((where.kind === 'study' || where.kind === 'chapter' || where.kind === 'conflict-copy') && where.sid === sid) out.set(path, null);
+    if ((where.kind === 'study' || where.kind === 'chapter' || where.kind === 'conflict-copy' || where.kind === 'priority') && where.sid === sid) out.set(path, null);
   }
   return out;
 }

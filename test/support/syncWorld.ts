@@ -2,6 +2,7 @@
 // ('direct'), or through the real adapters over the fake GitHub ('rest', 'graphql').
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseChapterFile } from '../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../src/core/pgn/write.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
@@ -24,7 +25,7 @@ export const KINDS: readonly Kind[] = ['direct', 'rest', 'graphql'];
 export const REPO = 'owner/repworks-data';
 export const TOKEN = 'test_token_for_the_fake_github_only';
 
-const FIXTURE = new URL('../fixtures/data-repo/', import.meta.url).pathname;
+const FIXTURE = fileURLToPath(new URL('../fixtures/data-repo/', import.meta.url));
 
 /** The fixture data repo's files, path → text. */
 export function fixtureFiles(): Map<string, string> {

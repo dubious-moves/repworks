@@ -14,6 +14,9 @@ test('data repo paths are classified', () => {
   assert.deepEqual(classifyPath('storm/Phone001/2026-10-05.12.jsonl'), { kind: 'storm', dev: 'Phone001', day: '2026-10-05', k: 12 });
   assert.deepEqual(classifyPath('games/2026-10.jsonl'), { kind: 'games', month: '2026-10' });
   assert.equal(gamesPath('2026-10'), 'games/2026-10.jsonl');
+  // A study's review order (§5.251).
+  assert.deepEqual(classifyPath('priority/Rep0Najd.json'), { kind: 'priority', sid: 'Rep0Najd' });
+  for (const other of ['priority/short.json', 'priority/Rep0Najd.jsonl', 'priority/Rep0Najd/x.json', 'priority/Rep0Najd']) assert.deepEqual(classifyPath(other), { kind: 'other' }, other);
   for (const other of ['games/2026-13.jsonl', 'games/2026-10-01.jsonl', 'games/x/2026-10.jsonl', 'games/2026-10.json']) assert.deepEqual(classifyPath(other), { kind: 'other' });
   for (const other of ['README.md', 'studies/short/study.json', 'studies/Rep0Najd/notes.txt', 'progress/Phone001/2026-13-01.jsonl', 'progress/Phone001/today.jsonl', 'devices/x.json', 'studies/Rep0Najd/a/b.pgn', 'storm/Phone001/2026-10-05.jsonl', 'storm/Phone001/2026-10-05.0.jsonl', 'storm/Phone001/2026-13-05.1.jsonl', 'storm/short/2026-10-05.1.jsonl']) {
     assert.deepEqual(classifyPath(other), { kind: 'other' }, other);

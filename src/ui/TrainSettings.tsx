@@ -15,7 +15,7 @@ import { saveTrainSettings } from '../app/trainSettings.ts';
 import { configureSession } from '../app/train.ts';
 import { DEFAULT_PACE, MAX_PACE_MS, PACE_NAMES, PACES, paceSettings, savePaceSettings, type Pace, type PaceSettings } from '../app/pace.ts';
 import { MIN_PACE_MS } from '../core/train/trainer.ts';
-import { MAX_PLY_LIMIT, plyLimitMove, saveTrainPrefs, trainPrefs, type LearnStart, type TrainPrefs } from '../app/trainPrefs.ts';
+import { MAX_PLY_LIMIT, plyLimitMove, saveTrainPrefs, trainPrefs, type LearnStart, type ReviewOrder, type TrainPrefs } from '../app/trainPrefs.ts';
 import { FORECAST_DAYS, newMovesForecast } from '../core/train/newMoves.ts';
 import { DEFAULT_TRAIN, type TrainSettings } from '../core/train/settings.ts';
 import type { AutoPlay, CommentQuiz, LineStart } from '../core/train/trainer.ts';
@@ -214,6 +214,14 @@ function Dialog() {
           <Choice name="auto-play-learn" label="Auto-play" value={prefs.autoPlayLearn} options={AUTO} onChange={(v) => set('autoPlayLearn', v)} />
           <Choice name="start-learn" label="A line starts" value={prefs.startLearn} options={STARTS} onChange={(v) => set('startLearn', v)} />
         </fieldset>
+        <label>
+          Review order
+          <select name="review-order" value={prefs.reviewOrder} onChange={(e) => set('reviewOrder', e.currentTarget.value as ReviewOrder)}>
+            <option value="priority">By priority, where a study is prioritized</option>
+            <option value="recall">By recall: the weakest first</option>
+          </select>
+        </label>
+        <p class="muted">By priority: in a study prioritized (Prioritize…, Apply), the chapter of the best-ranked line with a due move first, and its lines best first; studies and lines without a ranking after, weakest first. By recall: the chapter with the weakest due move first, so stopping early leaves what is safest to leave.</p>
         <label>
           Lines from the comments, in review
           <select name="comment-lines" value={prefs.comments} onChange={(e) => set('comments', e.currentTarget.value as CommentQuiz)}>

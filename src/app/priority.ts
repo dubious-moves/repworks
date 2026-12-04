@@ -3,12 +3,14 @@
 // explorer is thin and Maia is on (`scoreLines`), then put in order by the panel (`orderLines`,
 // so its checkboxes re-order at once); Apply pauses the lines not kept and unpauses the kept
 // ones, recording only the lines whose mark changes. "Add the next N" ranks again with the
-// active lines taken first and unpauses the best N paused ones.
+// active lines taken first and unpauses the best N paused ones. Both also save the scope's review
+// order (§5.251) in `priority/<sid>.json`, which the day's reviews follow by priority.
 import { signal } from '@preact/signals';
 import type { FromWorker, ToWorker } from '../core/explorer/service.ts';
 import type { Color } from '../core/games/record.ts';
 import { keptLines, orderLines, scoreLines, type Ranking, type Scored, type Shares } from '../core/repertoire/priority.ts';
 import type { Line } from '../core/repertoire/index.ts';
+import { entryOf, parsePriorityFile, priorityPath, withRanking, writePriorityFile, type PriorityFile } from '../core/repertoire/priorityFile.ts';
 import { header } from '../core/study/model.ts';
 import { startPosition } from '../core/study/tree.ts';
 import { statusOf } from '../core/train/queue.ts';
@@ -17,6 +19,7 @@ import type { LineMark } from '../core/progress/events.ts';
 import { onWorker, postToWorker } from './explorer.ts';
 import { setMarks } from './lineMarks.ts';
 import { maiaElo, maiaPolicy, maiaPrefs } from './maia.ts';
+import { localStore, saveFiles } from './state.ts';
 import { trainData, type TrainData } from './train.ts';
 
 export const RATINGS = [1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500] as const;
@@ -62,10 +65,13 @@ export type PriorityRun =
   | { phase: 'error'; scope: PriorityScope; error: string; login?: boolean };
 
 export const priorityRun = signal<PriorityRun | undefined>(undefined);
+/** Why the last Apply couldn't save the review order (§5.251), if it couldn't. */
+export const orderError = signal<string | undefined>(undefined);
 /** The panel: open on a scope (its study and, from a chapter's menu, its chapter). */
 export const priorityPanel = signal<{ sid: string; cid?: string } | undefined>(undefined);
 export const openPriority = (sid: string, cid?: string) => {
   priorityRun.value = undefined;
+  orderError.value = undefined;
   priorityPanel.value = cid === undefined ? { sid } : { sid, cid };
 };
 export const closePriority = () => {
@@ -216,8 +222,56 @@ export function applyChanges(ranking: Ranking, count: number, keepLearned: boole
   return out;
 }
 
-export async function applyPriority(ranking: Ranking, count: number, keepLearned: boolean): Promise<number> {
-  return setMarks(applyChanges(ranking, count, keepLearned));
+/**
+ * The review order a scored scope saves (§5.251): the ranking as if nothing were learned yet, so a
+ * line's place is what it is worth, not what is left to learn on it; must-learn lines first.
+ */
+export function reviewOrderOf(scored: Scored, natural: boolean): Line[] {
+  return orderLines(scored, { learned: () => false, natural, first: (l) => !!l.must, keepLearned: false }).lines.map((r) => r.line);
+}
+
+/**
+ * Saves each scope's review order into its study's `priority/<sid>.json` (one write per study). An
+ * error when the file is there and can't be read: it is never rewritten.
+ */
+export async function saveReviewOrders(orders: readonly { scope: PriorityScope; lines: readonly Line[] }[]): Promise<string | undefined> {
+  const store = localStore();
+  if (!store || orders.length === 0) return undefined;
+  const prefs = priorityPrefs.peek();
+  const made = new Date().toISOString();
+  const paths = new Set(orders.map((o) => priorityPath(o.scope.sid)));
+  const texts = await store.read((p) => paths.has(p));
+  const files = new Map<string, PriorityFile | undefined>();
+  for (const path of paths) {
+    const text = texts.get(path);
+    if (text === undefined) {
+      files.set(path, undefined);
+      continue;
+    }
+    const read = parsePriorityFile(text);
+    if (!read.ok) return `${path} can't be read, so it is left as it is and reviews keep their old order: ${read.errors.join('; ')}`;
+    files.set(path, read.value);
+  }
+  for (const { scope, lines } of orders) {
+    const path = priorityPath(scope.sid);
+    const ranked = { made, ratings: [...prefs.ratings], speeds: [...prefs.speeds], natural: prefs.natural };
+    files.set(path, withRanking(files.get(path), scope.side, ranked, lines.map(entryOf), scope.cid));
+  }
+  const out = new Map<string, string>();
+  for (const [path, file] of files) {
+    const text = writePriorityFile(file!);
+    if (text !== texts.get(path)) out.set(path, text);
+  }
+  await saveFiles(out);
+  return undefined;
+}
+
+
+/** Apply: the marks, and the scope's review order (§5.251). */
+export async function applyPriority(run: Extract<PriorityRun, { phase: 'ranked' }>, ranking: Ranking, count: number, keepLearned: boolean): Promise<number> {
+  const changed = await setMarks(applyChanges(ranking, count, keepLearned));
+  orderError.value = await saveReviewOrders([{ scope: run.scope, lines: reviewOrderOf(run.scored, priorityPrefs.peek().natural) }]);
+  return changed;
 }
 
 export const growing = signal<{ sid: string; done: number; total: number } | undefined>(undefined);
@@ -235,16 +289,22 @@ export async function addNext(sid: string, n: number): Promise<number> {
   const mine = runId;
   try {
     const ranked: { value: number; line: Line }[] = [];
+    const orders: { scope: PriorityScope; lines: Line[] }[] = [];
     for (const side of sidesOf(data, sid)) {
       const scope: PriorityScope = { sid, side };
       if (!linesOf(data, scope).some((l) => l.paused)) continue;
       const scored = await score(data, scope, (done, total) => (growing.value = { sid, done, total }));
       const ranking = orderLines(scored, { learned: learnedIn(data), natural: priorityPrefs.peek().natural, first: (l) => !l.paused });
       ranked.push(...ranking.lines.filter((r) => r.line.paused).map((r) => ({ value: r.value, line: r.line })));
+      orders.push({ scope, lines: reviewOrderOf(scored, priorityPrefs.peek().natural) });
     }
     // Both sides' paused lines by value: the next N of the study.
     const next = ranked.sort((a, b) => b.value - a.value).slice(0, n);
-    return await setMarks(next.map((r) => ({ line: r.line, mark: 'none' as const })));
+    const changed = await setMarks(next.map((r) => ({ line: r.line, mark: 'none' as const })));
+    // The lines added are ranked in the review order too (§5.251).
+    const error = await saveReviewOrders(orders);
+    if (error) growError.value = error;
+    return changed;
   } catch (e) {
     if (!(e instanceof Stopped) && mine === runId) growError.value = e instanceof Error ? e.message : String(e);
     return 0;
