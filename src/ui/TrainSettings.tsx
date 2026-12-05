@@ -217,11 +217,11 @@ function Dialog() {
         <label>
           Review order
           <select name="review-order" value={prefs.reviewOrder} onChange={(e) => set('reviewOrder', e.currentTarget.value as ReviewOrder)}>
-            <option value="priority">By priority, where a study is prioritized</option>
             <option value="recall">By recall: the weakest first</option>
+            <option value="priority">By priority, where a study is prioritized</option>
           </select>
         </label>
-        <p class="muted">By priority: in a study prioritized (Prioritize…, Apply), the chapter of the best-ranked line with a due move first, and its lines best first; studies and lines without a ranking after, weakest first. By recall: the chapter with the weakest due move first, so stopping early leaves what is safest to leave.</p>
+        <p class="muted">By recall: the chapter with the weakest due move first, its lines in the chapter's order, so branches that share moves follow each other and stopping early leaves what is safest to leave. By priority: in a study prioritized (Prioritize…, Apply), the chapter of the best-ranked line with a due move first, and its lines best first; studies and lines without a ranking after, weakest first.</p>
         <label>
           Lines from the comments, in review
           <select name="comment-lines" value={prefs.comments} onChange={(e) => set('comments', e.currentTarget.value as CommentQuiz)}>

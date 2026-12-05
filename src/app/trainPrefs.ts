@@ -26,18 +26,18 @@ export interface TrainPrefs {
   comments: CommentQuiz;
   /** A ply limit for training (§5.194): each line stops after this many moves from its chapter's start; 0: none. */
   plyLimit: number;
-  /** The day's reviews: by a study's priority where it has a review order (§5.251), else by recall (§5.115). */
+  /** The day's reviews: by recall (§5.115, the default), or by a study's priority where it has a review order (§5.251). */
   reviewOrder: ReviewOrder;
 }
 
-export const REVIEW_ORDERS = ['priority', 'recall'] as const;
+export const REVIEW_ORDERS = ['recall', 'priority'] as const;
 export type ReviewOrder = (typeof REVIEW_ORDERS)[number];
 
 /** Where a line picked or learned can start: where it branches is only for the day's queue (§5.121). */
 export type LearnStart = Exclude<LineStart, 'branch'>;
 const LEARN_STARTS: readonly LearnStart[] = ['first', 'start'];
 
-export const DEFAULT_PREFS: TrainPrefs = { newMoves: 'show', sequenceLength: 5, lineEnd: 'wait', startQueue: 'first', startLearn: 'start', autoPlayQueue: 'due', autoPlayLearn: 'off', repetitions: 2, mistakeRetries: 2, comments: 'all', plyLimit: 0, reviewOrder: 'priority' };
+export const DEFAULT_PREFS: TrainPrefs = { newMoves: 'show', sequenceLength: 5, lineEnd: 'wait', startQueue: 'first', startLearn: 'start', autoPlayQueue: 'due', autoPlayLearn: 'off', repetitions: 2, mistakeRetries: 2, comments: 'all', plyLimit: 0, reviewOrder: 'recall' };
 
 const KEY = 'repworks.trainPrefs';
 

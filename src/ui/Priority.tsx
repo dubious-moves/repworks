@@ -177,7 +177,7 @@ function Ranked(props: { run: Extract<NonNullable<typeof priorityRun.value>, { p
         <div class="actions">
           <p class="muted" role="status">
             Applied: {applied} line{applied === 1 ? '' : 's'} changed. Paused lines stay in the study; Unpause all lines (a chapter's ⋯) undoes it.{' '}
-            {orderError.value ? '' : 'Reviews follow this ranking.'}
+            {orderError.value ? '' : 'Saved as the review order.'}
           </p>
           {orderError.value && (
             <p class="error" role="alert">

@@ -238,7 +238,7 @@ test('prioritized review (§5.251): Apply saves the ranking as the review order,
   await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
   await expect(page.locator('.chip')).toHaveText(/^synced/);
 
-  // By recall (as before): 1... c5, due, is on both chapters, and the Main line comes first.
+  // By recall (the default): 1... c5, due, is on both chapters, and the Main line comes first.
   await page.goto(`${site.url}#/train/Rep0Najd`);
   await asked(page);
   await expect(page.locator('.train-line strong')).toHaveText('Main line');
@@ -251,7 +251,7 @@ test('prioritized review (§5.251): Apply saves the ranking as the review order,
   // Every line kept: Apply changes no mark, and saves the order.
   await dialog.getByRole('button', { name: 'Apply: save the review order' }).click();
   await expect(dialog).toContainText('Applied: 0 lines changed');
-  await expect(dialog).toContainText('Reviews follow this ranking.');
+  await expect(dialog).toContainText('Saved as the review order.');
   await dialog.getByRole('button', { name: 'Done' }).click();
   await sync(page);
   const file = JSON.parse(git.textsOf().get('priority/Rep0Najd.json')!) as { format: number; sides: { black: { ratings: number[]; natural: boolean; lines: { cid: string; moves: string }[] } } };
@@ -262,20 +262,20 @@ test('prioritized review (§5.251): Apply saves the ranking as the review order,
   expect(file.sides.black.lines[0]).toEqual({ cid: 'Ch2Alapn', moves: 'e4 c5 c3 Nf6' });
   expect(pushed(git)).toHaveLength(0);
 
-  // The day's queue made afresh: by priority (the default), the Alapin first.
+  // The day's queue made afresh, still by recall (the default): the Main line first.
   await page.reload();
   await asked(page);
-  await expect(page.locator('.train-line strong')).toHaveText('Alapin');
+  await expect(page.locator('.train-line strong')).toHaveText('Main line');
 
-  // Set to "By recall" in the training settings: the Main line first again.
+  // Set to "By priority" in the training settings: the Alapin, ranked first, comes first.
   await page.goto(`${site.url}#/`);
   await page.locator('.train-card').getByRole('button', { name: 'Training settings' }).click();
   const settings = page.getByRole('dialog', { name: 'Training settings' });
-  await expect(settings.getByRole('combobox', { name: 'Review order' })).toHaveValue('priority');
-  await settings.getByRole('combobox', { name: 'Review order' }).selectOption('recall');
+  await expect(settings.getByRole('combobox', { name: 'Review order' })).toHaveValue('recall');
+  await settings.getByRole('combobox', { name: 'Review order' }).selectOption('priority');
   await settings.getByRole('button', { name: 'Save' }).click();
   await expect(settings).toHaveCount(0);
   await page.goto(`${site.url}#/train/Rep0Najd`);
   await asked(page);
-  await expect(page.locator('.train-line strong')).toHaveText('Main line');
+  await expect(page.locator('.train-line strong')).toHaveText('Alapin');
 });

@@ -3126,4 +3126,6 @@ The technical calls, each with its reason:
   changed it), deleted with its study. D4's layout gains it. **Reviews go chapter by chapter, the chapter holding the
   best-ranked due line first**, its lines best first (his choice over strict line-by-line order, which makes the
   board jump between chapters); studies with no file keep §5.115's order by recall. A per-device setting, Review order,
-  by priority unless set to by recall.
+  **by recall unless set to by priority** (the owner, 2026-12-05: "I wanted this to be an option - the default should
+  still be the previous review where branches were grouped together"; it was built by priority by default the day
+  before).
