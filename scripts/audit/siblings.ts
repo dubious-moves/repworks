@@ -71,6 +71,8 @@ export interface SiblingFinding {
   /** How the maybe was read, when it names the reply in words only (§5.245: "the knight leaves f6"). */
   maybeHow?: string;
   kind: SiblingKind;
+  /** The repertoire's side (the chapter's Orientation): the side Stockfish's and the games' numbers are from (§5.255). */
+  side?: Colour;
   /** The reply captures and our answer takes back on that square (§5.244): no difference worth a line, listed apart. */
   recapture?: true;
   /** The reply's line is at or below his work in progress (audit.json's untouched). */
@@ -296,6 +298,7 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
         ...(maybe ? { maybe } : {}),
         ...(maybe && maybeHow ? { maybeHow } : {}),
         kind,
+        side,
         ...(r.recapture ? { recapture: true as const } : {}),
         ...(untouched ? { untouched } : {}),
       });
@@ -340,8 +343,10 @@ export interface TwinSide {
 export interface Twin {
   a: TwinSide;
   b: TwinSide;
-  /** How Black's set-up differs, in words ("castled; N c6/d7; P c7/c6"). */
+  /** How the opponent's set-up differs, in words ("castled; N c6/d7; P c7/c6"). */
   differs: string;
+  /** The opponent's colour, whose set-up `differs` describes (§5.255: White's in a repertoire for Black, not "Black"). */
+  theirs?: Colour;
   /** Black's pieces and pawns off their first squares on the same squares in both. */
   common: number;
   /** Practical at each side, ours against the other's move there, from one report each. */
@@ -464,7 +469,7 @@ export function twins(o: TwinsIn): Twin[] {
         const pa = o.practical?.(makeFen(a.pos.toSetup()), a.move, b.move);
         const pb = o.practical?.(makeFen(b.pos.toSetup()), b.move, a.move);
         const untouched = o.untouched ? (untouchedAt(o.untouched, a.path) ?? untouchedAt(o.untouched, b.path)) : undefined;
-        out.push({ a: sideOfTwin(a, b), b: sideOfTwin(b, a), differs: d.words, common: d.common, ...(pa || pb ? { practical: { ...(pa ? { a: pa } : {}), ...(pb ? { b: pb } : {}) } } : {}), ...(untouched ? { untouched } : {}) });
+        out.push({ a: sideOfTwin(a, b), b: sideOfTwin(b, a), differs: d.words, theirs, common: d.common, ...(pa || pb ? { practical: { ...(pa ? { a: pa } : {}), ...(pb ? { b: pb } : {}) } } : {}), ...(untouched ? { untouched } : {}) });
       }
     }
   }
@@ -475,6 +480,8 @@ export function twins(o: TwinsIn): Twin[] {
 /* ------------------------------------------------------------------ text */
 
 const pct = (x: number) => (Number.isNaN(x) ? '?' : `${(100 * x).toFixed(1)}%`);
+/** A side by name, as the texts say it: "White", "Black". */
+export const colourName = (c: Colour): string => (c === 'white' ? 'White' : 'Black');
 
 export function siblingText(f: SiblingFinding): string {
   const groups = f.groups.map((g) => `${g.move} (${g.replies.join(', ')})`).join('; ');
@@ -484,8 +491,8 @@ export function siblingText(f: SiblingFinding): string {
   if (f.practical) out.push(`    Practical: ${f.reply.ours} ${f.practical.ours.toFixed(1)}, ${f.move} ${f.practical.other.toFixed(1)} (${f.practical.gap >= 0 ? `ours ${f.practical.gap.toFixed(1)} ahead` : `${f.move} ${(-f.practical.gap).toFixed(1)} ahead`}; depth ${f.practical.depth}, ${f.practical.source === 'lichess' ? "Lichess's explorer" : 'the local index'})`);
   else if (f.legal) out.push('    Practical: no report has both (--ask asks them)');
   const sc = (x?: { score: number; games: number }) => (x ? `${x.score.toFixed(1)}% on ${x.games.toLocaleString('en')}` : 'no games');
-  if (f.played) out.push(`    games: ${f.reply.ours} ${sc(f.played.ours)}, ${f.move} ${sc(f.played.other)}`);
-  if (f.sf) out.push(`    Stockfish: ${f.reply.ours} ${f.sf.ours >= 0 ? '+' : ''}${f.sf.ours.toFixed(2)}, ${f.move} ${f.sf.other >= 0 ? '+' : ''}${f.sf.other.toFixed(2)}`);
+  if (f.played) out.push(`    games (${colourName(f.side ?? 'white')}'s score, ours): ${f.reply.ours} ${sc(f.played.ours)}, ${f.move} ${sc(f.played.other)}`);
+  if (f.sf) out.push(`    Stockfish (pawns, ${colourName(f.side ?? 'white')}'s side, ours): ${f.reply.ours} ${f.sf.ours >= 0 ? '+' : ''}${f.sf.ours.toFixed(2)}, ${f.move} ${f.sf.other >= 0 ? '+' : ''}${f.sf.other.toFixed(2)}`);
   out.push(f.reason ? `    reason in the comment (${f.reason.how}): "${f.reason.sentence}"` : f.maybe ? `    no reason found; ${f.maybeHow ? `a sentence that ${f.maybeHow}` : 'a sentence with "not" or the move named'}: "${f.maybe}"` : `    no reason in the comment${f.reply.before ? ` on ${f.reply.ours} or at ${f.reply.before.line}` : ''}`);
   if (f.untouched) out.push(`    UNTOUCHED: at or below ${f.untouched} (his work in progress): listed, not judged`);
   return out.join('\n');
@@ -495,7 +502,7 @@ export function siblingText(f: SiblingFinding): string {
 export function twinText(t: Twin): string {
   const pr = (p?: { ours: number; other: number; depth: number }, ours?: string, other?: string) => (p ? `Practical ${ours} ${p.ours.toFixed(1)}, ${other} ${p.other.toFixed(1)} (depth ${p.depth})` : 'Practical: no report has both');
   return [
-    `TWIN${t.a.reason || t.b.reason ? '' : ' (no reason in either comment)'}: ${t.a.move} against ${t.b.move}; Black differs: ${t.differs}; ${t.common} in common`,
+    `TWIN${t.a.reason || t.b.reason ? '' : ' (no reason in either comment)'}: ${t.a.move} against ${t.b.move}; ${colourName(t.theirs ?? 'black')} differs: ${t.differs}; ${t.common} in common`,
     `    A ${oneIn(t.a.reachAll)}: ${t.a.line}${t.a.inComment ? ` (in a comment at ${t.a.inComment})` : ''}; ${pr(t.practical?.a, t.a.move, t.b.move)}${t.a.reason ? `; reason (${t.a.reason.how}): "${t.a.reason.sentence}"` : ''}`,
     `    B ${oneIn(t.b.reachAll)}: ${t.b.line}${t.b.inComment ? ` (in a comment at ${t.b.inComment})` : ''}; ${pr(t.practical?.b, t.b.move, t.a.move)}${t.b.reason ? `; reason (${t.b.reason.how}): "${t.b.reason.sentence}"` : ''}`,
     ...(t.untouched ? [`    UNTOUCHED: at or below ${t.untouched} (his work in progress)`] : []),

@@ -33,7 +33,9 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   alternatives: depth 5, then depth 7 wherever the other is within 3 points or ahead. A candidate marked
   `UNVALUED N%` (§5.245: likely replies of Maia's or the games' that ChessDB has no value for, here or one
   move on) is read as no value by `moves`, `judge` and `siblings`: its number rests on the replies ChessDB
-  happened to list. Weigh that move by Stockfish at the likely replies, and say so;
+  happened to list. `moves` shows what Practical said and reads the row `UNVALUED` (PLAN.md §5.255), never
+  `NOT RUN`. Weigh that move by Stockfish at the likely replies, and say so. One position met by two move
+  orders is one Practical position, both rows reading it;
 - the **close-call triggers** of `rules.md` section 2: `RATE` (another move scores 3 points or more
   higher over 100+ games each, ChessDB at most 3 win% lower; the games where we move from the cache
   unless `--games-ask`, or the local index), `CRITICAL` (our answer to a reply of 10% or more after
@@ -88,6 +90,7 @@ Each row carries a **reading**, a suggestion in `rules.md`'s terms; the judgemen
 | `CHANGE?` | the other 3 or more ahead at depth 7 | change it, unless the fit says otherwise; away from the system move only with an idea card or at a position reached about 1 in 1,000 or more, then marked "look first" |
 | `ASK` | the same, on a move he decided by word, or with `HIS LINE BELOW` (§5.241) | a question in the list (with `cost`'s numbers when his line is below) only if he has not answered it before (`corrections.md`); never a change |
 | `MARK` | a move shown as what not to play, without its mark | not pass 1's: leave it for pass 2 (its comment's lines) |
+| `UNVALUED` | Practical answered, but a value rests a quarter or more on replies ChessDB gives no value (§5.245) | ChessDB's depth, Stockfish at the likely replies and the results decide, said so; or Practical again after an exploration has ChessDB list those replies |
 | `NOT RUN` | Practical gave nothing | run `$A practical` on that position yourself, or say so |
 
 Before a change:

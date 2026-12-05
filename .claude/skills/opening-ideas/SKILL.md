@@ -67,7 +67,7 @@ is a card of its own (PLAN.md §5.246), the first chapter of its idea:
 - No overview chapter in a new deck. The decks made before 2026-12-03 keep theirs: an `overview`
   chapter still reads and makes no card.
 
-## A rule's pool: one rule, many positions (the owner, 2026-12-03, PLAN.md §5.248 to §5.250)
+## A rule's pool: one rule, many positions (the owner, 2026-12-03, PLAN.md §5.248, §5.249 and §5.254)
 
 "Today an idea card is one fixed position, so after a few reviews you remember the picture, not the
 rule." A rule card heads a **pool**: the app schedules the rule card alone and asks, each review,

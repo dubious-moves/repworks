@@ -2430,7 +2430,7 @@ Only you can try these: the index and Windows are on your PC. The skill's `local
 - "Show first" brings back the old way (a new card shown, then "Ask me"); the choice stays on the
   device. A device where you had picked Read keeps showing first until you switch.
 
-### Idea cards: a rule's pool (PLAN.md §5.248 to §5.250, 2026-12-03)
+### Idea cards: a rule's pool (PLAN.md §5.248, §5.249 and §5.254, 2026-12-03)
 - Once the pool session has written "Scandi Gambit: main lines ideas"'s pools: sync and train it. A rule card shows
   "position 1 of N" in the counter; the next reviews (later days, or Train again) ask another position each, with "The
   line: (1. …)" under the question and the pool's own explanation on the back.

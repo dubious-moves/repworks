@@ -6,6 +6,7 @@
 //
 // The counts are what this run did: an answer read from a cache folder counts as from the cache,
 // one sent for counts as asked, so a command restarted after a fault says how much the caches carried.
+import { PositionMap } from './inventory.ts';
 
 export interface Part {
   name: string;
@@ -47,4 +48,34 @@ export function ticking(line: () => string, write: (s: string) => void, everyMs 
   const t = setInterval(() => write(line()), everyMs);
   t.unref();
   return { stop: () => clearInterval(t) };
+}
+
+/**
+ * The answers for a list of positions, asked side by side (the clients keep to their own limits), by position whatever FEN
+ * names it (§5.236). A progress line every 50 answers, and one every `everyMs` (a minute) while they come slowly
+ * (§5.233): done of total and, with `counts`, how many came from the cache and how many were asked (§5.255).
+ */
+export async function fetchAll<T>(
+  fens: readonly string[],
+  ask: (fen: string) => Promise<T | undefined>,
+  what: string,
+  write: (s: string) => void,
+  o: { counts?: () => { cache: number; asked: number }; everyMs?: number } = {},
+): Promise<PositionMap<T>> {
+  const out = new PositionMap<T>();
+  let done = 0;
+  const where = () => `  ${what}: ${done} of ${fens.length}${o.counts ? ` (${o.counts().cache} from the cache, ${o.counts().asked} asked)` : ''}`;
+  const tick = ticking(where, write, o.everyMs);
+  try {
+    await Promise.all(
+      fens.map(async (fen) => {
+        const v = await ask(fen);
+        if (v !== undefined) out.set(fen, v);
+        if (++done % 50 === 0) write(where());
+      }),
+    );
+  } finally {
+    tick.stop();
+  }
+  return out;
 }

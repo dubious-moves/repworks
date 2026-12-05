@@ -549,7 +549,7 @@ test('rule cards: the rule, its number, its lines from move 1 on the repertoire,
   const overview = `[ChapterName "0. Rules of thumb"]\n[Orientation "black"]\n[FEN "${AFTER_E5}"]\n[SetUp "1"]\n[IdeaKind "overview"]\n[IdeaSource "test"]\n\n{ 1. Hit the base. } *\n`;
   assert.ok((await texts(`${overview}\n${ruleCard()}\n${hangs('1')}`)).some((t) => t.includes('the rules are cards now')));
   assert.deepEqual(await texts(`${overview}\n${hangs(undefined)}`), []);
-  // A rule's pool (§5.250): its marked moves of ours are positions asked, on the repertoire; it names a rule card.
+  // A rule's pool (§5.254): its marked moves of ours are positions asked, on the repertoire; it names a rule card.
   const pool = (moves: string, no = '1') => `[ChapterName "1. Its positions"]\n[Orientation "black"]\n[IdeaKind "pool"]\n[IdeaSource "test"]\n[IdeaRuleNo "${no}"]\n\n${moves} *\n`;
   const good2 = await checkDeck(`${ruleCard()}\n${hangs('1')}\n${pool('1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6! { A third piece on d4. } 6. Bd3 cxd4 7. cxd4 Bd7! { Cover b5 first. } (7... Nxd4? 8. Nxd4)')}`, { depth: 8, rep });
   assert.deepEqual(good2.findings, []);

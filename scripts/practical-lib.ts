@@ -183,7 +183,7 @@ export const DEFAULT_SETTINGS: Settings = { prefs: { ...DEFAULT_PREFS }, depth: 
  * append-only file of `{k, t, v}` lines, read once at the start; the latest line for a key wins.
  * TTLs as the app's (the providers pass them), read against each record's time.
  */
-export function createFileCache(dir: string, now: () => number): ExplorerCache & { size(): number; refused(): number } {
+export function createFileCache(dir: string, now: () => number): ExplorerCache & { size(): number; refused(): number; keys(store: 'explorer' | 'chessdb'): Iterable<string> } {
   mkdirSync(dir, { recursive: true });
   const stores = { explorer: new Map<string, { t: number; v: unknown }>(), chessdb: new Map<string, { t: number; v: unknown }>() };
   let refused = 0;
@@ -217,6 +217,8 @@ export function createFileCache(dir: string, now: () => number): ExplorerCache &
       return Promise.resolve();
     },
     count: () => Promise.resolve({ explorer: stores.explorer.size, chessdb: stores.chessdb.size }),
+    /** Every key a store holds, whatever its age (the audit's look-up plan reads which index a local answer is from, §5.255). */
+    keys: (store) => stores[store].keys(),
     size: () => stores.explorer.size + stores.chessdb.size,
     /** ChessDB refusals in the folder's file, skipped when it was read (§5.234). */
     refused: () => refused,

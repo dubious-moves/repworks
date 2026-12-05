@@ -43,6 +43,27 @@ export interface Lookups {
   refused(): number;
   /** Keeps the limiter's state for the next run. */
   close(): void;
+  /** What looking these positions up in the explorer will do, read from the cache folder before anything is asked (§5.255). */
+  plan(fens: readonly string[]): Promise<LookupPlan>;
+  /** The positions (by fenKey) asked over the network so far, by lookup. */
+  asked(kind: 'explorer' | 'chessdb'): ReadonlySet<string>;
+}
+
+/**
+ * What an explorer look-up of some positions will do (PLAN.md §5.255), each position once: answered from the cache folder,
+ * asked, or (from the cache alone) missing. The cache folder keeps a local index's answers under keys of their own (§5.232),
+ * never read for Lichess's explorer nor Lichess's for an index: `localOnly` counts, by index id, the positions Lichess's
+ * explorer will be asked for (or lacks, offline) that the folder holds from a local index; `lichessOnly`, reading a local
+ * index, those it lacks that the folder holds from Lichess's.
+ */
+export interface LookupPlan {
+  cached: number;
+  ask: number;
+  missing: number;
+  localOnly: { id: string; n: number }[];
+  lichessOnly: number;
+  /** Lichess's requests a minute, when Lichess's explorer will be asked. */
+  rate?: number;
 }
 
 /** Positions looked up, each counted once: answered from the cache folder, or asked (§5.233). */
@@ -117,6 +138,26 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
   const missing = { explorer: new Set<string>(), chessdb: new Set<string>() };
   const past = new Set<string>();
   const local = o.local;
+  // The positions the cache folder holds from a local index, by fenKey: each with the ids of the indexes (read once, on asking).
+  let localIds: Map<string, Set<string>> | undefined;
+  const localIdsOf = (k: string): ReadonlySet<string> | undefined => {
+    if (!localIds) {
+      localIds = new Map();
+      const tail = `#${filterHash(FILTER)}`;
+      for (const key of file.keys('explorer')) {
+        if (!key.startsWith('local|') || !key.endsWith(tail)) continue;
+        const rest = key.slice('local|'.length, -tail.length);
+        const cut = rest.lastIndexOf('|');
+        if (cut <= 0) continue;
+        const fk = rest.slice(cut + 1);
+        const ids = localIds.get(fk) ?? new Set<string>();
+        ids.add(rest.slice(0, cut));
+        localIds.set(fk, ids);
+      }
+    }
+    return localIds.get(k);
+  };
+  const lichessKey = (k: string) => `${k}#${filterHash(FILTER)}`;
   // The local server's requests go through the gate (local-gate.ts): a few open at once, timed from sending, tried again after a pause.
   const gate: Gate | undefined = local?.address ? (o.http || o.gate ? createGate((u, init) => (o.http ?? nodeHttp)(u, init as Parameters<Http>[1]), o.gate) : localGate(local.address)) : undefined;
   const source: ExplorerSource = local ? { kind: 'local', index: local } : { kind: 'lichess' };
@@ -210,5 +251,52 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
     stats: () => stats,
     refused: () => file.refused(),
     close: () => limiter.write(providers.limiterSnapshot()),
+    asked: (kind) => fetched[kind],
+    async plan(fens) {
+      const keys = [...new Set(fens.map(fenKey))];
+      const offline = o.offline === true || (local !== undefined && !local.address);
+      let cached = 0;
+      const rest: string[] = [];
+      for (const k of keys) {
+        const hit = local ? await cache.get('explorer', localCacheKey(local.id, k, filterHash(FILTER)), Infinity) : await cache.get('explorer', lichessKey(k), TTL.explorer);
+        if (hit !== undefined) cached++;
+        else rest.push(k);
+      }
+      const byId = new Map<string, number>();
+      let lichessOnly = 0;
+      for (const k of rest) {
+        if (!local) for (const id of localIdsOf(k) ?? []) byId.set(id, (byId.get(id) ?? 0) + 1);
+        else if ((await cache.get('explorer', lichessKey(k), TTL.explorer)) !== undefined) lichessOnly++;
+      }
+      return {
+        cached,
+        ask: offline ? 0 : rest.length,
+        missing: offline ? rest.length : 0,
+        localOnly: [...byId].map(([id, n]) => ({ id, n })).sort((a, b) => b.n - a.n || a.id.localeCompare(b.id)),
+        lichessOnly,
+        ...(!local && !offline ? { rate: LICHESS_RATE } : {}),
+      };
+    },
   };
+}
+
+/**
+ * The look-up plan in one line (§5.255), said before the answers are fetched: how many positions, how many from the cache,
+ * how many asked (of Lichess's explorer, with the minutes at its rate), and those the cache folder holds only from the other
+ * source, which are never read in its place (§5.232: a batch reads one source from start to end), with the way to read a
+ * local index's kept answers when the batch reads that index throughout.
+ */
+export function planText(p: LookupPlan, what = 'explorer'): string {
+  const total = p.cached + p.ask + p.missing;
+  const parts = [`${what}: ${total} position(s), ${p.cached} answered from the cache`];
+  if (p.ask) parts.push(`${p.ask} to ask${p.rate ? ` of Lichess's explorer at ${p.rate} a minute (about ${Math.max(1, Math.round(p.ask / p.rate))} min)` : ''}`);
+  if (p.missing) parts.push(`${p.missing} not in the cache and not asked (from the cache alone)`);
+  let line = `${parts.join(', ')}.`;
+  const local = p.localOnly.reduce((a, x) => a + x.n, 0);
+  if (local) {
+    const ids = p.localOnly.map((x) => `local:${x.id} (${x.n})`).join(', ');
+    line += ` ${local} of the ${p.ask ? 'positions to ask' : 'positions not in the cache'} are in the cache from a local index only, ${ids}: never read as Lichess's (PLAN.md §5.232, one source a batch), so ${p.ask ? 'they are asked' : 'they stay missing'}. A batch that reads that index from start to end reads its kept answers with --explorer local:<id> (no server needed; what it lacks is NOT COMPLETE, never asked of Lichess).`;
+  }
+  if (p.lichessOnly) line += ` ${p.lichessOnly} of the positions the local index lacks are in the cache from Lichess's explorer only: never read for a local index (PLAN.md §5.232).`;
+  return line;
 }

@@ -27,7 +27,7 @@ test.afterAll(async () => {
 const DECK = readFileSync(new URL('../fixtures/ideas/french-advance.pgn', import.meta.url), 'utf8');
 // Rule cards (§5.246): a rule of thumb as a card, and a card that names it.
 const RULES = readFileSync(new URL('../fixtures/ideas/french-advance-rules.pgn', import.meta.url), 'utf8');
-// A rule's pool (§5.250): the same deck with a pool chapter for rule 1.
+// A rule's pool (§5.254): the same deck with a pool chapter for rule 1.
 const POOL = readFileSync(new URL('../fixtures/ideas/french-advance-pool.pgn', import.meta.url), 'utf8');
 
 /** The fixture repo with the deck imported as a reference study, as the Import screen would write it. */

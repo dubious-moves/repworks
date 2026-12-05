@@ -12,7 +12,7 @@
 //
 // One rule, many positions (§5.248, the owner, 2026-12-03): a rule card heads a pool of positions,
 // the one card scheduled, each review drawing another position (`drawIdea`). Nothing is pooled
-// automatically (§5.249): a pool is written by a session as a pool chapter (§5.250, `IdeaKind "pool"`,
+// automatically (§5.249): a pool is written by a session as a pool chapter (§5.254, `IdeaKind "pool"`,
 // the rule's `IdeaRuleNo`, from move 1), each move of ours marked `!` a position asked, its comment and
 // arrows the explanation. The cards naming a rule stay cards of their own.
 import { Chess, type Position } from 'chessops/chess';
@@ -36,7 +36,7 @@ export const isDeckChapter = (chapter: Chapter) => !!header(chapter, 'IdeaKind')
 /** A chapter that makes a card: a deck's chapter other than the overview and a rule's pool. */
 export const makesIdeaCard = (chapter: Chapter) => isDeckChapter(chapter) && !['overview', 'pool'].includes(header(chapter, 'IdeaKind')!.trim());
 
-/** A rule's pool written out (§5.250): `IdeaKind "pool"`. */
+/** A rule's pool written out (§5.254): `IdeaKind "pool"`. */
 export const isPoolChapter = (chapter: Chapter) => header(chapter, 'IdeaKind')?.trim() === 'pool';
 
 /** The kinds that state a rule and own a pool of positions: a rule of thumb (§5.246) and a tactical motif (§5.248). */
@@ -114,7 +114,7 @@ export interface Idea {
   /**
    * A rule card's pool (§5.248): every position the rule is asked at, the rule card's own first, each
    * an `Idea` whose `card` is the rule card's (`poolOf`). Every position of a pool carries the same
-   * array. Read from the rule's pool chapters (§5.250).
+   * array. Read from the rule's pool chapters (§5.254).
    */
   pool?: readonly Idea[];
   /** This position's place in its rule's pool (0: the rule card's own). */
@@ -161,7 +161,7 @@ export function readIdea(sid: string, chapter: Chapter, rules?: ReadonlyMap<stri
 
 /**
  * The deck: the enrolled cards whose chapters are found, in the studies' and chapters' order given. An
- * enrolled rule card with a pool chapter (§5.250) heads its pool; every other card is a card of its own.
+ * enrolled rule card with a pool chapter (§5.254) heads its pool; every other card is a card of its own.
  */
 export function ideaDeck(enrolled: ReadonlySet<CardId>, studies: Iterable<{ sid: string; chapters: readonly Chapter[] }>): Idea[] {
   const out: Idea[] = [];
@@ -181,7 +181,7 @@ export function ideaDeck(enrolled: ReadonlySet<CardId>, studies: Iterable<{ sid:
 }
 
 /**
- * The positions a pool chapter holds (§5.250): at each move of ours marked `!` (or `!!`), the position
+ * The positions a pool chapter holds (§5.254): at each move of ours marked `!` (or `!!`), the position
  * before it, asked as a card of the rule. Its answers are the moves of ours marked so there; another move
  * of ours at that position is a side line (one marked `?`, a tempting mistake, with its comment). The
  * marked move's comment and arrows are the position's explanation; its own line goes on as the main line.

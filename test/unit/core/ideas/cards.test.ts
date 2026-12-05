@@ -260,7 +260,7 @@ test('rule cards: a card of their own, the rule on the back of each card that na
 });
 
 // One rule, many positions (§5.248): a rule card may head a pool, each review drawing another of its
-// positions. Nothing is pooled automatically (§5.249): a pool is a chapter of its own (§5.250).
+// positions. Nothing is pooled automatically (§5.249): a pool is a chapter of its own (§5.254).
 const pooled = () => {
   const rules = deckRules(RULES);
   const [rule, card] = RULES.map((c) => readIdea(SID, c, rules)) as Idea[];
@@ -310,7 +310,7 @@ test('a rule’s pool drawn: each review another position, the rule card’s own
   assert.equal(p.positionsOf, 'Rule0', 'kept from step to step');
 });
 
-// The pool chapter (§5.250): the French rule deck with a pool for rule 1 written from move 1
+// The pool chapter (§5.254): the French rule deck with a pool for rule 1 written from move 1
 // (test/fixtures/ideas/french-advance-pool.pgn, its three positions marked !, a mistake marked ? beside one).
 const POOLED = readImport(readFileSync(new URL('../../../fixtures/ideas/french-advance-pool.pgn', import.meta.url), 'utf8')).chapters.map((c, i) => ({ ...c.chapter, id: `Pool${i}` }));
 

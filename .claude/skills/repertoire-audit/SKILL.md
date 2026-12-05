@@ -72,7 +72,12 @@ never, tokens never.
    `judge` marks it `UNCLEAR, SO DRILLED` with the reason. No second opinion, no essay on a reply.
    Except with an easy answer (the owner, 2026-12-01): `clickable: unclear, easy answer`, a line;
    Practical 5+ above every other move stays drilled. The hard bar is 1 in 5,000 (PLAN.md §5.240).
-10. **A step log and a lean folder.** Every command and every stretch of judgement is logged
+10. **His alternatives are not drilled.** A line whose first move's comment starts `[ALTERNATIVE]` is an
+    option he keeps: `inventory`, `difficulty`, `judge`, `ends`, `siblings` and `moves` read the study without
+    it (no gap, no reply to judge, no reach through it, nothing screened) and name it in their head
+    (`ALTERNATIVES`); the one a `--line` lies in is read as drilled for that run. Never cut or edited for
+    the audit's sake; a finding there is a question to him (PLAN.md §5.255).
+11. **A step log and a lean folder.** Every command and every stretch of judgement is logged
     (below); the folder keeps what a later session needs to see why a line is as it is, the rest
     stays in a work folder outside the repos.
 
@@ -94,6 +99,10 @@ never, tokens never.
   in its report; a local server that does not answer stops it, never a fall-back to Lichess. Its
   answers are cached under keys of their own; never set a local number against a Lichess one
   (PLAN.md §5.232). It records no ratings: what needs them says `not available from the local index`.
+  Every look-up first says what it will do (`explorer: N position(s), C answered from the cache, A to ask
+  … (about M min)`), and how many of those to ask the cache holds from a local index only: in the cloud,
+  a batch that reads that index from start to end reads its kept answers with `--explorer local:<index
+  id>` (no server; what it lacks is `NOT COMPLETE`), never mixed with Lichess's (PLAN.md §5.255).
 - Tokens: `LICHESS_TOKEN` (also `LICHESS_TOKEN2`, `3`: each its own explorer bucket, 16 requests a
   minute). Never print one, never write one to a file.
 - The caches earlier sessions left: attach the testing data repo (`REPWORKS_TESTING_DATA`), clone it

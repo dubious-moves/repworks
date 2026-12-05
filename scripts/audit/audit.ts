@@ -247,10 +247,10 @@ import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, P
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
-import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
+import { chessdbCountsText, flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
 import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
-import { createLookups, FILTER, nodeHttp, type Lookups } from './lookups.ts';
+import { createLookups, FILTER, nodeHttp, planText, type Lookups } from './lookups.ts';
 import { chessdbInFlightFromEnv } from '../practical-lib.ts';
 import { EXPLORER_ENV, explorerSetting, NO_RATINGS, openSource, sourceText, type ExplorerSetting, type ExplorerSource } from '../explorer-source.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, markScratch, rememberedLock, rememberLock, scratchDirtyWords, scratchOf, scratchWords, type Lock } from './lock.ts';
@@ -265,8 +265,9 @@ import { pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, summaryText, type EndRow, type EndsRule } from './ends.ts';
 import { practicalBook, readReports, type PracticalBook } from './practicalread.ts';
 import { untouchedAt, untouchedPaths } from './untouched.ts';
+import { alternativesText, dropAlternatives, type Alternatives } from './alternatives.ts';
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
-import { partSteps, partsText, ticking, type Part } from './parts.ts';
+import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from './parts.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { gateOf, gatePaths, gateWords, type Gate, type GateCommit } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
@@ -430,6 +431,17 @@ function prefixOf(chapter: Chapter): string[] {
   return at.path;
 }
 
+/**
+ * The study as the commands that read what is drilled read it (PLAN.md §5.255): his alternatives (a comment starting
+ * "[ALTERNATIVE]" at a line's first move) taken out, but the one `prefix` lies in (asked for by name). `chapter` as found in
+ * the whole study; back: the study and the chapter without them, and the head line to say (empty when there are none).
+ */
+function drilledOnly(o: Opened, chapter: Chapter, prefix: readonly string[]): { o: Opened; chapter: Chapter; alt: Alternatives; words: string } {
+  const alt = dropAlternatives(o.study.chapters, { cid: chapter.id, prefix });
+  const pruned = alt.chapters.find((c) => c.id === chapter.id) ?? chapter;
+  return { o: alt.left.length ? { ...o, study: { ...o.study, chapters: alt.chapters } } : o, chapter: pruned, alt, words: alternativesText(alt, chapter, prefix) };
+}
+
 /** audit.json's "explorer", read without failing: a command that has no study, or can't read it, has none. */
 function auditJsonExplorer(): string | undefined {
   if (!plain[0] || !flags.has('study')) return undefined;
@@ -492,26 +504,18 @@ async function lookups(): Promise<Lookups> {
   return look;
 }
 
-/** The answers for a list of positions, asked side by side (the clients keep to their own limits). */
-async function fetchAll<T>(fens: readonly string[], ask: (fen: string) => Promise<T | undefined>, what: string, counts?: () => { cache: number; asked: number }): Promise<PositionMap<T>> {
-  // By position, whatever FEN names it (§5.236): two move orders give one position two FENs.
-  const out = new PositionMap<T>();
-  let done = 0;
-  const where = () => `  ${what}: ${done} of ${fens.length}${counts ? ` (${counts().cache} from the cache, ${counts().asked} asked)` : ''}`;
-  // A line every 50 answers, and one a minute at most apart while they come slowly (§5.233).
-  const tick = ticking(where, note);
-  try {
-    await Promise.all(
-      fens.map(async (fen) => {
-        const v = await ask(fen);
-        if (v !== undefined) out.set(fen, v);
-        if (++done % 50 === 0) note(where());
-      }),
-    );
-  } finally {
-    tick.stop();
-  }
-  return out;
+/** The answers for a list of positions (parts.ts fetchAll): progress lines on stderr. */
+const fetchAll = <T>(fens: readonly string[], ask: (fen: string) => Promise<T | undefined>, what: string, counts?: () => { cache: number; asked: number }): Promise<PositionMap<T>> => fetchAllOf(fens, ask, what, note, counts ? { counts } : {});
+
+/**
+ * The games at a list of positions from the explorer (§5.255): first a line on what the look-up will do (how many from the
+ * cache, how many asked and for how long, and those the cache holds only from the other source, never read in its place),
+ * then the answers with a progress line a minute that counts the cache and the asked.
+ */
+async function fetchGames(look: Lookups, fens: readonly string[], what = 'explorer'): Promise<PositionMap<CompactExplorer>> {
+  note(planText(await look.plan(fens), what));
+  const c0 = look.counts().explorer;
+  return fetchAll(fens, (f) => look.explorer(f), what, () => ({ cache: look.counts().explorer.cache - c0.cache, asked: look.counts().explorer.asked - c0.asked }));
 }
 
 function engines(fallback: EngineKind = 'sf19') {
@@ -702,7 +706,7 @@ async function repText(o: Opened, look: Lookups, ids?: readonly string[]): Promi
   const ends = theirs.filter((t) => !t.node.children.length).map((t) => makeFen(t.pos.toSetup()));
   const fens = [...new Set([...[...visits(merged)].filter((v) => !v.ours && v.path.length > trunk).map((v) => makeFen(v.before.toSetup())), ...ends])];
   note(`rep: ${fens.length} positions' games`);
-  const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
+  const games = await fetchGames(look, fens);
   let missing = 0;
   const isPast = pastOf(look);
   const past: string[] = [];
@@ -961,7 +965,7 @@ function dropStale(o: Opened, cacheDir: string): { dropped: number; fens: Set<st
   const dropped = made.dropped.reduce((a, d) => a + d.n, 0);
   const said = made.dropped.length ? made.dropped.map((d) => `${d.n} under ${words.find((w) => w.startsWith(`${d.name} `)) ?? d.name}`).join('; ') : 'none';
   if (dropped) writeFileSync(file, made.text);
-  note(`ChessDB: ${made.kept} cached answer(s) in ${cacheDir} stand; ${dropped} dropped as stale (${said}): an answer is dropped only at a position an exploration covers, cached before the last position it explored, and asked again.`);
+  note(`ChessDB: ${made.kept} cached record(s) in ${cacheDir} stand; ${dropped} dropped as stale (${said}), at ${made.fens.size} position(s): a record is dropped only at a position an exploration covers, cached before the last position it explored; such a position is asked again when a command needs it.`);
   return { dropped, fens: made.fens, kept: made.kept, words: said };
 }
 
@@ -1014,14 +1018,16 @@ function ledger(): number {
 /* ------------------------------------------------------------------ inventory, screen, difficulty, judge */
 
 async function inventoryCommand(): Promise<number> {
-  const o = open();
-  const chapter = chapterOf(o);
-  const prefix = prefixOf(chapter);
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const prefix = prefixOf(chapter0);
+  // His alternatives are not drilled (§5.255): read without them, and said in the head.
+  const { o, chapter, alt, words: altWords } = drilledOnly(o0, chapter0, prefix);
   const look = await lookups();
   // The subtree's own positions, and those of the replies in its comments and of its line ends (PLAN.md §5.226).
   const fens = [...new Set([...positionsNeeded(o.study.chapters, chapter, prefix), ...commentPositions(o.study.chapters, chapter, prefix)])];
   note(`inventory: ${fens.length} positions' games`);
-  const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
+  const games = await fetchGames(look, fens);
   look.close();
   const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
   const owners = state ? ownerFiles(o, state).map((f) => f.chapter) : [];
@@ -1046,8 +1052,10 @@ async function inventoryCommand(): Promise<number> {
     return at && at.path.length > prefix.length && prefix.every((x, i) => at.path[i] === x) ? [at.path] : [];
   });
   inv.reachStamps = Object.fromEntries(subtreeLines.map((p) => [lineOf(chapter, p), reachStamp(o.study.chapters, chapter, p)]));
+  if (alt.left.length) inv.alternatives = alt.left.map((a) => `${a.line} (${a.chapter})`);
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify(inv, null, 1)}\n`);
   say(`Games: ${look.sourceText}.`);
+  if (altWords) say(altWords);
   say(inventoryText(inv, state?.exceptions ?? []));
   const s = look.stats();
   note(`explorer requests ${s.explorerRequests ?? 0}${s.explorer429 ? `, refused ${s.explorer429}` : ''}${s.localRequests ? `, local ${s.localRequests}` : ''}`);
@@ -1183,13 +1191,19 @@ function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) =>
 }
 
 async function movesCommand(): Promise<number> {
-  const o = open();
-  const chapter = chapterOf(o);
-  const prefix = flags.has('line') ? prefixOf(chapter) : [];
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const prefix = flags.has('line') ? prefixOf(chapter0) : [];
+  // His alternatives are not drilled (§5.255): not screened, no trigger reads them (TWO would flag every one), named in the head.
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
   const state = stateOf(o);
   const dir = need('dir');
   mkdirSync(join(dir, 'practical'), { recursive: true });
   const nodes = num('nodes', 1_000_000);
+  // ChessDB's answers an exploration made stale are dropped from the cache folder before it is read (§5.255): the lookups
+  // keep the folder in memory from their start, so a drop made after it took nothing out of this run, and the run read the
+  // stale answers while its words said they were asked again.
+  const stale = dropStale(o, need('cache'));
   const look = await lookups();
   const below = (path: readonly string[]) => prefix.every((x, i) => path[i] === x);
   // Each part timed and counted (parts.ts, §5.233): printed at the end, written to moves-parts.txt, and each part's
@@ -1208,6 +1222,7 @@ async function movesCommand(): Promise<number> {
   // The reach of every position, over every move order (the inventory's count).
   const fens = positionsNeeded(o.study.chapters, chapter, prefix);
   note(`moves: ${fens.length} positions' games`);
+  note(planText(await look.plan(fens), 'moves: the games for reach'));
   const games0 = look.counts().explorer;
   const games = await part('games (reach)', () => fetchAll(fens, (f) => look.explorer(f), 'explorer', () => delta('explorer', look, games0)), (got) => ({ ...delta('explorer', look, games0), note: `the games at ${fens.length} position(s) for their reach; ${fens.filter((f) => !got.has(f)).length} without an answer` }));
   const owners = ownerFiles(o, state);
@@ -1233,7 +1248,6 @@ async function movesCommand(): Promise<number> {
 
   // 2. ChessDB's best 0.30 or more ahead of ours. The cache stands but where an exploration can have changed an answer
   // (dropStale, §5.233); what is missing is asked (ChessDB is free, three lookups at a time), unless --chessdb-offline.
-  const stale = dropStale(o, need('cache'));
   const cdbOffline = flags.has('chessdb-offline') || flags.has('offline');
   const cdbLook = cdbOffline ? createLookups({ cacheDir: need('cache'), token: '', offline: true }) : look;
   // The positions where we move, in the part asked about (behindRows walks the whole chapter: the others go unanswered and uncounted).
@@ -1242,13 +1256,25 @@ async function movesCommand(): Promise<number> {
   const theirFens = [...new Set([...visits(chapter)].filter((v) => !v.ours && below(v.path) && v.path.length > prefix.length).map((v) => makeFen(v.before.toSetup())))];
   const cdbFens = [...new Set([...ourFens, ...theirFens])];
   const cdb0 = cdbLook.counts().chessdb;
-  const cdbAnswers = await part('ChessDB', () => fetchAll<ChessdbAnswer>(cdbFens, (f) => cdbLook.chessdb(f), 'ChessDB', () => delta('chessdb', cdbLook, cdb0)), (got) => {
-    const again = cdbFens.filter((f) => stale.fens.has(fenKey(f))).length;
-    return { ...delta('chessdb', cdbLook, cdb0), note: `ChessDB at ${cdbFens.length} position(s); ${again} of them dropped as stale above${cdbOffline ? `; --chessdb-offline: ${cdbFens.filter((f) => !got.has(f)).length} with no answer in the cache, not asked` : ''}` };
+  // The words match the counts (§5.255): each of the part's positions once, answered from the cache or asked; of those asked,
+  // the ones whose cached answer was dropped as stale, the rest not in the cache; the folder's whole drop said apart.
+  const cdbWords = (got: ReadonlyMap<string, ChessdbAnswer>) => chessdbCountsText({
+    positions: cdbFens.length,
+    ours: ourFens.length,
+    ...delta('chessdb', cdbLook, cdb0),
+    staleAsked: cdbFens.filter((f) => stale.fens.has(fenKey(f)) && cdbLook.asked('chessdb').has(fenKey(f))).length,
+    staleHere: cdbFens.filter((f) => stale.fens.has(fenKey(f))).length,
+    unanswered: cdbFens.filter((f) => !got.has(f)).length,
+    offline: cdbOffline,
+    dropped: stale.dropped,
   });
-  const cdbCounts = { ...delta('chessdb', cdbLook, cdb0), again: cdbFens.filter((f) => stale.fens.has(fenKey(f))).length };
+  let cdbSaid = '';
+  const cdbAnswers = await part('ChessDB', () => fetchAll<ChessdbAnswer>(cdbFens, (f) => cdbLook.chessdb(f), 'ChessDB', () => delta('chessdb', cdbLook, cdb0)), (got) => {
+    cdbSaid = cdbWords(got);
+    return { ...delta('chessdb', cdbLook, cdb0), note: cdbSaid };
+  });
   if (cdbLook !== look) cdbLook.close();
-  const swept = { ...behindRows(chapter, (f) => cdbAnswers.get(f)), asked: ourFens.length, unknown: ourFens.filter((f) => !(cdbAnswers.get(f)?.moves ?? []).some((m) => Number.isFinite(m.score))).length };
+  const swept = { ...behindRows(chapter, (f) => cdbAnswers.get(f)), ours: ourFens.length, unknown: ourFens.filter((f) => !(cdbAnswers.get(f)?.moves ?? []).some((m) => Number.isFinite(m.score))).length };
   for (const b of swept.rows) {
     const path = [...sansOf(b.line), b.ours];
     const at = nodeAtSans(chapter, path);
@@ -1257,13 +1283,14 @@ async function movesCommand(): Promise<number> {
     const t = systemTest(chapter, at.path, [b.best], continued, reach);
     found.push({ before: lineOf(chapter, at.path.slice(0, -1)), ours: at.path.at(-1)!, line: lineOf(chapter, at.path), where: 'tree', sources: [{ kind: 'CDB', text: `ChessDB ${(b.gap / 100).toFixed(2)} behind its ${b.best} (${(b.oursCp / 100).toFixed(2)} against ${(b.bestCp / 100).toFixed(2)})` }], others: [b.best], ...(reach !== undefined ? { reach } : {}), ...whoOf(at.path), ...(t ? { system: t } : {}) });
   }
-  note(`moves: ChessDB at ${cdbFens.length} position(s) (${swept.asked} of ours): ${cdbCounts.cache} from the cache, ${cdbCounts.asked} asked (${cdbCounts.again} of the chapter's positions had answers dropped as stale by an exploration)${cdbOffline ? ', none asked (--chessdb-offline)' : ''}; ${swept.unknown} of ours with no eval`);
+  note(`moves: ${cdbSaid}; ${swept.unknown} of the ${swept.ours} where we move with no eval`);
 
   // 2b. The owner's other triggers for a close call (rules.md section 2; closecalls.ts): the win rate, a critical reply, the same position met with another move.
   // The win rate needs the games where we move too, which the inventory does not ask for: asked of a local index (free),
   // of Lichess only with --games-ask (at 16 a minute, up to an hour on a big chapter); from the cache otherwise.
   const gamesLook = look.source.kind === 'local' || flags.has('games-ask') ? look : createLookups({ cacheDir: need('cache'), token: '', offline: true });
   const wanted = ourFens.filter((f) => !games.has(f));
+  note(planText(await gamesLook.plan(wanted), 'moves: the games where we move (win rates)'));
   const ours0 = gamesLook.counts().explorer;
   const ourGames = await part('games (win rates)', () => fetchAll(wanted, (f) => gamesLook.explorer(f), 'explorer', () => delta('explorer', gamesLook, ours0)), (got) => ({ ...delta('explorer', gamesLook, ours0), note: `the games at ${wanted.length} position(s) where we move${gamesLook === look ? '' : ' (from the cache alone: --games-ask asks Lichess)'}; ${wanted.filter((f) => !got.has(f)).length} without` }));
   if (gamesLook !== look) gamesLook.close();
@@ -1429,13 +1456,14 @@ async function movesCommand(): Promise<number> {
   const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth });
   const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})`, moves: jobs.length, settings: [
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
-    `ChessDB: its best 0.30 or more ahead of ours, at ${swept.asked} position(s) of ours, ${swept.unknown} with no eval; ${cdbCounts.cache} answer(s) from the cache and ${cdbCounts.asked} asked over the chapter's ${cdbFens.length} position(s)${stale.dropped ? ` (${stale.dropped} cached answer(s) dropped as stale: ${stale.words})` : ''}${cdbOffline ? '; --chessdb-offline: nothing asked' : ''}.`,
+    `ChessDB: its best 0.30 or more ahead of ours, at ${swept.ours} position(s) where we move, ${swept.unknown} with no eval. ${cdbSaid}${stale.dropped ? ` (the drop: ${stale.words})` : ''}.`,
     `Comment lines: ${checks.length} comment(s) checked by clickables (WEAK: an unmarked move of ours giving up more than 5 win%; MARK: a move shown as bad without its mark).`,
     `The close-call triggers (rules.md section 2): ${triggers.RATE} RATE (another move scores 3+ points higher over 100+ games each, ChessDB at most 3 win% lower), ${triggers.CRITICAL} CRITICAL (our answer to a reply of 10%+ after which we score under 45% over 100+ games or ChessDB gives us 0.00 or less${triggers.criticalNoOther ? `; ${triggers.criticalNoOther} answer(s) with no other move to weigh, left out` : ''}), ${triggers.TWO} TWO (the same position met with another move of ours in the study). Win rates are the games' own${look.source.kind === 'lichess' ? ', not at equal ratings' : `; ratings ${NO_RATINGS}`}.${rateUnknown ? ` RATE NOT COMPLETE: no games for ${rateUnknown} position(s) of ours${look.source.kind === 'lichess' && !flags.has('games-ask') ? ' in the cache (--games-ask asks Lichess)' : ''}.` : ''}`,
     flags.has('no-practical') ? 'Practical: NOT RUN (--no-practical).' : `Practical: the study's flags (${(state.practical ?? []).join(' ')}), depth 5 on ${positions.length} position(s), depth 7 on ${close.length}.`,
     `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), and the games behind it; the readings stay on Practical.`,
     `Whose a move is (§5.236): his original file (its moves and its comments' lines), his decisions (corrections.md, audit.json's exceptions), else the commit that brought it (a session's starts "session:"; his device's is his; none known: unknown writer, read as his). Of the ${rows.filter((r) => r.where === 'tree').length} flagged move(s) of the tree: ${rows.filter((r) => r.where === 'tree' && r.his && !r.his.startsWith('a move of no known writer')).length} his, ${rows.filter((r) => r.where === 'tree' && r.his?.startsWith('a move of no known writer')).length} of no known writer (read as his), ${rows.filter((r) => r.where === 'tree' && !r.his).length} a session's.`,
     `Games: ${look.sourceText}.`,
+    ...(altWords ? [altWords] : []),
   ] };
   const text = movesText(rows, head);
   const timing = partsText(parts, `Where the time went (this run; a part's answers from the cache or asked)`);
@@ -1481,10 +1509,13 @@ async function difficulty(): Promise<number> {
     if (!own) say(`\n${second}`);
     return 0;
   }
-  const o = open();
-  const chapter = chapterOf(o);
-  const prefix = prefixOf(chapter);
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const prefix = prefixOf(chapter0);
+  // His alternatives are not drilled (§5.255): not measured, not walked, no reach through them.
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
   say(head);
+  if (altWords) say(altWords);
   // A line a minute at most apart while the measure runs (§5.233): its searches, from the cache or run.
   let walkAt = '';
   const tick = ticking(() => `difficulty: Stockfish ${E.counts().cached} answered from --sf-cache, ${E.counts().searched} searched so far${walkAt ? `; the walk at ${walkAt}` : ''}`, note);
@@ -1784,14 +1815,17 @@ function checkedComments(chapter: Chapter, comments: readonly SweepComment[]): C
 }
 
 function judge(): number {
-  const o = open();
-  const chapter = chapterOf(o);
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const diff = difficultyFile(need('difficulty'));
+  // A whole chapter's inventory (or a line's above this one) serves the line the difficulty file was made for (§5.236).
+  const line = flags.has('line') ? prefixOf(chapter0) : diff.prefix;
+  // His alternatives are not drilled (§5.255): judged by no check, as inventory and difficulty read them.
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, line ?? []);
+  if (altWords) say(altWords);
   // His rows (the O) by whose a move is, as moves reads it (§5.239): his file, his decisions, his device's commits, no known writer.
   const owned = ownedInventory(o, maybeState(o), chapter, JSON.parse(readFileSync(need('inventory'), 'utf8')) as Inventory);
   const wide = owned.inv;
-  const diff = difficultyFile(need('difficulty'));
-  // A whole chapter's inventory (or a line's above this one) serves the line the difficulty file was made for (§5.236).
-  const line = flags.has('line') ? prefixOf(chapter) : diff.prefix;
   // A line the chapter lacks (the files of a subtree since cut, or not built yet) is said in one sentence, never judged as empty (§5.243).
   for (const [what, p] of [['the difficulty file', diff.prefix], ['the inventory', wide.prefix]] as const) {
     if (p && !nodeAtSans(chapter, p)) fail(`no such line in ${chapterName(chapter)}: ${p.map((x, i) => (i % 2 ? x : `${i / 2 + 1}. ${x}`)).join(' ')} (${what} was made on it): run audit.ts inventory and difficulty on a line the chapter has.`);
@@ -2031,7 +2065,7 @@ async function rejudgeCommand(): Promise<number> {
   const then = o.study.chapters.map((c) => (c.id === chapter.id ? was : c));
   const fens = [...new Set([...positionsNeeded(then, was, prefix), ...positionsNeeded(o.study.chapters, chapter, prefix), ...commentPositions(then, was, prefix), ...commentPositions(o.study.chapters, chapter, prefix)])];
   note(`rejudge: ${fens.length} positions' games`);
-  const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
+  const games = await fetchGames(look, fens);
   look.close();
   const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
   const E = engines(ENGINE);
@@ -2926,7 +2960,7 @@ async function closeCallsCommand(): Promise<number> {
   const look = await lookups();
   const want = closeCallPositions(chapter);
   note(`close calls: ${want.explorer.length} positions' games and ChessDB moves`);
-  const ex = await fetchAll<CompactExplorer>(want.explorer, (f) => look.explorer(f), 'explorer');
+  const ex = await fetchGames(look, want.explorer);
   const side = sideOf(chapter);
   const oursFens = want.chessdb.filter((fen) => fen.split(' ')[1] === (side === 'white' ? 'w' : 'b') || true);
   const cdb = await fetchAll<ChessdbAnswer>(oursFens, (f) => look.chessdb(f), 'ChessDB');
@@ -3202,9 +3236,10 @@ function costCommand(): number {
   const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
   const owners = state ? ownerFiles(o, state) : [];
   // Whose a move is as moves reads it (§5.239): his file, his decisions, his device's commits, no known writer (read as his).
+  // Nothing said of a chapter with no original file of his (§5.255): each HIS position names how it was read, and a study
+  // with no file heard it on every call, which changed nothing.
   const costs = having.map((c) => {
     const who = whoseMoveOf(o, state, c);
-    if (!who.owned) note(`cost: audit.json names no original file of his for ${chapterName(c)}: his own moves are read by the commits alone (his device's, or of no known writer)`);
     return costOf(o.study.chapters, c, wanted, ownerMoves(owners.filter((f) => f.cid === c.id).map((f) => f.chapter), sideOf(c)), (path) => who.of(path).his);
   });
   const json = `${JSON.stringify({ study: o.sid, at: o.side.where, costs }, null, 1)}\n`;
@@ -3417,7 +3452,7 @@ async function explorePgnOf(o: Opened, chapter: Chapter, prefix: readonly string
   // The positions where the opponent moves, on the way to the subtree and below it.
   const dry = explorePgn({ study: o.study.meta.name, chapter, prefix, games: () => undefined });
   note(`explore-pgn: ${dry.missing.length} positions' games`);
-  const games = await fetchAll(dry.missing, (f) => look.explorer(f), 'explorer');
+  const games = await fetchGames(look, dry.missing);
   look.close();
   return explorePgn({ study: o.study.meta.name, chapter, prefix, games: (f) => games.get(f) });
 }
@@ -3610,16 +3645,19 @@ function practicalReportsOf(o: Opened, extra: readonly string[] = []): Practical
 }
 
 async function endsCommand(): Promise<number> {
-  const o = open();
-  const chapter = chapterOf(o);
-  const prefix = prefixOf(chapter);
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const prefix = prefixOf(chapter0);
+  // His alternatives are not drilled (§5.255): their ends are not the repertoire's, named in the head instead.
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
+  if (altWords) say(altWords);
   const state = maybeState(o);
   const { rule, from } = endsRuleOf(state);
   const ends = lineEnds(chapter, prefix);
   const look = await lookups();
   const fens = positionsNeeded(o.study.chapters, chapter, prefix, ends);
   note(`ends: ${ends.length} line end(s); ${fens.length} positions' games (the ends and every way into them)`);
-  const games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
+  const games = await fetchGames(look, fens);
   look.close();
   const isPast = pastOf(look);
   const via = reachVia(o.study.chapters, (f) => games.get(f));
@@ -3676,12 +3714,15 @@ async function endsCommand(): Promise<number> {
 /* ------------------------------------------------------------------ siblings (PLAN.md §5.243) */
 
 async function siblingsCommand(): Promise<number> {
-  const o = open();
-  const chapter = chapterOf(o);
-  const state = maybeState(o);
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
   // --line may lead into a comment's clickable line (§5.244; recut-small-chapters: "no such line" for 9. Be2 in a line
   // written that batch): the chapter with every comment line put in is read, from the commented move down.
   const wanted = sansOf(flags.get('line') ?? '');
+  // His alternatives are not drilled (§5.255): no sibling or twin there, named in the head instead.
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, nodeAtSans(chapter0, wanted)?.path ?? []);
+  if (altWords) say(altWords);
+  const state = maybeState(o);
   const direct = nodeAtSans(chapter, wanted);
   const whole = direct ? undefined : graftComments(chapter, []);
   const inGrafted = whole ? nodeAtSans(whole.chapter, wanted) : undefined;
@@ -3700,10 +3741,10 @@ async function siblingsCommand(): Promise<number> {
     const look = await lookups();
     const fens = [...new Set([...positionsNeeded(o.study.chapters, chapter, []), ...commentPositions(o.study.chapters, chapter, graftAt)])];
     note(`siblings: ${fens.length} positions' games`);
-    games = await fetchAll(fens, (f) => look.explorer(f), 'explorer');
+    games = await fetchGames(look, fens);
     // The positions after the replies whose answers differ: each move's score in the games there.
     const after = siblingPositions({ chapter: g.chapter, prefix, games: (f) => games.get(f) }).filter((f) => !games.has(f));
-    if (after.length) for (const [k, v] of await fetchAll(after, (f) => look.explorer(f), 'explorer, after the replies')) games.set(k, v);
+    if (after.length) for (const [k, v] of await fetchGames(look, after, 'explorer, after the replies')) games.set(k, v);
     look.close();
     source = look.sourceText;
   }
@@ -3790,7 +3831,8 @@ async function siblingsCommand(): Promise<number> {
   // Twins over the chapter with its comment lines (§5.244): a move of ours in a comment line against a drilled one; two in comment lines are left out.
   const tw = twins({ chapter: g.chapter, origin: g.origin, prefix, reach, practical, untouched });
   say(`Games: ${source}. Practical: ${book.files} report file(s) read (${book.positions} positions; --practical and the study's batch folders), compared within one report's entry only${flags.has('ask') ? '; what none had asked at depth 7 (--ask)' : ''}.`);
-  say(`The same move in similar positions (PLAN.md §5.243; his rule of 2026-12-01, rules.md section 2) in ${lineOf(chapter, prefix) || chapterName(chapter)}. Siblings: at a position with Black to move, the replies that have an answer of ours (drilled, or the first move of ours in a clickable line of the comment there) grouped by that answer; each reply outside the largest group (on a tie, the group whose replies are played most) against the group's move. TRANSPOSES: the group's move there reaches a position the study has by another order (only a move order differs). Practical's gap of ${SAME_GAP} points or less: SAME MOVE POSSIBLE; more: BETTER BY N (ours ahead); NOT PLAYABLE: illegal, or with --sf ${LOSING_PAWNS.toFixed(2)} or more behind ours or under -${LOSING_PAWNS.toFixed(2)}; NOT MEASURED: legal, no report has both, no transposition. A reason in the comment on our move: a sentence naming the group's move, or with "unlike", "as against", "instead of", "rather than", "in place of", "compared"; in the comment on our move before the reply, a sentence naming the reply with the group's move or with our answer and a word of cause ("If Black stops it with ...h6, g4 is our first option."); a sentence with "not" alone, or one naming the reply in words only ("if the knight leaves f6"), is shown, not counted. Twins: positions of ours in two lines (not siblings, not the same position) with every piece of ours on the same square and Black's set-up differing in at most ${TWIN_RULE.pieces} pieces (castling one) and ${TWIN_RULE.pawns} pawn, with ${TWIN_RULE.more} more of Black's pieces and pawns off their first squares in common than apart, met with different moves. Ranked: TRANSPOSES and SAME MOVE POSSIBLE with no reason first, then NOT MEASURED with none, then the rest; most reached first in each.`);
+  const theirsName = sideOf(chapter) === 'white' ? 'Black' : 'White';
+  say(`The same move in similar positions (PLAN.md §5.243; his rule of 2026-12-01, rules.md section 2) in ${lineOf(chapter, prefix) || chapterName(chapter)}. Siblings: at a position with ${theirsName} to move, the replies that have an answer of ours (drilled, or the first move of ours in a clickable line of the comment there) grouped by that answer; each reply outside the largest group (on a tie, the group whose replies are played most) against the group's move. TRANSPOSES: the group's move there reaches a position the study has by another order (only a move order differs). Practical's gap of ${SAME_GAP} points or less: SAME MOVE POSSIBLE; more: BETTER BY N (ours ahead); NOT PLAYABLE: illegal, or with --sf ${LOSING_PAWNS.toFixed(2)} or more behind ours or under -${LOSING_PAWNS.toFixed(2)}; NOT MEASURED: legal, no report has both, no transposition. A reason in the comment on our move: a sentence naming the group's move, or with "unlike", "as against", "instead of", "rather than", "in place of", "compared"; in the comment on our move before the reply, a sentence naming the reply with the group's move or with our answer and a word of cause ("If Black stops it with ...h6, g4 is our first option."); a sentence with "not" alone, or one naming the reply in words only ("if the knight leaves f6"), is shown, not counted. Twins: positions of ours in two lines (not siblings, not the same position) with every piece of ours on the same square and ${theirsName}'s set-up differing in at most ${TWIN_RULE.pieces} pieces (castling one) and ${TWIN_RULE.pawns} pawn, with ${TWIN_RULE.more} more of ${theirsName}'s pieces and pawns off their first squares in common than apart, met with different moves. Ranked: TRANSPOSES and SAME MOVE POSSIBLE with no reason first, then NOT MEASURED with none, then the rest; most reached first in each.`);
   say(siblingCounts(findings, tw));
   say('\n== siblings');
   for (const f of findings.filter((x) => !x.recapture)) say(siblingText(f));

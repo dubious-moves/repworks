@@ -152,7 +152,7 @@ function explanationLines(ch: Chapter, start: Position): { text: string; ok: boo
 
 /** Where a line from the explanation leaves the repertoire, read against it: a position it doesn't have, or a move of ours it doesn't play. */
 /**
- * A pool chapter's own findings (§5.250): each move of ours marked `!` is a position the app asks, so it
+ * A pool chapter's own findings (§5.254): each move of ours marked `!` is a position the app asks, so it
  * stands where we are to move in the repertoire and is the repertoire's move; every other move of ours
  * on its lines is the repertoire's too, unless marked `?`, `?!` or `??` (a tempting mistake beside a
  * marked move). A move of the opponent's marked `!` is no position (warned), and a marked move with no
@@ -231,7 +231,7 @@ export async function checkDeck(
   const hanging: { label: string; no: string; key: string }[] = [];
   const unnumbered: string[] = [];
   const overviews: string[] = [];
-  // The pool chapters (§5.250): the rule each names, and the positions it asks.
+  // The pool chapters (§5.254): the rule each names, and the positions it asks.
   const pools: { label: string; no: string; keys: string[] }[] = [];
   for (const [i, p] of parsed.entries()) {
     if (!p.ok) {

@@ -3109,7 +3109,7 @@ The technical calls, each with its reason:
   lines often ran past the decision. The draw, All positions and the `motif` kind stay. The format of an explicit pool
   is the owner's to approve (proposed in §5.249).
 
-## Revision of 2026-12-03 (idea decks: a rule's pool chapter: PLAN.md §5.250)
+## Revision of 2026-12-03 (idea decks: a rule's pool chapter: PLAN.md §5.254, numbered §5.250 until 2026-12-05)
 
 - **A rule's positions are written by a session as a pool chapter** (the owner, 2026-12-03: "yes, build the pool chapter
   format and start the session"): `IdeaKind "pool"` with the rule's `IdeaRuleNo`, from move 1, each move of ours marked

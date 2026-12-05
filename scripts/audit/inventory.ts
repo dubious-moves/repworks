@@ -115,6 +115,8 @@ export interface Inventory {
    * what no line has. Absent: an inventory made before 2026-11-29, or without them.
    */
   comments?: { rows: Row[]; unknown: string[] };
+  /** His alternatives ("[ALTERNATIVE]", PLAN.md §5.255) read as not drilled, each in full with its chapter; absent: none, or a file made before. */
+  alternatives?: string[];
 }
 
 /** A position past the local index's plies (PLAN.md §5.236). */

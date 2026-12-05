@@ -24,7 +24,11 @@ import { depthText } from './explore.ts';
 import { writerWords, type Whose } from './clickables.ts';
 import { isSessionCommit, type CommitInfo } from './ops.ts';
 import { oneIn } from './inventory.ts';
-import { practicalValued } from '../../src/core/explorer/search.ts';
+import { fenKey, practicalValued, UNVALUED_MAX } from '../../src/core/explorer/search.ts';
+import { Chess } from 'chessops/chess';
+import { makeFen } from 'chessops/fen';
+import { parseSan } from 'chessops/san';
+import { sansOf } from './study.ts';
 
 /** Where a flag comes from: the screen, ChessDB's sweep, or clickables on a comment line. */
 export type MoveSource = 'FLAG' | 'NEAR' | 'CDB' | 'WEAK' | 'MARK' | 'RATE' | 'CRITICAL' | 'TWO';
@@ -97,9 +101,39 @@ export function mergeFlags(list: readonly MoveFlag[]): MoveFlag[] {
 /** A flag that Practical settles: a move to keep or change. A MARK alone is a mark to put on a move shown as what not to play. */
 export const toSettle = (f: MoveFlag) => f.others.length > 0 && f.sources.some((s) => s.kind !== 'MARK');
 
-/** The positions file for `audit.ts practical`: our move first, then the alternatives. */
+/** The position after a line from move 1 (the standard start), as a FEN's first four fields; undefined when it does not play. */
+export function lineFenKey(line: string): string | undefined {
+  const pos = Chess.default();
+  for (const san of sansOf(line)) {
+    const m = parseSan(pos, san);
+    if (!m) return undefined;
+    pos.play(m);
+  }
+  return fenKey(makeFen(pos.toSetup()));
+}
+
+/**
+ * The positions file for `audit.ts practical`: our move first, then the alternatives. One position once (§5.255): flags met
+ * at one position by two move orders are one entry, their candidates together, as practical.ts keeps one entry a position in
+ * its report (the second order read "already in the report", and its row NOT RUN).
+ */
 export function practicalPositions(list: readonly MoveFlag[]): { moves: string; candidates: string[]; label: string }[] {
-  return list.filter(toSettle).map((f) => ({ moves: f.before, candidates: [f.ours, ...f.others], label: `pass 1: ${f.sources.map((s) => s.kind).join('+')} ${full(f)}` }));
+  const out: { moves: string; candidates: string[]; label: string }[] = [];
+  const at = new Map<string, number>();
+  for (const f of list.filter(toSettle)) {
+    const k = lineFenKey(f.before) ?? `line ${f.before}`;
+    const i = at.get(k);
+    const label = `${f.sources.map((s) => s.kind).join('+')} ${full(f)}`;
+    if (i === undefined) {
+      at.set(k, out.length);
+      out.push({ moves: f.before, candidates: [f.ours, ...f.others], label: `pass 1: ${label}` });
+      continue;
+    }
+    const p = out[i]!;
+    for (const c of [f.ours, ...f.others]) if (!p.candidates.some((x) => bare(x) === bare(c))) p.candidates.push(c);
+    p.label += `; also ${label} (the same position by another move order)`;
+  }
+  return out;
 }
 
 /** One candidate's numbers at one depth: the Practical value and the results beside it (all in points, our side). */
@@ -112,6 +146,10 @@ export interface CandidateRead {
   prior?: number;
   /** The games behind it: the move's games at the position. */
   games?: number;
+  /** The value Practical gave where it is not read (`UNVALUED`, §5.245): shown, never a reading's number. */
+  said?: number;
+  /** The reach of its likely replies with no ChessDB value (§5.245), 0 to 1. */
+  unvalued?: number;
 }
 
 /** Practical's numbers for a flag, at one depth: ours and the best other asked, with their games. */
@@ -127,22 +165,53 @@ export interface PracticalRead {
   candidates?: CandidateRead[];
   /** The local index the games came from; absent: Lichess's. */
   source?: string;
+  /**
+   * Practical answered but its gap is not read (§5.255): a value rests on replies ChessDB alone listed (`UNVALUED`, §5.245).
+   * What it said stays in `ours`, `otherValue` and `candidates` (NaN where it gave none); `gap` is NaN.
+   */
+  unread?: string;
 }
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
 const sameLine = (a: string, b: string) => a.replace(/\s+/g, ' ').replace(/(\d+)\.\s*/g, '$1. ').trim() === b.replace(/\s+/g, ' ').replace(/(\d+)\.\s*/g, '$1. ').trim();
 
-/** The flag's position in a Practical report, read as ours against the best other candidate. */
+/**
+ * The flag's position in a Practical report, read as ours against the best other candidate. Found by the position (§5.255):
+ * the report keeps one entry a position under the line that asked first, so a flag met by another move order reads it too;
+ * by the line where the report has no FEN. A candidate whose value rests on replies ChessDB alone listed (`UNVALUED`, §5.245)
+ * is not read: the gap is then not read either, and the read says what Practical said (`unread`).
+ */
 export function practicalRead(f: MoveFlag, report: readonly PracticalPosition[]): PracticalRead | undefined {
-  const p = report.find((x) => sameLine(x.line, f.before) && x.candidates.some((c) => bare(c.san) === bare(f.ours)));
+  const k = lineFenKey(f.before);
+  const here = (x: PracticalPosition) => (x.fen !== undefined && k !== undefined ? fenKey(x.fen) === k : sameLine(x.line, f.before));
+  const p = report.find((x) => here(x) && x.candidates.some((c) => bare(c.san) === bare(f.ours)));
   if (!p) return undefined;
+  const mine = p.candidates.filter((c) => bare(c.san) === bare(f.ours));
+  const candidates = [...mine, ...p.candidates.filter((c) => !mine.includes(c))].map(candidateRead);
   const g = practicalGap(p, f.ours, f.before);
-  if (!g) return undefined;
+  if (!g) {
+    // Practical answered, but a value it gave rests on what ChessDB happened to list: shown as said, not read.
+    const unvalued = p.candidates.filter((c) => typeof c.value === 'number' && (c.unvalued ?? 0) >= UNVALUED_MAX);
+    if (!unvalued.length) return undefined;
+    const said = p.candidates.filter((c) => typeof c.value === 'number' && (c.state === undefined || c.state === 'value'));
+    const ours = said.find((c) => bare(c.san) === bare(f.ours));
+    const others = said.filter((c) => c !== ours);
+    const best = others.length ? others.reduce((a, b) => (b.value! > a.value! ? b : a)) : undefined;
+    return {
+      ours: ours?.value ?? Number.NaN,
+      ...(ours?.games !== undefined ? { oursGames: ours.games } : {}),
+      other: best?.san ?? '',
+      otherValue: best?.value ?? Number.NaN,
+      ...(best?.games !== undefined ? { otherGames: best.games } : {}),
+      gap: Number.NaN,
+      candidates,
+      ...(p.source ? { source: p.source } : {}),
+      unread: `UNVALUED: ${unvalued.map((c) => `${c.san} rests ${Math.round(100 * c.unvalued!)}% on likely replies ChessDB gives no value`).join(', ')} (not read from ${100 * UNVALUED_MAX}%, PLAN.md §5.245)`,
+    };
+  }
   const games = (san: string) => p.candidates.find((c) => bare(c.san) === bare(san))?.games;
   const oursGames = games(g.ours);
   const otherGames = games(g.other);
-  const mine = p.candidates.filter((c) => bare(c.san) === bare(f.ours));
-  const candidates = [...mine, ...p.candidates.filter((c) => !mine.includes(c))].map(candidateRead);
   return { ours: g.value, ...(oursGames !== undefined ? { oursGames } : {}), other: g.other, otherValue: g.otherValue, ...(otherGames !== undefined ? { otherGames } : {}), gap: g.gap, candidates, ...(p.source ? { source: p.source } : {}) };
 }
 
@@ -153,6 +222,8 @@ export function candidateRead(c: PracticalPosition['candidates'][number]): Candi
   return {
     san: c.san,
     ...(valued ? { value: c.value! } : {}),
+    ...(!valued && typeof c.value === 'number' ? { said: c.value } : {}),
+    ...((c.unvalued ?? 0) > 0 ? { unvalued: c.unvalued! } : {}),
     ...(prep !== undefined ? { prep } : {}),
     ...(typeof c.prior === 'number' ? { prior: c.prior } : {}),
     ...(typeof c.games === 'number' ? { games: c.games } : {}),
@@ -162,10 +233,11 @@ export function candidateRead(c: PracticalPosition['candidates'][number]): Candi
 /** The flags depth 7 is asked about: the other within 3 points of ours, or ahead (a change needs 3 or more at depth 7). */
 export const toDepth7 = (list: readonly MoveFlag[], report5: readonly PracticalPosition[]): MoveFlag[] => list.filter((f) => {
   const r = practicalRead(f, report5);
-  return r !== undefined && r.gap < CLOSE_POINTS;
+  return r !== undefined && !r.unread && r.gap < CLOSE_POINTS;
 });
 
-export type Reading = 'KEEP' | 'CLOSE' | 'CHANGE?' | 'ASK' | 'MARK' | 'NOT RUN';
+/** UNVALUED: Practical answered, but a value it gave rests on replies ChessDB alone listed (§5.245), so no gap is read (§5.255). */
+export type Reading = 'KEEP' | 'CLOSE' | 'CHANGE?' | 'ASK' | 'MARK' | 'UNVALUED' | 'NOT RUN';
 
 export interface MoveRow extends MoveFlag {
   p5?: PracticalRead;
@@ -195,6 +267,18 @@ export function reading(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { 
 }
 
 function readingOf(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { reading: Reading; why: string } {
+  // A depth whose gap is not read (UNVALUED) gives way to one that is; with none read, the row says what Practical said (§5.255).
+  if (p7?.unread || p5?.unread) {
+    const read5 = p5 && !p5.unread ? p5 : undefined;
+    const read7 = p7 && !p7.unread ? p7 : undefined;
+    if (read7 || read5) {
+      const r = readingOf(f, read5, read7);
+      const u = p7?.unread ? p7 : p5!;
+      return { ...r, why: `${r.why} Depth ${u === p7 ? 7 : 5}: ${u.unread}.` };
+    }
+    const u = p7?.unread ? p7 : p5!;
+    if (toSettle(f)) return { reading: 'UNVALUED', why: `Practical answered at depth ${u === p7 ? 7 : 5} (${saidText(u)}), but ${u.unread}: no gap is read. ChessDB's depth and the results below decide, or Practical again once ChessDB lists those replies (an exploration).` };
+  }
   const r = p7 ?? p5;
   const at = (x: PracticalRead, d: number) => `${f.ours} ${x.ours.toFixed(1)} against ${x.other} ${x.otherValue.toFixed(1)} at depth ${d}`;
   const sys = f.system?.system;
@@ -232,7 +316,7 @@ export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly Prac
 
 export const flagKey = key;
 
-const ORDER: Reading[] = ['CHANGE?', 'ASK', 'CLOSE', 'NOT RUN', 'KEEP', 'MARK'];
+const ORDER: Reading[] = ['CHANGE?', 'ASK', 'CLOSE', 'UNVALUED', 'NOT RUN', 'KEEP', 'MARK'];
 
 /** How many rows read each way, in the table's order. */
 export function readingCounts(rows: readonly MoveRow[]): string {
@@ -267,7 +351,10 @@ export function modelOnlyText(r: Pick<MoveRow, 'p5' | 'p7'>): string | undefined
 /** How many rows MODEL ONLY marks, said once in the head. */
 export const modelOnlyCount = (rows: readonly MoveRow[]): string => `${rows.filter((r) => modelOnly(r)).length} row(s) MODEL ONLY (ours and the other both with a prior of ${MODEL_PRIOR} or more: Practical's gap rests on the model alone; the readings stay as they are)`;
 
-const pr = (x?: PracticalRead) => (x ? `${x.ours.toFixed(1)} vs ${x.other} ${x.otherValue.toFixed(1)} (${x.gap >= 0 ? '+' : ''}${x.gap.toFixed(1)}; games ${x.oursGames ?? '?'} / ${x.otherGames ?? '?'})` : '-');
+const num1 = (x: number) => (Number.isNaN(x) ? '?' : x.toFixed(1));
+/** What Practical said where its gap is not read: every candidate's value as given, the unvalued share beside it. */
+const saidText = (x: PracticalRead) => (x.candidates ?? []).map((c) => `${c.san} ${c.value !== undefined ? c.value.toFixed(1) : c.said !== undefined ? c.said.toFixed(1) : '-'}${c.unvalued !== undefined && c.unvalued >= UNVALUED_MAX ? ` UNVALUED ${Math.round(100 * c.unvalued)}%` : ''}`).join(', ');
+const pr = (x?: PracticalRead) => (!x ? '-' : x.unread ? `${saidText(x)} (no gap read: UNVALUED)` : `${num1(x.ours)} vs ${x.other} ${num1(x.otherValue)} (${x.gap >= 0 ? '+' : ''}${x.gap.toFixed(1)}; games ${x.oursGames ?? '?'} / ${x.otherGames ?? '?'})`);
 
 /** One candidate's results: "Nc3 prep 54.1% (prior 0.31, 1,234 games)". */
 export function candidateText(c: CandidateRead): string {
@@ -375,4 +462,35 @@ export function moveWho(w: Whose): Pick<MoveFlag, 'his' | 'writer'> {
   if (w.by === 'owner') return { his: `his own move (${w.how})`, writer: writerWords(w) };
   if (w.by === 'unknown') return { his: `a move of no known writer, read as his (${w.how})`, writer: writerWords(w) };
   return { writer: writerWords(w) };
+}
+
+/** ChessDB's part of `moves`, counted (§5.255): every count named by what it counts. */
+export interface ChessdbCounts {
+  /** The part's positions, each once, and of them those where we move. */
+  positions: number;
+  ours: number;
+  /** Positions answered from the cache folder, and asked of ChessDB, this run. */
+  cache: number;
+  asked: number;
+  /** Of the asked, those whose cached answer an exploration made stale (dropped before the run); of the part's positions, all such. */
+  staleAsked: number;
+  staleHere: number;
+  /** Positions with no answer at the end. */
+  unanswered: number;
+  offline: boolean;
+  /** Records dropped from the cache folder as stale before the run, any position, ChessDB's stored lines included. */
+  dropped: number;
+}
+
+/**
+ * The counts in words that match them (§5.255). Until then `moves` said "N asked (M of the chapter's positions had answers
+ * dropped as stale)" beside "D cached answer(s) dropped": D counted records over the whole folder, M positions of the part,
+ * and the dropped answers were still read from memory (the folder was loaded before the drop), so M asked again was 0.
+ */
+export function chessdbCountsText(c: ChessdbCounts): string {
+  const out = [`ChessDB at ${c.positions} position(s) of the part (${c.ours} where we move, ${c.positions - c.ours} where the opponent moves): ${c.cache} answered from the cache, ${c.asked} asked${c.asked ? ` (${c.staleAsked} because an exploration had made the cached answer stale, ${c.asked - c.staleAsked} not in the cache)` : ''}`];
+  if (c.offline) out.push(`--chessdb-offline: nothing asked, ${c.unanswered} without an answer in the cache${c.staleHere ? ` (${c.staleHere} of the part's positions had theirs dropped as stale)` : ''}`);
+  else if (c.unanswered) out.push(`${c.unanswered} without an answer`);
+  if (c.dropped) out.push(`dropped as stale before the run: ${c.dropped} record(s) of the cache folder (any position, ChessDB's stored lines included), at ${c.staleHere} of the part's positions`);
+  return out.join('; ');
 }

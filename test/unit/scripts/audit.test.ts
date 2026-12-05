@@ -1128,7 +1128,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     const fresh = rec(cdbKey('1. d4 d5 2. c4 c6 3. Nc3'), Date.now());
     writeFileSync(join(cache, 'chessdb.jsonl'), `${under}\n${pastOne}\n${above}\n${fresh}\n`);
     const calls = run('close-calls', a, '--study', sid, '--chapter', 'chMain01', '--cache', cache, '--offline');
-    assert.ok(calls.stderr.includes('ChessDB: 2 cached answer(s) in') && calls.stderr.includes('stand; 2 dropped as stale (2 under d4-d5-c4-c6 (1. d4 d5 2. c4 c6))'), calls.stderr);
+    assert.ok(calls.stderr.includes('ChessDB: 2 cached record(s) in') && calls.stderr.includes('stand; 2 dropped as stale (2 under d4-d5-c4-c6 (1. d4 d5 2. c4 c6)), at 2 position(s)'), calls.stderr);
     assert.equal(readFileSync(join(cache, 'chessdb.jsonl'), 'utf8'), `${above}\n${fresh}\n`, 'the answer above the explored root, and the one asked after its last position, stand');
 
     // A lock left by a session that died: stale after six hours, and taken over.

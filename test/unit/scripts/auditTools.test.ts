@@ -244,7 +244,7 @@ test("moves: its parts with their times and counts, written for the step log, an
     const s1 = row(parts1, 'screen');
     assert.ok(g1.asked > 0 && g1.cache === 0, 'a cold cache: every position asked');
     assert.deepEqual([s1.cache, s1.asked > 0], [0, true]);
-    assert.match(parts1, /ChessDB +\d+ s +0 +0 +ChessDB at \d+ position\(s\); 0 of them dropped as stale above; --chessdb-offline: \d+ with no answer in the cache, not asked/);
+    assert.match(parts1, /ChessDB +\d+ s +0 +0 +ChessDB at \d+ position\(s\) of the part \(\d+ where we move, \d+ where the opponent moves\): 0 answered from the cache, 0 asked; --chessdb-offline: nothing asked, \d+ without an answer in the cache/);
     assert.ok(first.stdout.includes('Where the time went'), 'printed at the end too');
     // A rerun, as after a fault: the counts say what the caches carried.
     const second = await runAsync(args, env, 120_000);

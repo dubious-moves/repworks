@@ -15660,39 +15660,6 @@ most often? These should be candidates for cards." The coordinator's one-off sca
   2,070 reviews, 103 with a miss, 37 listed; what he played instead named the very choice he had asked a card for.
 - Tested by `test/unit/scripts/auditMisses.test.ts` (synthetic lines and events).
 
-#### 5.250 A rule's pool chapter (the owner, 2026-12-03, built)
-
-The owner approved §5.249's proposal ("yes, build the pool chapter format and start the session").
-- **The format**: a chapter `IdeaKind "pool"` with its rule's `IdeaRuleNo`, from move 1 (a FEN allowed), our side in
-  `Orientation`, `IdeaSource`, no question. Each move of ours marked `!` (or `!!`) is one position of the rule: the
-  position before it asked, the moves of ours marked so there its answers, another move of ours there a side line (one
-  marked `?` answered with its line and comment). The marked move's comment and arrows are the position's explanation
-  (shown before the move, as a deck chapter's, and not again on it); its own line goes on as the main line. The
-  question is the app's, "White has just played 7. d4. What do we play, and why?", and the way in from the chapter's
-  start is shown under it (`way`; from move 1 when it has no FEN).
-- **The deck** (`ideaDeck`): an enrolled rule card heads a pool when the study has a pool chapter with its number
-  (several are read as one): itself first, then each marked position (`poolPositions`, the tree's order, a position once),
-  every one scheduled as the rule card, a review drawing another (§5.248). A pool chapter makes no card
-  (`makesIdeaCard`); a pool whose rule card isn't enrolled asks nothing. Cards naming the rule stay cards of their own; a
-  session folds one into the pool by marking its position there and removing its chapter.
-- **The check** (`scripts/ideas/check.ts`): `pool` is a kind and no card (no question, explanation or arrow of its own,
-  not counted); errors: no `IdeaRuleNo`, a number no rule card has, no move of ours marked `!`, a move of ours off the
-  repertoire unless marked `?` or a position not in it; warnings: an opponent's move marked `!`, a marked move with no
-  comment, `IdeaRule` or `IdeaQuestion` on a pool. A pool's positions count toward the coverage and toward a card's
-  place on its rule's lines.
-- **The skill** (`opening-ideas`): how a session writes a pool (which positions, the near-misses, explanations, folding
-  a card, a follow-up never a position).
-- Tests: `test/fixtures/ideas/french-advance-pool.pgn` (the French rule deck with a pool of three positions for rule 1, a
-  mistake marked `?` beside one); `test/unit/core/ideas/cards.test.ts` (no card of its own, the positions with their
-  answers, questions, ways, explanations, arrows and side lines, the card naming the rule a card still, nothing without
-  the rule card); `test/unit/scripts/ideas.test.ts` (a good pool, the opponent's `!`, off the repertoire, no marked
-  move, a missing rule, no comment, a card placed by its pool); `test/e2e/ideas.spec.ts` (desktop and phone: one card
-  for the rule beside the card naming it, All 4 positions with the way, explanation and the mistake's comment, back to
-  the cards, Train again drawing another position).
-- **Then**: a session writes the pools of "Scandi Gambit: main lines ideas" (rsxpq5ho) for its 15 rules.
-
-Live: TESTING.md.
-
 #### 5.251 Prioritized review: the day's reviews in the order of Prioritize's ranking (the owner's request, 2026-12-04, built)
 
 The owner asked for "prioritized review", the review order based on the priority rank, as Prioritize (§5.70) has it.
@@ -15775,3 +15742,108 @@ process never takes more than the default). The app leaves it unset. Every run's
 width when it is set. How to split: cdbexplore's `explore-run --concurrency 2 --rate 300` for the exploring session,
 `REPWORKS_CHESSDB_IN_FLIGHT=1` for the batch beside it, together the tested 3. Unit test:
 `test/unit/scripts/chessdbInFlight.test.ts` (the variable's values; the lane holds one lookup in flight at 1).
+
+#### 5.254 A rule's pool chapter (the owner, 2026-12-03, built; numbered 5.250 until 2026-12-05, a number §5.250's misses command had too)
+
+The owner approved §5.249's proposal ("yes, build the pool chapter format and start the session").
+- **The format**: a chapter `IdeaKind "pool"` with its rule's `IdeaRuleNo`, from move 1 (a FEN allowed), our side in
+  `Orientation`, `IdeaSource`, no question. Each move of ours marked `!` (or `!!`) is one position of the rule: the
+  position before it asked, the moves of ours marked so there its answers, another move of ours there a side line (one
+  marked `?` answered with its line and comment). The marked move's comment and arrows are the position's explanation
+  (shown before the move, as a deck chapter's, and not again on it); its own line goes on as the main line. The
+  question is the app's, "White has just played 7. d4. What do we play, and why?", and the way in from the chapter's
+  start is shown under it (`way`; from move 1 when it has no FEN).
+- **The deck** (`ideaDeck`): an enrolled rule card heads a pool when the study has a pool chapter with its number
+  (several are read as one): itself first, then each marked position (`poolPositions`, the tree's order, a position once),
+  every one scheduled as the rule card, a review drawing another (§5.248). A pool chapter makes no card
+  (`makesIdeaCard`); a pool whose rule card isn't enrolled asks nothing. Cards naming the rule stay cards of their own; a
+  session folds one into the pool by marking its position there and removing its chapter.
+- **The check** (`scripts/ideas/check.ts`): `pool` is a kind and no card (no question, explanation or arrow of its own,
+  not counted); errors: no `IdeaRuleNo`, a number no rule card has, no move of ours marked `!`, a move of ours off the
+  repertoire unless marked `?` or a position not in it; warnings: an opponent's move marked `!`, a marked move with no
+  comment, `IdeaRule` or `IdeaQuestion` on a pool. A pool's positions count toward the coverage and toward a card's
+  place on its rule's lines.
+- **The skill** (`opening-ideas`): how a session writes a pool (which positions, the near-misses, explanations, folding
+  a card, a follow-up never a position).
+- Tests: `test/fixtures/ideas/french-advance-pool.pgn` (the French rule deck with a pool of three positions for rule 1, a
+  mistake marked `?` beside one); `test/unit/core/ideas/cards.test.ts` (no card of its own, the positions with their
+  answers, questions, ways, explanations, arrows and side lines, the card naming the rule a card still, nothing without
+  the rule card); `test/unit/scripts/ideas.test.ts` (a good pool, the opponent's `!`, off the repertoire, no marked
+  move, a missing rule, no comment, a card placed by its pool); `test/e2e/ideas.spec.ts` (desktop and phone: one card
+  for the rule beside the card naming it, All 4 positions with the way, explanation and the mistake's comment, back to
+  the cards, Train again drawing another position).
+- **Then**: a session writes the pools of "Scandi Gambit: main lines ideas" (rsxpq5ho) for its 15 rules.
+
+Live: TESTING.md.
+
+#### 5.255 The Scandi Gambit audit's faults in the tools (the audit's coordinator, 2026-12-05, built)
+
+The Scandi Gambit audit's sessions reported eight faults of `scripts/audit/audit.ts`; the coordinator started a tools
+session for them. Each with its test in `test/unit/scripts/auditScandiFaults.test.ts` (synthetic lines of a repertoire for
+Black; the Scandi study is private), each test seen to fail with its fix undone.
+
+1. **His alternative lines.** He marks a line he keeps only as an option with a comment starting `[ALTERNATIVE]` at its
+   first move (a variation 4... Nf6 { [ALTERNATIVE] … } beside the main 4... e5). `inventory` read them as drilled: their
+   uncovered replies filled the top of the gaps, and a reply answered only inside one read as covered elsewhere (a real
+   gap hidden). Now `scripts/audit/alternatives.ts` (pure) finds them (a comment after the move, or before a variation's
+   first move, starting `[ALTERNATIVE]`, any case; one inside another is part of it) and takes them out, with all below
+   them, of the study the commands that read what is drilled read: `inventory`, `difficulty`, `judge`, `ends`, `siblings`
+   and `moves` (`drilledOnly` in audit.ts). So no reply there is a gap or a reply to judge, a position continued only there
+   is not "elsewhere", no reach flows through them, no end of theirs is an end of the repertoire, no sibling or twin is
+   made of them, and `moves` neither screens them nor flags their position TWO (every alternative is another move of ours
+   at a position, by definition). Each command says so in its head (`ALTERNATIVES (PLAN.md §5.255): N line(s) …`, those
+   at or below the line asked about in full, the rest counted) and the inventory's file lists them (`alternatives`). The
+   one a command's `--line` lies in is read as drilled for that run (`ALTERNATIVE READ AS DRILLED`): asked for by name.
+   All six read the same study, so the stamps an inventory and a walk write still match what the judge reads (a pruned
+   chapter stamped by one and a whole one by another would read STALE). Left as they were, my call: `cost` (an
+   alternative below a move goes with a change: his line, counted), `check`, `apply`, `lines`, `clickables`, `lint`,
+   `ledger` and `status` (they write or check the chapter as it stands, not what is drilled).
+2. **The local index's cached answers and Lichess's explorer.** `inventory` and `siblings`, run in the cloud without the
+   owner's server, asked Lichess's explorer for about 270 positions the cache folder held from his local index (ten minutes
+   at the limiter each run), with no word why. Decided: say it, and name the way that already exists, rather than a new
+   flag. §5.232 keeps the two sources apart on purpose (a share, a reach or a value from one is never set against the
+   other's, a batch reads one source from start to end), which rules out reading a local answer where Lichess's is missing.
+   And reading the local index's kept answers without its server is already there: `--explorer local:<index id>` (from
+   the cache alone, a position it lacks NOT COMPLETE, never asked of Lichess). Before every explorer look-up the command
+   now says what it will do (`Lookups.plan`, `planText`): `explorer: N position(s), C answered from the cache, A to ask of
+   Lichess's explorer at 16 a minute (about M min)`, and, where the folder holds some of those positions from a local index
+   only, how many and from which index (`local:<id> (n)`), that they are never read as Lichess's, and the flag that reads
+   that index's kept answers for a batch that reads it throughout. Reading a local index, the positions it lacks that the
+   folder holds from Lichess's are counted the same way.
+3. **Progress.** The minute line was there since §5.233 (`fetchAll`'s `ticking`; checked that it fires while answers come
+   slowly), so the silence was not reproduced; but `inventory`, `ends`, `siblings` and the other look-ups printed it
+   without saying what had been asked, which reads the same as a line every 50. Now every explorer look-up starts with the
+   plan above (how long it will take) and its progress line, every minute and every 50 answers, says how many came from the
+   cache and how many were asked (`fetchGames`). `fetchAll` moved to `parts.ts`, its interval a parameter for the test.
+4. **`cost`'s note** "audit.json names no original file of his" on every call for a study that has none: removed. Each
+   position read as his says how (`HIS (his device's commit …)`, `of no known writer`), and the file would only have
+   repeated it; the note changed nothing.
+5. **One position, two move orders, in `moves`.** Two flags at one position by two orders were two Practical positions;
+   `practical.ts` keeps one report entry a position (under the line that asked first), answered the second "already in
+   the report", and `moves` found it by line, so the second row read NOT RUN. Now `practicalPositions` makes one position of
+   them (their candidates together, the other order named in the label) and `practicalRead` finds the entry by its FEN
+   (`lineFenKey`), by the line only where a report has no FEN: one run, both rows reading it.
+6. **UNVALUED read as NOT RUN.** A candidate whose value rests a quarter or more on likely replies ChessDB gives no value
+   (§5.245) is not read, so the gap was undefined and the row said NOT RUN. Now the read keeps what Practical said
+   (`unread`, each candidate's value as given and its unvalued share) and the row reads **`UNVALUED`**: "Practical answered
+   at depth 5 (Qa5 55.2 UNVALUED 40%, Qd6 57.9), but …: no gap is read", ChessDB's depth and the results to decide, or
+   Practical again once an exploration has ChessDB list those replies. Placed after CLOSE in the table's order. Where one
+   depth is unvalued and the other read, the reading stands on the read one and names the other. No depth 7 is asked for
+   an unvalued depth 5.
+7. **ChessDB's "dropped and asked" in `moves`.** A real fault under the words: `moves` opened its lookups, which read the
+   cache folder into memory, before `dropStale` took an exploration's stale answers out of the file, so the run read the
+   stale answers from memory while it said they were asked again (and only the next run asked them). Now the drop comes
+   first. And the words name what each number counts (`chessdbCountsText`): the part's positions each once (where we move,
+   where the opponent moves), answered from the cache or asked, of the asked those whose cached answer was stale and those
+   not in the cache (`Lookups.asked`), and apart the records the drop took out of the whole folder (any position, stored
+   lines included, so more than the part's positions). `dropStale`'s own line counts records and positions apart.
+   `audit.ts practical`, `ends --prepared` and `siblings --ask` drop before starting `practical.ts`, which reads the folder
+   itself: they had it right; `close-calls` dropped before opening.
+8. **`siblings` named the sides as in a repertoire for White**: "Black differs" for White's pieces in a repertoire for
+   Black, and a Stockfish line from no named side. Now a twin carries the opponent's colour (`theirs`: "White differs" in
+   a repertoire for Black), a finding the repertoire's (`side`), the Stockfish line says `Stockfish (pawns, Black's side,
+   ours)` and the games `games (Black's score, ours)`, and the head says "with White to move" and "White's set-up" there.
+
+Checked: `npm run check`, `npm test`; the commands end to end against a stand-in local explorer (inventory, siblings,
+cost). Not run live: `moves` with Practical and ChessDB (its parts are unit-tested; the order of the drop is read in the
+code, the reason for it tested on the lookups).

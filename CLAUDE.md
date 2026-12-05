@@ -196,7 +196,7 @@ Stockfish over the cloud's positions not yet scored: `--score-only --score-minut
 every device's positions scored, not only the cloud's: `--all-devices`; one study or chapter,
 walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 
-The repertoire audit's tools (PLAN.md §5.219 to §5.246 and §5.250; the skill says when each is used and how):
+The repertoire audit's tools (PLAN.md §5.219 to §5.246, §5.250 and §5.255; the skill says when each is used and how):
 `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`, `--help` for every command and
 flag. Pass 1: `moves --chapter C --cache <dir> --dir <work dir>` (one table of every flagged move of
 ours with Practical, ChessDB, the system test and a reading each, §5.231). Pass 2: `inventory`,
@@ -308,7 +308,7 @@ unclear` in its column; `judge --check` says `PRACTICAL NOT ASKED` on a likely r
 2026-12-03): an idea deck's rules of thumb are rule cards (`IdeaKind "rule"`, `IdeaRule`, `IdeaRuleNo`; the other cards
 name their rule by `IdeaRuleNo`; lines from move 1 in a deck's explanation), its size by coverage (a card for every
 relevant decision: 2% reach, or 0.5% where Maia misses), so `audit.json`'s `deck.cards` and `deck.rare` are optional
-overrides; `check --deck` reads both formats, an older deck's coverage only counted. `audit.json`'s `deck.chapters` (chapter ids) reads the deck against those chapters alone, the move orders they only note as transposing counted by the explorer's shares, in `check --deck` and `rep`. Since §5.250: `misses [--chapter C] [--since YYYY-MM-DD] [--all]` (his misses in repertoire training, from every device's `progress/`: missed/reviews, lapses, what he played instead, where the idea deck has the position; the storm not read), for a deck's cards.
+overrides; `check --deck` reads both formats, an older deck's coverage only counted. `audit.json`'s `deck.chapters` (chapter ids) reads the deck against those chapters alone, the move orders they only note as transposing counted by the explorer's shares, in `check --deck` and `rep`. Since §5.250: `misses [--chapter C] [--since YYYY-MM-DD] [--all]` (his misses in repertoire training, from every device's `progress/`: missed/reviews, lapses, what he played instead, where the idea deck has the position; the storm not read), for a deck's cards. Since §5.255: his alternatives (a line whose first move's comment starts `[ALTERNATIVE]`) are not drilled: `inventory`, `difficulty`, `judge`, `ends`, `siblings` and `moves` read the study without them and name them in their head (`ALTERNATIVES`), the one a `--line` lies in read as drilled; every explorer look-up first says how many positions come from the cache, how many it asks and for how long, and how many to ask the cache holds from a local index only (`--explorer local:<id>` reads those kept answers, never mixed with Lichess's), its progress line counting both; `moves` runs one position met by two move orders once, reads an `UNVALUED` candidate as `UNVALUED` with what Practical said, drops ChessDB's stale answers before its cache is read, and names what each ChessDB count counts; `siblings` names the sides by the repertoire's colour; `cost` no longer notes a missing original file.
 
 ## Rules the code keeps
 
