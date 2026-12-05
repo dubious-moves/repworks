@@ -251,6 +251,7 @@ import { flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveW
 import { parseSteps, stepsReport } from './steps.ts';
 import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, type Lookups } from './lookups.ts';
+import { chessdbInFlightFromEnv } from '../practical-lib.ts';
 import { EXPLORER_ENV, explorerSetting, NO_RATINGS, openSource, sourceText, type ExplorerSetting, type ExplorerSource } from '../explorer-source.ts';
 import { forgetLock, heldHere, LOCK_HOURS, lockPath, lockStand, lockText, lockWords, markScratch, rememberedLock, rememberLock, scratchDirtyWords, scratchOf, scratchWords, type Lock } from './lock.ts';
 import { applyOps, behind, isSessionCommit, merge3, type CommitInfo, type Ops } from './ops.ts';
@@ -3866,7 +3867,7 @@ if (past.length) note(`The local index has no moves at ${past.length} position(s
 // ChessDB's rate limit over the command (§5.234): 0 refusals in a clean run; each refusal was asked again, never read as an answer.
 const cdbAsked = opened.reduce((n, l) => n + (l.stats().chessdbRequests ?? 0), 0);
 const cdbRefused = Math.max(0, ...opened.map((l) => l.refused()));
-if (cdbAsked || cdbRefused) note(`ChessDB rate limit: ${opened.reduce((n, l) => n + (l.stats().chessdbLimited ?? 0), 0)} refusal(s) of ${cdbAsked} request(s), each asked again after a pause (0 in a clean run)${cdbRefused ? `; ${cdbRefused} refusal(s) kept as answers in the cache folder's file skipped` : ''}.`);
+if (cdbAsked || cdbRefused) note(`ChessDB rate limit: ${opened.reduce((n, l) => n + (l.stats().chessdbLimited ?? 0), 0)} refusal(s) of ${cdbAsked} request(s), each asked again after a pause (0 in a clean run)${cdbRefused ? `; ${cdbRefused} refusal(s) kept as answers in the cache folder's file skipped` : ''}${chessdbInFlightFromEnv() !== undefined ? `; ${chessdbInFlightFromEnv()} lookup(s) in flight (REPWORKS_CHESSDB_IN_FLIGHT)` : ''}.`);
 const gate = gateTotals();
 if (gate && gate.sent) note(gateText(gate));
 // Whatever is still open (Stockfish's processes, timers): the command is over, with its code (§5.233). Since §5.242 what holds

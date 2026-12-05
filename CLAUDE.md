@@ -234,7 +234,8 @@ rate-limit refusal (HTTP 429 or `{"status":"rate limit exceeded"}`) is never cac
 after a growing pause, at most 5 times more, then the command stops (`practical.ts` exit 4, an audit command 2); every
 run ends with `ChessDB rate limit: N refusal(s)` (0 in a clean run); refusals already in a cache folder are skipped,
 and `cache-pull`/`cache-push` drop them and say how many. One process that asks ChessDB at a time: each keeps its own
-three lookups in flight, and two side by side meet the limit. Since §5.236: answers are kept by position (another move
+three lookups in flight, and two side by side meet the limit. Two can share it with `REPWORKS_CHESSDB_IN_FLIGHT` (1 to 3) set lower in one, cdbexplore's
+`--concurrency 2 --rate 300` in the other (§5.253). Since §5.236: answers are kept by position (another move
 order into a line is no longer `unknown`); `inventory` without `--line` is the whole chapter's, which `difficulty --line
 --inventory` and `judge` cut to their line; a position past the local index's plies is `PAST THE INDEX` (exit 0, named
 with the most it can be reached: under 1 in 26,667 it decides nothing, above it `HANGS ON IT` and `judge` exits 1);

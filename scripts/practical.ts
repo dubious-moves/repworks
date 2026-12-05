@@ -77,6 +77,7 @@ import {
   type PositionInput,
   type Settings,
   watchLocal,
+  chessdbInFlightFromEnv,
 } from './practical-lib.ts';
 import { EXPLORER_ENV, explorerSetting, openSource, sourceText, type LocalIndex } from './explorer-source.ts';
 import { gateText, isLocalUrl, localGate } from './local-gate.ts';
@@ -378,7 +379,7 @@ const closing = () => {
   const g = gated ? localGate(gated.address).stats() : undefined;
   if (g?.sent) say(gateText(g));
   // How to tell the run was clean (§5.234): 0 refusals. Each was asked again; none is in the values.
-  say(`ChessDB rate limit: ${totals.chessdbLimited} refusal(s) this run, each asked again after a pause (0 in a clean run)${totals.stoppedBy === 'chessdb' ? '; the run stopped on it' : ''}.`);
+  say(`ChessDB rate limit: ${totals.chessdbLimited} refusal(s) this run, each asked again after a pause (0 in a clean run)${totals.stoppedBy === 'chessdb' ? '; the run stopped on it' : ''}${chessdbInFlightFromEnv() !== undefined ? `; ${chessdbInFlightFromEnv()} lookup(s) in flight (REPWORKS_CHESSDB_IN_FLIGHT)` : ''}.`);
   const file = flags.get('summary');
   if (file) writeFileSync(file, `${JSON.stringify({ ...totals, seconds: Math.round((Date.now() - started) / 1000), ...(g ? { gate: g } : {}) })}\n`);
 };

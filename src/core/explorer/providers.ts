@@ -321,7 +321,13 @@ export interface ProvidersOptions {
   burst?: number;
   /** The address of a local explorer, or a function returning it (it can change); '' for Lichess. */
   localExplorer?: string | (() => string);
+  /** ChessDB lookups in flight, 1 to CDB_IN_FLIGHT (the default and the most): fewer when another process asks ChessDB too (§5.253). */
+  cdbInFlight?: number;
 }
+
+/** The ChessDB lane's width: a whole number from 1 to CDB_IN_FLIGHT, else CDB_IN_FLIGHT. */
+export const cdbLaneWidth = (n: number | undefined): number =>
+  n !== undefined && Number.isInteger(n) && n >= 1 ? Math.min(n, CDB_IN_FLIGHT) : CDB_IN_FLIGHT;
 
 export interface Providers {
   explorer(fen: string, filter: ExplorerFilter, isStale?: () => boolean, ctx?: ExplorerContext): Promise<CompactExplorer>;
@@ -355,7 +361,7 @@ type Joined<T> = Promise<T> & { job?: { priority: number } | null; askers?: ((()
 export function createProviders(o: ProvidersOptions): Providers {
   const stats = o.stats || {};
   const lichess = createRateLimiter({ now: o.now, sleep: o.sleep, ratePerMin: o.ratePerMin, burst: o.burst });
-  const cdbLane = createLimiter(CDB_IN_FLIGHT);
+  const cdbLane = createLimiter(cdbLaneWidth(o.cdbInFlight));
   const sleep = o.sleep;
   let cdbPausedUntil = 0;
   let cdbPauseFrom = -Infinity; // when the last pause began

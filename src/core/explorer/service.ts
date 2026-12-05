@@ -134,6 +134,8 @@ export interface ServiceOptions {
   /** Maia's policy at a position and rating, or null when Maia can't answer (§5.34). */
   /** `before`: the positions that led to `fen`, oldest first, for the 23M Maia (§5.190). */
   maia?(fen: string, elo: number, before?: string[]): Promise<MaiaMove[] | null>;
+  /** ChessDB lookups in flight (providers.ts, §5.253); the app leaves it at the default. */
+  cdbInFlight?: number;
 }
 
 export interface ExplorerService {
@@ -177,6 +179,7 @@ export function createExplorerService(o: ServiceOptions): ExplorerService {
     ratePerMin: LICHESS_RATE,
     burst: OWN_BURST,
     localExplorer: () => config.local,
+    ...(o.cdbInFlight !== undefined ? { cdbInFlight: o.cdbInFlight } : {}),
   });
 
   // The bucket after explorer requests, for the page to keep across reloads (a worker has no

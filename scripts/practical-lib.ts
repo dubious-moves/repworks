@@ -296,6 +296,19 @@ export interface PositionResult {
   pastIndex?: number;
 }
 
+/**
+ * ChessDB lookups in flight for this process, from REPWORKS_CHESSDB_IN_FLIGHT (1 to 3; PLAN.md §5.253):
+ * fewer than the default 3 when another process asks ChessDB at the same time, so the two together stay
+ * at 3. Unset: undefined (the default). Any other value throws, naming it.
+ */
+export function chessdbInFlightFromEnv(env: Record<string, string | undefined> = process.env): number | undefined {
+  const raw = env.REPWORKS_CHESSDB_IN_FLIGHT;
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 3) throw new Error(`REPWORKS_CHESSDB_IN_FLIGHT must be 1, 2 or 3, not "${raw}"`);
+  return n;
+}
+
 export interface RunnerOptions {
   http: Http;
   cache: ExplorerCache;
@@ -339,6 +352,7 @@ export function createRunner(o: RunnerOptions): Runner {
       else if ('id' in m) answers.get(m.id)?.(m);
     },
     ...(o.maia ? { maia: o.maia } : {}),
+    ...(chessdbInFlightFromEnv() !== undefined ? { cdbInFlight: chessdbInFlightFromEnv() } : {}),
   });
   const config = configFor(o.settings, o.token, new Date(o.now()));
   service.handle({ type: 'config', config });

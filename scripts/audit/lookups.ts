@@ -15,7 +15,7 @@ import { DEFAULT_PREFS } from '../../src/core/explorer/prefs.ts';
 import { CHESSDB_URL, compactExplorer, createProviders, EXPLORER_BASE, filterHash, localExplorerUrl, TTL, type CompactExplorer, type ExplorerFilter, type Http, type ProviderStats } from '../../src/core/explorer/providers.ts';
 import { LICHESS_RATE, OWN_BURST } from '../../src/core/explorer/limiter.ts';
 import { fenKey, type ChessdbAnswer, type ChessdbLine } from '../../src/core/explorer/search.ts';
-import { createFileCache, limiterFile } from '../practical-lib.ts';
+import { chessdbInFlightFromEnv, createFileCache, limiterFile } from '../practical-lib.ts';
 import { localCacheKey, pastIndex, plyOf, sourceText, type ExplorerSource, type LocalIndex } from '../explorer-source.ts';
 import { createGate, isLocalUrl, localGate, type Gate, type GateOptions } from '../local-gate.ts';
 
@@ -110,6 +110,7 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
     stats,
     ratePerMin: LICHESS_RATE,
     burst: OWN_BURST,
+    ...(chessdbInFlightFromEnv() !== undefined ? { cdbInFlight: chessdbInFlightFromEnv() } : {}),
   });
   const saved = limiter.read();
   if (saved) providers.limiterRestore(saved);

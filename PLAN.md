@@ -15761,3 +15761,17 @@ opened on the device follow, by name, as the whole list was before.
 - **Checked**: `test/unit/core/study/recency.test.ts`; `test/e2e/studies.spec.ts` ("the studies by recency", desktop and
   emulated phone: two studies made, the last made first, the other opened from its card then first, kept across a
   reload). Control run: the rows by name again fails the spec. The live check waits for his devices (TESTING.md).
+
+#### 5.253 ChessDB shared by two processes: fewer lookups in flight (the owner, 2026-12-05, built)
+
+The owner asked whether a batch could work beside a cloud session that asks ChessDB (the 1.Nc3 audit's
+exploration). One process keeps `CDB_IN_FLIGHT` (3) lookups in flight, about 450 a minute, the most ChessDB has
+been seen to take without a refusal; two side by side met its rate limit (§5.234: refusals are paused and asked
+again, never cached, but a run that is refused six times in a row stops). Now a process can be given fewer:
+`REPWORKS_CHESSDB_IN_FLIGHT` (1, 2 or 3; anything else stops the script, naming the value) is read by
+`scripts/practical.ts` and every audit command that opens its lookups, and passed to the shared provider as
+`cdbInFlight` (`createProviders`, `createExplorerService`; `cdbLaneWidth` keeps it a whole number from 1 to 3, so a
+process never takes more than the default). The app leaves it unset. Every run's `ChessDB rate limit:` line names the
+width when it is set. How to split: cdbexplore's `explore-run --concurrency 2 --rate 300` for the exploring session,
+`REPWORKS_CHESSDB_IN_FLIGHT=1` for the batch beside it, together the tested 3. Unit test:
+`test/unit/scripts/chessdbInFlight.test.ts` (the variable's values; the lane holds one lookup in flight at 1).
