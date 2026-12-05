@@ -164,6 +164,11 @@ export interface AuditState {
    */
   likely?: { oneIn?: number };
   /**
+   * Pass 1's screen (PLAN.md §5.256): `practicalGap`, another candidate this many points or more above our move at Practical
+   * d3 flags it (`PRACTICAL`). Absent, 3. `audit.ts moves --practical-gap N` tries another for one run.
+   */
+  screen?: { practicalGap?: number };
+  /**
    * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games
    * there on `minGames` games or more; the prepared score is decent from `prepared`%. Absent, 50, 100 and 52.
    */
@@ -240,6 +245,7 @@ export function parseAuditState(text: string): ReadState {
   }
   if (o.bars !== undefined && (!isMap(o.bars) || !((o.bars as Record<string, unknown>)['hard'] === undefined || (typeof (o.bars as Record<string, unknown>)['hard'] === 'number' && ((o.bars as Record<string, unknown>)['hard'] as number) >= 1)))) errors.push('bars must be { hard (1 in this many games, 1 or more) }');
   if (o.likely !== undefined && (!isMap(o.likely) || !((o.likely as Record<string, unknown>)['oneIn'] === undefined || (typeof (o.likely as Record<string, unknown>)['oneIn'] === 'number' && ((o.likely as Record<string, unknown>)['oneIn'] as number) >= 1)))) errors.push('likely must be { oneIn (1 in this many games, 1 or more) }');
+  if (o.screen !== undefined && (!isMap(o.screen) || !((o.screen as Record<string, unknown>)['practicalGap'] === undefined || (typeof (o.screen as Record<string, unknown>)['practicalGap'] === 'number' && ((o.screen as Record<string, unknown>)['practicalGap'] as number) > 0)))) errors.push('screen must be { practicalGap (points, above 0) }');
   if (o.ends !== undefined) {
     const e = o.ends as Record<string, unknown>;
     const n = (k: string, lo: number, hi: number) => e[k] === undefined || (typeof e[k] === 'number' && (e[k] as number) >= lo && (e[k] as number) <= hi);

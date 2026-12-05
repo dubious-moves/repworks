@@ -15847,3 +15847,67 @@ Black; the Scandi study is private), each test seen to fail with its fix undone.
 Checked: `npm run check`, `npm test`; the commands end to end against a stand-in local explorer (inventory, siblings,
 cost). Not run live: `moves` with Practical and ChessDB (its parts are unit-tested; the order of the drop is read in the
 code, the reason for it tested on the lookups).
+
+#### 5.256 Practical d3 in pass 1's screen, a process its watchdog ends, a likely reply shown in a sentence (the owner, 2026-12-05, built)
+
+The owner, 2026-12-05 about 21:45 UTC: "Practical depth 1 should at least be part of the screening, or? Maybe depth 3
+depending on the speed. If nothing points toward a better move, we move on." and, on the coordinator's proposal (d3, not
+d1), "Sounds good." Built by a tools session the coordinator started, with two faults beside it. Tests in
+`test/unit/scripts/auditPracticalScreen.test.ts` and `practical.test.ts`, each with a control that fails without its fix.
+
+1. **The screen in two parts.** `audit.ts moves` runs Practical at d3 after the Stockfish screen, at every position with a
+   move of ours in the chapter (or the `--line`), drilled only (§5.255): the panel's own rows and our move (practical.ts's new
+   `"rows": true` with candidates: the app's rows, then the candidates it lacks added), the study's flags (`audit.json`'s
+   `practical`, Maia as they say) and the explorer the run reads. One entry a position (`screenPositions`: two move orders
+   into it are one, their moves together), written to `$W/practical/p3-screen.json`, the report `p3-screen_out.json`
+   resumed, and the cache folder shared with every other Practical run, so a position or subtree met before is not asked
+   again. **`PRACTICAL`** (`screenRead`): another candidate 3 points or more above ours, both read (`audit.json`'s
+   `"screen": { "practicalGap": N }`, `--practical-gap N` for one run); the flag's others are the candidates that lead by
+   the bar, and the position goes on to d5 and d7 as every other flag does; the readings (system test, `ASK`, `HIS LINE
+   BELOW`, `CHANGE?`) are unchanged. A row not complete at d3 (an error, stopped short by its budget) or `UNVALUED`
+   (§5.245), ours or an other that would lead by the bar, is **named, not flagged on its own**: listed under the table
+   ("Named by the Practical screen", in moves.txt and moves.md) with what Practical said, counted in the head. Its own part
+   in `moves-parts.txt` and `moves-steps.log` (`Practical d3 screen`: wall time, positions, those already in the report,
+   requests to the local explorer, Lichess and ChessDB, refusals), so its cost is measured on his PC: not measured yet.
+   `--no-practical-screen` (and `--no-practical`) leaves it out for one run; `--practical-screen-depth 1|3|5`. My call:
+   every position, the `WON` ones included (his "every position"; Stockfish's +2.00 says nothing of a practical better
+   move), and the screen's `UNVALUED` rows named rather than flagged, as the brief says.
+2. **A report at a depth limit never resumed.** Found on the way: `reportedSans` read a row `stopped: maxPly` (the search's
+   normal end at the depth asked) like one stopped short by its budget, so every run of `practical.ts` asked every
+   position again however complete its report (from the cache, but the search and Maia ran again; the "already in the
+   report" of `moves`' parts was 0 unless a row ended complete). Now a `maxPly` row is done; `budget` and `error` are
+   asked again. The screen depends on it.
+3. **A process that stayed after its work** (fault 7). `audit.ts practical` and `practical.ts --depth 5` on his PC
+   (Windows, the local index, Maia on; batch bf4-bg5-2026-12-05) printed their report and their last line and sat about
+   15 minutes. Not reproduced on Linux: practical.ts with Maia ends about a second after its last line. Read from the
+   code: every ending since §5.233/§5.239/§5.242 is bounded by timers (`exit.ts`: the code once the output is out, what
+   holds threads let go with a 3 s grace, then `process.exit`, and a 9 s timer whatever happens), and the one that fires
+   when something still holds the loop says so ("exit: something still held the process …"), which never came. So no
+   timer could run: the process's one JavaScript thread was held in a native call (an ONNX session let go, a console
+   write) or in Node's own shutdown after the loop ended or `process.exit()` was called (a native library's threads joined
+   at unload, the known Windows hang), where nothing inside the process can act. Now an **outside watchdog**: on Windows,
+   every ending of an audit command and of practical.ts first starts a small Node process of its own (`exit.ts`
+   `startWatchdog`) that polls this one every 200 ms; gone within 15 s, it ends quietly; still there, it says so on stderr
+   with the last step of the ending reached (the steps written to a small file in the temp folder) and ends it from
+   outside (TerminateProcess: nothing more runs inside it). Windows gives a process ended so the code 1: the watchdog says
+   the code it had set, and practical.ts writes its code into its `--summary`, which `moves`, `audit.ts practical`, `ends
+   --prepared` and `siblings --ask` now read (`runPracticalScript`, `practicalStatus`). Elsewhere it is off
+   (`REPWORKS_EXIT_WATCHDOG_MS` turns it on and sets its wait, 0 turns it off): it holds its parent's stderr while it runs,
+   and the hang was met only on Windows. Tested with a process whose ending never returns: ended in under 2 s with the
+   message; without the watchdog it still runs when the test gives up. What held it on his PC stays unknown until the
+   watchdog's line names the step: to read in the next batch's log.
+4. **A likely reply a sentence shows** (fault 8). `judge --check` listed "7... Bxc3+ is met by 8. bxc3" as a likely reply
+   not shown: only a clickable line in parentheses showed one. Now `sentence.ts` `shownInSentence`: a sentence of the
+   comment on our move before the reply that names the reply (with or without its number) and, after it, a move of ours
+   legal there, read as ours where nothing else could be meant (written with our move's number, the walk's own move, or a
+   piece move or capture; a bare square such as "eyes e4" is not a move). Such a reply is `sentence` on its row,
+   `judge --check` lists it apart ("likely replies a sentence of the comment shows", nothing to do) and not among those
+   to show, and `judge` words it "shown in a sentence of the comment before it". As `siblings` reads a reason since
+   §5.245, without the word of cause: showing needs none.
+5. A test seam: `REPWORKS_PRACTICAL` names a stand-in for practical.ts (the test of `moves` end to end runs no search and
+   asks no ChessDB).
+
+Checked: `npm run check`, `npm test`; `moves` end to end against a stand-in local explorer and a stand-in practical.ts;
+practical.ts with `rows` and the resume against a stand-in local explorer (ChessDB asked live, from the container). Not
+run live: the screen on a real chapter (its time is the first thing the next batch on his PC reads), the watchdog on
+Windows.

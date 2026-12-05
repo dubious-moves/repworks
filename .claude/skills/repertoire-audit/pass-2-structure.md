@@ -192,7 +192,8 @@ more single-move branches lowers `targets.singlesMany` in `audit.json` to the ne
 raises it); `judge --check` passes on each subtree (0 replies in a comment it would drill, 0 replies
 not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
 run; the likely replies at a line's last move it lists are those reached 1 in 20,000 or more,
-`audit.json`'s `likely.oneIn`, a plain recapture a sentence); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
+`audit.json`'s `likely.oneIn`, a plain recapture a sentence: one sentence of the comment on our move before it
+that names the reply and our answer, "7... Bxc3+ is met by 8. bxc3", shows it and is listed apart, §5.256); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
 `WEAK` fixed; `ORDER` is by reply since §5.243: a reply's importance is that of its most important line,
 its likelihood times the largest cost of a natural wrong answer any of its lines shows, and a reply's lines
 stand together, the most important reply first; what the batch appended to his comment is read, his text not; a `CRITICAL` line you keep said in the comment's words and named on the command,

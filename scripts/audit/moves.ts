@@ -30,8 +30,8 @@ import { makeFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import { sansOf } from './study.ts';
 
-/** Where a flag comes from: the screen, ChessDB's sweep, or clickables on a comment line. */
-export type MoveSource = 'FLAG' | 'NEAR' | 'CDB' | 'WEAK' | 'MARK' | 'RATE' | 'CRITICAL' | 'TWO';
+/** Where a flag comes from: the screen (Stockfish, and Practical at d3 since §5.256), ChessDB's sweep, or clickables on a comment line. */
+export type MoveSource = 'FLAG' | 'NEAR' | 'PRACTICAL' | 'CDB' | 'WEAK' | 'MARK' | 'RATE' | 'CRITICAL' | 'TWO';
 
 /** A NEAR row is a flag of pass 1 only where a gain would count: reached about 1 in 1,000 games or more (the system test's bar). */
 export const NEAR_REACH = SYSTEM_REACH;
@@ -134,6 +134,86 @@ export function practicalPositions(list: readonly MoveFlag[]): { moves: string; 
     p.label += `; also ${label} (the same position by another move order)`;
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ the screen's second part: Practical at d3 (§5.256) */
+
+/**
+ * The owner, 2026-12-05: "Practical depth 1 should at least be part of the screening, or? Maybe depth 3 depending on the
+ * speed. If nothing points toward a better move, we move on." Pass 1's screen runs Practical at d3 (the panel's d3, the
+ * explorer settings the study's Practical runs carry) at every position with a move of ours, on the panel's own rows and our
+ * move, and another candidate this many points or more above ours flags it (`PRACTICAL`), on to d5 and d7 as every flag goes.
+ */
+export const PRACTICAL_GAP = 3;
+export const SCREEN_DEPTH = 3;
+
+/** One position of the screen for practical.ts: the panel's own rows and our move(s) there (`rows`), one entry a position. */
+export interface ScreenPosition {
+  moves: string;
+  candidates: string[];
+  rows: true;
+  label: string;
+}
+
+/** The screen's positions: every position with a move of ours, once (two move orders into it are one, their moves together). */
+export function screenPositions(list: readonly { before: string; ours: string }[]): ScreenPosition[] {
+  const out: ScreenPosition[] = [];
+  const at = new Map<string, number>();
+  for (const f of list) {
+    const k = lineFenKey(f.before) ?? `line ${f.before}`;
+    const i = at.get(k);
+    if (i === undefined) {
+      at.set(k, out.length);
+      out.push({ moves: f.before, candidates: [f.ours], rows: true, label: `screen: ${f.before || 'the start'}` });
+      continue;
+    }
+    const p = out[i]!;
+    if (!p.candidates.some((x) => bare(x) === bare(f.ours))) p.candidates.push(f.ours);
+  }
+  return out;
+}
+
+/** What the screen read at our move: a flag, a row it names but does not flag on its own, ours holding, or no answer. */
+export type ScreenRead =
+  | { kind: 'flag'; others: string[]; text: string }
+  | { kind: 'named'; text: string }
+  | { kind: 'holds' }
+  | { kind: 'not run' };
+
+type ReportCandidate = PracticalPosition['candidates'][number];
+
+/** Why a row's value is not read at the screen's depth: short of it (an error, stopped by its budget), or UNVALUED (§5.245). */
+function shortOf(c: ReportCandidate, depth: number): string | undefined {
+  if (c.state !== undefined && c.state !== 'value') return `${c.state}${c.reason ? ` (${c.reason})` : ''}`;
+  if (typeof c.value !== 'number') return 'no value';
+  if (c.stopped && c.stopped !== 'maxPly') return `NOT COMPLETE (stopped: ${c.stopped}${typeof c.depth === 'number' ? ` at d${c.depth}` : ''})`;
+  if (typeof c.depth === 'number' && c.depth < depth && !c.complete) return `NOT COMPLETE (d${c.depth} of d${depth})`;
+  if ((c.unvalued ?? 0) >= UNVALUED_MAX) return `UNVALUED ${Math.round(100 * c.unvalued!)}%`;
+  return undefined;
+}
+
+/**
+ * The screen's reading of our move at its position in the d3 report: flagged where another candidate is `gap` points or more
+ * above ours, both read; named (not flagged on its own) where ours, or an other that would lead by the gap, is not complete or
+ * reads UNVALUED; else ours holds. Found by the position (one entry a position), by the line where a report has no FEN.
+ */
+export function screenRead(report: readonly PracticalPosition[], before: string, ours: string, o: { gap?: number; depth?: number } = {}): ScreenRead {
+  const gap = o.gap ?? PRACTICAL_GAP;
+  const depth = o.depth ?? SCREEN_DEPTH;
+  const k = lineFenKey(before);
+  const p = report.find((x) => (x.fen !== undefined && k !== undefined ? fenKey(x.fen) === k : sameLine(x.line, before)));
+  if (!p) return { kind: 'not run' };
+  const mine = p.candidates.find((c) => bare(c.san) === bare(ours));
+  if (!mine) return { kind: 'named', text: `Practical d${depth} has no row for ours, ${ours}` };
+  const v = (x: number) => x.toFixed(1);
+  const mineShort = shortOf(mine, depth);
+  if (mineShort) return { kind: 'named', text: `Practical d${depth}: ours, ${mine.san}${typeof mine.value === 'number' ? ` ${v(mine.value)}` : ''}, ${mineShort}: no gap read` };
+  const others = p.candidates.filter((c) => c !== mine && typeof c.value === 'number');
+  const leaders = others.filter((c) => !shortOf(c, depth) && c.value! - mine.value! >= gap).sort((a, b) => b.value! - a.value!);
+  if (leaders.length) return { kind: 'flag', others: leaders.map((c) => c.san), text: `Practical d${depth}: ${leaders.map((c) => `${c.san} ${v(c.value!)}`).join(', ')} against ours ${mine.san} ${v(mine.value!)} (${v(leaders[0]!.value! - mine.value!)} ahead; the bar ${gap})` };
+  const unread = others.filter((c) => shortOf(c, depth) && c.value! - mine.value! >= gap);
+  if (unread.length) return { kind: 'named', text: `Practical d${depth}: ${unread.map((c) => `${c.san} ${v(c.value!)} ${shortOf(c, depth)}`).join(', ')} would lead ours ${mine.san} ${v(mine.value!)} by ${v(unread[0]!.value! - mine.value!)}, not read` };
+  return { kind: 'holds' };
 }
 
 /** One candidate's numbers at one depth: the Practical value and the results beside it (all in points, our side). */
@@ -372,7 +452,22 @@ export function resultsText(r: MoveRow): string | undefined {
 }
 
 /** The table as text: the rows that want a judgement first (CHANGE?, ASK, CLOSE), every number under each. */
-export function movesText(rows: readonly MoveRow[], head: { chapter: string; moves: number; settings: string[] }): string {
+/** The table's head: what was screened, how, and (§5.256) the screen's rows named but not flagged on their own. */
+export interface MovesHead {
+  chapter: string;
+  moves: number;
+  settings: string[];
+  /** Practical d3's rows it names, not flagged on their own (not complete, UNVALUED): the line to our move and the words. */
+  named?: { line: string; text: string }[];
+}
+
+/** The screen's named rows as lines of text, under their heading (none: nothing). */
+export function namedLines(head: MovesHead): string[] {
+  if (!head.named?.length) return [];
+  return [`Named by the Practical screen, not flagged on their own (a row not complete or UNVALUED at its depth; PLAN.md §5.256): ${head.named.length}`, ...head.named.map((n) => `        ${n.line}: ${n.text}`)];
+}
+
+export function movesText(rows: readonly MoveRow[], head: MovesHead): string {
   const out = [`Pass 1, the moves: ${head.chapter}. ${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, ...head.settings, ...(rows.some((r) => r.p5 || r.p7) ? [`Model only: ${modelOnlyCount(rows)}.`] : []), ''];
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
   for (const r of sorted) {
@@ -390,13 +485,15 @@ export function movesText(rows: readonly MoveRow[], head: { chapter: string; mov
     out.push(`        reading: ${r.why}`);
   }
   if (!rows.length) out.push('Nothing flagged: every move of ours holds against the screen, ChessDB and the comment lines.');
+  const named = namedLines(head);
+  if (named.length) out.push('', ...named);
   return out.join('\n');
 }
 
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 
 /** The same as one markdown table, for the batch's folder. */
-export function movesMarkdown(rows: readonly MoveRow[], head: { chapter: string; moves: number; settings: string[] }): string {
+export function movesMarkdown(rows: readonly MoveRow[], head: MovesHead): string {
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
   const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.p5 || r.p7) ? [`- Model only: ${modelOnlyCount(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games) | ChessDB | System move | Reach | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
   for (const r of sorted) {
@@ -404,6 +501,7 @@ export function movesMarkdown(rows: readonly MoveRow[], head: { chapter: string;
     const model = modelOnlyText(r);
     out.push(`| ${r.reading}${model ? ' **MODEL ONLY**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} |`);
   }
+  if (head.named?.length) out.push('', `## Named by the Practical screen, not flagged on their own (${head.named.length})`, '', ...head.named.map((n) => `- ${cell(n.line)}: ${cell(n.text)}`));
   return `${out.join('\n')}\n`;
 }
 

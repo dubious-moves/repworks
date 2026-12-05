@@ -17,9 +17,23 @@ cat $W/moves-steps.log >> $B/steps.log     # its parts, for $A steps $B
 Run it as a background command. What it does, in order (`scripts/audit/moves.ts`):
 
 - the inventory of the chapter (the reach of every position, over every move order);
-- the **Stockfish screen** of every move of ours (Stockfish 19, a million nodes, one thread):
-  `FLAG` at 0.50 behind, `NEAR` from 0.25 where the position is reached 1 in 1,000 games or more;
-  `WON` rows (ours scores +2.00 or more) are no finding;
+- **the screen, in two parts** (PLAN.md §5.256):
+  - **Stockfish** at every move of ours (Stockfish 19, a million nodes, one thread): `FLAG` at 0.50
+    behind, `NEAR` from 0.25 where the position is reached 1 in 1,000 games or more; `WON` rows (ours
+    scores +2.00 or more) are no finding;
+  - **Practical at d3** at every position with a move of ours (the owner, 2026-12-05: "If nothing
+    points toward a better move, we move on"): the panel's own rows and our move, with the study's
+    flags (Maia as they say). `PRACTICAL` where another candidate is 3 points or more above ours
+    (`audit.json`'s `"screen": { "practicalGap": N }`; `--practical-gap N` for one run); that
+    position goes on to d5 and d7 like every other flag. A row not complete at d3 or `UNVALUED` there
+    (ours, or an other that would lead by the gap) is **named under the table** ("Named by the
+    Practical screen"), not flagged on its own: look at it where Stockfish or ChessDB says something
+    there too, and say in the report what you made of the ones you looked at. Resumed from
+    `$W/practical/p3-screen_out.json` and the cache folder, so a rerun asks only what is new.
+    `--no-practical-screen` leaves it out for one run (`--practical-screen-depth 1|3|5` tries another
+    depth); its cost is its own row in `moves-parts.txt` (`Practical d3 screen`: wall time,
+    positions, those already in the report, requests to the local explorer, Lichess and ChessDB,
+    refusals), measured on his PC;
 - **ChessDB's best 0.30 or more ahead of ours**: the cache's answers stand except where an
   exploration can have changed one (a position at or under its root, or one move past one, cached
   before the last position it explored: dropped and asked again); every answer the chapter's
@@ -63,10 +77,10 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   `moves.json` may still show `mean` and `[MEAN: …]`; read past them.
 
 It writes `$W/moves.txt` (also printed), `moves.md` (one table), `moves.json` and
-`$W/practical/` (`p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). It prints a progress line a
+`$W/practical/` (`p3-screen.json`, `p3-screen_out.json`, `p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). It prints a progress line a
 minute at most apart in every long part, and at the end **where the time went**: a table of its
-parts (the games for the reach, the screen, ChessDB, the games where we move, the comment lines,
-Practical d5 and d7, ChessDB's depth), each with its wall time, answers from a cache and answers
+parts (the games for the reach, the screen, the Practical d3 screen, ChessDB, the games where we move,
+the comment lines, Practical d5 and d7, ChessDB's depth), each with its wall time, answers from a cache and answers
 asked, also in `$W/moves-parts.txt`; each part's begin and end is appended to `$W/moves-steps.log`
 in the step log's format, so after the command `cat $W/moves-steps.log >> $B/steps.log` and
 `$A steps $B` shows them (as `moves/<part>` beside the `moves` step). A rerun after a fault counts
@@ -75,7 +89,8 @@ what it read from the caches as from the cache: the table says how much was aske
 the inventory and ChessDB minutes from a warm cache (an hour cold, at 16 explorer requests a
 minute); ChessDB a few minutes for what the cache lacks; clickables 20 to 40 minutes unless
 `--clickables` covers most comments; Practical about 2 minutes a flagged position at depth 5 from a
-warm cache, more at depth 7. Expect one to three hours. `--no-practical` gives the table without Practical in under an hour, to read first. With the
+warm cache, more at depth 7; the Practical d3 screen is new (§5.256) and not yet measured on his PC: read
+its row in `moves-parts.txt` and put its time in the report. Expect one to three hours. `--no-practical` gives the table without Practical in under an hour, to read first. With the
 owner's local index ([local.md](local.md)) the explorer's part costs nothing: on the test index a
 flagged position took 10 to 15 seconds at each depth, ChessDB the most of it.
 

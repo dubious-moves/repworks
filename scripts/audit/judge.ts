@@ -181,7 +181,7 @@ export interface PracticalPosition {
   /** The position, as practical.ts writes it: a report keeps one entry a position, whichever move order asked first (§5.255). */
   fen?: string;
   /** `prepScore` (0 to 1, the side to move's) and `prior` as scripts/practical-lib.ts writes them. */
-  candidates: { san: string; state?: string; value?: number; games?: number; prepScore?: number; prior?: number; unvalued?: number }[];
+  candidates: { san: string; state?: string; value?: number; games?: number; prepScore?: number; prior?: number; unvalued?: number; depth?: number; complete?: boolean; stopped?: string; reason?: string }[];
   /** The local index the games came from (`local:<id>`); absent: Lichess's. */
   source?: string;
 }
@@ -236,6 +236,11 @@ export interface JudgeRow {
   end?: true;
   /** For a reply the walk past the study's moves found (beyond.ts): where it met it, and our move after it that it measured; `to`: our move reaches a position the study drills elsewhere (§5.239). */
   beyond?: { met: Met; ours?: string; none?: string; oursLine?: string; shown?: string; to?: string };
+  /**
+   * A reply not in the chapter that a sentence of the comment on our move before it shows, with our answer (§5.256: "7... Bxc3+
+   * is met by 8. bxc3"): shown, as a clickable line would show it; listed apart by `judge --check`, not as a likely reply to show.
+   */
+  sentence?: { text: string; ours: string };
   /**
    * Its line ends in a "transposes to" note within its next three moves (§5.239). `to`: where the
    * position continues, and our moves there were measured as the line's next (PAST A NOTE). Without
@@ -363,6 +368,11 @@ export interface JudgeIn {
   noteTargets?: readonly { to: readonly string[]; line: string; notePath?: readonly string[] }[];
   /** The walk's own moves of ours (difficulty's beyond rows): a class that comes from one of them is named (§5.242). */
   walkMoves?: readonly { path: readonly string[] }[];
+  /**
+   * A sentence of the comment on our move before a reply the chapter does not have that names the reply and our answer
+   * (§5.256, sentence.ts `shownInSentence`); `walk` is the walk's move there, when it found one.
+   */
+  sentence?: (path: readonly string[], walk?: string) => { sentence: string; ours: string } | undefined;
 }
 
 /** The guide alone, for a reply the measure has no line for. */
@@ -562,6 +572,14 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     const v = m.verdict ?? guideVerdict(b.reachAll, b.share);
     const end = b.met === 'line end' || b.met === 'comment end';
     rows.push({ path: b.path, line: b.line, share: b.share, reachAll: b.reachAll, common, owner: false, single: false, stand: 'not in the chapter', ...(end ? { end: true as const } : {}), beyond: { met: b.met, ...(b.ours ? { ours: b.ours, oursLine: o.lineOf([...b.path, b.ours]) } : {}), ...(b.none ? { none: b.none } : {}), ...(b.shown ? { shown: b.shown } : {}), ...(b.to ? { to: b.to } : {}) }, ...m, verdict: v, drill: v !== 'clickable' && !v.startsWith('to measure'), carries: 0, practical: [] });
+  }
+  // A reply the chapter does not have that a sentence of the comment before it shows with our answer (§5.256).
+  if (o.sentence) {
+    for (const r of rows) {
+      if (r.stand !== 'not in the chapter') continue;
+      const s = o.sentence(r.path, r.beyond?.ours);
+      if (s) r.sentence = { text: s.sentence, ours: s.ours };
+    }
   }
   // His drilled replies, deep or single (§5.241): deep where a drilled reply below it has a move of ours after it.
   for (const r of rows) {
@@ -1022,7 +1040,9 @@ export function beyondText(r: JudgeRow): string {
   if (b.to) return `${head}: our move ${b.ours} reaches a position the study drills: in the study by another order: ${b.to} (the study's move, not the engine's; measured on there): ${r.drill ? `DRILL ${b.oursLine ?? `${r.line} ${b.ours}`}, then a "transposes to" note, never a copy` : 'a clickable line at most, which can say where it goes on'}`;
   const said = r.drill
     ? `DRILL ${b.oursLine ?? `${r.line} ${b.ours}`}${r.under ? ' (by the letter: it stands under a clickable line)' : ''}`
-    : shownAt(b.met) && r.share >= GUIDE_SHARE
+    : r.sentence
+      ? `shown in a sentence of the comment before it, with ${r.sentence.ours}: "${r.sentence.text}"`
+      : shownAt(b.met) && r.share >= GUIDE_SHARE
       ? `a likely reply in no line: show it in the comment at its position with our move, ${b.shown ?? b.ours}`
       : 'a clickable line at most';
   return `${head}: our move ${b.ours} (the measure's engine's best), measured: ${said}`;
@@ -1051,6 +1071,8 @@ export interface JudgeCheck {
   toMeasure: JudgeRow[];
   /** Replies of 10% or more at the chapter's own line ends that no line has and that are not drilled: each shown in a comment with our move (§5.230). */
   likely: JudgeRow[];
+  /** The likely replies a sentence of the comment shows with our answer (§5.256): shown, listed apart. */
+  sentences?: JudgeRow[];
   cuts: JudgeRow[];
   /** Drilled replies, not his, that the rules of 2026-12-01 make clickable lines (§5.240): the hard bar of 1 in 5,000, or unclear with an easy answer. Out of `cuts`. */
   bars: JudgeRow[];
@@ -1091,7 +1113,10 @@ export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesA
   const likelyAll = rows.filter((r) => r.stand === 'not in the chapter' && (r.beyond ? shownAt(r.beyond.met) : r.end) && !r.drill && r.verdict === 'clickable' && r.share >= GUIDE_SHARE && r.width?.kind !== 'under');
   // A floor by reach (§5.242): the batches reached 1 in 20,000 or more often, a plain recapture a sentence.
   const likelyOneIn = opts.likelyOneIn ?? LIKELY_ONE_IN;
-  const likely = likelyAll.filter((r) => r.reachAll >= 1 / likelyOneIn);
+  const likelyReached = likelyAll.filter((r) => r.reachAll >= 1 / likelyOneIn);
+  // A sentence that names the reply and our answer shows it (§5.256): listed apart, not as one to show.
+  const likely = likelyReached.filter((r) => !r.sentence);
+  const sentences = likelyReached.filter((r) => r.sentence);
   // His single-move branches count as a session's (§5.241); his deeper lines, their ends, what he named and a reply kept for a note are kept (§5.242).
   const reads = (r: JudgeRow) => r.stand === 'drilled' && r.verdict === 'clickable' && !r.drill && !r.named && !r.under && !r.width?.was && !(r.note && !r.note.to);
   const kept = rows.filter((r) => (reads(r) || r.width?.kind === 'kept') && r.his !== 'deep' && (r.kept !== undefined || r.his === 'end'));
@@ -1103,7 +1128,7 @@ export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesA
   const hisDeep = rows.filter((r) => r.stand === 'drilled' && r.his === 'deep' && ((r.verdict === 'clickable' && !r.drill) || r.width?.kind === 'kept'));
   const rides = rows.filter((r) => r.stand === 'drilled' && r.rides !== undefined);
   const walkMoves = rows.filter((r) => r.walkMove !== undefined);
-  return { inComment, notInChapter, findings, toMeasure, likely, cuts, bars, narrow, hisDeep, rides, kept, walkMoves, likelyFloor: { oneIn: likelyOneIn, under: likelyAll.length - likely.length }, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
+  return { inComment, notInChapter, findings, toMeasure, likely, sentences, cuts, bars, narrow, hisDeep, rides, kept, walkMoves, likelyFloor: { oneIn: likelyOneIn, under: likelyAll.length - likelyReached.length }, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
 }
 
 export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
@@ -1120,6 +1145,7 @@ export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   part(true, 'positions with three or more single-move branches', ' (target 0)', c.findings.map((s) => `        ${singlesText(s, chapter)}`));
   part(false, 'replies not in the chapter to measure (drilled if hard or mid)', ': the report gives each one its numbers, or it is measured now', c.toMeasure.map(row));
   part(false, `likely replies (10% or more${c.likelyFloor ? `, reached ${oneIn(1 / c.likelyFloor.oneIn)} or more` : ''}) at a line's last move in no line (or beside the drilled replies at a position, §5.243)`, `${c.likelyFloor?.under ? ` (${c.likelyFloor.under} rarer left out, under audit.json's likely.oneIn)` : ''}: each shown in the comment there with our move (clickables' rule; a plain recapture is a sentence), or the reason said`, c.likely.map((r) => `${row(r)}${r.beyond?.shown ? `; show ${r.beyond.shown}` : ''}${r.noPractical ? `; PRACTICAL NOT ASKED: ${r.noPractical} is the walk's (the engine's) move: audit.ts practical with it and the other candidates named before it is written` : ''}`));
+  if (c.sentences?.length) part(false, 'likely replies a sentence of the comment shows', ': the reply and our answer named in one sentence of the comment on our move before it (PLAN.md §5.256), as a clickable line would show them; nothing to do', c.sentences.map((r) => `${row(r)}; with ${r.sentence!.ours}: "${r.sentence!.text}"`));
   part(false, 'drilled replies the measure makes a clickable line', ': a cut it asks for, made or the reason said in the report (his deeper lines left out; his single-move branches counted)', c.cuts.map(row));
   part(false, 'drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer)', `: each cut with everything below it into the comment on our move before it, as a clickable line that shows our move (a sentence where the comment rules make it one); his deeper lines are kept and not listed, his single-move branches are; a reply you find sharp is named in the report's head as his to keep drilled, not drilled by you`, c.bars.map((r) => `${row(r)}; ${r.easyUnclear ? `unclear, easy answer (${r.easyUnclear.join('; ')})` : `under the hard bar (${r.belowBar})`}`));
   part(false, 'drilled replies the width rule makes a clickable line', ': each cut with everything below it, into the comment on our move before it as a clickable line that shows our move (a natural move that loses marked); a narrow reply you find sharp is named in the report\'s head as his to keep drilled, not drilled by you', c.narrow.map((r) => `${row(r)}${r.width?.rides ? `; ${r.width.rides} drilled below it go with it` : ''}`));

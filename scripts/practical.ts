@@ -12,7 +12,8 @@
 //       { "fen": "<FEN>", "moves": "...", "candidates": "e4,d4" }]: `moves` from the start (or from
 //       `fen`), with or without move numbers; `candidates` the side to move's (move numbers are
 //       fine), none for the app's own rows (ChessDB's best within 5 win%, then the moves played in
-//       2% of games or more). The Lichess token in LICHESS_TOKEN.
+//       2% of games or more); `"rows": true` with candidates: the app's rows and the candidates added
+//       (PLAN.md §5.256, the screen of `audit.ts moves`). The Lichess token in LICHESS_TOKEN.
 //   node scripts/practical.ts --report practical.json [--json] [--replies]
 //       The table from a report file, asking nothing. --replies (here or with a run) adds each
 //       candidate's replies of 2% or more with my move after each, labelled by how the search chose
@@ -47,8 +48,9 @@
 // answer kept for the run; one that gets no answer in four tries stops the run (exit 4).
 //
 // `Explorer: …` is printed first. --summary FILE writes the run's counts at its end, however it ends
-// (positions, those already in the report, those run, requests by kind, seconds): `audit.ts moves`
-// reads it for its table of parts. The process exits with its code once its output is out.
+// (positions, those already in the report, those run, requests by kind, seconds, the exit code): `audit.ts
+// moves` reads it for its table of parts, and it and `audit.ts practical` take the code from it (§5.256: on
+// Windows a process its exit watchdog ended reads 1, whatever it set). The process exits with its code once its output is out.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -67,6 +69,7 @@ import {
   limiterFile,
   mergeReport,
   readReport,
+  reportedRows,
   reportedSans,
   repliesText,
   NO_ROW,
@@ -317,20 +320,26 @@ async function main(): Promise<void> {
     for (const [i, input] of positions.entries()) {
       const p = resolvePosition(input);
       const have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key);
+      // The app's rows with the candidates (§5.256): resumed only where the report has the app's rows and every candidate.
+      const rowsHad = !p.withRows || (!flags.has('force') && reportedRows(report, p.fen, key));
       if (p.candidates.length) {
         const left = p.candidates.filter((c) => !have.has(moveKey(c)));
-        if (!left.length) {
+        if (!left.length && rowsHad) {
           say(`[${i + 1}/${positions.length}] ${p.label}: already in the report`);
           totals.resumed++;
           continue;
         }
-        p.candidates = left;
+        if (rowsHad) {
+          // The app's rows are in the report: only the candidates it lacks are asked.
+          p.candidates = left;
+          delete p.withRows;
+        }
       } else if (have.size) {
         say(`[${i + 1}/${positions.length}] ${p.label}: already in the report (the app's rows)`);
         totals.resumed++;
         continue;
       }
-      say(`[${i + 1}/${positions.length}] ${p.label}: ${p.candidates.length ? p.candidates.join(', ') : 'the app’s rows'}`);
+      say(`[${i + 1}/${positions.length}] ${p.label}: ${p.withRows ? `the app’s rows and ${p.candidates.join(', ')}` : p.candidates.length ? p.candidates.join(', ') : 'the app’s rows'}`);
       running = p.label;
       const r = await runner.evaluate(p);
       running = '';
@@ -375,22 +384,24 @@ async function main(): Promise<void> {
 }
 
 // Ends with its code once the output is out, whatever is still open (§5.233).
-const closing = () => {
+const closing = (code: number) => {
   const g = gated ? localGate(gated.address).stats() : undefined;
   if (g?.sent) say(gateText(g));
   // How to tell the run was clean (§5.234): 0 refusals. Each was asked again; none is in the values.
   say(`ChessDB rate limit: ${totals.chessdbLimited} refusal(s) this run, each asked again after a pause (0 in a clean run)${totals.stoppedBy === 'chessdb' ? '; the run stopped on it' : ''}${chessdbInFlightFromEnv() !== undefined ? `; ${chessdbInFlightFromEnv()} lookup(s) in flight (REPWORKS_CHESSDB_IN_FLIGHT)` : ''}.`);
   const file = flags.get('summary');
-  if (file) writeFileSync(file, `${JSON.stringify({ ...totals, seconds: Math.round((Date.now() - started) / 1000), ...(g ? { gate: g } : {}) })}\n`);
+  // The code it ends with (§5.256): a process its watchdog had to end from outside reads 1 on Windows, whatever it set.
+  if (file) writeFileSync(file, `${JSON.stringify({ ...totals, code, seconds: Math.round((Date.now() - started) / 1000), ...(g ? { gate: g } : {}) })}\n`);
 };
 main().then(
   () => {
-    closing();
+    closing(0);
     exitWhenWritten(0, releaseSessions);
   },
   (e: unknown) => {
     say(e instanceof Error ? e.message : String(e));
-    closing();
-    exitWhenWritten(typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : 1, releaseSessions);
+    const code = typeof (e as { status?: unknown })?.status === 'number' ? (e as { status: number }).status : 1;
+    closing(code);
+    exitWhenWritten(code, releaseSessions);
   },
 );

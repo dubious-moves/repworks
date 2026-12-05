@@ -32,6 +32,8 @@ export interface PositionInput {
   fen?: string;
   /** The side to move's candidates; move numbers are fine (`"9.O-O-O"`). Empty or missing: the app's rows. */
   candidates?: string | string[];
+  /** The app's rows too, with the candidates added where they are not among them (PLAN.md §5.256: the screen of `audit.ts moves`). */
+  rows?: boolean;
   /** A name for the table; the line by default. */
   label?: string;
 }
@@ -55,6 +57,8 @@ export interface Resolved {
   turn: Side;
   /** As given, cleaned; empty for the app's rows. */
   candidates: string[];
+  /** The app's rows too, the candidates added (§5.256). */
+  withRows?: true;
   /** The line as SAN with move numbers, for labels. */
   line: string;
 }
@@ -83,7 +87,7 @@ export function resolvePosition(p: PositionInput): Resolved {
   const candidates = sansOf(p.candidates === undefined ? [] : typeof p.candidates === 'string' ? p.candidates.split(/[\s,]+/) : p.candidates);
   for (const c of candidates) if (!parseSan(pos, c)) throw new Error(`not a legal move at ${words.join(' ') || 'the position'}: ${c}`);
   const line = words.join(' ');
-  return { label: p.label ?? (line || fen), fen, before: fens.slice(0, -1).slice(-MAIA_BEFORE), ...(back ? { back } : {}), turn, candidates, line };
+  return { label: p.label ?? (line || fen), fen, before: fens.slice(0, -1).slice(-MAIA_BEFORE), ...(back ? { back } : {}), turn, candidates, line, ...(p.rows && candidates.length ? { withRows: true as const } : {}) };
 }
 
 /* ------------------------------------------------------------------ settings */
@@ -254,7 +258,7 @@ export interface CandidateResult {
   engine?: number;
   depth?: number;
   complete?: boolean;
-  /** Why the rounds stopped before the depth asked: 'budget', 'error', or none. */
+  /** Why the rounds stopped: 'maxPly' (at the depth asked: done), 'budget' or 'error' (short of it), or none (complete). */
   stopped?: string;
   /** The prepared split and its score for the side to move (the Score column's Prepared bar). */
   prep?: Split;
@@ -283,7 +287,7 @@ export interface PositionResult {
   settings: string;
   key: string;
   candidates: CandidateResult[];
-  /** The candidates were the app's own rows (none were given). */
+  /** The candidates were the app's own rows (none were given), or those with the candidates named added (`rows`, §5.256). */
   autoRows: boolean;
   /** Requests made for this position (the providers' counters): explorer, ChessDB, 429s. */
   requests: { explorer: number; chessdb: number; explorer429: number; chessdb429: number; local?: number; chessdbLimited?: number; chessdbGaveUp?: number };
@@ -400,9 +404,12 @@ export function createRunner(o: RunnerOptions): Runner {
     const table = buildTable({ turn: p.turn, games: here, ...(cdb ? { evals: cdb } : {}), sort: 'eval', side: p.turn });
     const rowOf = new Map(table.rows.map((r) => [moveKey(r.san), r] as const));
     const s = o.settings.prefs;
-    const autoRowsUsed = !p.candidates.length;
-    // The app's rows (Explorer.tsx): the engine's near-best, then the moves played in 2% of games.
-    const rows = autoRowsUsed ? autoRows(table.rows, p.turn, new Set(), { margin: s.ownMargin, maxCandidates: s.ownMaxCandidates, minShare: 0.02 }) : p.candidates.map((c) => rowOf.get(moveKey(c))?.san ?? c);
+    const autoRowsUsed = !p.candidates.length || p.withRows === true;
+    // The app's rows (Explorer.tsx): the engine's near-best, then the moves played in 2% of games; with `withRows` (§5.256),
+    // the candidates named are added after them where they are not among them.
+    const own = autoRowsUsed ? autoRows(table.rows, p.turn, new Set(), { margin: s.ownMargin, maxCandidates: s.ownMaxCandidates, minShare: 0.02 }) : [];
+    const named = p.candidates.map((c) => rowOf.get(moveKey(c))?.san ?? c);
+    const rows = [...own, ...named.filter((c) => !own.some((x) => moveKey(x) === moveKey(c)))];
     const shares: Record<string, number> = {};
     for (const san of rows) shares[san] = rowOf.get(moveKey(san))?.share ?? 0;
 
@@ -513,12 +520,24 @@ export function readReport(path: string): Report {
   return { positions: Array.isArray(j.positions) ? j.positions : [] };
 }
 
+/**
+ * A row the report keeps as done: valued to the depth asked. One stopped at the depth limit (`maxPly`, the search's normal end
+ * at the depth asked) is done (§5.256: such rows were asked again on every run, so no report at a depth limit ever resumed);
+ * one stopped short (`budget`, `error`) or in error is asked again.
+ */
+const doneRow = (c: CandidateResult): boolean => c.state !== 'error' && (!c.stopped || c.stopped === 'maxPly');
+
+/** Whether the report holds the app's own rows for this position under these settings (§5.256: resuming a `rows` input). */
+export function reportedRows(report: Report, fen: string, key: string): boolean {
+  return report.positions.some((p) => fenKey(p.fen) === fenKey(fen) && p.key === key && p.autoRows && p.candidates.some(doneRow));
+}
+
 /** The candidates already reported for this position under these settings, at the depth asked (or complete). */
 export function reportedSans(report: Report, fen: string, key: string): Set<string> {
   const out = new Set<string>();
   for (const p of report.positions) {
     if (fenKey(p.fen) !== fenKey(fen) || p.key !== key) continue;
-    for (const c of p.candidates) if (c.state !== 'error' && !c.stopped) out.add(moveKey(c.san));
+    for (const c of p.candidates) if (doneRow(c)) out.add(moveKey(c.san));
   }
   return out;
 }
@@ -531,6 +550,7 @@ export function mergeReport(report: Report, r: PositionResult): Report {
   const fresh = new Set(r.candidates.map((c) => moveKey(c.san)));
   const merged: PositionResult = {
     ...r,
+    autoRows: old.autoRows || r.autoRows,
     candidates: [...old.candidates.filter((c) => !fresh.has(moveKey(c.san))), ...r.candidates],
     requests: { explorer: old.requests.explorer + r.requests.explorer, chessdb: old.requests.chessdb + r.requests.chessdb, explorer429: old.requests.explorer429 + r.requests.explorer429, chessdb429: old.requests.chessdb429 + r.requests.chessdb429, ...(old.requests.chessdbLimited || r.requests.chessdbLimited ? { chessdbLimited: (old.requests.chessdbLimited ?? 0) + (r.requests.chessdbLimited ?? 0) } : {}) },
     seconds: old.seconds + r.seconds,

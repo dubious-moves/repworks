@@ -68,6 +68,12 @@
 //                  line's last move from 1 in 20,000 (audit.json's "likely": { "oneIn": N }); paths relative, never the machine's
 //   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
 //                  [--clickables c.json] [--chessdb-offline] [--games-ask] [--no-practical] [--nodes N] [--explorer ADDRESS]
+//                  [--no-practical-screen] [--practical-screen-depth 1|3|5] [--practical-gap N]
+//                  the screen in two parts (PLAN.md §5.256): Stockfish, then Practical at d3 at every position with a move of
+//                  ours (the panel's own rows and our move, the study's flags; resumed from DIR/practical/p3-screen_out.json):
+//                  PRACTICAL where another candidate is 3+ points above ours (audit.json's "screen": { "practicalGap": N }),
+//                  a row not complete or UNVALUED named under the table, not flagged; its own row in moves-parts.txt;
+//                  --no-practical-screen leaves it out for one run (--no-practical too)
 //                  whose a flagged move is: his original file (its moves and its comments' lines), else the commit that
 //                  brought it (unknown: read as his); MODEL ONLY on a row whose Practical gap rests on the model alone (§5.236)
 //                  pass 1's table (PLAN.md §5.231): every move of ours a script flags (the screen's FLAG, NEAR where reached
@@ -247,7 +253,7 @@ import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, P
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
-import { chessdbCountsText, flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
+import { chessdbCountsText, flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, SCREEN_DEPTH, screenPositions, screenRead, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
 import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, planText, type Lookups } from './lookups.ts';
@@ -261,6 +267,7 @@ import { continuedAt, systemTest, systemTestText, type SystemTest } from './syst
 import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
 import { gateText, gateTotals } from '../local-gate.ts';
 import { closeFetch, exitWhenWritten } from '../exit.ts';
+import { shownInSentence } from './sentence.ts';
 import { pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, summaryText, type EndRow, type EndsRule } from './ends.ts';
 import { practicalBook, readReports, type PracticalBook } from './practicalread.ts';
@@ -274,7 +281,7 @@ import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes']);
+const BOOLEAN = new Set(['prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes']);
 const [command, ...args] = process.argv.slice(2);
 const flags = new Map<string, string>();
 const plain: string[] = [];
@@ -1142,7 +1149,7 @@ async function screen(): Promise<number> {
 /**
  * Pass 1's table: every move of ours in a chapter (or a subtree, --line) that a script flags, with
  * every number beside it (moves.ts). The screen (FLAG; NEAR where the position is reached about 1 in
- * 1,000 or more), ChessDB's best 0.30 or more ahead of ours (the cache's answers but those an exploration
+ * 1,000 or more; since §5.256 Practical at d3 at every position with a move of ours too: PRACTICAL), ChessDB's best 0.30 or more ahead of ours (the cache's answers but those an exploration
  * made stale; the missing ones asked unless --chessdb-offline), the WEAK and MARK moves of ours in comment
  * lines (clickables, or its --out file given as --clickables), then Practical with the study's flags
  * on what is to settle (depth 5, depth 7 where the other is within 3 points or ahead), ChessDB's
@@ -1245,6 +1252,64 @@ async function movesCommand(): Promise<number> {
     const others = r.ahead.length ? r.ahead : [(r.top[0] ?? '').split(' ')[0]!].filter(Boolean);
     found.push({ before: r.before, ours: r.san, line: r.line, where: 'tree', sources: [{ kind: r.mark as MoveSource, text: `${r.behind.toFixed(2)} behind (ours ${r.ours}; ${r.top.join(', ')})${r.advice ? `; ${r.advice}` : ''}` }], others, ...(reach !== undefined ? { reach } : {}), ...whoOf(v.path), ...((() => { const t = systemTest(chapter, v.path, others, continued, reach); return t ? { system: t } : {}; })()) });
   });
+  const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
+  const explorer = await practicalExplorer();
+  const runPractical = (name: string, items: readonly unknown[], depth: number, partName = `Practical d${depth}`): PracticalPosition[] | undefined => {
+    if (!items.length || flags.has('no-practical')) return undefined;
+    const pin = join(dir, 'practical', `${name}.json`);
+    const pout = join(dir, 'practical', `${name}_out.json`);
+    writeFileSync(pin, `${JSON.stringify(items, null, 1)}\n`);
+    const a = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort });
+    if (!a) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
+    const summary = join(dir, 'practical', `${name}_summary.json`);
+    note(`moves: ${partName === `Practical d${depth}` ? `Practical depth ${depth}` : partName} on ${items.length} position(s): node scripts/practical.ts ${a.join(' ')}`);
+    const t0 = Date.now();
+    const raw = spawnSync(process.execPath, [PRACTICAL_SCRIPT, ...a, '--summary', summary], { stdio: ['ignore', 'ignore', 'inherit'] }).status;
+    const status = practicalStatus(raw, summary);
+    const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as { resumed: number; asked: number; local: number; explorer: number; chessdb: number; chessdbLimited?: number; stoppedBy?: string; code?: number }) : undefined;
+    const p: Part = { name: partName, ms: Date.now() - t0, cache: sum?.resumed ?? 0, asked: sum?.asked ?? 0, note: sum ? `${items.length} position(s): ${sum.resumed} already in the report, ${sum.asked} run; requests: ${sum.local} local explorer, ${sum.explorer} Lichess explorer, ${sum.chessdb} ChessDB (${sum.chessdbLimited ?? 0} refused for its rate limit and asked again)` : `${items.length} position(s); no summary (status ${status})` };
+    parts.push(p);
+    appendFileSync(stepsFile, partSteps('moves', p, Date.now()));
+    // 4: the local explorer did not answer, or stopped: the table is not written with rows it could not value.
+    if (status === 4 && sum?.stoppedBy === 'chessdb') fail(`moves: Practical stopped: ChessDB kept refusing for its rate limit (its words above). Nothing was written; wait a while, make sure no other process asks ChessDB, and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
+    if (status === 4) fail(`moves: Practical stopped: the local explorer at ${explorer} does not answer (its words above). Nothing was written; start it again and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
+    if (status !== 0) note(`moves: Practical exited ${status}: the rows it did not answer say NOT RUN`);
+    return existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: PracticalPosition[] }).positions : undefined;
+  };
+
+  // 1b. The screen's second part (§5.256, the owner's word of 2026-12-05): Practical at d3 at every position with a move of
+  // ours, on the panel's own rows and our move; another candidate the gap or more above ours flags it (PRACTICAL), on to d5
+  // and d7 as every flag goes. One entry a position (two move orders into it are one); practical.ts resumes its report and
+  // shares the cache folder, so a position or a subtree met before is not asked again.
+  const screenDepth = num('practical-screen-depth', SCREEN_DEPTH);
+  if (![1, 3, 5].includes(screenDepth)) fail('--practical-screen-depth is 1, 3 or 5 (the panel\'s d1, d3, d5)');
+  const screenGap = num('practical-gap', state.screen?.practicalGap ?? PRACTICAL_GAP);
+  if (!(screenGap > 0)) fail('--practical-gap takes points above 0');
+  const screenOff = flags.has('no-practical-screen') ? '--no-practical-screen' : flags.has('no-practical') ? '--no-practical' : undefined;
+  const screenJobs = jobs.map((v) => ({ v, before: lineOf(chapter, v.path.slice(0, -1)), ours: v.node.san }));
+  const screenItems = screenOff ? [] : screenPositions(screenJobs);
+  const report3 = runPractical(`p${screenDepth}-screen`, screenItems, screenDepth, `Practical d${screenDepth} screen`);
+  const screenNamed: { line: string; text: string; path: string[] }[] = [];
+  const screenCount = { flag: 0, named: 0, holds: 0, 'not run': 0 };
+  if (report3) {
+    for (const { v, before, ours } of screenJobs) {
+      const r = screenRead(report3, before, ours, { gap: screenGap, depth: screenDepth });
+      screenCount[r.kind]++;
+      if (r.kind === 'named') screenNamed.push({ line: lineOf(chapter, v.path), text: r.text, path: v.path });
+      if (r.kind !== 'flag') continue;
+      const reach = reachOf(v.path);
+      const t = systemTest(chapter, v.path, r.others, continued, reach);
+      found.push({ before, ours, line: lineOf(chapter, v.path), where: 'tree', sources: [{ kind: 'PRACTICAL', text: r.text }], others: r.others, ...(reach !== undefined ? { reach } : {}), ...whoOf(v.path), ...(t ? { system: t } : {}) });
+    }
+    note(`moves: the Practical screen (d${screenDepth}, PRACTICAL from ${screenGap} points): ${screenCount.flag} flagged, ${screenCount.named} named (not complete or UNVALUED, not flagged on their own), ${screenCount.holds} holding${screenCount['not run'] ? `, ${screenCount['not run']} with no answer` : ''}, of ${screenJobs.length} move(s) of ours at ${screenItems.length} position(s)`);
+  }
+  const screenWords = screenOff
+    ? `Practical screen: NOT RUN (${screenOff}).`
+    : !screenItems.length
+      ? 'Practical screen: no position with a move of ours.'
+      : report3
+        ? `Practical screen (§5.256): d${screenDepth} at ${screenItems.length} position(s) with a move of ours (the panel's own rows and our move; the study's flags), PRACTICAL where another candidate is ${screenGap}+ points above ours: ${screenCount.flag} flagged, ${screenCount.named} named below (not complete or UNVALUED at d${screenDepth}, not flagged on their own), ${screenCount.holds} holding${screenCount['not run'] ? `, ${screenCount['not run']} NOT RUN (no answer)` : ''}.`
+        : `Practical screen: NOT RUN (Practical wrote no report at d${screenDepth}; its words above).`;
 
   // 2. ChessDB's best 0.30 or more ahead of ours. The cache stands but where an exploration can have changed an answer
   // (dropStale, §5.233); what is missing is asked (ChessDB is free, three lookups at a time), unless --chessdb-offline.
@@ -1401,6 +1466,7 @@ async function movesCommand(): Promise<number> {
   // His work in progress (audit.json's untouched, §5.243): no move at or below it is flagged.
   const untouchedLines = untouchedPaths(chapter, maybeState(o)?.untouched ?? []);
   const kept = found.filter((f) => !untouchedAt(untouchedLines, sansOf(f.line ?? f.before)));
+  const namedKept = screenNamed.filter((n) => !untouchedAt(untouchedLines, n.path));
   if (kept.length < found.length) note(`moves: ${found.length - kept.length} flag(s) at or below his work in progress (audit.json's untouched: ${untouchedLines.map((u) => u.line).join('; ')}) left out (PLAN.md §5.243)`);
   const merged = mergeFlags(kept);
   // His own moves of ours below a flagged move of the tree (§5.241): a change would remove his deeper line, so it is a question to him.
@@ -1412,29 +1478,6 @@ async function movesCommand(): Promise<number> {
     if (n) f.hisBelow = n;
   }
   const positions = practicalPositions(merged);
-  const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
-  const explorer = await practicalExplorer();
-  const runPractical = (name: string, items: readonly unknown[], depth: number): PracticalPosition[] | undefined => {
-    if (!items.length || flags.has('no-practical')) return undefined;
-    const pin = join(dir, 'practical', `${name}.json`);
-    const pout = join(dir, 'practical', `${name}_out.json`);
-    writeFileSync(pin, `${JSON.stringify(items, null, 1)}\n`);
-    const a = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort });
-    if (!a) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
-    const summary = join(dir, 'practical', `${name}_summary.json`);
-    note(`moves: Practical depth ${depth} on ${items.length} position(s): node scripts/practical.ts ${a.join(' ')}`);
-    const t0 = Date.now();
-    const status = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'practical.ts'), ...a, '--summary', summary], { stdio: ['ignore', 'ignore', 'inherit'] }).status;
-    const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as { resumed: number; asked: number; local: number; explorer: number; chessdb: number; chessdbLimited?: number; stoppedBy?: string }) : undefined;
-    const p: Part = { name: `Practical d${depth}`, ms: Date.now() - t0, cache: sum?.resumed ?? 0, asked: sum?.asked ?? 0, note: sum ? `${items.length} position(s): ${sum.resumed} already in the report, ${sum.asked} run; requests: ${sum.local} local explorer, ${sum.explorer} Lichess explorer, ${sum.chessdb} ChessDB (${sum.chessdbLimited ?? 0} refused for its rate limit and asked again)` : `${items.length} position(s); no summary (status ${status})` };
-    parts.push(p);
-    appendFileSync(stepsFile, partSteps('moves', p, Date.now()));
-    // 4: the local explorer did not answer, or stopped: the table is not written with rows it could not value.
-    if (status === 4 && sum?.stoppedBy === 'chessdb') fail(`moves: Practical stopped: ChessDB kept refusing for its rate limit (its words above). Nothing was written; wait a while, make sure no other process asks ChessDB, and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
-    if (status === 4) fail(`moves: Practical stopped: the local explorer at ${explorer} does not answer (its words above). Nothing was written; start it again and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
-    if (status !== 0) note(`moves: Practical exited ${status}: the rows it did not answer say NOT RUN`);
-    return existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: PracticalPosition[] }).positions : undefined;
-  };
   const report5 = runPractical('p5', positions, 5);
   const close = report5 ? toDepth7(merged, report5) : [];
   const report7 = runPractical('p7', practicalPositions(close), 7);
@@ -1456,6 +1499,7 @@ async function movesCommand(): Promise<number> {
   const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth });
   const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})`, moves: jobs.length, settings: [
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
+    screenWords,
     `ChessDB: its best 0.30 or more ahead of ours, at ${swept.ours} position(s) where we move, ${swept.unknown} with no eval. ${cdbSaid}${stale.dropped ? ` (the drop: ${stale.words})` : ''}.`,
     `Comment lines: ${checks.length} comment(s) checked by clickables (WEAK: an unmarked move of ours giving up more than 5 win%; MARK: a move shown as bad without its mark).`,
     `The close-call triggers (rules.md section 2): ${triggers.RATE} RATE (another move scores 3+ points higher over 100+ games each, ChessDB at most 3 win% lower), ${triggers.CRITICAL} CRITICAL (our answer to a reply of 10%+ after which we score under 45% over 100+ games or ChessDB gives us 0.00 or less${triggers.criticalNoOther ? `; ${triggers.criticalNoOther} answer(s) with no other move to weigh, left out` : ''}), ${triggers.TWO} TWO (the same position met with another move of ours in the study). Win rates are the games' own${look.source.kind === 'lichess' ? ', not at equal ratings' : `; ratings ${NO_RATINGS}`}.${rateUnknown ? ` RATE NOT COMPLETE: no games for ${rateUnknown} position(s) of ours${look.source.kind === 'lichess' && !flags.has('games-ask') ? ' in the cache (--games-ask asks Lichess)' : ''}.` : ''}`,
@@ -1464,7 +1508,7 @@ async function movesCommand(): Promise<number> {
     `Whose a move is (§5.236): his original file (its moves and its comments' lines), his decisions (corrections.md, audit.json's exceptions), else the commit that brought it (a session's starts "session:"; his device's is his; none known: unknown writer, read as his). Of the ${rows.filter((r) => r.where === 'tree').length} flagged move(s) of the tree: ${rows.filter((r) => r.where === 'tree' && r.his && !r.his.startsWith('a move of no known writer')).length} his, ${rows.filter((r) => r.where === 'tree' && r.his?.startsWith('a move of no known writer')).length} of no known writer (read as his), ${rows.filter((r) => r.where === 'tree' && !r.his).length} a session's.`,
     `Games: ${look.sourceText}.`,
     ...(altWords ? [altWords] : []),
-  ] };
+  ], ...(namedKept.length ? { named: namedKept.map((n) => ({ line: n.line, text: n.text })) } : {}) };
   const text = movesText(rows, head);
   const timing = partsText(parts, `Where the time went (this run; a part's answers from the cache or asked)`);
   writeFileSync(join(dir, 'moves.txt'), `${text}\n`);
@@ -1720,6 +1764,12 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: 
     has: (path) => nodeAtSans(chapter, path) !== undefined,
     next: (path) => nodeAtSans(chapter, path)?.node.children[0]?.san,
     lineOf: (path) => lineOf(chapter, path),
+    // A sentence of the comment on our move before the reply that names it and our answer shows it (§5.256).
+    sentence: (path, walk) => {
+      const at = path.length ? nodeAtSans(chapter, path.slice(0, -1)) : undefined;
+      const text = at?.node.comments.join(' ') ?? '';
+      return at && text ? shownInSentence(text, at.pos, path.at(-1)!, walk) : undefined;
+    },
     ...(flags.has('screen') ? { screen: screens } : {}),
     ...(flags.has('practical') || practicalFiles ? { practical: reports } : {}),
   });
@@ -2106,6 +2156,33 @@ async function rejudgeCommand(): Promise<number> {
   return made.unknown ? 1 : 0;
 }
 
+/**
+ * practical.ts's exit code as it set it (§5.256): from its --summary file, which it writes just before it ends; the process's
+ * own status where the file has none. On Windows a run its exit watchdog had to end from outside reads 1, whatever it set.
+ */
+function practicalStatus(status: number | null, summary: string): number {
+  try {
+    const code = (JSON.parse(readFileSync(summary, 'utf8')) as { code?: unknown }).code;
+    if (typeof code === 'number') return code;
+  } catch {
+    // No summary: the run ended before it could write one.
+  }
+  return status ?? 1;
+}
+
+/**
+ * scripts/practical.ts; REPWORKS_PRACTICAL names a stand-in for the tests of `moves` (§5.256: they run no search, ask no ChessDB).
+ */
+const PRACTICAL_SCRIPT = process.env['REPWORKS_PRACTICAL'] || join(import.meta.dirname, '..', 'practical.ts');
+
+/** practical.ts run with `args`, its code as it set it (§5.256: read from a --summary file of its own, removed after). */
+function runPracticalScript(args: readonly string[], stdio: 'inherit' | ['ignore', 'inherit', 'inherit']): number {
+  const summary = join(tmpdir(), `repworks-practical-${process.pid}-${Date.now()}.json`);
+  const status = practicalStatus(spawnSync(process.execPath, [PRACTICAL_SCRIPT, ...args, '--summary', summary], { stdio }).status, summary);
+  rmSync(summary, { force: true });
+  return status;
+}
+
 /** Practical for this study: scripts/practical.ts with the flags audit.json fixes, so none is left out (every run of the first five batches missed two). */
 async function practical(): Promise<number> {
   const o = open();
@@ -2114,7 +2191,7 @@ async function practical(): Promise<number> {
   if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries (its rules.md gives them)`);
   dropStale(o, flags.get('cache')!);
   note(`node scripts/practical.ts ${args.join(' ')}`);
-  const status = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'practical.ts'), ...args], { stdio: 'inherit' }).status ?? 1;
+  const status = runPracticalScript(args, 'inherit');
   if (status !== 0 || flags.has('no-depth')) return status;
   return practicalDepth();
 }
@@ -3680,7 +3757,7 @@ async function endsCommand(): Promise<number> {
       if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
       dropStale(o, need('cache'));
       note(`ends --prepared: Practical at depth 7 on ${lacking.length} end(s) no report has: node scripts/practical.ts ${args.map((a) => (existsSync(a) ? shownPath(a) : a)).join(' ')}`);
-      const status = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'practical.ts'), ...args], { stdio: ['ignore', 'inherit', 'inherit'] }).status ?? 1;
+      const status = runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
       if (status !== 0) fail(`Practical ended with status ${status}: run the same command again (it resumes from its report)`);
       book = practicalReportsOf(o, [join(dir, 'ends-practical.json')]);
     }
@@ -3781,7 +3858,7 @@ async function siblingsCommand(): Promise<number> {
       if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
       dropStale(o, need('cache'));
       note(`siblings --ask: Practical at depth 7 on ${positions.length} position(s) no report has: node scripts/practical.ts ${args.map((a) => (existsSync(a) ? shownPath(a) : a)).join(' ')}`);
-      const status = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'practical.ts'), ...args], { stdio: ['ignore', 'inherit', 'inherit'] }).status ?? 1;
+      const status = runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
       if (status !== 0) fail(`Practical ended with status ${status}: run the same command again (it resumes from its report)`);
       const more = practicalBook(readReports([out]).positions);
       practical = (fen, ours, other) => {

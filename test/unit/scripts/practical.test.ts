@@ -13,7 +13,7 @@ import { makeUci } from 'chessops/util';
 import { configOf, DEFAULT_PREFS } from '../../../src/core/explorer/prefs.ts';
 import { compactChessdb, compactExplorer, createMemoryCache, type HttpResponse } from '../../../src/core/explorer/providers.ts';
 import { evaluateRow, fenKey, type SearchProvider } from '../../../src/core/explorer/search.ts';
-import { configFor, createFileCache, createRunner, DEFAULT_SETTINGS, mergeReport, repliesText, reportedSans, reportTable, resolvePosition, sansOf, settingsKey, settingsText, type Settings } from '../../../scripts/practical-lib.ts';
+import { configFor, createFileCache, createRunner, DEFAULT_SETTINGS, mergeReport, repliesText, reportedRows, reportedSans, reportTable, resolvePosition, sansOf, settingsKey, settingsText, type Settings } from '../../../scripts/practical-lib.ts';
 
 /* A deterministic tree: every position's games and ChessDB scores come from a hash of its FEN. */
 function hash(s: string): number {
@@ -272,4 +272,27 @@ test('the cache on disk: read back by a later run, TTLs on each record’s time'
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the app’s rows with candidates added (`rows`, PLAN.md §5.256): the panel’s own rows, then ours where it is not among them', async () => {
+  const own = await runnerFor({ ...DEFAULT_SETTINGS, depth: 3 }).runner.evaluate(resolvePosition({ moves: ROOT }));
+  const outside = legal(resolvePosition({ moves: ROOT }).fen).map((m) => m.san).find((san) => !own.candidates.some((c) => c.san === san))!;
+  const p = resolvePosition({ moves: ROOT, candidates: [outside, own.candidates[0]!.san], rows: true });
+  assert.equal(p.withRows, true);
+  const r = await runnerFor({ ...DEFAULT_SETTINGS, depth: 3 }).runner.evaluate(p);
+  assert.deepEqual(r.candidates.map((c) => c.san), [...own.candidates.map((c) => c.san), outside], 'each once, ours added after the panel’s');
+  assert.ok(r.autoRows);
+  // Without `rows`, the candidates alone, as before.
+  assert.equal(resolvePosition({ moves: ROOT, candidates: [outside] }).withRows, undefined);
+});
+
+test('a row stopped at the depth asked (maxPly) is done and resumes; one stopped short is asked again (§5.256)', () => {
+  const base = { label: 'x', line: '1.e4', fen: 'f w - - 0 1', settings: '', key: settingsKey(DEFAULT_SETTINGS), seconds: 3, at: '', requests: { explorer: 0, chessdb: 0, explorer429: 0, chessdb429: 0 } };
+  const r = { positions: [{ ...base, autoRows: true, candidates: [{ san: 'Nf3', state: 'value' as const, value: 60, depth: 5, games: 10, share: 0.5, stopped: 'maxPly' }, { san: 'Bc4', state: 'value' as const, value: 55, depth: 3, games: 5, share: 0.25, stopped: 'budget' }] }] };
+  assert.deepEqual([...reportedSans(r, 'f w - - 0 9', base.key)], ['Nf3']);
+  assert.equal(reportedRows(r, 'f w - - 0 9', base.key), true, 'the app’s rows are in the report');
+  assert.equal(reportedRows({ positions: [{ ...r.positions[0]!, autoRows: false }] }, 'f w - - 0 9', base.key), false);
+  // Merged with a run of named candidates, the entry keeps the app's rows.
+  const merged = mergeReport(r, { ...base, autoRows: false, candidates: [{ san: 'd4', state: 'value' as const, value: 50, depth: 5, games: 1, share: 0.1, stopped: 'maxPly' }] });
+  assert.equal(merged.positions[0]!.autoRows, true);
 });
