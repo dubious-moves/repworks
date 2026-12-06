@@ -68,12 +68,19 @@
 //                  line's last move from 1 in 20,000 (audit.json's "likely": { "oneIn": N }); paths relative, never the machine's
 //   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
 //                  [--clickables c.json] [--chessdb-offline] [--games-ask] [--no-practical] [--nodes N] [--explorer ADDRESS]
-//                  [--no-practical-screen] [--practical-screen-depth 1|3|5] [--practical-gap N]
+//                  [--no-practical-screen] [--practical-screen-depth 1|3|5] [--practical-gap N] [--sibling-gap N]
+//                  [--games-disagree P,G,Z]
 //                  the screen in two parts (PLAN.md §5.256): Stockfish, then Practical at d3 at every position with a move of
 //                  ours (the panel's own rows and our move, the study's flags; resumed from DIR/practical/p3-screen_out.json):
 //                  PRACTICAL where another candidate is 3+ points above ours (audit.json's "screen": { "practicalGap": N }),
 //                  a row not complete or UNVALUED named under the table, not flagged; its own row in moves-parts.txt;
-//                  --no-practical-screen leaves it out for one run (--no-practical too)
+//                  --no-practical-screen leaves it out for one run (--no-practical too); since §5.259 the siblings' move
+//                  (siblings.ts) a candidate at d3 and at every flag there, SIBLING where it is 1+ point above ours at d3
+//                  (audit.json's "screen": { "siblingGap": N })
+//                  beside the results (§5.259) each candidate's own score in the games, its games and its players' average
+//                  rating (none from a local index); GAMES DISAGREE on a CHANGE?, ASK or CLOSE row where the games prefer the
+//                  other move than Practical by 1+ point on 100+ games each, 2+ standard errors (audit.json's "screen":
+//                  { "gamesDisagree": { "points", "games", "z" } }, --games-disagree P,G,Z): no flag or reading changes
 //                  whose a flagged move is: his original file (its moves and its comments' lines), else the commit that
 //                  brought it (unknown: read as his); MODEL ONLY on a row whose Practical gap rests on the model alone (§5.236)
 //                  pass 1's table (PLAN.md §5.231): every move of ours a script flags (the screen's FLAG, NEAR where reached
@@ -262,7 +269,7 @@ import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, P
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
-import { chessdbCountsText, flagKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, SCREEN_DEPTH, screenPositions, screenRead, toDepth7, toSettle, type MoveFlag, type MoveSource } from './moves.ts';
+import { chessdbCountsText, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type SiblingMove } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
 import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, planText, type Lookups } from './lookups.ts';
@@ -282,7 +289,7 @@ import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReadi
 import { practicalBook, readReports, type PracticalBook } from './practicalread.ts';
 import { untouchedAt, untouchedPaths } from './untouched.ts';
 import { alternativesText, dropAlternatives, type Alternatives } from './alternatives.ts';
-import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
+import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from './parts.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { gateOf, gatePaths, gateWords, type Gate, type GateCommit } from './gate.ts';
@@ -330,6 +337,16 @@ const num = (name: string, fallback: number): number => {
   if (!Number.isFinite(v)) fail(`--${name} takes a number`);
   return v;
 };
+
+/** GAMES DISAGREE's bars (§5.259): --games-disagree P,G,Z for one run, else audit.json's screen.gamesDisagree, else the defaults. */
+function disagreeBars(state: { screen?: { gamesDisagree?: Partial<DisagreeBars> } }): DisagreeBars {
+  if (flags.has('games-disagree')) {
+    const n = flags.get('games-disagree')!.split(',').map(Number);
+    if (n.length !== 3 || !(n[0]! > 0) || !(n[1]! >= 1) || !(n[2]! >= 0)) fail('--games-disagree P,G,Z: points above 0, games 1 or more, standard errors 0 or more (e.g. 1,100,2)');
+    return { points: n[0]!, games: n[1]!, z: n[2]! };
+  }
+  return { ...GAMES_DISAGREE, ...(state.screen?.gamesDisagree ?? {}) };
+}
 
 interface Opened {
   side: Side;
@@ -1250,6 +1267,13 @@ async function movesCommand(): Promise<number> {
   const continued = continuedAt(o.study.chapters);
   const whoOf = whoseMoveOf(o, state, chapter).of;
   const found: MoveFlag[] = [];
+  // The siblings' move where ours differs from it (§5.259): a candidate at the screen and at every flag there, SIBLING at d3.
+  const sibs = siblingMoves({ chapter, prefix, games: (f) => games.get(f) });
+  const siblingAt = (before: string, ours: string): SiblingMove | undefined => {
+    const k = lineFenKey(before);
+    const s = k === undefined ? undefined : sibs.get(k);
+    return s && bareSan(s.move) !== bareSan(ours) ? { move: s.move, text: s.text } : undefined;
+  };
 
   // 1. The screen.
   const E = engines();
@@ -1299,13 +1323,27 @@ async function movesCommand(): Promise<number> {
   const screenGap = num('practical-gap', state.screen?.practicalGap ?? PRACTICAL_GAP);
   if (!(screenGap > 0)) fail('--practical-gap takes points above 0');
   const screenOff = flags.has('no-practical-screen') ? '--no-practical-screen' : flags.has('no-practical') ? '--no-practical' : undefined;
-  const screenJobs = jobs.map((v) => ({ v, before: lineOf(chapter, v.path.slice(0, -1)), ours: v.node.san }));
+  const siblingGap = num('sibling-gap', state.screen?.siblingGap ?? SIBLING_GAP);
+  if (!(siblingGap > 0)) fail('--sibling-gap takes points above 0');
+  const screenJobs = jobs.map((v) => {
+    const before = lineOf(chapter, v.path.slice(0, -1));
+    const sib = siblingAt(before, v.node.san);
+    return { v, before, ours: v.node.san, ...(sib ? { sib, extra: [sib.move] } : {}) };
+  });
   const screenItems = screenOff ? [] : screenPositions(screenJobs);
   const report3 = await runPractical(`p${screenDepth}-screen`, screenItems, screenDepth, `Practical d${screenDepth} screen`);
   const screenNamed: { line: string; text: string; path: string[] }[] = [];
   const screenCount = { flag: 0, named: 0, holds: 0, 'not run': 0 };
+  let siblingFlags = 0;
   if (report3) {
-    for (const { v, before, ours } of screenJobs) {
+    for (const { v, before, ours, sib } of screenJobs) {
+      const s3 = sib ? siblingRead(report3, before, ours, sib, { gap: siblingGap, depth: screenDepth }) : undefined;
+      if (s3) {
+        siblingFlags++;
+        const reach = reachOf(v.path);
+        const t = systemTest(chapter, v.path, s3.others, continued, reach);
+        found.push({ before, ours, line: lineOf(chapter, v.path), where: 'tree', sources: [{ kind: 'SIBLING', text: s3.text }], others: s3.others, ...(reach !== undefined ? { reach } : {}), ...whoOf(v.path), ...(t ? { system: t } : {}) });
+      }
       const r = screenRead(report3, before, ours, { gap: screenGap, depth: screenDepth });
       screenCount[r.kind]++;
       if (r.kind === 'named') screenNamed.push({ line: lineOf(chapter, v.path), text: r.text, path: v.path });
@@ -1316,12 +1354,14 @@ async function movesCommand(): Promise<number> {
     }
     note(`moves: the Practical screen (d${screenDepth}, PRACTICAL from ${screenGap} points): ${screenCount.flag} flagged, ${screenCount.named} named (not complete or UNVALUED, not flagged on their own), ${screenCount.holds} holding${screenCount['not run'] ? `, ${screenCount['not run']} with no answer` : ''}, of ${screenJobs.length} move(s) of ours at ${screenItems.length} position(s)`);
   }
+  const sibCount = screenJobs.filter((j) => j.sib).length;
+  const siblingWords = (n: number) => `The siblings' move (§5.259): at ${sibCount} move(s) of ours the study meets two or more of the other replies to Black's last move with another move (siblings.ts), asked beside ours at d${screenDepth} and at every flag there; SIBLING where it is ${siblingGap}+ points above ours: ${n} flagged.`;
   const screenWords = screenOff
     ? `Practical screen: NOT RUN (${screenOff}).`
     : !screenItems.length
       ? 'Practical screen: no position with a move of ours.'
       : report3
-        ? `Practical screen (§5.256): d${screenDepth} at ${screenItems.length} position(s) with a move of ours (the panel's own rows and our move; the study's flags), PRACTICAL where another candidate is ${screenGap}+ points above ours: ${screenCount.flag} flagged, ${screenCount.named} named below (not complete or UNVALUED at d${screenDepth}, not flagged on their own), ${screenCount.holds} holding${screenCount['not run'] ? `, ${screenCount['not run']} NOT RUN (no answer)` : ''}.`
+        ? `Practical screen (§5.256): d${screenDepth} at ${screenItems.length} position(s) with a move of ours (the panel's own rows and our move; the study's flags), PRACTICAL where another candidate is ${screenGap}+ points above ours: ${screenCount.flag} flagged, ${screenCount.named} named below (not complete or UNVALUED at d${screenDepth}, not flagged on their own), ${screenCount.holds} holding${screenCount['not run'] ? `, ${screenCount['not run']} NOT RUN (no answer)` : ''}. ${siblingWords(siblingFlags)}`
         : `Practical screen: NOT RUN (Practical wrote no report at d${screenDepth}; its words above).`;
 
   // 2. ChessDB's best 0.30 or more ahead of ours. The cache stands but where an exploration can have changed an answer
@@ -1482,6 +1522,19 @@ async function movesCommand(): Promise<number> {
   const namedKept = screenNamed.filter((n) => !untouchedAt(untouchedLines, n.path));
   if (kept.length < found.length) note(`moves: ${found.length - kept.length} flag(s) at or below his work in progress (audit.json's untouched: ${untouchedLines.map((u) => u.line).join('; ')}) left out (PLAN.md §5.243)`);
   const merged = mergeFlags(kept);
+  // The siblings' move a candidate at every flag of the tree at its position (§5.259, finding c): Practical and the system
+  // test weigh it (a system test without it said "no system move stands out" where the siblings' move was simply not asked).
+  let siblingAdded = 0;
+  for (const f of merged) {
+    const sib = f.where === 'tree' && toSettle(f) ? siblingAt(f.before, f.ours) : undefined;
+    if (!sib || f.others.some((x) => bareSan(x) === bareSan(sib.move))) continue;
+    f.others.push(sib.move);
+    siblingAdded++;
+    const at = nodeAtSans(chapter, sansOf(f.line ?? `${f.before} ${f.ours}`));
+    const t = at ? systemTest(chapter, at.path, f.others, continued, f.reach) : undefined;
+    if (t) f.system = t;
+  }
+  if (siblingAdded) note(`moves: the siblings' move added as a candidate at ${siblingAdded} flagged move(s) (PLAN.md §5.259)`);
   // His own moves of ours below a flagged move of the tree (§5.241): a change would remove his deeper line, so it is a question to him.
   const oursBelow = [...visits(chapter)].filter((v) => v.ours).map((v) => v.path);
   for (const f of merged) {
@@ -1507,9 +1560,28 @@ async function movesCommand(): Promise<number> {
     }
   }, () => ({ ...delta('chessdb', depthLook, depth0), note: `ChessDB's depth at ${settle.length} position(s) to settle (their stored lines asked as needed)${cdbOffline ? '; --chessdb-offline: from the cache alone' : ''}` }));
   if (depthLook !== look) depthLook.close();
-  look.close();
 
-  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth });
+  // 6. The games' own result beside the results (§5.259): the explorer's answers at the flagged positions, held already for
+  // those of the tree (the games for the reach and the win rates); a comment line's position asked as the win rates are
+  // (a local index; Lichess with --games-ask; else from the cache alone).
+  const fenOfLine = (line: string) => {
+    const pos = positionAfter(line);
+    return pos ? makeFen(pos.toSetup()) : undefined;
+  };
+  const settleFens = [...new Set(settle.map((f) => fenOfLine(f.before)).filter((f): f is string => f !== undefined))];
+  const lacking = settleFens.filter((f) => !games.has(f));
+  if (lacking.length) {
+    const resultsLook = look.source.kind === 'local' || flags.has('games-ask') ? look : createLookups({ cacheDir: need('cache'), token: '', offline: true });
+    const r0 = resultsLook.counts().explorer;
+    const got = await part('games (results)', () => fetchAll(lacking, (f) => resultsLook.explorer(f), 'explorer', () => delta('explorer', resultsLook, r0)), (g) => ({ ...delta('explorer', resultsLook, r0), note: `the games at ${lacking.length} flagged position(s) not held already${resultsLook === look ? '' : ' (from the cache alone: --games-ask asks Lichess)'}; ${lacking.filter((f) => !g.has(f)).length} without` }));
+    if (resultsLook !== look) resultsLook.close();
+    for (const [f, g] of got) games.set(f, g);
+  }
+  look.close();
+  const disagree = disagreeBars(state);
+  const ratings = look.source.kind === 'lichess';
+
+  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: (f) => { const k = fenOfLine(f.before); return k === undefined ? undefined : games.get(k); }, ratings, disagree });
   const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})`, moves: jobs.length, settings: [
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
     screenWords,
@@ -1518,6 +1590,7 @@ async function movesCommand(): Promise<number> {
     `The close-call triggers (rules.md section 2): ${triggers.RATE} RATE (another move scores 3+ points higher over 100+ games each, ChessDB at most 3 win% lower), ${triggers.CRITICAL} CRITICAL (our answer to a reply of 10%+ after which we score under 45% over 100+ games or ChessDB gives us 0.00 or less${triggers.criticalNoOther ? `; ${triggers.criticalNoOther} answer(s) with no other move to weigh, left out` : ''}), ${triggers.TWO} TWO (the same position met with another move of ours in the study). Win rates are the games' own${look.source.kind === 'lichess' ? ', not at equal ratings' : `; ratings ${NO_RATINGS}`}.${rateUnknown ? ` RATE NOT COMPLETE: no games for ${rateUnknown} position(s) of ours${look.source.kind === 'lichess' && !flags.has('games-ask') ? ' in the cache (--games-ask asks Lichess)' : ''}.` : ''}`,
     flags.has('no-practical') ? 'Practical: NOT RUN (--no-practical).' : `Practical: the study's flags (${(state.practical ?? []).join(' ')}), depth 5 on ${positions.length} position(s), depth 7 on ${close.length}.`,
     `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), and the games behind it; the readings stay on Practical.`,
+    gamesHeadText(rows, disagree, ratings),
     `Whose a move is (§5.236): his original file (its moves and its comments' lines), his decisions (corrections.md, audit.json's exceptions), else the commit that brought it (a session's starts "session:"; his device's is his; none known: unknown writer, read as his). Of the ${rows.filter((r) => r.where === 'tree').length} flagged move(s) of the tree: ${rows.filter((r) => r.where === 'tree' && r.his && !r.his.startsWith('a move of no known writer')).length} his, ${rows.filter((r) => r.where === 'tree' && r.his?.startsWith('a move of no known writer')).length} of no known writer (read as his), ${rows.filter((r) => r.where === 'tree' && !r.his).length} a session's.`,
     `Games: ${look.sourceText}.`,
     ...(altWords ? [altWords] : []),

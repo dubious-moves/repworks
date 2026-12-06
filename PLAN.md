@@ -16066,3 +16066,71 @@ the readings, the prose test, the verdict; the command with Stockfish at 20,000 
 form; `chapter-diff --chapter` twice. Checked on Linux only. What only his PC can show (TESTING.md): whether an early end
 comes back, and if it does, the line that now says what waited and which step it reached, and whether engines are said to
 end during a search.
+
+#### 5.259 The games' own result beside Practical in pass 1, GAMES DISAGREE, and the siblings' move at the screen (the English audit's coordinator, 2026-12-06, built)
+
+**Why.** Two pass 1 batches of the English audit (cloud, Lichess's explorer) each wrote a scratch script for the same thing:
+at a flagged move, the games' own result for each candidate with its players' average rating. `moves` showed Practical and
+"results dN" (the prepared score, its prior, its games) but not that, and at most of the two batches' `CHANGE?`/`ASK`
+rows the games pointed the other way from Practical and the prepared score, each time with the Practical move's players
+rated well below ours (and often missing the follow-up the Practical value rests on). The batches asked the owner rather
+than decide. Built additive only: two other audits ran on these tools the same day, so no flag, reading, exit code or file
+changed its meaning; a table made before and after differs by the new lines, the new marker and its clause, and the new
+`SIBLING` flags below.
+
+1. **The games' line** (`moves.ts` `gamesRead`, `gamesText`), under `results dN` in `moves.txt`, a column `Games (score,
+   games, rating)` as the last column of `moves.md` (after `Why`, so no column moves), `games` on each row of `moves.json`: for our move and every candidate the
+   row names (its others and Practical's candidates at the depth read), the score from our side (wins plus half the draws),
+   the games and the players' average rating as the explorer gives it for that move (`averageRating`, kept by
+   `compactExplorer` since §5.23). From the answers `moves` already holds (the games for the reach and the win rates, which
+   cover every position of the tree where we move); a comment line's flagged position is read as the win rates are (a local
+   index asked, Lichess only with `--games-ask`, else the cache; its own part `games (results)` in `moves-parts.txt`, only when
+   something was missing). A local index: no rating, and the line says `ratings not available from the local index`
+   (§5.232). No answer: `no explorer answer for the position`, never read as no games. Rows with nothing to settle (a `MARK`
+   alone) get no line. The head says what the line is and at how many rows it stands.
+2. **`GAMES DISAGREE`** (`gamesDisagree`): on a `CHANGE?`, `ASK` or `CLOSE` row, Practical (at the depth the reading used, its
+   gap read) prefers one of ours and its best other by more than a point (what makes a row other than `KEEP`), and the games
+   prefer the other one, by 1 point or more (the readings' own margin: ours within 1 holds), on 100 games or more each (the
+   close calls' `RATE` bar), the difference 2 standard errors or more (each move's own spread of wins, draws and losses).
+   `audit.json`'s `"screen": { "gamesDisagree": { "points": 1, "games": 100, "z": 2 } }` (each optional), `--games-disagree
+   P,G,Z` for one run; the head names the bars and counts the rows. My call on the numbers: the batches' rows differed by
+   a few points on thousands of games or more, so a points bar of 3 (`RATE`'s) would have missed most of them and the
+   standard error does the work of "not noise"; with the defaults nearly all of them read (one under a point does not). The row's head
+   says `[GAMES DISAGREE]` (`**GAMES DISAGREE**` in `moves.md`), `disagree` in `moves.json`, and the reading gets one clause
+   after its own words: who the games favour, both scores and games, the points and standard errors, and the two moves'
+   players' average ratings and their gap when known (`d4's players rate 80 points lower on average (1930 against 2010)`).
+   **No flag and no verdict changes**; the readings stay on Practical (§5.237). What a session does with it until the owner
+   answers the method question is the coordinator's interim reading of 2026-12-06, in the skill (`pass-1-moves.md`, step 2):
+   marked and reached 1 in 100 or more, ask with a recommendation; below, judge and name it.
+3. **The siblings' move at the screen** (the batches' findings b and c; `siblings.ts` `siblingMoves`, `moves.ts`
+   `siblingRead`). At a position where the study meets two or more of the other replies to Black's last move with another
+   move than ours, more than with ours (one against one is no pattern), a capture met by the recapture left out as `siblings`
+   lists it, that move where legal is (c) asked beside ours at Practical d3 and added as a candidate at every flag of the tree
+   there, so Practical and the system test weigh it (the system test said "no system move stands out" where the siblings'
+   move was simply not among the candidates), and (b) **`SIBLING`** flags ours where it is 1 point or more above ours at d3,
+   both read (`audit.json`'s `"screen": { "siblingGap": N }`, `--sibling-gap N`): on to d5 and d7 as every flag goes (a lead
+   under the `PRACTICAL` bar of 3 at d3 passed it at d7). His rule of 2026-12-01 keeps the siblings' move unless ours is
+   significantly better, so its being ahead at all is worth the deeper look; the bar of 1 is the readings' "holds". The head's
+   screen line counts the moves of ours with a siblings' move and the `SIBLING` flags. practical.ts resumes a report asking
+   only the candidates it lacks, so a rerun of a batch's `moves` asks only the siblings' moves.
+4. **The other findings of the two reports, decided.** (d) `check`'s single-move target against pass 1's "each likely reply
+   answered once": a wording matter, fixed in the skill: a changed move's likely replies are each answered once, at most two
+   drilled and the rest as clickable lines in the new move's comment (the form pass 2 gives a likely reply at a line's end), so
+   none is left out and no position with three single-move branches comes; pass 2 decides which are drilled. (e) `siblings`
+   at a chapter's first moves groups replies that have little in common (a "siblings' move" at move 2): not built. No
+   floor is obvious: the replies at any depth differ by one Black move from the same position, so a likeness measure does not
+   tell move 2 from move 12, and a move-number floor would be a number per opening; the coordinator or the owner can name one
+   (a `--from-move N` is a few lines). The new `SIBLING` flag needs two replies or more met with the move, more than with ours,
+   and at worst sends a move to d5 and d7. (f) Noted only: inside a root's depth-7 Practical, a node of ours deeper down is
+   valued with the move its own search reaches at the depth left, not with its own depth 7 choice, so a gap at the root
+   between two moves whose best follow-ups lie deep is softer than it reads; nothing to build without changing the search.
+
+Checked by tests (`test/unit/scripts/auditGamesBeside.test.ts`, made-up 1.Nc3 positions, a stand-in local explorer and a
+stand-in practical.ts, nothing asked of the network): the games' line for both colours, ratings only from Lichess, an
+answer missing; `GAMES DISAGREE` and its controls (KEEP, a gap not read, Practical within a point, 99 games, half a point on
+a million games, ten points on 100 games, the games agreeing, the bars given); the clause added with the verdict unchanged,
+and the table equal to the one without the games once the new line, marker and clause are taken out; `audit.json`'s new
+keys; the siblings' move found (and not for one against one or two against two) and read at d3; `moves` end to end: the
+siblings' move asked at d3, `SIBLING` on to d5 and d7, the games' line and `GAMES DISAGREE` from a local index, the siblings'
+move added to a `PRACTICAL` flag, and the bars from the command line. Not run live: a real chapter (the next pass 1 batch's
+table is the first), and Lichess's ratings in the line, read from the explorer's answer as the panel reads them.

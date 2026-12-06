@@ -16,6 +16,7 @@ import { makeFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import { makeSquare } from 'chessops/util';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
+import { fenKey } from '../../src/core/explorer/search.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { oneIn, type Games } from './inventory.ts';
 import { chapterName, isTransposeNote, lineOf, sideOf, visits, type Colour } from './study.ts';
@@ -244,6 +245,30 @@ export function siblingAsks(o: Pick<SiblingsIn, 'chapter' | 'prefix' | 'games'>)
     const move = g.groups[0]!.move;
     return g.answered.filter((r) => bare(r.ours) !== move && !r.recapture && parseSan(r.pos, move)).map((r) => ({ fen: makeFen(r.pos.toSetup()), pos: r.pos, ours: r.ours, other: move }));
   });
+}
+
+/**
+ * The siblings' move where ours differs from it (PLAN.md §5.259, for `moves`' screen): keyed by the position after the reply
+ * (fenKey; our move next), the group's move where it is legal there and the replies it answers, in words: where two
+ * replies or more are met with it, more than with ours. A capture met by the recapture is left out, as `siblings` lists it apart.
+ */
+export function siblingMoves(o: Pick<SiblingsIn, 'chapter' | 'prefix' | 'games'>): Map<string, { ours: string; move: string; text: string }> {
+  const out = new Map<string, { ours: string; move: string; text: string }>();
+  for (const g of groupsOf(o.chapter, o.prefix, o.games)) {
+    const top = g.groups[0]!;
+    // A pattern: two replies or more met with the move, more than with ours (one against one is no pattern to keep).
+    if (top.replies.length < 2) continue;
+    const ply = g.at.length;
+    const named = top.replies.map((r) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '...' : '.'} ${r}`);
+    const words = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0]!;
+    for (const r of g.answered.filter((x) => bare(x.ours) !== top.move && !x.recapture && g.groups.find((y) => y.move === bare(x.ours))!.replies.length < top.replies.length)) {
+      const m = parseSan(r.pos, top.move);
+      if (!m) continue;
+      const k = fenKey(makeFen(r.pos.toSetup()));
+      if (!out.has(k)) out.set(k, { ours: r.ours, move: top.move, text: `${words} at ${lineOf(o.chapter, g.at) || 'the start'}` });
+    }
+  }
+  return out;
 }
 
 export function siblingFindings(o: SiblingsIn): SiblingFinding[] {

@@ -34,6 +34,13 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
     depth); its cost is its own row in `moves-parts.txt` (`Practical d3 screen`: wall time,
     positions, those already in the report, requests to the local explorer, Lichess and ChessDB,
     refusals), measured on his PC;
+  - **the siblings' move** (PLAN.md §5.259): where the study meets two or more of the other replies to
+    Black's last move with another move than ours (as `siblings` groups them), that move is asked
+    beside ours at d3 and added as a candidate at every flag of that position (so Practical and the
+    system test weigh it), and `SIBLING` flags ours where it is 1 point or more above ours at d3
+    (`audit.json`'s `"screen": { "siblingGap": N }`, `--sibling-gap N`): on to d5 and d7 like every
+    flag, because a lead under the `PRACTICAL` bar at d3 can pass it at d7. The reading is Practical's as always; his rule
+    of the same move in similar positions (step 2) is still yours to apply;
 - **ChessDB's best 0.30 or more ahead of ours**: the cache's answers stand except where an
   exploration can have changed one (a position at or under its root, or one move past one, cached
   before the last position it explored: dropped and asked again); every answer the chapter's
@@ -74,7 +81,18 @@ Run it as a background command. What it does, in order (`scripts/audit/moves.ts`
   side (wins plus half the draws), its `prior` (the share resting on the Practical value) and the
   games. The readings stay on Practical (`rules.md` section 2). There is no mean of Practical and the
   prepared score any more (the owner, 2026-11-30; PLAN.md §5.237): an older `moves.md` or
-  `moves.json` may still show `mean` and `[MEAN: …]`; read past them.
+  `moves.json` may still show `mean` and `[MEAN: …]`; read past them;
+- **the games beside them** (`games:`, PLAN.md §5.259): each candidate's own score in the explorer's
+  games at the position, from our side (wins plus half the draws), its games and its players'
+  average rating (Lichess's; a local index records none and the line says so), from the answers
+  the table already holds (a comment line's position from the cache, or asked with `--games-ask`
+  or a local index). No scratch script for them any more;
+- **`GAMES DISAGREE`**: on a `CHANGE?`, `ASK` or `CLOSE` row, Practical prefers one of ours and its
+  best other and the games the other one, by 1 point or more on 100 games or more each, the
+  difference 2 standard errors or more (`audit.json`'s `"screen": { "gamesDisagree": { "points",
+  "games", "z" } }`, `--games-disagree P,G,Z`). The row's reading gets one clause: who the games
+  favour, by how much, on how many games, and how far apart the two moves' players are rated. It
+  changes no flag and no verdict; what you do with it is in step 2.
 
 It writes `$W/moves.txt` (also printed), `moves.md` (one table), `moves.json` and
 `$W/practical/` (`p3-screen.json`, `p3-screen_out.json`, `p5.json`, `p5_out.json`, `p7.json`, `p7_out.json`). It prints a progress line a
@@ -107,6 +125,17 @@ Each row carries a **reading**, a suggestion in `rules.md`'s terms; the judgemen
 | `MARK` | a move shown as what not to play, without its mark | not pass 1's: leave it for pass 2 (its comment's lines) |
 | `UNVALUED` | Practical answered, but a value rests a quarter or more on replies ChessDB gives no value (§5.245) | ChessDB's depth, Stockfish at the likely replies and the results decide, said so; or Practical again after an exploration has ChessDB list those replies |
 | `NOT RUN` | Practical gave nothing | run `$A practical` on that position yourself, or say so |
+
+**`GAMES DISAGREE`** (PLAN.md §5.259). The readings stay on Practical (`rules.md` section 2) until the
+owner answers the method question the English batches put to him (whether the games' own result
+weighs against Practical where they point opposite ways). Until then, **the coordinator's interim
+reading of 2026-12-06** (not his rule; do not write it as one): where a row is marked and the position
+is reached 1 in 100 or more, do not decide it: ask him, with a recommendation and both numbers
+(Practical's gap and the games' scores with their players' ratings), saying which way the rating gap
+cuts (a move whose players rate lower often scores lower for that alone, and often misses the
+follow-up Practical's value rests on). Under 1 in 100, judge it as the reading says and name the
+disagreement in the note. Either way, say in the report how many rows were marked and what you did
+with each.
 
 Before a change:
 
@@ -151,9 +180,13 @@ Before a change:
 
 - **A changed move of the tree**: `cut` the old move (`"mode": "node"`, everything below it goes)
   and a `lines` entry with the new move, a comment of one or two sentences on it (why, with the
-  number that decides), and a short line after it: Black's likeliest replies from Practical's
-  `--replies` with our answers, ending on our move. The subtree it is in goes back to `todo` in
-  `audit.json` (pass 2 builds its structure again).
+  number that decides), and Black's likeliest replies from Practical's `--replies`, **each answered
+  once**: drilled (the reply and our answer as a line, ending on our move) for at most two of them,
+  the rest as clickable lines in the new move's comment (`(6... e5 7. d5)`, the form pass 2 gives a
+  likely reply at a line's end). So no likely reply is left unanswered and the change adds no
+  position with three or more single-move branches (`check`'s `singlesMany` target); which replies
+  end up drilled is pass 2's call when it rebuilds the subtree. The subtree it is in goes back to
+  `todo` in `audit.json`.
 - **A changed move inside a comment line**: a `comments` `replace` of the line, your comment only.
 
 With an answers batch prepared on the same base (merge.md), both in one command: `--ops

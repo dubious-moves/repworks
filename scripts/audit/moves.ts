@@ -29,9 +29,14 @@ import { Chess } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import { sansOf } from './study.ts';
+import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
+import { NO_RATINGS } from '../explorer-source.ts';
 
-/** Where a flag comes from: the screen (Stockfish, and Practical at d3 since §5.256), ChessDB's sweep, or clickables on a comment line. */
-export type MoveSource = 'FLAG' | 'NEAR' | 'PRACTICAL' | 'CDB' | 'WEAK' | 'MARK' | 'RATE' | 'CRITICAL' | 'TWO';
+/**
+ * Where a flag comes from: the screen (Stockfish, and Practical at d3 since §5.256, the siblings' move ahead there since §5.259),
+ * ChessDB's sweep, or clickables on a comment line.
+ */
+export type MoveSource = 'FLAG' | 'NEAR' | 'PRACTICAL' | 'SIBLING' | 'CDB' | 'WEAK' | 'MARK' | 'RATE' | 'CRITICAL' | 'TWO';
 
 /** A NEAR row is a flag of pass 1 only where a gain would count: reached about 1 in 1,000 games or more (the system test's bar). */
 export const NEAR_REACH = SYSTEM_REACH;
@@ -155,22 +160,52 @@ export interface ScreenPosition {
   label: string;
 }
 
-/** The screen's positions: every position with a move of ours, once (two move orders into it are one, their moves together). */
-export function screenPositions(list: readonly { before: string; ours: string }[]): ScreenPosition[] {
+/**
+ * The screen's positions: every position with a move of ours, once (two move orders into it are one, their moves together).
+ * `extra` (§5.259): the siblings' move there, asked beside ours where the panel's rows lack it.
+ */
+export function screenPositions(list: readonly { before: string; ours: string; extra?: readonly string[] }[]): ScreenPosition[] {
   const out: ScreenPosition[] = [];
   const at = new Map<string, number>();
   for (const f of list) {
     const k = lineFenKey(f.before) ?? `line ${f.before}`;
     const i = at.get(k);
-    if (i === undefined) {
-      at.set(k, out.length);
-      out.push({ moves: f.before, candidates: [f.ours], rows: true, label: `screen: ${f.before || 'the start'}` });
-      continue;
-    }
-    const p = out[i]!;
-    if (!p.candidates.some((x) => bare(x) === bare(f.ours))) p.candidates.push(f.ours);
+    if (i === undefined) at.set(k, out.length);
+    const p = i === undefined ? out[out.push({ moves: f.before, candidates: [], rows: true, label: `screen: ${f.before || 'the start'}` }) - 1]! : out[i]!;
+    for (const c of [f.ours, ...(f.extra ?? [])]) if (!p.candidates.some((x) => bare(x) === bare(c))) p.candidates.push(c);
   }
   return out;
+}
+
+/**
+ * The siblings' move at the screen (§5.259; the English audit's batches of 2026-12-06, findings b and c): at a position where
+ * the study meets the other replies to Black's last move with another move than ours (siblings.ts), that move is a candidate
+ * at d3 and at every flag there (so Practical and the system test weigh it), and it flags ours (`SIBLING`) where it is this
+ * many points or more above ours at d3, under the PRACTICAL bar: his rule of 2026-12-01 keeps the siblings' move unless ours
+ * is significantly better, and a lead under the PRACTICAL bar at d3 grew past it at d7. The readings stay on Practical.
+ */
+export const SIBLING_GAP = 1;
+
+/** The siblings' move at a position where we move: the move, and the replies it answers there, in words. */
+export interface SiblingMove {
+  move: string;
+  /** "1... d5, 1... e5 and 1... c5 at 1. Nc3". */
+  text: string;
+}
+
+/** SIBLING: the siblings' move `gap` points or more above ours at the screen's depth, both read; undefined otherwise. */
+export function siblingRead(report: readonly PracticalPosition[], before: string, ours: string, sib: SiblingMove, o: { gap?: number; depth?: number } = {}): { others: string[]; text: string } | undefined {
+  const gap = o.gap ?? SIBLING_GAP;
+  const depth = o.depth ?? SCREEN_DEPTH;
+  if (bare(sib.move) === bare(ours)) return undefined;
+  const k = lineFenKey(before);
+  const p = report.find((x) => (x.fen !== undefined && k !== undefined ? fenKey(x.fen) === k : sameLine(x.line, before)));
+  const mine = p?.candidates.find((c) => bare(c.san) === bare(ours));
+  const theirs = p?.candidates.find((c) => bare(c.san) === bare(sib.move));
+  if (!mine || !theirs || shortOf(mine, depth) || shortOf(theirs, depth)) return undefined;
+  const lead = theirs.value! - mine.value!;
+  if (lead < gap) return undefined;
+  return { others: [theirs.san], text: `the siblings' move: ${sib.text} are met with ${theirs.san}; Practical d${depth}: ${theirs.san} ${theirs.value!.toFixed(1)} against ours ${mine.san} ${mine.value!.toFixed(1)} (${lead.toFixed(1)} ahead; the bar ${gap})` };
 }
 
 /** What the screen read at our move: a flag, a row it names but does not flag on its own, ours holding, or no answer. */
@@ -324,8 +359,140 @@ export interface MoveRow extends MoveFlag {
   p7?: PracticalRead;
   /** ChessDB at the position: its best (san '') and each candidate, with how deep its score is. */
   chessdb?: DepthRow[];
+  /** The games' own result for each candidate (§5.259); absent where the row has nothing to settle or no answer was had. */
+  games?: GamesRead;
+  /** The games prefer the other move than Practical does (§5.259): changes no flag and no verdict. */
+  disagree?: GamesDisagree;
   reading: Reading;
   why: string;
+}
+
+/* ------------------------------------------------------------------ the games' own result (§5.259) */
+
+/** One candidate's games at the position, from the explorer's answer: the score from our side and the players' average rating. */
+export interface GamesCandidate {
+  san: string;
+  games: number;
+  /** Our side's score over them, wins plus half the draws, in percent; absent with no games. */
+  score?: number;
+  /** Our wins, the draws and our losses, for the standard error. */
+  wins: number;
+  draws: number;
+  losses: number;
+  /** The players' average rating in those games, as the explorer gives it (Lichess's; none from a local index). */
+  rating?: number;
+}
+
+export interface GamesRead {
+  /** Our move first, then every other candidate the row names. */
+  candidates: GamesCandidate[];
+  /** False: a local index, which records no ratings (§5.232). */
+  ratings: boolean;
+  /** No explorer answer for the position (not in the cache, or not asked). */
+  missing?: true;
+}
+
+/** The side to move after a line from move 1 (the standard start). */
+const turnAfter = (line: string): 'white' | 'black' => (sansOf(line).length % 2 === 0 ? 'white' : 'black');
+
+/** The games' own result for each of `sans` at the position after `before`, from the explorer's answer there (undefined: none). */
+export function gamesRead(ex: CompactExplorer | undefined, before: string, sans: readonly string[], ratings: boolean): GamesRead {
+  const turn = turnAfter(before);
+  const seen = new Set<string>();
+  const candidates: GamesCandidate[] = [];
+  for (const san of sans) {
+    if (seen.has(bare(san))) continue;
+    seen.add(bare(san));
+    const m = ex?.moves.find((x) => bare(x.san) === bare(san));
+    const wins = m ? (turn === 'white' ? (m.white ?? 0) : (m.black ?? 0)) : 0;
+    const losses = m ? (turn === 'white' ? (m.black ?? 0) : (m.white ?? 0)) : 0;
+    const draws = m?.draws ?? 0;
+    const games = wins + draws + losses;
+    candidates.push({ san, games, ...(games ? { score: (100 * (wins + draws / 2)) / games } : {}), wins, draws, losses, ...(ratings && typeof m?.rating === 'number' ? { rating: m.rating } : {}) });
+  }
+  return { candidates, ratings, ...(ex ? {} : { missing: true as const }) };
+}
+
+/**
+ * When the games disagree with Practical (§5.259; the English audit's batches of 2026-12-06: at most of their CHANGE?/ASK
+ * rows the games' own result pointed the other way, the Practical move's players rated well below): on a CHANGE?, ASK
+ * or CLOSE row, Practical prefers one of ours and its best other and the games the other one, by `points` or more (the
+ * readings' own margin: ours within 1 holds), on `games` or more each, the difference `z` standard errors or more (each
+ * move's own spread of wins, draws and losses). `audit.json`'s `"screen": { "gamesDisagree": { "points", "games", "z" } }`,
+ * `--games-disagree P,G,Z` for one run.
+ */
+export const GAMES_DISAGREE = { points: 1, games: 100, z: 2 };
+export type DisagreeBars = typeof GAMES_DISAGREE;
+
+export interface GamesDisagree {
+  /** The move the games favour: ours or Practical's other. */
+  favours: 'ours' | 'other';
+  ours: GamesCandidate;
+  other: GamesCandidate;
+  /** Ours minus the other, in points of score. */
+  points: number;
+  /** The difference in standard errors. */
+  z: number;
+  /** Ours minus the other, the players' average ratings; absent where either is not known. */
+  ratingGap?: number;
+}
+
+const READ_AGAIN: readonly Reading[] = ['CHANGE?', 'ASK', 'CLOSE'];
+
+/** The standard error of a move's score, in points: its own wins, draws and losses. */
+function scoreSe(c: GamesCandidate): number {
+  const n = c.games;
+  const mean = (c.wins + c.draws / 2) / n;
+  const variance = (c.wins + c.draws / 4) / n - mean * mean;
+  return 100 * Math.sqrt(Math.max(variance, 0) / n);
+}
+
+/** Whether the games disagree with Practical on the row (see GAMES_DISAGREE); undefined where they do not, or cannot say. */
+export function gamesDisagree(r: Pick<MoveRow, 'reading' | 'p5' | 'p7' | 'games'>, bars: DisagreeBars = GAMES_DISAGREE): GamesDisagree | undefined {
+  if (!READ_AGAIN.includes(r.reading) || !r.games || r.games.missing) return undefined;
+  const x = r.p7 ?? r.p5;
+  if (!x || x.unread || !Number.isFinite(x.gap) || Math.abs(x.gap) <= HOLDS_POINTS) return undefined;
+  const ours = r.games.candidates[0];
+  const other = r.games.candidates.slice(1).find((c) => bare(c.san) === bare(x.other));
+  if (!ours || !other || ours.score === undefined || other.score === undefined || ours.games < bars.games || other.games < bars.games) return undefined;
+  const points = ours.score - other.score;
+  const se = Math.hypot(scoreSe(ours), scoreSe(other));
+  const z = se > 0 ? Math.abs(points) / se : Number.POSITIVE_INFINITY;
+  const favours = points > 0 ? 'ours' : 'other';
+  if (Math.abs(points) < bars.points || z < bars.z || favours === (x.gap > 0 ? 'ours' : 'other')) return undefined;
+  return { favours, ours, other, points, z, ...(ours.rating !== undefined && other.rating !== undefined ? { ratingGap: ours.rating - other.rating } : {}) };
+}
+
+const pct1 = (x: number) => `${x.toFixed(1)}%`;
+
+/** The reading's clause for it: who the games favour, by how much, on how many games, and the players' rating gap. */
+export function disagreeText(d: GamesDisagree, ratings = true): string {
+  const [won, lost] = d.favours === 'ours' ? [d.ours, d.other] : [d.other, d.ours];
+  const who = (c: GamesCandidate) => (c === d.ours ? `ours, ${c.san}` : `Practical's ${c.san}`);
+  const gap = d.ratingGap === undefined
+    ? ratings ? ' (a rating not known)' : ` (ratings ${NO_RATINGS})`
+    : Math.round(d.ratingGap) === 0 ? '; their players rate alike on average' : `; ${lost.san}'s players rate ${Math.abs(Math.round(d.favours === 'ours' ? d.ratingGap : -d.ratingGap))} points ${(d.favours === 'ours' ? d.ratingGap : -d.ratingGap) > 0 ? 'lower' : 'higher'} on average (${Math.round(lost.rating!)} against ${Math.round(won.rating!)})`;
+  return `GAMES DISAGREE: the games favour ${who(won)}, ${pct1(won.score!)} on ${won.games.toLocaleString('en')} games, against ${who(lost)}, ${pct1(lost.score!)} on ${lost.games.toLocaleString('en')} (${Math.abs(d.points).toFixed(1)} points, ${d.z >= 10 ? '10+' : d.z.toFixed(1)} standard errors)${gap}. The reading stays on Practical; ask rather than decide (PLAN.md §5.259).`;
+}
+
+/** One candidate's games: "e4 55.0% (1,234 games, rating 2010)". */
+export function gamesCandidateText(c: GamesCandidate): string {
+  if (!c.games) return `${c.san} - (0 games)`;
+  return `${c.san} ${pct1(c.score!)} (${c.games.toLocaleString('en')} games${c.rating !== undefined ? `, rating ${Math.round(c.rating)}` : ''})`;
+}
+
+/** The games' line under the results: every candidate, ours first. */
+export function gamesText(g: GamesRead | undefined): string | undefined {
+  if (!g) return undefined;
+  if (g.missing) return 'games: no explorer answer for the position (not in the cache; --games-ask asks Lichess)';
+  return `games${g.ratings ? '' : ` (ratings ${NO_RATINGS})`}: ${g.candidates.map(gamesCandidateText).join('; ')}`;
+}
+
+/** The head's line: what the games' line is, the marker's rule and how many rows it marks. */
+export function gamesHeadText(rows: readonly MoveRow[], bars: DisagreeBars, ratings: boolean): string {
+  const shown = rows.filter((r) => r.games && !r.games.missing).length;
+  const missing = rows.filter((r) => r.games?.missing).length;
+  return `Games beside the results (§5.259): each candidate's own score in the explorer's games at the position, from our side (wins plus half the draws), its games and its players' average rating (${ratings ? 'Lichess\'s' : `ratings ${NO_RATINGS}`}), at ${shown} row(s)${missing ? `; ${missing} with no explorer answer for the position` : ''}. GAMES DISAGREE on a CHANGE?, ASK or CLOSE row where Practical prefers one of ours and its best other and the games the other one, by ${bars.points}+ points on ${bars.games}+ games each, the difference ${bars.z}+ standard errors (audit.json's "screen": { "gamesDisagree": … }; --games-disagree P,G,Z): ${rows.filter((r) => r.disagree).length} row(s); no flag or reading changes.`;
 }
 
 /** Whether `his` (MoveFlag) says he decided the move by word: corrections.md or audit.json's exceptions (§5.241). */
@@ -383,14 +550,22 @@ function readingOf(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { readi
   return { reading: 'CHANGE?', why: `${at(r, d)}, ${reached}${sys ? `; ${r.other} is the system move` : '; no system move stands out'}: ${CLOSE_POINTS}+ at depth 7. Change it, unless the repertoire's fit says otherwise.${hisWords}` };
 }
 
-/** The flags with what was gathered for each, read. */
-export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]> }): MoveRow[] {
+/**
+ * The flags with what was gathered for each, read. `games` (§5.259): the explorer's answer at a flag's position, for the
+ * games' own result of each candidate and GAMES DISAGREE (`disagree`, its bars; `ratings` false for a local index).
+ */
+export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]>; games?: (f: MoveFlag) => CompactExplorer | undefined; ratings?: boolean; disagree?: DisagreeBars }): MoveRow[] {
   return list.map((f) => {
     const p5 = o.report5 ? practicalRead(f, o.report5) : undefined;
     const p7 = o.report7 ? practicalRead(f, o.report7) : undefined;
     const cdb = o.chessdb?.get(key(f));
     const read = reading(f, p5, p7);
-    return { ...f, ...(p5 ? { p5 } : {}), ...(p7 ? { p7 } : {}), ...(cdb ? { chessdb: cdb } : {}), ...read };
+    const sans = [f.ours, ...f.others, ...((p7 ?? p5)?.candidates ?? []).map((c) => c.san)];
+    const games = o.games && toSettle(f) ? gamesRead(o.games(f), f.before, sans, o.ratings ?? true) : undefined;
+    const row: MoveRow = { ...f, ...(p5 ? { p5 } : {}), ...(p7 ? { p7 } : {}), ...(cdb ? { chessdb: cdb } : {}), ...(games ? { games } : {}), ...read };
+    const disagree = gamesDisagree(row, o.disagree);
+    if (!disagree) return row;
+    return { ...row, disagree, why: `${row.why} ${disagreeText(disagree, games!.ratings)}` };
   });
 }
 
@@ -472,12 +647,14 @@ export function movesText(rows: readonly MoveRow[], head: MovesHead): string {
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
   for (const r of sorted) {
     const model = modelOnlyText(r);
-    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${model ? '  [MODEL ONLY]' : ''}`);
+    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${model ? '  [MODEL ONLY]' : ''}${r.disagree ? '  [GAMES DISAGREE]' : ''}`);
     out.push(`        flagged: ${r.sources.map((s) => `${s.kind} ${s.text}`).join('; ')}`);
     if (r.others.length) out.push(`        Practical: depth 5 ${pr(r.p5)}; depth 7 ${pr(r.p7)}`);
     if (model) out.push(`        ${model}`);
     const results = resultsText(r);
     if (results) out.push(`        ${results}`);
+    const games = gamesText(r.games);
+    if (games) out.push(`        ${games}`);
     for (const c of r.chessdb ?? []) out.push(`        ${depthText(c)}`);
     if (r.system) out.push(`        system: ${r.system.system ? `the system move is ${r.system.system}` : 'no system move stands out'} (${r.system.candidates.map((c) => `${c.san} ${c.neighbours} of ${r.system!.of}${c.transposes ? `, transposes to ${c.transposes}` : ''}`).join('; ')})`);
     out.push(`        reach: ${r.reach === undefined ? 'not known' : oneIn(r.reach)}${r.his ? `; ${r.his.toUpperCase()}` : ''}`);
@@ -495,11 +672,11 @@ const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
 /** The same as one markdown table, for the batch's folder. */
 export function movesMarkdown(rows: readonly MoveRow[], head: MovesHead): string {
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
-  const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.p5 || r.p7) ? [`- Model only: ${modelOnlyCount(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games) | ChessDB | System move | Reach | Why |', '|---|---|---|---|---|---|---|---|---|---|'];
+  const out = [`# Pass 1, the moves: ${head.chapter}`, '', `${head.moves} move(s) of ours screened; ${rows.length} flagged: ${readingCounts(rows)}.`, '', ...head.settings.map((s) => `- ${s}`), ...(rows.some((r) => r.p5 || r.p7) ? [`- Model only: ${modelOnlyCount(rows)}.`] : []), '', '| Reading | Line, our move | Flagged by | Practical d5 | Practical d7 | Results (prepared, prior, games) | ChessDB | System move | Reach | Why | Games (score, games, rating) |', '|---|---|---|---|---|---|---|---|---|---|---|'];
   for (const r of sorted) {
     const cdb = (r.chessdb ?? []).map((c) => `${c.san || 'best'} ${c.cp === undefined ? '?' : (c.cp / 100).toFixed(2)}${c.shallow ? ' SHALLOW' : ''}`).join(', ');
     const model = modelOnlyText(r);
-    out.push(`| ${r.reading}${model ? ' **MODEL ONLY**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} |`);
+    out.push(`| ${r.reading}${model ? ' **MODEL ONLY**' : ''}${r.disagree ? ' **GAMES DISAGREE**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} | ${cell(gamesText(r.games)?.replace(/^games:? ?/, '') ?? '-')} |`);
   }
   if (head.named?.length) out.push('', `## Named by the Practical screen, not flagged on their own (${head.named.length})`, '', ...head.named.map((n) => `- ${cell(n.line)}: ${cell(n.text)}`));
   return `${out.join('\n')}\n`;
