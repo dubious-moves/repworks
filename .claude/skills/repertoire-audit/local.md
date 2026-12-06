@@ -117,6 +117,25 @@ PLAN.md §5.232. `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SK
   argument arrives mangled, `MSYS_NO_PATHCONV=1` before the command stops it.
 - `t`, `step`, `~/` paths and `date -u +%FT%TZ` work in Git Bash as in the cloud; a background
   command in a Claude Code session on the PC is run the same way.
+- **A command that sits after its last line** (PLAN.md §5.256, §5.257). On Windows a command's
+  ending is watched from outside: still running 15 s after its work, it is ended and one line says
+  so. Two kinds, both copied whole into the batch's report:
+  - `exit: practical.ts (pid N) was still running 15 s after its work ended; the last step of its
+    ending it reached: <step>. Ended from outside by the command that ran it (PLAN.md §5.257); the
+    code it had set was C, read as its code.` A Practical run (or a step of `round`) that `audit.ts`
+    started: `audit.ts` ended it and goes on with code C, its own. Nothing to redo.
+  - `exit: the process (pid N) was still running 15 s after its work ended; … Ended from outside by
+    its watchdog (PLAN.md §5.257); the code it had set was C (Windows gives a process ended so the
+    code 1).` The command you ran yourself: the shell sees 1, but C is its code (practical.ts's
+    `--summary` has it too). A second line says the process was gone N s later, or that it was
+    still there: end it by hand as below.
+  The step names where it stuck (`all let go; waiting for the loop to empty` is Node's own
+  shutdown after the work was let go); report it, it is what the next fix reads. The lines are
+  kept too in the temp folder's `repworks-exit-watchdog.log` (`$TEMP`, `%TEMP%`), in case a
+  console lost them. A command still running 2 minutes after its last line with no such line:
+  end it by hand (`taskkill /F /T /PID <pid>`, `Get-Process node` lists them), say so in the
+  report with the times, and list the temp folder's `repworks-exit-*.txt` files (each names a
+  process whose ending had begun; the watchdog removes them, and those older than a day itself).
 
 ## explorerdb serve itself
 

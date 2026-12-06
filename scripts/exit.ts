@@ -13,23 +13,29 @@
 // still holds the loop after a grace period.
 
 //
-// And an outside watchdog (PLAN.md §5.256): `practical` and `practical.ts --depth 5` on the owner's PC (Windows, the local
-// index, Maia on, batch bf4-bg5-2026-12-05) printed their report and last line and then sat for about 15 minutes, and the
-// line above ("exit: something still held the process …") never came. So no timer of the process could run any more: its
-// one JavaScript thread was held in a native call (an ONNX session let go, a console write) or in Node's own shutdown after
-// the loop ended or process.exit() was called (a native library's threads joined at unload: the classic Windows hang),
-// where nothing in the process can act. Not reproduced on Linux (practical.ts with Maia ends about a second after its last
-// line). So on Windows, where it was met, every ending first starts a small process of its own that watches this one: gone
-// within WATCHDOG_MS, the watchdog ends at once and says nothing; still there, it says so on stderr, with the last step
-// of the ending this process reached, and ends it from outside (TerminateProcess, which runs nothing more inside it).
-// Windows gives a process ended that way the code 1, whatever it set: the watchdog says the code it had set, and
+// And an outside watchdog (PLAN.md §5.256, rebuilt in §5.257): `practical` and `practical.ts --depth 5` on the owner's PC
+// (Windows, the local index, Maia on) printed their report and last line and then sat, 15 minutes and more, and the line
+// above ("exit: something still held the process …") never came. So no timer of the process could run any more: its one
+// JavaScript thread was held in a native call or in Node's own shutdown (a native library's threads joined at unload, the
+// classic Windows hang), where nothing in the process can act. Not reproduced on Linux. So on Windows every ending first
+// starts a small process of its own (exit-watchdog.ts) that watches this one: gone within WATCHDOG_MS, it ends at once and
+// says nothing; still there, it says so on stderr with the last step of the ending this process reached and ends it from
+// outside. §5.256's watchdog never once worked on his PC (§5.257): spawned without `detached`, libuv put it in the job that
+// kills a process's children when its handles close, so it died with every process it watched (152 step files left), and
+// it asked the pid with signal 0, which reads a process whose exit code is set as gone (the hung one's watchdog ended
+// quietly). Now it is detached and reads the process gone when a pipe from it ends.
+// Where one of our scripts runs another (`audit.ts` → practical.ts, `round`'s steps), the parent watches the child itself
+// (`runOwn`): the child writes its steps to a file the parent names (REPWORKS_EXIT_STEPS) and starts no watchdog; once the
+// file is there and WATCHDOG_MS has passed with the child still running, the parent ends its tree and reads the code it
+// had set from the file. Windows gives a process ended from outside the code 1: the line says the code it had set, and
 // practical.ts writes it into its --summary file first, which `audit.ts moves` and `audit.ts practical` read.
-// REPWORKS_EXIT_WATCHDOG_MS turns it on elsewhere (a test) and sets its wait; 0 turns it off.
+// REPWORKS_EXIT_WATCHDOG_MS turns both on elsewhere (a test) and sets their wait; 0 turns them off.
 
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { killFromOutside, readSteps } from './exit-watchdog.ts';
 
 /** How long a process that set its code may still run before it is made to exit (something still open). */
 export const GRACE_MS = 3000;
@@ -47,47 +53,122 @@ export function watchdogMs(env: NodeJS.ProcessEnv = process.env, platform: strin
   return platform === 'win32' ? WATCHDOG_MS : 0;
 }
 
-// The watchdog, run as `node -e WATCHDOG <pid> <ms> <code> <step file>`: polls the process every 200 ms; gone, it ends
-// quietly (and removes the step file); still there after <ms>, it says so with the last step reached and ends it.
-const WATCHDOG = `
-const [pid, ms, code, file] = process.argv.slice(1);
-const fs = require('node:fs');
-const t0 = Date.now();
-const alive = () => { try { process.kill(Number(pid), 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-const step = () => { try { return fs.readFileSync(file, 'utf8').trim(); } catch { return 'not known'; } };
-const end = () => { try { fs.unlinkSync(file); } catch {} process.exit(0); };
-setInterval(() => {
-  if (!alive()) end();
-  if (Date.now() - t0 < Number(ms)) return;
-  process.stderr.write('exit: the process (pid ' + pid + ') was still running ' + Math.round(Number(ms) / 1000) + ' s after its work ended; the last step of its ending it reached: ' + step() + '. Ended from outside by its watchdog (PLAN.md §5.256); the code it had set was ' + code + (process.platform === 'win32' ? ' (Windows gives a process ended so the code 1)' : '') + '.\\n');
-  try { process.kill(Number(pid), 'SIGKILL'); } catch {}
-  end();
-}, 200);
-`;
+/** Where a parent that runs this script with `runOwn` wants its steps (§5.257); taken out of the environment, so no process this one starts writes there. */
+export const STEPS_ENV = 'REPWORKS_EXIT_STEPS';
+const parentSteps = process.env[STEPS_ENV] || undefined;
+delete process.env[STEPS_ENV];
+
+const WATCHDOG_SCRIPT = join(import.meta.dirname, 'exit-watchdog.ts');
 
 let stepFile: string | undefined;
-/** The step of its ending the process has reached, for the watchdog's words (a small file it reads; nothing when none runs). */
+let stepCode = 0;
+/** The step of its ending the process has reached, and its code, for the watchdog's words (a small file it reads; nothing when none runs). */
 function stepReached(text: string): void {
   if (!stepFile) return;
   try {
-    writeFileSync(stepFile, `${text}\n`);
+    writeFileSync(stepFile, `${JSON.stringify({ code: stepCode, step: text })}\n`);
   } catch {
     // Only words for a message.
   }
 }
 
-/** Starts the watchdog (§5.256) when `watchdogMs()` says so; it holds nothing of this process (unref, its stdin and stdout closed). */
+/**
+ * Starts the watchdog (§5.256, §5.257) when `watchdogMs()` says so, or, when a parent of ours watches this process, only
+ * writes the steps where it asked. The watchdog holds nothing of this process: unref, its stdout closed, and the pipe to
+ * its stdin never written (an idle pipe holds no loop); it shares stderr for its one line.
+ */
 export function startWatchdog(code: number, ms = watchdogMs()): void {
-  if (!(ms > 0) || stepFile) return;
+  if (stepFile) return;
+  stepCode = code;
+  if (parentSteps) {
+    stepFile = parentSteps;
+    stepReached('the work done, the output being written');
+    return;
+  }
+  if (!(ms > 0)) return;
   stepFile = join(tmpdir(), `repworks-exit-${process.pid}.txt`);
   stepReached('the work done, the output being written');
   try {
-    const child = spawn(process.execPath, ['-e', WATCHDOG, String(process.pid), String(ms), String(code), stepFile], { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true });
+    const child = spawn(process.execPath, [WATCHDOG_SCRIPT, String(process.pid), String(ms), String(code), stepFile], { stdio: ['pipe', 'ignore', 'inherit'], detached: true, windowsHide: true });
     child.on('error', () => undefined);
+    child.stdin?.on('error', () => undefined);
     child.unref();
   } catch {
     // No watchdog: the endings above still run.
   }
+}
+
+/** What `runOwn` gives back: the code the child set (from its steps, else its exit status), its stdout when piped, and whether it had to be ended. */
+export interface OwnRun {
+  status: number;
+  stdout: string;
+  ended: boolean;
+}
+
+let ownRuns = 0;
+
+/**
+ * Runs one of our own scripts (`node <args>`) and watches it as its watchdog would (§5.257): once it has written that its
+ * work is done (its steps file) and is still running `ms` later, it is ended from outside with its tree (taskkill /F /T on
+ * Windows, SIGKILL elsewhere), the line said on stderr with the step reached and the code it had set, and that code given
+ * back. `ms` is `watchdogMs()` by default; with 0 the child is only waited for, as spawnSync did.
+ */
+export function runOwn(args: readonly string[], o: { name: string; stdio?: 'inherit' | ['ignore', 'inherit' | 'pipe' | 'ignore', 'inherit']; ms?: number; say?: (line: string) => void }): Promise<OwnRun> {
+  const ms = o.ms ?? watchdogMs();
+  const say = o.say ?? ((line: string) => void process.stderr.write(`${line}\n`));
+  const file = ms > 0 ? join(tmpdir(), `repworks-exit-${process.pid}-child-${++ownRuns}.txt`) : undefined;
+  if (file) rmSync(file, { force: true });
+  const stdio = o.stdio ?? ['ignore', 'inherit', 'inherit'];
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = [];
+    let ended = false;
+    let seen: number | undefined;
+    let settled = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const finish = (exitCode: number | null) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearInterval(timer);
+      const steps = file && existsSync(file) ? readSteps(file) : undefined;
+      if (file) rmSync(file, { force: true });
+      resolve({ status: steps?.code ?? exitCode ?? 1, stdout: Buffer.concat(chunks).toString('utf8'), ended });
+    };
+    let child;
+    try {
+      child = spawn(process.execPath, [...args], { stdio, env: file ? { ...process.env, [STEPS_ENV]: file } : process.env, windowsHide: true });
+    } catch (e) {
+      say(`exit: ${o.name} could not be started: ${(e as Error).message}`);
+      finish(1);
+      return;
+    }
+    child.stdout?.on('data', (c: Buffer) => chunks.push(c));
+    child.on('error', (e) => {
+      say(`exit: ${o.name} could not be started: ${e.message}`);
+      finish(1);
+    });
+    // 'close' once its output is in; a grandchild left holding the pipe must not keep us: 2 s after its exit at most.
+    child.on('close', (code) => finish(code));
+    child.on('exit', (code) => void setTimeout(() => finish(code), 2000).unref());
+    if (!file) return;
+    timer = setInterval(() => {
+      if (seen === undefined) {
+        if (existsSync(file)) seen = Date.now();
+        return;
+      }
+      if (ended || Date.now() - seen < ms || child.exitCode !== null || child.signalCode !== null) return;
+      ended = true;
+      const s = readSteps(file);
+      say(`exit: ${o.name} (pid ${child.pid}) was still running ${Math.round(ms / 1000)} s after its work ended; the last step of its ending it reached: ${s.step}. Ended from outside by the command that ran it (PLAN.md §5.257); the code it had set was ${s.code ?? 'not known'}${s.code !== undefined ? ', read as its code' : ''}.`);
+      const failed = child.pid ? killFromOutside(child.pid, true) : 'no pid';
+      if (failed) say(`exit: ${o.name} (pid ${child.pid}) could not be ended: ${failed}.`);
+      // Ended or not, this command goes on 10 s after (a child that cannot be ended must not hold it as before).
+      setTimeout(() => {
+        if (settled) return;
+        say(`exit: ${o.name} (pid ${child.pid}) was still there 10 s after it was ended; this command goes on without it (end it by hand: taskkill /F /T /PID ${child.pid}).`);
+        finish(null);
+      }, 10_000).unref();
+    }, 200);
+  });
 }
 
 /** Exits with `code` once stdout and stderr have taken what was written (pipes are asynchronous on Windows). */

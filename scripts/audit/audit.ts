@@ -266,7 +266,7 @@ import { scanText, stops } from './scan.ts';
 import { continuedAt, systemTest, systemTestText, type SystemTest } from './systemtest.ts';
 import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
 import { gateText, gateTotals } from '../local-gate.ts';
-import { closeFetch, exitWhenWritten } from '../exit.ts';
+import { closeFetch, exitWhenWritten, runOwn } from '../exit.ts';
 import { shownInSentence } from './sentence.ts';
 import { pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, summaryText, type EndRow, type EndsRule } from './ends.ts';
@@ -1254,7 +1254,7 @@ async function movesCommand(): Promise<number> {
   });
   const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
   const explorer = await practicalExplorer();
-  const runPractical = (name: string, items: readonly unknown[], depth: number, partName = `Practical d${depth}`): PracticalPosition[] | undefined => {
+  const runPractical = async (name: string, items: readonly unknown[], depth: number, partName = `Practical d${depth}`): Promise<PracticalPosition[] | undefined> => {
     if (!items.length || flags.has('no-practical')) return undefined;
     const pin = join(dir, 'practical', `${name}.json`);
     const pout = join(dir, 'practical', `${name}_out.json`);
@@ -1264,7 +1264,8 @@ async function movesCommand(): Promise<number> {
     const summary = join(dir, 'practical', `${name}_summary.json`);
     note(`moves: ${partName === `Practical d${depth}` ? `Practical depth ${depth}` : partName} on ${items.length} position(s): node scripts/practical.ts ${a.join(' ')}`);
     const t0 = Date.now();
-    const raw = spawnSync(process.execPath, [PRACTICAL_SCRIPT, ...a, '--summary', summary], { stdio: ['ignore', 'ignore', 'inherit'] }).status;
+    // Watched as its watchdog would (§5.257): a run that sits after its work is ended from here, its code read from its summary.
+    const raw = (await runOwn([PRACTICAL_SCRIPT, ...a, '--summary', summary], { name: 'practical.ts', stdio: ['ignore', 'ignore', 'inherit'] })).status;
     const status = practicalStatus(raw, summary);
     const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as { resumed: number; asked: number; local: number; explorer: number; chessdb: number; chessdbLimited?: number; stoppedBy?: string; code?: number }) : undefined;
     const p: Part = { name: partName, ms: Date.now() - t0, cache: sum?.resumed ?? 0, asked: sum?.asked ?? 0, note: sum ? `${items.length} position(s): ${sum.resumed} already in the report, ${sum.asked} run; requests: ${sum.local} local explorer, ${sum.explorer} Lichess explorer, ${sum.chessdb} ChessDB (${sum.chessdbLimited ?? 0} refused for its rate limit and asked again)` : `${items.length} position(s); no summary (status ${status})` };
@@ -1288,7 +1289,7 @@ async function movesCommand(): Promise<number> {
   const screenOff = flags.has('no-practical-screen') ? '--no-practical-screen' : flags.has('no-practical') ? '--no-practical' : undefined;
   const screenJobs = jobs.map((v) => ({ v, before: lineOf(chapter, v.path.slice(0, -1)), ours: v.node.san }));
   const screenItems = screenOff ? [] : screenPositions(screenJobs);
-  const report3 = runPractical(`p${screenDepth}-screen`, screenItems, screenDepth, `Practical d${screenDepth} screen`);
+  const report3 = await runPractical(`p${screenDepth}-screen`, screenItems, screenDepth, `Practical d${screenDepth} screen`);
   const screenNamed: { line: string; text: string; path: string[] }[] = [];
   const screenCount = { flag: 0, named: 0, holds: 0, 'not run': 0 };
   if (report3) {
@@ -1478,9 +1479,9 @@ async function movesCommand(): Promise<number> {
     if (n) f.hisBelow = n;
   }
   const positions = practicalPositions(merged);
-  const report5 = runPractical('p5', positions, 5);
+  const report5 = await runPractical('p5', positions, 5);
   const close = report5 ? toDepth7(merged, report5) : [];
-  const report7 = runPractical('p7', practicalPositions(close), 7);
+  const report7 = await runPractical('p7', practicalPositions(close), 7);
 
   // 5. ChessDB's depth at each position to settle.
   const depth = new Map<string, DepthRow[]>();
@@ -2175,10 +2176,10 @@ function practicalStatus(status: number | null, summary: string): number {
  */
 const PRACTICAL_SCRIPT = process.env['REPWORKS_PRACTICAL'] || join(import.meta.dirname, '..', 'practical.ts');
 
-/** practical.ts run with `args`, its code as it set it (§5.256: read from a --summary file of its own, removed after). */
-function runPracticalScript(args: readonly string[], stdio: 'inherit' | ['ignore', 'inherit', 'inherit']): number {
+/** practical.ts run with `args`, its code as it set it (§5.256: read from a --summary file of its own, removed after), watched as its watchdog would (§5.257). */
+async function runPracticalScript(args: readonly string[], stdio: 'inherit' | ['ignore', 'inherit', 'inherit']): Promise<number> {
   const summary = join(tmpdir(), `repworks-practical-${process.pid}-${Date.now()}.json`);
-  const status = practicalStatus(spawnSync(process.execPath, [PRACTICAL_SCRIPT, ...args, '--summary', summary], { stdio }).status, summary);
+  const status = practicalStatus((await runOwn([PRACTICAL_SCRIPT, ...args, '--summary', summary], { name: 'practical.ts', stdio })).status, summary);
   rmSync(summary, { force: true });
   return status;
 }
@@ -2191,7 +2192,7 @@ async function practical(): Promise<number> {
   if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries (its rules.md gives them)`);
   dropStale(o, flags.get('cache')!);
   note(`node scripts/practical.ts ${args.join(' ')}`);
-  const status = runPracticalScript(args, 'inherit');
+  const status = await runPracticalScript(args, 'inherit');
   if (status !== 0 || flags.has('no-depth')) return status;
   return practicalDepth();
 }
@@ -3337,7 +3338,7 @@ function costCommand(): number {
  * of three commands by hand (pass2-g6-chapter: three rounds; pass2-nf6-e6: three, of 12 to 35 minutes).
  * The three run as their own processes, with the flags they share passed on; the files land in --dir.
  */
-function roundCommand(): number {
+async function roundCommand(): Promise<number> {
   const o = open();
   const chapter = chapterOf(o);
   const line = need('line');
@@ -3357,8 +3358,9 @@ function roundCommand(): number {
   let code = 0;
   for (const step of steps) {
     const t0 = Date.now();
-    const ran = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...step.args], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'inherit'] });
-    code = ran.status ?? 1;
+    // Each step watched as its watchdog would (§5.257): one that sits after its work is ended from here, its code kept.
+    const ran = await runOwn([fileURLToPath(import.meta.url), ...step.args], { name: `audit.ts ${step.args[0]}`, stdio: ['ignore', 'pipe', 'inherit'] });
+    code = ran.status;
     const minutes = ((Date.now() - t0) / 60000).toFixed(1);
     writeFileSync(step.out, ran.stdout ?? '');
     if (step.show) say(ran.stdout ?? '');
@@ -3757,7 +3759,7 @@ async function endsCommand(): Promise<number> {
       if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
       dropStale(o, need('cache'));
       note(`ends --prepared: Practical at depth 7 on ${lacking.length} end(s) no report has: node scripts/practical.ts ${args.map((a) => (existsSync(a) ? shownPath(a) : a)).join(' ')}`);
-      const status = runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
+      const status = await runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
       if (status !== 0) fail(`Practical ended with status ${status}: run the same command again (it resumes from its report)`);
       book = practicalReportsOf(o, [join(dir, 'ends-practical.json')]);
     }
@@ -3858,7 +3860,7 @@ async function siblingsCommand(): Promise<number> {
       if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
       dropStale(o, need('cache'));
       note(`siblings --ask: Practical at depth 7 on ${positions.length} position(s) no report has: node scripts/practical.ts ${args.map((a) => (existsSync(a) ? shownPath(a) : a)).join(' ')}`);
-      const status = runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
+      const status = await runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
       if (status !== 0) fail(`Practical ended with status ${status}: run the same command again (it resumes from its report)`);
       const more = practicalBook(readReports([out]).positions);
       practical = (fen, ours, other) => {

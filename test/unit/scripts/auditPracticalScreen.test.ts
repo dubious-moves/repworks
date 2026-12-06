@@ -234,7 +234,7 @@ test('a process whose one thread is held after its work (a native call, Node\'s 
     const held = await runAsync([script, 'held'], { ...process.env, REPWORKS_EXIT_WATCHDOG_MS: '1500' }, 30_000);
     assert.ok(Date.now() - t0 < 15_000, `ended in ${Date.now() - t0} ms`);
     assert.notEqual(held.status, 0);
-    assert.match(held.stderr, /exit: the process \(pid \d+\) was still running 2 s after its work ended; the last step of its ending it reached: the output written; letting go of what holds threads \(ONNX sessions, engines, fetch sockets\)\. Ended from outside by its watchdog \(PLAN\.md §5\.256\); the code it had set was 3\./);
+    assert.match(held.stderr, /exit: the process \(pid \d+\) was still running 2 s after its work ended; the last step of its ending it reached: the output written; letting go of what holds threads \(ONNX sessions, engines, fetch sockets\)\. Ended from outside by its watchdog \(PLAN\.md §5\.257\); the code it had set was 3\./);
     // Control: without the watchdog it is still running when the test gives up on it.
     const without = await runAsync([script, 'held'], { ...process.env, REPWORKS_EXIT_WATCHDOG_MS: '0' }, 6_000);
     assert.equal(without.status, null, 'killed by the test: nothing in the process could end it');

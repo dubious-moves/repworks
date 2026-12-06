@@ -2423,6 +2423,22 @@ Only you can try these: the index and Windows are on your PC. The skill's `local
   on a scratch study, the server stopped before and during a run; unit tests with recorded answers.
   **Not** on Windows, not on your index, not on your study.
 
+### A command that hangs after its work, on your PC (PLAN.md §5.257, 2026-12-06)
+
+For the next batch on your PC (Windows): the session reports these, you need do nothing yourself.
+- If a command (a Practical run, `moves`, `audit.ts practical`) sits after its last line again: was
+  it ended by itself within about 15 s, and what line did it print (`exit: practical.ts (pid N) was
+  still running …` from `audit.ts`, or `exit: the process (pid N) … by its watchdog`, with the step
+  it reached)? Did the batch go on with the code the line names?
+- After the batch: are there `repworks-exit-*.txt` files left in the temp folder from its runs?
+  There should be none newer than the batch's start (older ones go a day after they were left).
+- **Checked** in a cloud container (Linux), by tests: a process whose ending never returns is ended
+  by its watchdog, also when its pid already reads gone while it is still there (the Windows case
+  the evidence points to); `audit.ts` ends a practical.ts that sits after its work and reads the
+  code it had set; the step files removed; the old ones cleaned. **Not** on Windows: whether the
+  detached watchdog lives through the command's end there and sees the pipe close, and whether
+  taskkill ends the hung process as Stop-Process did.
+
 ### Idea cards: guess first by default (PLAN.md §5.247, 2026-12-03)
 - Train an idea deck with new cards: the first new card should be asked at once, no arrows or
   explanation, the switch beside the title on "Guess first". Play a move or Show: the back then

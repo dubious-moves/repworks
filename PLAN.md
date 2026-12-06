@@ -15911,3 +15911,63 @@ Checked: `npm run check`, `npm test`; `moves` end to end against a stand-in loca
 practical.ts with `rows` and the resume against a stand-in local explorer (ChessDB asked live, from the container). Not
 run live: the screen on a real chapter (its time is the first thing the next batch on his PC reads), the watchdog on
 Windows.
+
+#### 5.257 The exit watchdog that never worked on Windows (the audit's coordinator, 2026-12-06, built)
+
+§5.256's watchdog did not once work on the owner's PC. Batch moves-small-2026-12-06 (Windows, Maia on, the local index):
+`audit.ts practical` ran practical.ts, which wrote its report, its last line and its `--summary` (code 0) at 06:50:33 UTC
+and sat; at 07:01 both node processes still ran and there was no third (no watchdog), no watchdog line, and **no step file**
+`repworks-exit-<pid>.txt` for the hung process. The batch ended them by hand (Stop-Process, taskkill; both at once). The
+same temp folder held **152 step files** of the night's runs, every one of which had ended by itself (149 at "all let go;
+waiting for the loop to empty", 3 at "the output written; letting go of what holds threads").
+
+**What the evidence supports**, read against libuv 1.51's `src/win/process.c` (the libuv of Node 22 and 24):
+
+- **The watchdog died with every process it watched (fact 3): established.** libuv assigns every child spawned without
+  `detached` to a job object of its own made with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, a handle only the parent holds:
+  when the parent's handles close at its exit, the job closes and the watchdog is killed before its 200 ms poll can see the
+  parent gone and remove the file. Nothing of Claude Code or the shell is needed for that; it happens at every ending.
+- **The hung process's watchdog read it as gone (fact 2): the only path the code leaves.** The step file is written before
+  the watchdog is spawned and only the watchdog's `end()` removes it; the process was not killed and no line came, so
+  `end()` ran from `alive()` returning false, and the job had not killed the watchdog (the hung process's handles were still
+  open, as the job still held). `process.kill(pid, 0)` is libuv's `uv_kill`: `OpenProcess`, then `GetExitCodeProcess`, and a
+  status other than `STILL_ACTIVE` (259) is `ESRCH`, "gone", before the zero-timeout wait on the process is even asked. So the
+  hung process had its exit code set while it still existed (Stop-Process found it by its pid). Microsoft's ExitProcess
+  documentation puts the status change after the DLLs' detach; that the kernel sets it earlier (the first
+  NtTerminateProcess of the exit) is not documented, and not proven here. The fix does not depend on it.
+- Where it hung is still not known: the watchdog that would have said the step never lived to say it.
+
+**What changed** (`scripts/exit.ts`, new `scripts/exit-watchdog.ts`, `audit.ts`):
+
+1. **The watchdog reads its process by a pipe, not by its pid.** It is a script of its own now (`exit-watchdog.ts`), spawned
+   with a pipe from the watched process on its stdin, never written: the process is gone when the pipe ends, which the
+   kernel does when it closes the process's handles (after the DLLs' detach, when nothing more of it runs). Neither an exit
+   code set early nor a pid used again can read as gone. Still open after the wait: the line as before (now "§5.257"), the
+   process ended with `taskkill /F /PID` (TerminateProcess, as the batch did; not `/T`, which would take the watchdog), and
+   a second line: gone N s later, or still there 10 s after (then the watchdog goes, saying to end it by hand). An idle
+   pipe holds nothing of the parent's loop (checked: a clean ending is as fast as before).
+2. **Spawned `detached`**, so libuv's job leaves it out and it outlives its parent's exit. A detached process on Windows
+   has no console: under Claude Code stderr is a pipe and the line arrives, and every line is also appended to
+   `repworks-exit-watchdog.log` in the temp folder, for a run in a console.
+3. **The parent watches the child** (`runOwn`): where `audit.ts` runs one of our scripts (practical.ts in `moves`,
+   `practical`, `ends --prepared`, `siblings --ask`; `round`'s three steps), it runs it asynchronously and names a step file
+   in `REPWORKS_EXIT_STEPS`; the child writes its steps and the code it set there (JSON) and starts no watchdog of its own
+   (exit.ts takes the variable out of its environment at load, so nothing the child starts writes there). Once the file is
+   there and the wait (15 s on Windows) has passed with the child running, `audit.ts` says `exit: practical.ts (pid N) was
+   still running 15 s after its work ended; the last step of its ending it reached: …; Ended from outside by the command
+   that ran it (PLAN.md §5.257); the code it had set was C, read as its code.`, ends its tree (`taskkill /F /T /PID`, SIGKILL
+   elsewhere) and goes on with C (and `practicalStatus` reads the summary as before). It does not depend on the child's own
+   watchdog at all, and waits at most 10 s more for a child it could not end. The deck check (cv.ts, which ends by
+   `process.exit` and was never seen to hang) and cdbexplore (not ours) are run as before.
+4. **The leftovers cleaned**: each watchdog removes, on its start, the step files in the temp folder older than a day whose
+   process (the pid in the name) is not running.
+5. `REPWORKS_EXIT_WATCHDOG_MS` still turns both on off Windows and sets their wait; 0 turns them off.
+
+Tests in `test/unit/scripts/exitWatchdog.test.ts`: the watchdog given a pid that `process.kill(pid, 0)` reads gone, with
+its pipe kept open (the Windows case above; §5.256's check would have ended quietly) says the step and the code after its
+wait, then that the process was gone when the pipe ends; a pipe that ends at once, nothing said, the file removed; the
+cleanup (old and not running removed; running, recent or not ours kept); `runOwn` on a child whose ending never returns:
+ended after 1 s, its code 3 from its steps, its stdout kept, the variable not passed on, no step file left; a clean child
+left alone with its code. §5.256's test (a held process ended by its own watchdog, and its control) runs on the new
+watchdog. Checked on Linux only. What only his PC can show (TESTING.md): that the detached watchdog lives through the
+command's end on Windows and sees the pipe close, that taskkill ends a process hung in its exit, and which step it hangs at.
