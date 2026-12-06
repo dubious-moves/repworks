@@ -158,6 +158,12 @@ export interface AuditState {
    */
   bars?: { hard?: number };
   /**
+   * How his moves are read (PLAN.md §5.258): `absolute: true` keeps his deeper lines for being his (§5.241, §5.242), as
+   * before 2026-12-06; absent or false (the owner, 2026-12-06: "Don't treat any of "my moves" as absolute unless we've
+   * discussed them"), only the ones discussed are, and the rest are judged as a session's, each change listed apart.
+   */
+  his?: { absolute?: boolean };
+  /**
    * The floor of `judge --check`'s "likely replies at a line's last move in no line" (PLAN.md §5.242): `oneIn`, a
    * reply reached 1 in this many games or more is listed; rarer ones are counted only. Absent, 20,000 (what the
    * batches of 2026-12-01 used).
@@ -249,6 +255,7 @@ export function parseAuditState(text: string): ReadState {
     else if ((w['narrow'] as number | undefined ?? 5) > (w['wide'] as number | undefined ?? 10)) errors.push('width.narrow must not be above width.wide');
     if (isMap(o.width) && w['keep'] !== undefined && (!Array.isArray(w['keep']) || !(w['keep'] as unknown[]).every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('width.keep must be a list of lines from move 1');
   }
+  if (o.his !== undefined && (!isMap(o.his) || !((o.his as Record<string, unknown>)['absolute'] === undefined || typeof (o.his as Record<string, unknown>)['absolute'] === 'boolean'))) errors.push('his must be { absolute (true or false) }');
   if (o.bars !== undefined && (!isMap(o.bars) || !((o.bars as Record<string, unknown>)['hard'] === undefined || (typeof (o.bars as Record<string, unknown>)['hard'] === 'number' && ((o.bars as Record<string, unknown>)['hard'] as number) >= 1)))) errors.push('bars must be { hard (1 in this many games, 1 or more) }');
   if (o.likely !== undefined && (!isMap(o.likely) || !((o.likely as Record<string, unknown>)['oneIn'] === undefined || (typeof (o.likely as Record<string, unknown>)['oneIn'] === 'number' && ((o.likely as Record<string, unknown>)['oneIn'] as number) >= 1)))) errors.push('likely must be { oneIn (1 in this many games, 1 or more) }');
   if (o.screen !== undefined) {

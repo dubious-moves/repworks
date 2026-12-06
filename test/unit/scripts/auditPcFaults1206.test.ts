@@ -8,27 +8,28 @@ import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Chess } from 'chessops/chess';
-import { makeFen } from 'chessops/fen';
-import { parseSan } from 'chessops/san';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
 import { createEngines, EngineExited, searchesHeld, type EngineProcess } from '../../../scripts/audit/engine.ts';
 import { earlyEndText } from '../../../scripts/exit.ts';
-import { explains, proseOf, settleOf, stormEnds, verdictOf } from '../../../scripts/audit/storms.ts';
-import { nodeAtSans, sansOf } from '../../../scripts/audit/study.ts';
+import { explains, stormEnds, verdictOf } from '../../../scripts/audit/storms.ts';
+import { sansOf } from '../../../scripts/audit/study.ts';
+import { discussedOf, throughIn } from '../../../scripts/audit/discussed.ts';
+import { classOf, type MoveRow } from '../../../scripts/audit/difficulty.ts';
+import type { Inventory, Row } from '../../../scripts/audit/inventory.ts';
+import { judgeCheck, judgeCheckText, judgeRows, judgeRowText, type JudgeRow } from '../../../scripts/audit/judge.ts';
+import { reading, type MoveFlag } from '../../../scripts/audit/moves.ts';
+import { Chess } from 'chessops/chess';
+import { lineText as lineFrom } from '../../../src/core/study/search.ts';
+
+/** A line from move 1 as the chapters write it. */
+const lineText = (sans: readonly string[]) => lineFrom(Chess.default(), sans);
 
 const ROOT = new URL('../../../', import.meta.url).pathname;
 const AUDIT = join(ROOT, 'scripts', 'audit', 'audit.ts');
 const DIFF = join(ROOT, 'scripts', 'chapter-diff.ts');
 const ENV = { ...process.env, LICHESS_TOKEN: '', REPWORKS_EXPLORER: '', REPWORKS_EXIT_WATCHDOG_MS: '', GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
-/** The FEN after a line's moves from the start. */
-function fenAfter(sans: readonly string[]): string {
-  const pos = Chess.default();
-  for (const san of sans) pos.play(parseSan(pos, san)!);
-  return makeFen(pos.toSetup());
-}
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
 function chapter(id: string, name: string, movetext: string, orientation = 'white'): Chapter {
@@ -177,66 +178,66 @@ exitWhenWritten(0, async () => undefined);
 
 /* ------------------------------------------------------------------ 2. storms */
 
-// His Pirc with 4. Be3 (rules.md section 9, batch setup-be3-2026-12-06): the kings on c1 and g8, Black's b-pawn on b4, and
-// his own two lines at 9. Nce2 as the end's comment.
-const PIRC = chapter('chPirc01', 'Pirc', '1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4 9. Nce2 { (9... Qa5 10. Kb1 Be6 11. Nc1) (9... a5 10. h4 a4) } (9. Na4)');
-// A storm with no castling of ours: the h-pawn on h5 at Black's king on g8 (1. Nc3 d5 2. d4 Nf6 3. Bf4 g6 4. e3 Bg7 5. h4 O-O 6. h5).
-const HPAWN = chapter('chHpaw01', 'Jobava h-pawn', '1. Nc3 d5 2. d4 Nf6 3. Bf4 g6 4. e3 Bg7 5. h4 O-O 6. h5 { White is faster here: the h-pawn opens the h-file before Black can castle out of it. Black has no counterplay against our king in the centre. (6... Nxh5 7. Bh6) }');
-// A quiet end: neither king castled, no pawn past its third rank on a wing.
+// His Pirc with 4. Be3 (rules.md section 9): our king on c1, Black's b-pawn run to b4. Lines of his own repertoire.
+const P = '1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4';
+// 9. h4 leaves the knight on c3 hit by ...b4: contact at the end. One comment line takes it back and leaves nothing in
+// contact, the other leaves the knight where it is.
+const CONTACT = chapter('chCont01', 'Contact', `${P} 9. h4 { (9... bxc3 10. Qxc3) (9... Qa5 10. Kb1) }`);
+// The same end with words: which way to take back.
+const SAID = chapter('chSaid01', 'Said', `${P} 9. h4 { If Black takes on c3 we take back with the queen, Qxc3, and the b-file stays closed. }`);
+// Pawn against pawn: ...b3 at c2 after a3 (a4 and a3 face to face are rammed, no contact).
+const PAWNS = chapter('chPawn01', 'Pawns', `${P} 9. Nce2 a5 10. h4 a4 11. h5 b3 12. a3`);
+// Rammed only: b4 against b3, the knight gone from c3: a blockade, the contact the line met at 8... b4 settled by its moves.
+// Coming: at 9. Nce2, ...b3 is one move from c2 and a2.
+const RAMMED = chapter('chRamm01', 'Rammed', `${P} 9. Nce2 (9. Na4 a5 10. b3)`);
+// A quiet end: neither king castled.
 const QUIET = chapter('chQuie01', 'Quiet', '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3');
 
-test('storms: opposite castling and pawns at the king read with why, a storm by the h-pawn alone, a quiet end none', () => {
-  const pirc = stormEnds(PIRC, [], 'white');
-  // 9. Na4 is our move with nothing after it: an end too; 9. Nce2 the one with comment lines.
-  const nce2 = pirc.find((e) => e.path.at(-1) === 'Nce2')!;
-  assert.deepEqual(nce2.storm.kinds, ['OPPOSITE CASTLING', 'PAWNS AT THE KING']);
-  assert.deepEqual(nce2.storm.why, ["our king c1, Black's g8", "Black's pawns b4 at our king on c1"]);
-  assert.deepEqual(nce2.lines.map((l) => l.line), [
-    '1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4 9. Nce2 Qa5 10. Kb1 Be6 11. Nc1',
-    '1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4 9. Nce2 a5 10. h4 a4',
-  ]);
-  // The last three positions of each line, from the end on.
-  assert.equal(nce2.lines[0]!.fens.length, 3);
-  // After 10. Kb1, 10... Be6 and 11. Nc1 (the end is the 17th move), and after 9... a5, 10. h4 and 10... a4.
-  assert.deepEqual(nce2.lines[0]!.fens, [19, 20, 21].map((n) => fenAfter(sansOf(nce2.lines[0]!.line).slice(0, n))));
-  assert.deepEqual(nce2.lines[1]!.fens, [18, 19, 20].map((n) => fenAfter(sansOf(nce2.lines[1]!.line).slice(0, n))));
-  assert.equal(nce2.explained, false);
-  assert.equal(nce2.explainedWhy, 'no prose');
+test('storms: contact on our castled wing read (a pawn at a piece in front of the king, pawn against pawn), rammed pawns none, a pawn one move away as coming', () => {
+  const c = stormEnds(CONTACT, [], 'white');
+  assert.equal(c.length, 1);
+  assert.deepEqual(c[0]!.contacts, [{ pawn: 'b4', ours: 'c3', what: 'N' }]);
+  assert.deepEqual(c[0]!.lines.map((l) => [l.line.split(' ').slice(-3).join(' '), l.settled]), [['bxc3 10. Qxc3', true], ['Qa5 10. Kb1', false]]);
+  assert.deepEqual(c[0]!.lines[1]!.left, [{ pawn: 'b4', ours: 'c3', what: 'N' }]);
+  assert.equal(c[0]!.explained, false);
+  assert.equal(verdictOf(c[0]!.lines, c[0]!.explained), 'OPEN');
 
-  const h = stormEnds(HPAWN, [], 'white');
-  assert.equal(h.length, 1);
-  assert.deepEqual(h[0]!.storm.kinds, ['PAWNS AT THE KING']);
-  assert.deepEqual(h[0]!.storm.why, ["our pawns h5 at Black's king on g8"]);
-  // One line, of two moves: the end's own position counted among its last three.
-  assert.equal(h[0]!.lines.length, 1);
-  assert.equal(h[0]!.lines[0]!.fens.length, 3);
-  assert.equal(h[0]!.explained, true);
-  assert.match(h[0]!.explainedWhy, /^2 sentence\(s\) of prose, "faster" among them$/);
+  const said = stormEnds(SAID, [], 'white')[0]!;
+  assert.equal(said.explained, true);
+  assert.equal(said.explainedWhy, '"takes" and c3 in one sentence');
+  assert.equal(verdictOf(said.lines, said.explained), 'EXPLAINED', 'no line, but the words');
 
-  const q = stormEnds(QUIET, [], 'white');
-  assert.deepEqual(q.map((e) => e.storm.kinds), [[]]);
+  const p = stormEnds(PAWNS, [], 'white')[0]!;
+  assert.deepEqual(p.contacts, [{ pawn: 'b3', ours: 'c2', what: 'pawn' }]);
+
+  const r = stormEnds(RAMMED, [], 'white');
+  const nce2 = r.find((e) => e.path.at(-1) === 'Nce2')!;
+  assert.deepEqual(nce2.contacts, []);
+  assert.deepEqual(nce2.coming, [{ pawn: 'b4', to: 'b3' }]);
+  assert.equal(nce2.settledInLine, true, 'the line met ...b4 at Nc3 and moved the knight');
+  const b3 = r.find((e) => e.path.at(-1) === 'b3')!;
+  assert.deepEqual(b3.contacts, [], 'b4 against b3 is rammed: a blockade');
+  assert.deepEqual(b3.coming, []);
+
+  const q = stormEnds(QUIET, [], 'white')[0]!;
+  assert.equal(q.wing, undefined);
+  assert.deepEqual([q.contacts, q.coming], [[], []]);
   // --line keeps the ends at or below it.
-  assert.deepEqual(stormEnds(PIRC, sansOf('1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4 9. Na4'), 'white').map((e) => e.path.at(-1)), ['Na4']);
+  assert.deepEqual(stormEnds(RAMMED, sansOf(`${P} 9. Na4`), 'white').map((e) => e.path.at(-1)), ['b3']);
 });
 
-test('storms: the readings of a line (SETTLES, WON, STILL MOVING), the prose test, the verdict', () => {
-  assert.equal(settleOf([248, 260, 271]), 'SETTLES');
-  assert.equal(settleOf([838, 869, 865]), 'WON');
-  assert.equal(settleOf([-420, -350]), 'WON', 'for one side: the attack has won, whose it is said by the sign');
-  assert.equal(settleOf([100, 160, 230]), 'STILL MOVING');
-  assert.equal(settleOf([719, 1110, 1171]), 'WON');
-  assert.equal(settleOf([150]), 'STILL MOVING');
-  assert.equal(verdictOf(['SETTLES', 'WON'], false), 'RESOLVED');
-  assert.equal(verdictOf(['SETTLES', 'STILL MOVING'], true), 'EXPLAINED');
-  assert.equal(verdictOf(['SETTLES', 'STILL MOVING'], false), 'OPEN');
-  assert.equal(verdictOf([], false), 'OPEN', 'no line and no words: open');
-  assert.equal(verdictOf([], true), 'EXPLAINED');
-  assert.deepEqual(explains('A good position.'), { explained: false, why: '1 sentence(s) of prose (two or more wanted)' });
-  assert.deepEqual(explains('White is better. The bishop is strong.'), { explained: false, why: 'no word of how it resolves (storm, attack, break, file, faster, …)' });
-  // The lines and brackets are no prose.
-  const at = nodeAtSans(HPAWN, sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 g6 4. e3 Bg7 5. h4 O-O 6. h5'))!;
-  const before = nodeAtSans(HPAWN, sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 g6 4. e3 Bg7 5. h4 O-O'))!.pos;
-  assert.equal(proseOf('(6... Nxh5 7. Bh6) Black castled into it. [%cal Gh5h6]', at.pos, before), 'Black castled into it.');
+test('storms: the explaining sentence, and the verdict', () => {
+  assert.equal(verdictOf([{ settled: true }, { settled: true }], false), 'CONTACT SETTLED');
+  assert.equal(verdictOf([{ settled: true }, { settled: false }], true), 'EXPLAINED');
+  assert.equal(verdictOf([{ settled: true }, { settled: false }], false), 'OPEN');
+  assert.equal(verdictOf([], false), 'OPEN');
+  assert.deepEqual(explains('', 'queen'), { explained: false, why: 'no comment' });
+  assert.deepEqual(explains('We take back.', undefined), { explained: false, why: 'our king not castled' });
+  // A word of taking and a square on the other wing, or on ours in another sentence: not explained.
+  assert.equal(explains('We take on g5 with the bishop.', 'queen').explained, false);
+  assert.equal(explains('Black pushes ...b3. We take back later.', 'queen').explained, false);
+  assert.deepEqual(explains('Against ...b3 we lock the wing with a3 and keep it closed.', 'queen'), { explained: true, why: '"lock" and b3 in one sentence' });
+  assert.equal(explains('After ...g4 the h-file stays closed: h3 is answered by gxh3. [%cal Gh2h3]', 'king').explained, true);
 });
 
 /** A data repo with the chapters and an audit.json; one commit. */
@@ -257,35 +258,32 @@ function studyRepo(dir: string, chapters: readonly Chapter[], untouched: string[
   return { repo, sid };
 }
 
-test('audit.ts storms: Stockfish 19 over each comment line, kept in --sf-cache, a verdict per end; --json; untouched apart', { timeout: 240_000 }, async () => {
+test('audit.ts storms: a verdict per end with contact, COMING as a note, untouched apart, --json; Stockfish only with --sf', { timeout: 240_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'repworks-storms-'));
   try {
-    const { repo, sid } = studyRepo(dir, [PIRC, HPAWN], ['1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4 9. Na4']);
-    const cache = join(dir, 'sf');
-    const args = ['storms', repo, '--study', sid, '--chapter', 'Pirc', '--sf-cache', cache, '--nodes', '20000', '--engines', '2'];
+    const both = chapter('chBoth01', 'Both', `${P} 9. h4 { (9... bxc3 10. Qxc3) (9... Qa5 10. Kb1) } (9. Nce2) (9. Na4 a5 10. b3)`);
+    const { repo, sid } = studyRepo(dir, [both, QUIET], [`${P} 9. Na4`]);
+    const args = ['storms', repo, '--study', sid, '--chapter', 'Both'];
     const r = await run(AUDIT, [...args, '--json']);
     assert.equal(r.status, 0, r.stderr);
-    const j = JSON.parse(r.stdout) as { summary: { ends: number; storms: number; resolved: number; explained: number; open: number; untouched: number }; rows: { line: string; verdict: string; kinds: string[]; lines: { line: string; scores: number[]; settle: string }[] }[] };
-    assert.deepEqual({ ends: j.summary.ends, storms: j.summary.storms, untouched: j.summary.untouched }, { ends: 1, storms: 1, untouched: 1 });
-    assert.equal(j.rows[0]!.line, '1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4 9. Nce2');
-    assert.equal(j.rows[0]!.lines.length, 2);
-    for (const l of j.rows[0]!.lines) {
-      assert.equal(l.scores.length, 3);
-      assert.equal(l.settle, settleOf(l.scores));
-    }
-    assert.equal(j.rows[0]!.verdict, verdictOf(j.rows[0]!.lines.map((l) => l.settle as 'SETTLES'), false));
-    assert.match(r.stderr, /storms: 1 storm end\(s\) of 1; Stockfish over 6 position\(s\) of their comment lines/);
-    // The text: the head, the summary, the end and its lines in full from move 1; the second run from the cache alone.
+    const j = JSON.parse(r.stdout) as { summary: Record<string, number>; rows: { line: string; verdict: string; contact: string; lines: { settled: boolean }[] }[]; coming: { line: string }[] };
+    assert.deepEqual(j.summary, { ends: 2, castled: 2, contact: 1, settled: 0, explained: 0, open: 1, coming: 1, settledInLine: 1, untouched: 1 });
+    assert.equal(j.rows[0]!.line, `${P} 9. h4`);
+    assert.equal(j.rows[0]!.contact, "Black's b4 against our Nc3");
+    assert.deepEqual(j.coming.map((e) => e.line), [`${P} 9. Nce2`]);
     const t = await run(AUDIT, args);
     assert.equal(t.status, 0, t.stderr);
-    assert.match(t.stdout, /^SUMMARY: 1 end\(s\), 1 with a storm under way: .*; 1 end\(s\) in audit\.json's untouched, not read\.$/m);
-    assert.match(t.stdout, /^1\. (RESOLVED|OPEN) {2}1\. Nc3 Nf6 2\. d4 g6 3\. e4 d6 4\. Be3 Bg7 5\. Qd2 O-O 6\. O-O-O c6 7\. Bh6 b5 8\. f3 b4 9\. Nce2$/m);
-    assert.match(t.stdout, /^ {3}OPPOSITE CASTLING, PAWNS AT THE KING: our king c1, Black's g8; Black's pawns b4 at our king on c1$/m);
-    assert.match(t.stdout, /^ {3}(SETTLES|WON|STILL MOVING) {2}1\. Nc3 .* 9\. Nce2 Qa5 10\. Kb1 Be6 11\. Nc1\n {6}Stockfish [-+#\d.]+ -> [-+#\d.]+ -> [-+#\d.]+ \(our side\) over its last 3 positions$/m);
-    assert.match(t.stdout, /^ {3}not explained: no prose$/m);
-    assert.match(t.stdout, /== his work in progress \(audit\.json's untouched\): 1 end\(s\), not read\n {3}1\. Nc3 .* 9\. Na4/);
-    // Kept in the cache the other commands use: one answer a position.
-    assert.equal(readdirSync(cache).filter((f) => f.endsWith('.json')).length, 6);
+    assert.match(t.stdout, /^SUMMARY: 2 end\(s\), our king castled at 2; 1 with contact on our wing: 0 CONTACT SETTLED, 0 EXPLAINED, 1 OPEN; 1 COMING; 1 where the drilled line met contact and settled it itself; 1 end\(s\) in audit\.json's untouched, not read\.$/m);
+    assert.ok(t.stdout.includes(`\n1. OPEN  ${P} 9. h4\n   contact: Black's b4 against our Nc3\n   SETTLED  ${P} 9. h4 bxc3 10. Qxc3\n   STILL IN CONTACT  ${P} 9. h4 Qa5 10. Kb1\n      left: Black's b4 against our Nc3\n   not explained: no sentence with a word of taking or blockading and a square on our wing (the a, b, c-files)\n`), t.stdout);
+    assert.ok(t.stdout.includes(`== COMING (a note, not a fault): 1 end(s) with an opponent's pawn one move from contact on our wing\n   ${P} 9. Nce2\n      b4-b3\n`));
+    assert.match(t.stdout, /== his work in progress \(audit\.json's untouched\): 1 end\(s\), not read\n {3}1\. Nc3 .* 9\. Na4 a5 10\. b3/);
+    assert.doesNotMatch(t.stderr, /Stockfish/, 'no engine without --sf');
+    // --sf: Stockfish 19's eval at the end with contact, kept in the cache the other commands use.
+    const cache = join(dir, 'sf');
+    const sf = await run(AUDIT, [...args, '--sf', '--sf-cache', cache, '--nodes', '20000', '--engines', '1']);
+    assert.equal(sf.status, 0, sf.stderr);
+    assert.match(sf.stdout, /^ {3}contact: Black's b4 against our Nc3; Stockfish [-+#][\d.]+$/m);
+    assert.equal(readdirSync(cache).filter((f) => f.endsWith('.json')).length, 1);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -359,4 +357,75 @@ test('chapter-diff --chapter given twice reads both chapters, not only the last'
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+/* ------------------------------------------------------------------ 5. his moves are not absolute unless discussed */
+
+const AT5 = '1. d4 d5 2. c4';
+const mv = (line: string, expLoss: number): MoveRow => ({ path: sansOf(line), line, pFind: 0.5, expLoss, cls: classOf(expLoss), ours: 50, behind: 0, natural: [] });
+const rp = (san: string, share: number, reachAll: number, owner = false, ours: string[] = ['Nf3']) => ({ san, share, games: 100, reach: reachAll, reachAll, ours, below: 1, single: ours.length === 1, common: false, owner, comment: '' });
+const invRow = (line: string, replies: ReturnType<typeof rp>[]): Row => ({ chapter: 'Main', path: sansOf(line), line, games: 1000, reach: 0, reachAll: 0, replies, uncovered: [] }) as Row;
+// His deeper line at 2... c6 (a move of ours below it, 4. Qb3) and his single-move branch at 2... Nc6: easy answers at 1 in 3,000.
+const TREE5 = [invRow(AT5, [rp('Nc6', 0.3, 1 / 3000, true), rp('c6', 0.3, 1 / 3000, true)]), invRow(`${AT5} c6 3. Nf3`, [rp('Bf5', 0.5, 1 / 6000, true, ['Qb3'])])];
+const MOVES5 = [mv(`${AT5} Nc6 3. Nf3`, 0.5), mv(`${AT5} c6 3. Nf3`, 0.5), mv(`${AT5} c6 3. Nf3 Bf5 4. Qb3`, 0.5)];
+const judge5 = (discussed?: (path: readonly string[]) => string | undefined) =>
+  judgeRows({ inv: { rows: TREE5, unknown: [] } as Inventory, hardest: new Map(), moves: MOVES5, has: () => true, next: () => undefined, lineOf: (p) => p.join(' '), ...(discussed ? { discussed } : {}) });
+const at5 = (rows: JudgeRow[], line: string) => rows.find((r) => r.path.join(' ') === sansOf(line).join(' '))!;
+
+test('his moves not absolute (§5.258): his deeper line, never discussed, is cut like a session\'s and listed apart; discussed, it is kept as before; absolute reads as before', () => {
+  // Absolute (no `discussed`: the reading before 2026-12-06, audit.json's his.absolute): his deeper c6 kept, his single Nc6 judged.
+  const old = judgeCheck(judge5(), []);
+  assert.deepEqual(old.cuts.map((r) => r.path.at(-1)), ['Nc6']);
+  assert.deepEqual(old.hisDeep.map((r) => r.path.at(-1)), ['c6']);
+  assert.deepEqual(old.hisNotDiscussed, []);
+  // Not absolute, nothing discussed: c6 is cut too, and every row of his it changes is listed apart.
+  const rows = judge5(() => undefined);
+  assert.equal(at5(rows, `${AT5} c6`).undiscussed, true);
+  const now = judgeCheck(rows, []);
+  assert.deepEqual(now.cuts.map((r) => r.path.at(-1)), ['Nc6', 'c6']);
+  assert.deepEqual(now.hisDeep, []);
+  assert.deepEqual(now.hisNotDiscussed!.map((r) => r.path.at(-1)), ['Nc6', 'c6', 'Bf5'], 'his Bf5 below c6 goes with its cut');
+  const text = judgeCheckText(now, { id: 'x' } as unknown as Chapter);
+  assert.ok(text.includes('SAY   his moves, not discussed, that the judge changes: 3'), text);
+  assert.ok(text.includes('HIS, NOT DISCUSSED (judged as any built move, into his review list, §5.258)'), text);
+  assert.ok(judgeRowText(at5(rows, `${AT5} c6`)).includes('HIS, NOT DISCUSSED (the owner, 2026-12-06)'));
+  assert.ok(!judgeRowText(at5(rows, `${AT5} c6`)).includes('HIS DEEPER LINE'));
+  // Discussed (his c6 line named): kept for being his, as before; Nc6, not discussed, listed apart.
+  const d = judge5((p) => (sansOf(`${AT5} c6`).every((s, i) => p[i] === s) ? 'named in corrections.md' : undefined));
+  assert.equal(at5(d, `${AT5} c6`).discussed, 'named in corrections.md');
+  const dc = judgeCheck(d, []);
+  assert.deepEqual(dc.cuts.map((r) => r.path.at(-1)), ['Nc6']);
+  assert.deepEqual(dc.hisDeep.map((r) => r.path.at(-1)), ['c6']);
+  assert.deepEqual(dc.hisNotDiscussed!.map((r) => r.path.at(-1)), ['Nc6']);
+});
+
+test('discussed: corrections.md naming the line or one through it, exceptions, width.keep, a review list he answered; nothing else', () => {
+  const line = (p: readonly string[]) => lineText(p);
+  const of = discussedOf({
+    corrections: '- 1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6 6. Bd3 O-O: his branch, he compares 7. Nf3 and 7. h4 himself.',
+    exceptions: ['1. Nc3 d5 2. d4 c5 3. Bf4 cxd4 4. Qxd4 e6 5. e4 Nc6 6. Qa4 Bb4'],
+    keep: ['1. Nc3 e5 2. Nf3'],
+    answered: [{ path: sansOf('1. Nc3 c5 2. d4 cxd4 3. Qxd4 Nc6 4. Qh4'), list: 'moves-c5' }],
+    lineOf: line,
+  });
+  assert.equal(of(sansOf('1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6')), 'named in corrections.md', 'a line through it');
+  assert.equal(of(sansOf('1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6 6. Bd3 O-O')), 'named in corrections.md');
+  assert.equal(of(sansOf('1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Bxc3+ 5. bxc3 Nf6 6. Bd3 O-O 7. Nf3 c5')), undefined, 'below a named line: not named');
+  assert.equal(of(sansOf('1. Nc3 d5 2. d4 e6 3. Bf4 Bb')), undefined, 'not inside a longer move');
+  assert.equal(of(sansOf('1. Nc3 d5 2. d4 c5 3. Bf4 cxd4 4. Qxd4 e6 5. e4 Nc6')), "named in audit.json's exceptions");
+  assert.equal(of(sansOf('1. Nc3 e5 2. Nf3 Nc6 3. d4 exd4')), "kept by name (audit.json's width.keep)", 'below a kept line');
+  assert.equal(of(sansOf('1. Nc3 c5 2. d4 cxd4 3. Qxd4 Nc6')), 'answered by him in the review list moves-c5');
+  assert.equal(of(sansOf('1. Nc3 c5 2. d4 Nc6')), undefined);
+  assert.equal(throughIn('he named (1.Nc3 d5 2.d4) once', '1. Nc3 d5 2. d4'), true, 'move numbers written without a space');
+});
+
+test("pass 1: his moves below a flagged move, not discussed, make no question of a change, and are said; discussed ones still do (§5.258)", () => {
+  const f: MoveFlag = { before: '1. e4 e5', ours: 'Nf3', line: '1. e4 e5 2. Nf3', where: 'tree', sources: [{ kind: 'FLAG', text: 'x' }], others: ['Bc4'], reach: 1 / 400 };
+  const r = (ours: number, other: number) => ({ ours, oursGames: 500, other: 'Bc4', otherValue: other, otherGames: 500, gap: ours - other });
+  const undiscussed = reading({ ...f, his: 'his own move (in his original file)', hisNotDiscussed: 5 }, r(58, 63), r(58, 62));
+  assert.equal(undiscussed.reading, 'CHANGE?');
+  assert.match(undiscussed.why, /HIS, NOT DISCUSSED: 5 move\(s\) of his below it, never discussed, would go with a change; read as any built move \(the owner, 2026-12-06, PLAN\.md §5\.258\), the change marked "look first" in his review list\./);
+  const both = reading({ ...f, hisBelow: 2, hisNotDiscussed: 5 }, r(58, 63), r(58, 62));
+  assert.equal(both.reading, 'ASK', 'his discussed moves below: still a question');
+  assert.match(both.why, /HIS LINE BELOW: 2 move\(s\)/);
 });

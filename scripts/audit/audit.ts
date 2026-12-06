@@ -178,12 +178,13 @@
 //                  ends, read from Practical's reports (--practical, the study's batch folders) or asked at depth 7 with the
 //                  study's flags into --dir: THE PLAYERS (prepared decent, ends.prepared 52: extend or say the plan), THE POSITION
 //                  (both bad: an earlier deviation); a SUMMARY line with the count at 48, 50, 52 and 54; audit.json's untouched apart
-//   storms       --chapter C [--line "<moves>"] [--sf-cache DIR] [--nodes N] [--all] [--json] [--out storms.json] (PLAN.md §5.258;
-//                  his rule of 2026-12-06): every end of a drilled line with a pawn storm under way (OPPOSITE CASTLING, PAWNS AT
-//                  THE KING) and why; each comment line from it with Stockfish 19 over its last three positions (one thread,
-//                  1,000,000 nodes), SETTLES (the last two within half a pawn), WON (3.00 or more for one side on both) or STILL
-//                  MOVING; EXPLAINED (the end's prose: two sentences and a word of how it resolves); RESOLVED, EXPLAINED or OPEN;
-//                  --all lists the quiet ends too; his alternatives and audit.json's untouched left out, as in ends
+//   storms       --chapter C [--line "<moves>"] [--all] [--json] [--out storms.json] [--sf [--sf-cache DIR] [--nodes N]]
+//                  (PLAN.md §5.258; his rule of 2026-12-06): every end of a drilled line where an opponent's pawn is in contact
+//                  on our castled wing (against our pawn on the wing's files, either can take; or a pawn attacking a piece of ours
+//                  in front of the king; rammed pawns are a blockade), each comment line from it SETTLED (no contact left at its last position)
+//                  or STILL IN CONTACT, EXPLAINED (a sentence of the end's comment: a word of taking or blockading and a square
+//                  on our wing), and CONTACT SETTLED, EXPLAINED or OPEN; COMING (a pawn one move from contact) as a note; --sf
+//                  the eval at each end with contact; --all the quiet ends; his alternatives and untouched left out, as in ends
 //   misses       [--chapter C] [--since YYYY-MM-DD] [--all] [--json] [--out m.json] (PLAN.md §5.250; his word of 2026-12-03):
 //                  writes nothing to the study. The chapter's moves of ours he gets wrong in repertoire training, from every
 //                  device's progress/ (the review grades of its move cards; the storm and the idea cards not read): missed/reviews,
@@ -242,7 +243,7 @@ import { chapterFileText } from '../../src/core/pgn/write.ts';
 import { playedLines } from '../../src/core/repertoire/lines.ts';
 import { freshId } from '../../src/core/study/ids.ts';
 import { header, type Chapter, type MoveNode, type RootNode } from '../../src/core/study/model.ts';
-import { newestFirst, parseReviewList, positionKey, type ReviewList } from '../../src/core/study/reviewList.ts';
+import { answerOf, newestFirst, parseReviewList, positionKey, reviewCard, type ReviewList } from '../../src/core/study/reviewList.ts';
 import { writeStudyMeta } from '../../src/core/study/studyMeta.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { answered, type AnsweredList } from '../chapter-diff-lib.ts';
@@ -263,13 +264,15 @@ import { frontiersOf, NEXT_PLIES, walkBeyond, type Beyond } from './beyond.ts';
 import { measureOn, noteEnds, noteTargets, placesOf, placeText, WINDOW, type NoteRecord } from './notes.ts';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, MID_REACH, NODES, ratedText, rateLine, rateSubtree, setHardBar, type MoveRow } from './difficulty.ts';
-import { oursText, settleOf, SETTLE_CP, stormEnds, verdictOf, WON_STORM_CP, type StormVerdict } from './storms.ts';
+import { discussedOf } from './discussed.ts';
+import type { DeviceEvent } from '../../src/core/progress/replay.ts';
+import { contactText, stormEnds, verdictOf, type StormVerdict } from './storms.ts';
 import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
-import { chessdbCountsText, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type SiblingMove } from './moves.ts';
+import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type SiblingMove } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
 import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, planText, type Lookups } from './lookups.ts';
@@ -1536,12 +1539,23 @@ async function movesCommand(): Promise<number> {
   }
   if (siblingAdded) note(`moves: the siblings' move added as a candidate at ${siblingAdded} flagged move(s) (PLAN.md §5.259)`);
   // His own moves of ours below a flagged move of the tree (§5.241): a change would remove his deeper line, so it is a question to him.
+  const movesDiscussed = maybeState(o)?.his?.absolute === true ? undefined : discussedIn(o, maybeState(o), chapter);
+  // A move of his discussed otherwise than by corrections.md or the exceptions (a review list he answered, width.keep): a decision
+  // of his as those are, a question at most (§5.258); the rest of his moves read as any built move (§5.241).
+  for (const f of merged) {
+    if (f.where !== 'tree' || !f.line || !f.his || decidedBy(f.his)) continue;
+    const d = movesDiscussed?.of(sansOf(f.line));
+    if (d) f.his = `his decision (${d})`;
+  }
   const oursBelow = [...visits(chapter)].filter((v) => v.ours).map((v) => v.path);
   for (const f of merged) {
     if (f.where !== 'tree' || !f.line) continue;
     const at = sansOf(f.line).map((x) => x.replace(/[+#!?]/g, ''));
-    const n = oursBelow.filter((p) => p.length > at.length && at.every((x, i) => p[i]!.replace(/[+#!?]/g, '') === x) && whoOf(p).his !== undefined).length;
-    if (n) f.hisBelow = n;
+    const his = oursBelow.filter((p) => p.length > at.length && at.every((x, i) => p[i]!.replace(/[+#!?]/g, '') === x) && whoOf(p).his !== undefined);
+    // His moves not absolute unless discussed (§5.258): only his discussed moves below make a change a question; the rest go with it, listed apart.
+    const counted = movesDiscussed ? his.filter((p) => decidedBy(whoOf(p).his) || movesDiscussed.of(p) !== undefined) : his;
+    if (counted.length) f.hisBelow = counted.length;
+    if (his.length > counted.length) f.hisNotDiscussed = his.length - counted.length;
   }
   const positions = practicalPositions(merged);
   const report5 = await runPractical('p5', positions, 5);
@@ -1827,14 +1841,34 @@ function difficultyFile(path: string): DifficultyFile {
   return diff;
 }
 
+/**
+ * Where his moves of a chapter were discussed (§5.258, discussed.ts): corrections.md, audit.json's exceptions and width.keep,
+ * and every item of a review list that is or was in the repo that he answered (any answer), as `chapter-diff --net` reads them.
+ */
+function discussedIn(o: Opened, state: AuditState | undefined, chapter: Chapter): { of: (path: readonly string[]) => string | undefined; answered: number } {
+  const corrections = notesOf(o).read(`notes/${o.sid}/corrections.md`) ?? '';
+  let answered: { path: string[]; list: string }[] = [];
+  try {
+    const src = gitSources(o.side.dir, o.side.rev ?? 'HEAD', o.side.rev, o.sid);
+    const byCard = new Map<string, DeviceEvent[]>();
+    for (const e of src.events) if (e.event?.k === 'answer') byCard.set(e.event.card, [...(byCard.get(e.event.card) ?? []), e]);
+    for (const l of byCard.values()) l.sort((a, b) => a.t - b.t || a.n - b.n);
+    answered = src.lists.flatMap((l) => l.list.items.filter((i) => i.cid === chapter.id && answerOf(byCard.get(reviewCard(o.sid, l.list.name, i.id)) ?? []) !== undefined).map((i) => ({ path: [...i.at], list: l.list.name })));
+  } catch (e) {
+    note(`judge: the review lists could not be read for what he answered (${e instanceof Error ? e.message.split('\n')[0] : String(e)}): read by corrections.md and audit.json alone`);
+  }
+  return { of: discussedOf({ corrections, exceptions: state?.exceptions ?? [], keep: state?.width?.keep ?? [], answered, lineOf: (p) => lineOf(chapter, p) }), answered: answered.length };
+}
+
 /** The judge's rows for a chapter's subtree from an inventory and a difficulty file, with the screen's and Practical's files when given. */
-function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined, chapters: readonly Chapter[] = [chapter]): JudgeRow[] {
+function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined, chapters: readonly Chapter[] = [chapter], discussed?: (path: readonly string[]) => string | undefined): JudgeRow[] {
   const screens = jsonFiles<{ rows: ScreenRow[] }>('screen').flatMap((x) => x.rows ?? []);
   const reports = (practicalFiles ? readJsonFiles<{ positions: PracticalPosition[] }>('practical', practicalFiles) : jsonFiles<{ positions: PracticalPosition[] }>('practical')).flatMap((x) => x.positions ?? []);
   return judgeRows({
     ...(width ? { width } : {}),
     ...(above.length ? { above } : {}),
     ...(madeDepth ? { madeDepth } : {}),
+    ...(discussed ? { discussed } : {}),
     inv,
     ...(inv.comments ? { comments: inv.comments.rows } : {}),
     hardest: new Map([...diff.replies, ...(diff.commentReplies ?? [])].map((r) => [r.path.join(' '), r.hardest])),
@@ -2065,7 +2099,11 @@ function judge(): number {
   if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, or audit.json), then judge.`);
   const above = inv !== wide ? repliesAbove(chapter, wide, inv.prefix ?? []) : [];
   const made = madeDepthOf(o, chapter);
-  const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles, made.of, o.study.chapters);
+  // His moves are not absolute unless discussed (the owner, 2026-12-06; §5.258), unless audit.json's his.absolute says they are.
+  const absolute = state?.his?.absolute === true;
+  const discussed = absolute ? undefined : discussedIn(o, state, chapter);
+  say(absolute ? "His moves read as absolute (audit.json's his.absolute: true): his deeper lines kept, his single-move branches judged (PLAN.md §5.241, §5.242)." : `His moves are not absolute unless discussed (the owner, 2026-12-06; PLAN.md §5.258): a reply of his is kept for being his only where it was discussed (corrections.md, audit.json's exceptions or width.keep, a review list he answered: ${discussed!.answered} position(s) of this chapter); the rest is judged as a session's, each change listed apart as HIS, NOT DISCUSSED for his review list.`);
+  const rows = judged(chapter, inv, diff, width.rule, above, practicalFiles, made.of, o.study.chapters, discussed?.of);
   // His work in progress (audit.json's untouched, §5.243): every row at or below it kept as it stands, judged by no check.
   const untouched = untouchedPaths(chapter, state?.untouched ?? []);
   for (const r of rows) {
@@ -3920,74 +3958,85 @@ async function endsCommand(): Promise<number> {
 /* ------------------------------------------------------------------ storms (PLAN.md §5.258) */
 
 /**
- * The line ends with a pawn storm under way (his rule of 2026-12-06, storms.ts): each end's storm and why, Stockfish 19 over
- * the last positions of each comment line from it (SETTLES, WON, STILL MOVING), whether its comment explains it, and a
- * verdict, RESOLVED, EXPLAINED or OPEN. His alternatives and audit.json's untouched left out, as `ends` leaves them.
+ * A pawn storm that has reached us at a line's end (his rule of 2026-12-06 and his words on it, storms.ts): each end with an
+ * opponent's pawn in contact on our castled wing, each comment line from it with the contact left at its last position
+ * (SETTLED, STILL IN CONTACT), whether its comment says which way to take or how to blockade, and a verdict, CONTACT SETTLED,
+ * EXPLAINED or OPEN; the ends with a pawn one move from contact as a note (COMING). No engine unless --sf (the eval at each
+ * end with contact). His alternatives and audit.json's untouched left out, as `ends` leaves them.
  */
 async function stormsCommand(): Promise<number> {
   const o0 = open();
   const chapter0 = chapterOf(o0);
   const prefix = prefixOf(chapter0);
   const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
-  if (altWords) say(altWords);
+  if (altWords && !flags.has('json')) say(altWords);
   const state = maybeState(o);
   const side = sideOf(chapter);
   const untouched = untouchedPaths(chapter, state?.untouched ?? []);
   const all = stormEnds(chapter, prefix, side);
   const apart = all.filter((e) => untouchedAt(untouched, e.path) !== undefined);
   const ends = all.filter((e) => untouchedAt(untouched, e.path) === undefined);
-  const storms = ends.filter((e) => e.storm.kinds.length);
+  const touching = ends.filter((e) => e.contacts.length);
+  const coming = ends.filter((e) => e.coming.length);
   const nodes = num('nodes', 1_000_000);
-  const fens = [...new Set(storms.flatMap((e) => e.lines.flatMap((l) => l.fens)))];
-  const E = fens.length ? engines() : undefined;
-  const scores = new Map<string, number>();
-  if (E) {
-    note(`storms: ${storms.length} storm end(s) of ${ends.length}; Stockfish over ${fens.length} position(s) of their comment lines`);
+  const evals = new Map<string, string>();
+  let engineName: string | undefined;
+  if (flags.has('sf') && touching.length) {
+    const E = engines();
+    note(`storms --sf: Stockfish at ${touching.length} end(s) with contact`);
     let done = 0;
-    const tick = ticking(() => `storms: ${done} of ${fens.length} position(s); Stockfish ${E.counts().cached} from --sf-cache, ${E.counts().searched} searched`, note);
+    const tick = ticking(() => `storms: ${done} of ${touching.length} end(s); Stockfish ${E.counts().cached} from --sf-cache, ${E.counts().searched} searched`, note);
     try {
       await Promise.all(
-        fens.map(async (fen) => {
-          const found = await E.search({ fen, nodes });
-          const cp = found[0] ? cpOf(found[0].score) : 0;
-          scores.set(fen, side === 'white' ? cp : -cp);
+        touching.map(async (e) => {
+          const found = await E.search({ fen: e.fen, nodes });
+          if (found[0]) evals.set(e.fen, pawns(found[0].score));
           done++;
         }),
       );
     } finally {
       tick.stop();
     }
+    engineName = await E.name();
+    E.quit();
   }
-  const engineName = E ? await E.name() : undefined;
-  E?.quit();
-  const rows = storms.map((e) => {
-    const lines = e.lines.map((l) => {
-      const got = l.fens.map((f) => scores.get(f)!);
-      return { line: l.line, path: l.path, scores: got, settle: settleOf(got) };
-    });
-    return { line: e.line, path: e.path, kinds: e.storm.kinds, why: e.storm.why, lines, explained: e.explained, explainedWhy: e.explainedWhy, verdict: verdictOf(lines.map((l) => l.settle), e.explained) };
-  });
+  const rows = touching.map((e) => ({
+    line: e.line,
+    path: e.path,
+    contacts: e.contacts,
+    contact: contactText(e.contacts, side),
+    ...(evals.has(e.fen) ? { eval: evals.get(e.fen) } : {}),
+    lines: e.lines.map((l) => ({ line: l.line, path: l.path, settled: l.settled, left: l.left, leftText: contactText(l.left, side) })),
+    explained: e.explained,
+    explainedWhy: e.explainedWhy,
+    verdict: verdictOf(e.lines, e.explained),
+  }));
   const count = (v: StormVerdict) => rows.filter((r) => r.verdict === v).length;
-  const json = { chapter: chapter.id, line: lineOf(chapter, prefix), side, engine: engineName, nodes, summary: { ends: ends.length, storms: storms.length, resolved: count('RESOLVED'), explained: count('EXPLAINED'), open: count('OPEN'), untouched: apart.length }, rows };
+  const castled = ends.filter((e) => e.wing).length;
+  const inLine = ends.filter((e) => e.settledInLine).length;
+  const json = { chapter: chapter.id, line: lineOf(chapter, prefix), side, ...(engineName ? { engine: engineName, nodes } : {}), summary: { ends: ends.length, castled, contact: rows.length, settled: count('CONTACT SETTLED'), explained: count('EXPLAINED'), open: count('OPEN'), coming: coming.length, settledInLine: inLine, untouched: apart.length }, rows, coming: coming.map((e) => ({ line: e.line, path: e.path, coming: e.coming })) };
   if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify(json, null, 1)}\n`);
   if (flags.has('json')) {
     process.stdout.write(`${JSON.stringify(json, null, 1)}\n`);
     return 0;
   }
-  const head = `The line ends of ${lineOf(chapter, prefix) || chapterName(chapter)} with a pawn storm under way (PLAN.md §5.258; his rule of 2026-12-06, rules.md section 3: "In case of a pawn storm, we need to see it "resolved" or at least explain how it should be resolved"). A storm: OPPOSITE CASTLING (the kings castled on opposite wings), PAWNS AT THE KING (g- and h-pawns at a king on the g- or h-file, a- to c-pawns at a king on the a- to c-file: two on their fourth rank or further, or one on its fifth), ours (${side}) and his alike. Each comment line from the end: Stockfish (${engineName ?? 'not run: no comment line at a storm end'}${E ? `, ${nodes.toLocaleString('en')} nodes, one thread` : ''}) over its last three positions from our side, read on the last two: SETTLES (within ${SETTLE_CP / 100} of a pawn), WON (${WON_STORM_CP / 100}.00 or more for one side on both), STILL MOVING. EXPLAINED: the end's comment, its lines and brackets taken out, has two sentences or more and a word of how it resolves (storm, attack, break, file, faster, …). The verdict: RESOLVED (every line SETTLES or WON), else EXPLAINED, else OPEN.`;
-  say(head);
-  say(`\nSUMMARY: ${ends.length} end(s), ${storms.length} with a storm under way: ${count('RESOLVED')} RESOLVED, ${count('EXPLAINED')} EXPLAINED, ${count('OPEN')} OPEN${apart.length ? `; ${apart.length} end(s) in audit.json's untouched, not read` : ''}.`);
+  say(`A pawn storm that has reached us at the line ends of ${lineOf(chapter, prefix) || chapterName(chapter)} (PLAN.md §5.258; his rule of 2026-12-06 and his words: "when black has a successful pawn storm (it reaches our pawns) we need to clarify which way to take and blockade etc."). Contact on our castled wing (the a- to c-files or the f- to h-files, our king on them on its first two ranks; ours: ${side}): an opponent's pawn and one of our pawns on our wing's files that can take each other, or an opponent's pawn that attacks a piece of ours in front of the king (on our wing's files, our first three ranks); rammed pawns are a blockade, no contact. Each comment line from the end: SETTLED when no contact is left on our wing at its last position, else STILL IN CONTACT. EXPLAINED: a sentence of the end's comment with a word of taking or of the blockade (take, capture, recapture, exchange, block, lock, closed, …) and a square or move on our wing. The verdict: CONTACT SETTLED (every line SETTLED), else EXPLAINED, else OPEN. COMING: an opponent's pawn one move from contact, a note.${engineName ? ` The eval at each end: ${engineName}, ${nodes.toLocaleString('en')} nodes, one thread, from White's side.` : ''}`);
+  say(`\nSUMMARY: ${ends.length} end(s), our king castled at ${castled}; ${rows.length} with contact on our wing: ${count('CONTACT SETTLED')} CONTACT SETTLED, ${count('EXPLAINED')} EXPLAINED, ${count('OPEN')} OPEN; ${coming.length} COMING; ${inLine} where the drilled line met contact and settled it itself${apart.length ? `; ${apart.length} end(s) in audit.json's untouched, not read` : ''}.`);
   rows.forEach((r, i) => {
     say(`\n${i + 1}. ${r.verdict}  ${r.line}`);
-    say(`   ${r.kinds.join(', ')}: ${r.why.join('; ')}`);
+    say(`   contact: ${r.contact}${r.eval ? `; Stockfish ${r.eval}` : ''}`);
     if (!r.lines.length) say('   no comment line from this end');
-    for (const l of r.lines) say(`   ${l.settle}  ${l.line}\n      Stockfish ${l.scores.map(oursText).join(' -> ')} (our side) over its last ${l.scores.length} positions`);
+    for (const l of r.lines) say(`   ${l.settled ? 'SETTLED' : 'STILL IN CONTACT'}  ${l.line}${l.settled ? '' : `\n      left: ${l.leftText}`}`);
     say(`   ${r.explained ? 'EXPLAINED' : 'not explained'}: ${r.explainedWhy}`);
   });
+  if (coming.length) {
+    say(`\n== COMING (a note, not a fault): ${coming.length} end(s) with an opponent's pawn one move from contact on our wing`);
+    for (const e of coming) say(`   ${e.line}\n      ${e.coming.map((c) => `${c.pawn}-${c.to}`).join(', ')}`);
+  }
   if (flags.has('all')) {
-    const quiet = ends.filter((e) => !e.storm.kinds.length);
-    say(`\n== no storm under way: ${quiet.length} end(s)`);
-    for (const e of quiet) say(`   ${e.line}`);
+    const quiet = ends.filter((e) => !e.contacts.length && !e.coming.length);
+    say(`\n== no contact, none coming: ${quiet.length} end(s)`);
+    for (const e of quiet) say(`   ${e.line}${e.wing ? '' : ' (our king not castled)'}${e.settledInLine ? ' (contact met and settled in the line)' : ''}`);
   }
   if (apart.length) {
     say(`\n== his work in progress (audit.json's untouched): ${apart.length} end(s), not read`);

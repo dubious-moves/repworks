@@ -216,6 +216,15 @@ export interface JudgeRow {
    * it. Absent for a reply not drilled: one of his there is kept as before.
    */
   his?: 'deep' | 'single' | 'end';
+  /**
+   * His moves are not absolute (the owner, 2026-12-06: "Don't treat any of "my moves" as absolute unless we've discussed
+   * them"; PLAN.md §5.258): a drilled reply of his not discussed (`undiscussed`) is judged as a session's, his deeper line
+   * no longer kept for being his, and a change to it is listed apart (HIS, NOT DISCUSSED) for his review list; one
+   * discussed keeps the reading of §5.241 and §5.242, with where it was discussed (`discussed`). Neither is set when
+   * the study reads his moves as absolute (audit.json's `his.absolute`).
+   */
+  undiscussed?: true;
+  discussed?: string;
   /** He named it (audit.json `exceptions`, or `width.keep` at or above it): kept whatever the verdict. */
   named?: string;
   /**
@@ -358,6 +367,11 @@ export interface JudgeIn {
    * So a line of his loses its last reply at most once: what a batch made of the replies below one does not make it single.
    */
   madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined;
+  /**
+   * His moves not absolute (§5.258): where each of his rows was discussed (corrections.md, audit.json's exceptions or
+   * width.keep, a review list he answered), undefined where not. Absent: his moves read as absolute, as before §5.258.
+   */
+  discussed?: (path: readonly string[]) => string | undefined;
   /** The reach of the replies past a note or a transposition where the study continues (difficulty's `followReach`). */
   reach?: readonly { path: readonly string[]; reachAll: number }[];
   /**
@@ -592,6 +606,15 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     const deep = o.inv.rows.some((ir) => ir.path.length > r.path.length && starts(ir.path, r.path) && ir.replies.some((x) => x.ours.length > 0 && o.has([...ir.path, x.san])));
     r.his = deep ? 'deep' : 'single';
   }
+  // His moves not absolute (§5.258): each of his drilled replies discussed, or judged as a session's and listed apart.
+  if (o.discussed) {
+    for (const r of rows) {
+      if (!r.owner || r.stand !== 'drilled') continue;
+      const d = o.discussed(r.path);
+      if (d) r.discussed = d;
+      else r.undiscussed = true;
+    }
+  }
   // The lines that end in a note within a reply's next three moves (§5.239): followed where the position continues, or said.
   for (const r of rows) {
     if (r.stand !== 'drilled' && r.stand !== 'not there') continue;
@@ -659,7 +682,7 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
   // The ends of his deeper lines (§5.242): a single-move branch of his below a deeper line of his that the judge reads as a
   // clickable line (by the measure, or narrow by the width rule) is the end of that kept line, kept with it.
   const readsAsLine = (a: JudgeRow) => (a.verdict === 'clickable' && !a.drill) || (o.width !== undefined && !a.common && a.verdict !== 'drill: common' && widthReason(a.share, a.reachAll, o.width) !== undefined);
-  const deepRows = rows.filter((a) => a.his === 'deep' && readsAsLine(a));
+  const deepRows = rows.filter((a) => a.his === 'deep' && !a.undiscussed && readsAsLine(a));
   for (const r of rows) if (r.his === 'single' && deepRows.some((a) => a.path.length < r.path.length && starts(r.path, a.path))) r.his = 'end';
   // The class from a move of ours the walk chose (§5.242): the verdict hangs on a move the study does not have.
   const walked = new Set((o.walkMoves ?? []).map((m) => m.path.join(' ')));
@@ -801,8 +824,16 @@ export function deepenedIn(after: Chapter, before: Chapter | undefined, path: re
   return false;
 }
 
+/** A row of his the judge changes (§5.258): read as a clickable line by the measure, a bar or the width rule, under one, or riding in one. */
+export function hisChanged(r: JudgeRow): boolean {
+  if (r.stand !== 'drilled') return false;
+  if (r.rides !== undefined || r.under !== undefined) return true;
+  if (r.width?.kind === 'clickable' || r.width?.kind === 'under') return true;
+  return r.verdict === 'clickable' && !r.drill && !r.named && r.kept === undefined;
+}
+
 /** His and kept as his (§5.241): every reply of his but a drilled single-move branch, which is judged as a session's. */
-export const keptAsHis = (r: Pick<JudgeRow, 'owner'> & Partial<Pick<JudgeRow, 'his'>>): boolean => r.owner && r.his !== 'single';
+export const keptAsHis = (r: Pick<JudgeRow, 'owner'> & Partial<Pick<JudgeRow, 'his' | 'undiscussed'>>): boolean => r.owner && r.his !== 'single' && !r.undiscussed;
 
 const starts = (path: readonly string[], head: readonly string[]) => head.length <= path.length && head.every((s, i) => bare(path[i]!) === bare(s));
 
@@ -995,8 +1026,9 @@ export function judgeRowText(r: JudgeRow): string {
   if (w?.was && w.kind === 'clickable') out.push(`        THE WIDTH RULE: ${w.text}: not drilled for difficulty alone; ${isSentence(r) ? `A SENTENCE: under ${100 * UNLIKELY}% and no move of ours in its next three hard, so the comment rules show it as no line (lint's UNLIKELY): a sentence in the comment on our move before it says our answer${h ? ` (${h.cls} ${h.expLoss.toFixed(1)} on ${h.path.at(-1)}, found by ${(100 * h.pFind).toFixed(0)}%)` : ''}, unless lint finds the line CRITICAL (an only move)` : `a clickable line that shows our move${h ? ` (${h.cls} ${h.expLoss.toFixed(1)} on ${h.path.at(-1)}, found by ${(100 * h.pFind).toFixed(0)}%: the comment marks where a natural move loses)` : ''}`}. Without the rule: ${w.before}${w.rides ? `; ${w.rides} repl${w.rides === 1 ? 'y' : 'ies'} below that the judge drilled ride in this line` : ''}`);
   if (w?.was && w.kind === 'under') out.push(`        UNDER A CLICKABLE (the width rule): rides in the clickable line at ${w.head}; not counted as drilled. Without the rule: ${w.before}`);
   if (w?.was && w.kind === 'kept') out.push(`        KEPT (the width rule would make it a clickable line): ${w.text}. Without the rule too: ${w.before}`);
-  if (r.his === 'deep' && ((r.verdict === 'clickable' && !r.drill) || w?.kind === 'kept')) out.push(`        HIS DEEPER LINE (the owner, 2026-12-01): kept drilled whatever a bar or the width rule says; the ${w?.kind === 'kept' ? 'width rule' : 'measure'} reads it as a clickable line, so it can be a question to him, never a cut`);
-  if (r.his === 'single' && !r.named && (r.verdict === 'clickable' || w?.kind === 'clickable') && !r.drill) out.push(`        HIS SINGLE-MOVE BRANCH (the owner, 2026-12-01): judged as any other: a clickable line, extended, or kept with the reason (rules.md section 3)`);
+  if (r.undiscussed && hisChanged(r)) out.push(`        HIS, NOT DISCUSSED (the owner, 2026-12-06): a move of his judged as any built move (PLAN.md §5.258); the change goes into his review list, marked, never applied silently`);
+  if (r.his === 'deep' && !r.undiscussed && ((r.verdict === 'clickable' && !r.drill) || w?.kind === 'kept')) out.push(`        HIS DEEPER LINE (the owner, 2026-12-01): kept drilled whatever a bar or the width rule says; the ${w?.kind === 'kept' ? 'width rule' : 'measure'} reads it as a clickable line, so it can be a question to him, never a cut`);
+  if (r.his === 'single' && !r.undiscussed && !r.named && (r.verdict === 'clickable' || w?.kind === 'clickable') && !r.drill) out.push(`        HIS SINGLE-MOVE BRANCH (the owner, 2026-12-01): judged as any other: a clickable line, extended, or kept with the reason (rules.md section 3)`);
   if (r.his === 'end' && (r.verdict === 'clickable' || w?.kind === 'kept' || w?.kind === 'clickable')) out.push(`        THE END OF HIS DEEPER LINE (PLAN.md §5.242): a single-move branch of his below a deeper line of his that the judge reads as a clickable line: kept with that line, never a cut`);
   if (r.kept && (r.verdict === 'clickable' || w?.kind === 'kept')) out.push(`        KEPT FOR A NOTE (PLAN.md §5.242): ${r.kept}. Not a cut, not a miss`);
   if (r.untouched) out.push(`        UNTOUCHED (PLAN.md §5.243): at or below ${r.untouched}, his work in progress (audit.json's untouched): kept as it stands, judged by no check`);
@@ -1082,6 +1114,8 @@ export interface JudgeCheck {
   hisDeep: JudgeRow[];
   /** Drilled replies that ride top down in a clickable line above (§5.242): they go with its cut, in one round. */
   rides: JudgeRow[];
+  /** His drilled replies, not discussed, that the judge changes (§5.258): each into his review list, marked; also listed in the part that changes it. */
+  hisNotDiscussed?: JudgeRow[];
   /** Drilled replies the judge reads as clickable lines that are kept (§5.242): for a note, or the end of his deeper line. Not a cut, not a miss. */
   kept: JudgeRow[];
   /** Replies whose class comes from a move of ours the walk chose (§5.242): settle that move at Practical before the round. */
@@ -1125,15 +1159,16 @@ export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesA
   const cuts = cut.filter((r) => !bars.includes(r));
   const narrow = rows.filter((r) => r.stand === 'drilled' && r.width?.kind === 'clickable' && r.width.was && !r.under);
   const pairs = singles.filter((s) => s.kind === 'JUDGEMENT');
-  const hisDeep = rows.filter((r) => r.stand === 'drilled' && r.his === 'deep' && ((r.verdict === 'clickable' && !r.drill) || r.width?.kind === 'kept'));
+  const hisDeep = rows.filter((r) => r.stand === 'drilled' && r.his === 'deep' && !r.undiscussed && ((r.verdict === 'clickable' && !r.drill) || r.width?.kind === 'kept'));
   const rides = rows.filter((r) => r.stand === 'drilled' && r.rides !== undefined);
   const walkMoves = rows.filter((r) => r.walkMove !== undefined);
-  return { inComment, notInChapter, findings, toMeasure, likely, sentences, cuts, bars, narrow, hisDeep, rides, kept, walkMoves, likelyFloor: { oneIn: likelyOneIn, under: likelyAll.length - likelyReached.length }, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
+  const hisNotDiscussed = rows.filter((r) => r.undiscussed && hisChanged(r));
+  return { inComment, notInChapter, findings, toMeasure, likely, sentences, cuts, bars, narrow, hisDeep, rides, hisNotDiscussed, kept, walkMoves, likelyFloor: { oneIn: likelyOneIn, under: likelyAll.length - likelyReached.length }, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
 }
 
 export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   const out: string[] = [];
-  const row = (r: JudgeRow) => `        ${r.beyond?.oursLine ?? r.line} (${(100 * r.share).toFixed(1)}%, ${oneIn(r.reachAll)}): ${r.unclear?.length ? `drill: unclear (${r.unclear.join('; ')})` : shownVerdict(r)}${r.hardest ? `; ${r.hardest.cls}, expected loss ${r.hardest.expLoss.toFixed(1)} on ${r.hardest.path.at(-1)}` : ''}${r.comment ? `; in the comment on ${r.comment.line}` : ''}${r.beyond ? `; ${MET[r.beyond.met]}` : ''}${r.his === 'single' ? '; HIS SINGLE-MOVE BRANCH (judged as any other, §5.241)' : r.his === 'end' ? '; THE END OF HIS DEEPER LINE (kept, §5.242)' : ''}`;
+  const row = (r: JudgeRow) => `        ${r.beyond?.oursLine ?? r.line} (${(100 * r.share).toFixed(1)}%, ${oneIn(r.reachAll)}): ${r.unclear?.length ? `drill: unclear (${r.unclear.join('; ')})` : shownVerdict(r)}${r.hardest ? `; ${r.hardest.cls}, expected loss ${r.hardest.expLoss.toFixed(1)} on ${r.hardest.path.at(-1)}` : ''}${r.comment ? `; in the comment on ${r.comment.line}` : ''}${r.beyond ? `; ${MET[r.beyond.met]}` : ''}${r.undiscussed ? '; HIS, NOT DISCUSSED (judged as any built move, into his review list, §5.258)' : r.his === 'single' ? '; HIS SINGLE-MOVE BRANCH (judged as any other, §5.241)' : r.his === 'end' ? '; THE END OF HIS DEEPER LINE (kept, §5.242)' : ''}`;
   const part = (miss: boolean, name: string, target: string, list: readonly string[]) => {
     out.push(`${miss ? (list.length ? 'MISS' : 'ok  ') : 'SAY '}  ${name}: ${list.length}${target}`);
     for (const x of list) out.push(x);
@@ -1150,6 +1185,7 @@ export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   part(false, 'drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer)', `: each cut with everything below it into the comment on our move before it, as a clickable line that shows our move (a sentence where the comment rules make it one); his deeper lines are kept and not listed, his single-move branches are; a reply you find sharp is named in the report's head as his to keep drilled, not drilled by you`, c.bars.map((r) => `${row(r)}; ${r.easyUnclear ? `unclear, easy answer (${r.easyUnclear.join('; ')})` : `under the hard bar (${r.belowBar})`}`));
   part(false, 'drilled replies the width rule makes a clickable line', ': each cut with everything below it, into the comment on our move before it as a clickable line that shows our move (a natural move that loses marked); a narrow reply you find sharp is named in the report\'s head as his to keep drilled, not drilled by you', c.narrow.map((r) => `${row(r)}${r.width?.rides ? `; ${r.width.rides} drilled below it go with it` : ''}`));
   part(false, "his deeper lines the measure or the width rule reads as a clickable line", ': kept drilled, never cut (the owner, 2026-12-01: "if I\'ve made somewhat deep continuations, it\'s probably because I think that the position deserves it"); one that looks unwarranted is a question to him in the report\'s head, with audit.ts cost\'s numbers', c.hisDeep.map((r) => `${row(r)}${r.width?.kind === 'kept' ? ' (the width rule)' : ' (the measure)'}`));
+  if (c.hisNotDiscussed?.length) part(false, 'his moves, not discussed, that the judge changes', ': his moves are not absolute unless discussed (the owner, 2026-12-06; PLAN.md §5.258): each change made like a session\'s and put in his review list, marked "look first", never applied silently (also listed in the part above that changes it)', c.hisNotDiscussed.map(row));
   part(false, 'drilled, rides in a clickable line above', ': top down (the owner, 2026-11-30; PLAN.md §5.242): each goes with the cut of the line it rides in (named after it), in the same round; nothing to decide on its own', (c.rides ?? []).map((r) => `${row(r)}; rides in ${r.rides!.head}; alone: ${r.rides!.before}`));
   part(false, 'kept, not a cut (a note, the end of his deeper line)', ': kept whatever the measure says (PLAN.md §5.242); nothing to do', (c.kept ?? []).map((r) => `${row(r)}${r.kept ? `; kept for a note: ${r.kept}` : ''}`));
   part(false, 'verdicts that rest on a move of ours the walk chose', ': the class comes from the walk\'s (the engine\'s) move at a position the study has without a move of ours; settle that move at Practical (named candidates) before the round, or the verdict can turn once it is chosen (PLAN.md §5.242)', (c.walkMoves ?? []).map((r) => `${row(r)}; from ${r.walkMove}`));

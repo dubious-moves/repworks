@@ -2439,7 +2439,7 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   detached watchdog lives through the command's end there and sees the pipe close, and whether
   taskkill ends the hung process as Stop-Process did.
 
-### An early end and the engines, on your PC (PLAN.md §5.258, 2026-12-06)
+### An early end, the engines, storms and your moves (PLAN.md §5.258, 2026-12-06)
 
 For the next batch on your PC (Windows): the session reports these, you need do nothing yourself.
 - Did any command end early again? It now says so itself: `exit: audit.ts <command> ended before its work was done …`,
@@ -2447,12 +2447,19 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   batch logs that line as a fault: it says whether every engine process had ended (`0 engine process(es)`) or not.
 - Any line `engine: Stockfish (…) ended during a search (exit code N)…`? Its exit code and the stderr words in it say why
   the engines end on Windows (a memory squeeze when two `round`s run beside another command is the guess).
-- `storms` on a subtree with pawn storms, and `apply --ops a.json@REV,b.json@REV2` in a merge batch: anything that differs
-  from the cloud's run.
+- `apply --ops a.json@REV,b.json@REV2` in a merge batch: anything that differs from the cloud's run.
+- For you, when a list comes: `storms` reads a pawn storm as yours of 11:40 UTC (an opponent's pawn in contact with your
+  king's pawns, or hitting a piece in front of the king; the line shows which way to take or how to blockade, or a sentence
+  says so). On your Pirc with 4. Be3 it finds no end with contact left and 6 where a pawn is one move away (...b4-b3 at
+  9. Nce2): is that what you meant, and do those 6 want an answer shown?
+- For you: changes to your moves that were never discussed now come to you marked `HIS, NOT DISCUSSED` in the list,
+  instead of being kept for being yours. Is "discussed" right as read (named in `corrections.md`, in `audit.json`'s
+  exceptions or width.keep, or answered by you in a review list)?
 - **Checked** in a cloud container (Linux), by tests: searches answered by a fake engine that holds nothing complete and
   the command ends 0 (without the pool's hold the same ends 13, as on your PC); an engine process that exits during a
   search is replaced and the search asked again; an early end is said with code 13; `storms` on your Pirc and Modern
-  with 4. Be3, read-only (23 of 39 ends with a storm, all resolved, the batch's own numbers; none in the Modern).
+  with 4. Be3, read-only (no end with contact left, 6 coming; none in the Modern); the judge's three readings of your
+  moves (absolute, not discussed, named in corrections.md) on a test study.
   **Not** on Windows: why the loop emptied there is not known, so whether these lines name the cause is for the batch.
 
 ### Idea cards: guess first by default (PLAN.md §5.247, 2026-12-03)

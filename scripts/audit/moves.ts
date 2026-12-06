@@ -73,6 +73,8 @@ export interface MoveFlag {
    * of his, so it is a question to him with `audit.ts cost`'s numbers, not a change a session makes.
    */
   hisBelow?: number;
+  /** His moves of ours below it that were not discussed (§5.258): they go with a change like a session's, the change marked for his review list. */
+  hisNotDiscussed?: number;
   /** Whose the comment is (a comment line), or the move (a move of the tree, §5.236), in words ("his (…)", "a session's (…)", "unknown writer (…)"). */
   writer?: string;
 }
@@ -99,6 +101,7 @@ export function mergeFlags(list: readonly MoveFlag[]): MoveFlag[] {
     had.his ??= f.his;
     had.writer ??= f.writer;
     had.hisBelow ??= f.hisBelow;
+    had.hisNotDiscussed ??= f.hisNotDiscussed;
   }
   return [...out.values()];
 }
@@ -507,7 +510,9 @@ export const decidedBy = (his: string | undefined): boolean => his !== undefined
  * A suggestion: the session judges.
  */
 export function reading(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { reading: Reading; why: string } {
-  const read = readingOf(f, p5, p7);
+  const base = readingOf(f, p5, p7);
+  // His moves below it not discussed (§5.258): read as any built move, the change put in his review list, marked.
+  const read = f.hisNotDiscussed && (base.reading === 'CHANGE?' || base.reading === 'CLOSE') ? { ...base, why: `${base.why} HIS, NOT DISCUSSED: ${f.hisNotDiscussed} move(s) of his below it, never discussed, would go with a change; read as any built move (the owner, 2026-12-06, PLAN.md §5.258), the change marked "look first" in his review list.` } : base;
   if (!f.hisBelow || decidedBy(f.his) || (read.reading !== 'CHANGE?' && read.reading !== 'CLOSE')) return read;
   const words = ` HIS LINE BELOW: ${f.hisBelow} move(s) of his own below it would go with a change, so a change is a question to him with audit.ts cost --line "${full(f)}"'s numbers, not a change a session makes (§5.241).`;
   return { reading: read.reading === 'CHANGE?' ? 'ASK' : read.reading, why: read.why + words };

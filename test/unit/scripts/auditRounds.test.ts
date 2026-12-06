@@ -314,14 +314,34 @@ function files(dir: string, ch: Chapter, o: { stamp?: string } = {}): { inv: str
   return out;
 }
 
-test("whose a move is in the judge: a reply his device's commit brought is his, never a cut; the head says how it read them", () => {
+test("whose a move is in the judge: a reply his device's commit brought is his; kept for that only when discussed or his moves read as absolute (§5.258); the head says how it read them", () => {
   const dir = mkdtempSync(join(tmpdir(), 'repworks-rounds-whose-'));
   try {
     const { repo, chapter: ch } = repoOf(join(dir, 'a'), [{ moves: WITHOUT, subject: 'session: the study' }, { moves: WITH, subject: 'Sync from his phone' }]);
     const f = files(dir, ch);
-    const got = spawnSync(process.execPath, [AUDIT, 'judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', f.diff, '--check', '--practical', f.inv], { encoding: 'utf8', env: ENV });
+    const judge = () => spawnSync(process.execPath, [AUDIT, 'judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', f.diff, '--check', '--practical', f.inv], { encoding: 'utf8', env: ENV });
+    const state = join(repo, 'notes', SID, 'audit.json');
+    const was = readFileSync(state, 'utf8');
+    // His moves as absolute (audit.json's his.absolute, the reading before 2026-12-06): his deeper line is never a cut.
+    writeFileSync(state, `${JSON.stringify({ ...JSON.parse(was), his: { absolute: true } }, null, 2)}\n`);
+    const got = judge();
     assert.ok(got.stdout.includes("Whose (as audit.ts moves reads it, PLAN.md §5.239): 2 of the 3 drilled replies are his, or our move after them is (0 by his original file, 0 by his decisions, 2 by his device's commits, 0 of no known writer, read as his); 1 a session's. audit.json names no original file of his for Main: read by the commits alone."), got.stdout);
+    assert.ok(got.stdout.includes("His moves read as absolute (audit.json's his.absolute: true)"), got.stdout);
     assert.ok(got.stdout.includes('SAY   drilled replies the measure makes a clickable line: 0'), got.stdout);
+    assert.ok(!got.stdout.includes('HIS, NOT DISCUSSED'), got.stdout);
+    // Not absolute (the default since §5.258): his deeper line, never discussed, is judged as a session's, and listed apart.
+    writeFileSync(state, was);
+    const now = judge();
+    assert.ok(now.stdout.includes('His moves are not absolute unless discussed (the owner, 2026-12-06; PLAN.md §5.258)'), now.stdout);
+    assert.ok(now.stdout.includes('SAY   drilled replies the measure makes a clickable line: 1'), now.stdout);
+    assert.ok(now.stdout.includes('SAY   his moves, not discussed, that the judge changes: 2'), now.stdout);
+    assert.match(now.stdout, /^ {8}1\. d4 d5 2\. c4 c6 3\. Nf3 Nf6 \(60\.0%, 1 in 3,333\): clickable.*; HIS, NOT DISCUSSED \(judged as any built move, into his review list, §5\.258\)$/m);
+    // Discussed: named in corrections.md, his line is kept for being his again.
+    writeFileSync(join(repo, 'notes', SID, 'corrections.md'), '# Corrections\n\n- 1. d4 d5 2. c4 c6 3. Nf3 Nf6: he keeps it (2026-12-02). Kind: his own line.\n');
+    const named = judge();
+    assert.ok(named.stdout.includes('SAY   drilled replies the measure makes a clickable line: 0'), named.stdout);
+    assert.ok(!named.stdout.includes('his moves, not discussed, that the judge changes'), named.stdout);
+    rmSync(join(repo, 'notes', SID, 'corrections.md'));
     // The control: the same moves in a session's commit are a cut.
     const s = repoOf(join(dir, 'b'), [{ moves: WITH, subject: 'session: the study' }]);
     const cut = spawnSync(process.execPath, [AUDIT, 'judge', s.repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', files(join(dir, 'b'), s.chapter).diff, '--check', '--practical', f.inv], { encoding: 'utf8', env: ENV });

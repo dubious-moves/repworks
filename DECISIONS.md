@@ -3129,3 +3129,17 @@ The technical calls, each with its reason:
   **by recall unless set to by priority** (the owner, 2026-12-05: "I wanted this to be an option - the default should
   still be the previous review where branches were grouped together"; it was built by priority by default the day
   before).
+
+## Revision of 2026-12-06 (the repertoire audit: his moves not absolute, and what a resolved pawn storm is: PLAN.md §5.258)
+
+- **His moves are not absolute unless discussed** (the owner, 2026-12-06, about 11:40 UTC: "Don't treat any of "my moves"
+  as absolute unless we've discussed them"). Replaces the audit's reading of 2026-12-01 (§5.241, §5.242) that kept his
+  deeper lines drilled for being his: a reply of his is kept for that only where it was discussed (named in
+  `corrections.md`, in `audit.json`'s exceptions or width.keep, or answered by him in a review list); the rest is judged as
+  a session's, each change listed apart (`HIS, NOT DISCUSSED`) and put in his review list, never applied silently.
+  `audit.json`'s `his.absolute: true` keeps the old reading for a study whose coordinator wants it.
+- **A pawn storm "resolved" means what happens when it reaches us** (the owner, the same minute, on his rule of 08:17 UTC:
+  "I meant that when black has a successful pawn storm (it reaches our pawns) we need to clarify which way to take and
+  blockade etc."). Not the batch's reading (opposite castling carried on until Stockfish holds): where an opponent's pawn
+  is in contact with our king's pawns (or hits a piece in front of the king), the line shows our answer until no contact is
+  left, or a comment says which way to take or how to blockade. `audit.ts storms` reads it.

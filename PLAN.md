@@ -15972,9 +15972,10 @@ left alone with its code. §5.256's test (a held process ended by its own watchd
 watchdog. Checked on Linux only. What only his PC can show (TESTING.md): that the detached watchdog lives through the
 command's end on Windows and sees the pipe close, that taskkill ends a process hung in its exit, and which step it hangs at.
 
-#### 5.258 The engine pool that let Node's loop empty, a detector for storms at a line's end, a base per ops file (the audit's coordinator, 2026-12-06, built)
+#### 5.258 The engine pool that let Node's loop empty, a storm that reached us at a line's end, a base per ops file, his moves not absolute (the audit's coordinator and the owner, 2026-12-06, built)
 
-Three faults the batches on the owner's PC (Windows) wrote down on 2026-12-06, and one small one.
+Three faults the batches on the owner's PC (Windows) wrote down on 2026-12-06, one small one, and two words of the owner's the
+same morning (part 2's meaning, part 5).
 
 **1. The engine pool let Node's loop empty while searches waited (a correctness fault).** Batch `setup-be3-2026-12-06`:
 `audit.ts lint --since` on a scratch clone ended at 48 of 81 comments with Node's "Warning: Detected unsettled top-level
@@ -16009,34 +16010,38 @@ batch ran `lint`, `round` and `check --deck` with no early end: intermittent. Wh
 - A seam for the tests: `createEngines({ make })` makes the engines (a fake that answers from an unref'd timer, holding
   nothing), `createEngines({ command })` runs another program as the engine (a fake UCI program that exits during a search).
 
-**2. `audit.ts storms`: the line ends with a pawn storm under way (his rule of 2026-12-06 about 08:17 UTC: "In case of a
-pawn storm, we need to see it "resolved" or at least explain how it should be resolved").** A command of its own, not a flag
-of `ends`: `ends` reads the games at an end and needs the explorer, `storms` reads the board and Stockfish only. The
-readings are the batch's and the coordinator's, sent to him as a question (recommended yes), his to change
-(`scripts/audit/storms.ts`, pure, with the command in audit.ts):
-- **Under way** at the end of a drilled line (our last move, nothing after it, no "transposes to" note): `OPPOSITE
-  CASTLING`, the kings castled on opposite wings (a king is castled on a wing when it stands on the a- to c-file or the g- or
-  h-file on its own first two ranks); or `PAWNS AT THE KING`, a wing's pawns run at a castled king: the attacker's g- and
-  h-pawns at a king on the g- or h-file, its a-, b- and c-pawns at a king on the a- to c-file (his words, "our g- and
-  h-pawns, with f3, against ...O-O; Black's a-, b- and c-pawns against our O-O-O"), two of them on their fourth rank or
-  further, or one on its fifth or further. Both sides are read; the repertoire's colour says which is "our". Why is said:
-  "our king c1, Black's g8"; "Black's pawns b4 at our king on c1".
-- **Each comment line from that end** (a line that starts after our last move, or a branch deeper in one; a line that
-  starts from the position before, another move of ours, is not one): Stockfish 19 at the tools' fixed settings (one
-  thread, a cleared hash, 1,000,000 nodes as the screens; `--nodes`), over its last three positions from our side (the end's
-  own position among them when the line is short), read on the last two: `SETTLES` (within half a pawn), `WON` (3.00 or
-  more for one side on both: the attack has won; the sign says whose), else `STILL MOVING`. The answers go into the
-  `--sf-cache` the other commands use; a progress line a minute.
-- **`EXPLAINED`**: the end's comment, its clickable lines and every bracketed group taken out, holds two sentences or more
-  (of three words or more) and a word of how a storm resolves (`STORM_WORDS`: storm, attack, race, faster, slower, break,
-  lever, open, file, mate, locked, blocked, closed, exchange, trade, safe). A test of the words' presence only: the batch
-  reads what they say.
-- **The verdict** per end: `RESOLVED` (it has comment lines and each `SETTLES` or is `WON`), else `EXPLAINED`, else `OPEN`.
-  A `SUMMARY` line counts them; `--all` lists the quiet ends; his `[ALTERNATIVE]` lines are left out and `untouched` listed
-  apart, as `ends` does; every line in full from move 1, paths relative; `--json`, `--out`.
-- Checked on his study, read-only, in the cloud: the Pirc with 4. Be3 has 39 ends, 23 with a storm under way (each
-  `OPPOSITE CASTLING`), all 23 `RESOLVED`, the Stockfish numbers those of the batch's `storm-ends.md` (+8.38 → +8.69 → +8.65
-  and the rest), 168 positions in 2 min 39 s on 4 cores; the Modern with 4. Be3 has 17 ends and none, as the batch found.
+**2. `audit.ts storms`: a pawn storm that has reached us at a line's end (his rule of 2026-12-06 about 08:17 UTC, "In
+case of a pawn storm, we need to see it "resolved" or at least explain how it should be resolved", and his answer at about
+11:40 UTC to the batch's question on what "resolved" means: "I meant that when black has a successful pawn storm (it
+reaches our pawns) we need to clarify which way to take and blockade etc.").** The batch's reading (opposite castling,
+the lines carried on until Stockfish holds) is not his rule; it was built first in this session and replaced before the
+second push by his meaning, as the coordinator relayed it. A command of its own, not a flag of `ends` (`ends` reads the
+games and needs the explorer; this reads the board alone). Pure in `scripts/audit/storms.ts`:
+- **Our wing**: the wing our king is castled on (the a- to c-file or the g- or h-file, on its own first two ranks); its
+  files a, b, c in front of a king on the queen's side, f, g, h on the king's side. No castled king: nothing read. "Ours"
+  is the repertoire's colour.
+- **Contact** on it: an opponent's pawn and one of our pawns on the wing's files that can take each other, or an
+  opponent's pawn attacking a piece of ours in front of the king (on the wing's files, our first three ranks: ...b4 at Nc3
+  after O-O-O). Rammed pawns (face to face) are a blockade, no contact. Their pawn against our d-pawn (...c5 at d4) is a
+  break in the centre, not a storm that reached the king's pawns: the first run on his Pirc counted it, and it was taken
+  out; so was a piece on the fourth rank (a bishop on c4 met by ...b5).
+- **What a line must show** at an end with contact: each comment line from the end (a line that starts after our last
+  move, or a branch deeper in one) continued until no contact is left on our wing at its last position (`SETTLED`, else
+  `STILL IN CONTACT`, with what is left); or the end's comment says which way to take or how to blockade (`EXPLAINED`: one
+  sentence with a word of taking or of the blockade, `TAKE_WORDS`: take, capture, recapture, exchange, trade, block,
+  blockade, lock, close, shut, bypass, ignore; and a square or move on our wing, "a3", "axb4", "bxc3"). A test of the
+  words' presence: the batch reads what they say.
+- **The verdict** per end with contact: `CONTACT SETTLED` (it has comment lines and each is `SETTLED`), else `EXPLAINED`,
+  else `OPEN`. `COMING`: no contact, an opponent's pawn one move from it (a step, or two from its starting square), a note,
+  never a fault. The summary also counts the ends where the drilled line met contact before its end and settled it itself.
+- No engine for the verdict: `--sf` shows Stockfish 19's eval at each end with contact (one thread, 1,000,000 nodes as the
+  screens, `--nodes`, the `--sf-cache` the other commands use, a progress line a minute). His `[ALTERNATIVE]` lines left
+  out and `untouched` listed apart, as in `ends`; every line in full from move 1, paths relative; `--all` (the quiet ends),
+  `--json`, `--out`.
+- Read on his study, read-only, in the cloud: the Pirc with 4. Be3 has 39 ends, our king castled at 24, **none with contact
+  left**, 6 `COMING` (...b4-b3 at 9. Nce2, 10. Nb1 and 9. Nd5; ...b5-b4 or ...a4-a3 at the others), and 4 ends where the line
+  met ...b4 at Nc3 and moved the knight; the Modern with 4. Be3, 17 ends and no contact. Under the batch's reading the same
+  tree had 23 storm ends, all resolved by Stockfish (+8.38 → +8.69 → +8.65 at 11. Nh3, the batch's own numbers).
 
 **3. `apply` with a base per ops file.** The merge batch `merge-2026-12-06` had four batches made on four bases, and got
 through by hand: before each it showed that the chapter files its ops touch had no commit since that batch's base, then
@@ -16054,18 +16059,45 @@ before.
 comma, so never split): the items of every chapter named; one not found on either side stops it, named. A single-game file
 still stands for the one chapter asked for, whatever its name.
 
+**5. His moves are not absolute unless discussed (the owner, 2026-12-06 about 11:40 UTC: "Don't treat any of "my moves" as
+absolute unless we've discussed them"; relayed by the coordinator the same minute).** Until now `judge` kept his deeper lines
+for being his (`HIS DEEPER LINE`, `THE END OF HIS DEEPER LINE`, §5.241, §5.242) and judged only his single-move branches as a
+session's. Now (`scripts/audit/discussed.ts`, `judge.ts`, `audit.ts`):
+- **Discussed** means: its line from move 1, or a line through it, named in `corrections.md`; named (or a line through it) in
+  `audit.json`'s `exceptions`; in `width.keep` (it, a line through it, or a line above it, as width.keep keeps all below
+  it); or an item he answered (any answer) at it or below it, in its chapter, in a review list that is or was in the repo,
+  read as `chapter-diff --net` reads them (§5.224: the lists in the repo and every removed one as it stood, the devices'
+  answer events).
+- In `judge`, a drilled reply of his that is not discussed is judged as a session's: his deeper line is no longer kept for
+  being his and makes no `THE END OF HIS DEEPER LINE` below it. Each row of his the judge changes (read as a clickable line,
+  under one, riding in one, made one by the width rule) says `HIS, NOT DISCUSSED` and `judge --check` lists them apart (`his
+  moves, not discussed, that the judge changes`, also in the part that changes each), for the batch to put in his review
+  list, marked, never applied silently. A discussed one keeps the reading of §5.241 and §5.242. The head says which reading
+  ran and how many of the chapter's positions he answered.
+- In `moves` (pass 1, which read his moves as any built move since §5.241): a move of his discussed by a review answer or
+  width.keep is a decision of his too (`his decision (…)`, `ASK` at most), as corrections.md and the exceptions already
+  were; `HIS LINE BELOW` (a change a question to him) counts only his discussed moves below, and his undiscussed ones below are
+  said in the reading (`HIS, NOT DISCUSSED: N move(s) of his below it … the change marked "look first" in his review list`).
+- `audit.json`'s `his: { "absolute": true }` gives the reading before 2026-12-06 for a study whose coordinator wants it;
+  absent or false, the new one (the default from now).
+- Not changed: the walk past the study's moves (`difficulty`) still leaves the narrow replies around his lines unstopped
+  (it measures more, never less), and `cost` still names his moves among what a change costs (words, no verdict).
+
 Tests in `test/unit/scripts/auditPcFaults1206.test.ts`: the pool with a fake engine whose answers come from unref'd timers
 answers all 30 searches and exits 0, nothing held after, and the control (the same answer awaited with no pool) ends with
 13 as on the PC; an engine that ends is replaced, a search waiting for the only engine gets the new one, three ends stop the
 search in words; a fake UCI program that exits during a search, through the real `One`: told, asked again of a new process,
 its stderr in the message; an early end said with the step and what waited, code 13 for a top-level await and for a
-promise (practical.ts's shape), a clean end silent with its code; storms on his Pirc line at 9. Nce2 (opposite castling and
-Black's b4, his two lines, their last three positions), the h-pawn storm with no castling of ours (explained), a quiet end;
-the readings, the prose test, the verdict; the command with Stockfish at 20,000 nodes, the cache, `--json` and untouched;
+promise (practical.ts's shape), a clean end silent with its code; storms on his Pirc lines with ...b4 (contact at Nc3, one comment
+line that settles it and one that leaves it, the words that explain it, ...b3 against c2, b4 against b3 rammed, ...b4-b3
+coming, the line that met contact and settled it, a quiet end), the explaining sentence and the verdict; the command
+without an engine and with `--sf` at 20,000 nodes, the cache, `--json` and untouched; his moves: a deeper line of his cut
+and listed apart when not discussed, kept when discussed or absolute, the sources of "discussed", the `moves` reading,
+and the judge command's three readings (absolute, not discussed, named in corrections.md);
 `apply` with two files on two bases (applies), his commit to one chapter since its base (refused, the commit named), the old
 form; `chapter-diff --chapter` twice. Checked on Linux only. What only his PC can show (TESTING.md): whether an early end
 comes back, and if it does, the line that now says what waited and which step it reached, and whether engines are said to
-end during a search.
+end during a search; and whether `storms` and the new reading of his moves read his tree as he means them.
 
 #### 5.259 The games' own result beside Practical in pass 1, GAMES DISAGREE, and the siblings' move at the screen (the English audit's coordinator, 2026-12-06, built)
 

@@ -54,9 +54,12 @@ never, tokens never.
    played out. A comment's claim carries its proof as a clickable line Stockfish agrees with; an
    engine claim at a depth keeps its output in `$B/engine/<name>.txt`. When unsure, write less.
 3. **What a tool could not see is a finding**: `NOT COMPLETE`, `NOT RUN`, `MISS`, `NOT KNOWN`.
-4. **His lines and words are his.** Kept, deep tails too; your text goes after his. A move of his
-   own or one he decided before (`corrections.md`, `audit.json`'s `exceptions`) is never changed
-   unasked and never asked twice. A finding on his text is a question to him, not an edit.
+4. **His lines and words are his, but his moves are not absolute unless discussed** (the owner,
+   2026-12-06; PLAN.md §5.258). Your text goes after his. A move he decided or discussed
+   (`corrections.md`, `audit.json`'s `exceptions` or `width.keep`, a review list he answered) is
+   never changed unasked and never asked twice. His other moves are judged as any built move, and
+   every change to one is listed apart (`HIS, NOT DISCUSSED`) and goes into his review list, marked
+   "look first", never applied silently. A finding on his text is a question to him, not an edit.
 5. **Full lines** in everything he reads: from move 1, never cut. In a chapter's comment a
    clickable line in parentheses continues from the commented move; prose stays outside them.
 6. **Short texts**, held by `lint --notes` and `lint --list` (`too long`): a summary is one or two

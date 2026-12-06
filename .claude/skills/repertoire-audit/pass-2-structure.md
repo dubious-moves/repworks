@@ -133,19 +133,18 @@ one verdict:
   PLAYERS`: the prepared score 52 or more), and the report says what was found. `FEW GAMES` decides nothing.
   At an end under 50% (his word of 2026-12-01 evening: "we make the clickables drilled, and extend some of
   them"): the clickable lines after our last move become drilled, some extended, each named in `width.keep`.
-- **A pawn storm at a line's end** (his rule of 2026-12-06, `rules.md` section 3: "In case of a pawn storm, we
-  need to see it "resolved" or at least explain how it should be resolved"): on the result, `$A storms $D --study
-  $S --chapter <cid> --line "$L" --sf-cache ~/cache/sf` (PLAN.md §5.258). Each end with the kings castled on
-  opposite wings (`OPPOSITE CASTLING`) or a wing's pawns run at a castled king (`PAWNS AT THE KING`: g- and
-  h-pawns at a king on g or h, a- to c-pawns at one on a to c; two on their fourth rank or one on its fifth),
-  ours or his, gets a verdict: `RESOLVED` (each comment line from the end, read by Stockfish 19 over its last
-  positions, `SETTLES`, the last two within half a pawn, or is `WON`, 3.00 or more for one side on both),
-  `EXPLAINED` (the end's comment has two sentences or more of prose with a word of how it resolves: storm,
-  attack, break, file, faster, …; the test sees the words, you read what they say), or `OPEN`. An `OPEN` end:
-  carry each `STILL MOVING` line on (Practical's pick for our move, the likeliest reply, a move pair at a time)
-  until it settles, or write two to four sentences on how it resolves (who is faster and why, the pawn break,
-  where the pieces go, every claim checked with Stockfish). His `[ALTERNATIVE]` lines and `untouched` are left
-  out, as in `ends`; `--all` lists the quiet ends too, `--json` for a script.
+- **A pawn storm that has reached us at a line's end** (his rule of 2026-12-06, `rules.md` section 3, and his words on
+  it: "when black has a successful pawn storm (it reaches our pawns) we need to clarify which way to take and blockade
+  etc."): on the result, `$A storms $D --study $S --chapter <cid> --line "$L"` (PLAN.md §5.258; no engine, fast). It reads
+  each end where an opponent's pawn is in contact on our castled wing (against one of our pawns on the a- to c- or f- to
+  h-files, either can take; or hitting a piece of ours in front of the king, ...b4 at Nc3; rammed pawns are a blockade, no
+  contact): `CONTACT SETTLED` (each comment line from the end goes on until no contact is left), `EXPLAINED` (a sentence
+  of the end's comment says which way to take or how to blockade, with a square on our wing), or `OPEN`. An `OPEN` end:
+  carry each `STILL IN CONTACT` line on with our answer (which way to take, or a3/b3, a pawn pushed past to lock) and the
+  likeliest reply until no contact is left, or write the sentence on which way to take or how to blockade, every claim
+  checked with Stockfish. `COMING` (a pawn one move from contact) is a note, not a fault: say in the report whether the
+  line wants our answer to it. `--sf` shows Stockfish's eval at each end with contact; his `[ALTERNATIVE]` lines and
+  `untouched` are left out, as in `ends`; `--all` lists the quiet ends, `--json` for a script.
 - **His work in progress** (`audit.json`'s `untouched`): `judge` keeps every row there as it stands
   (`UNTOUCHED`), `judge --check` counts nothing there; nothing there is written.
 - **`PRACTICAL NOT ASKED`** on a row the judge drills that the study does not drill yet: our move
@@ -159,7 +158,16 @@ one verdict:
   and `round` `--base <rev>`, the rev of `apply --base`) is judged as a session's,
   and `judge --check` counts it so: make it a clickable line, extend it, or keep it with the reason
   (`rules.md` section 3). What he named (`width.keep`, his `exceptions`) stays.
-- **`HIS DEEPER LINE`**: a drilled reply of his with two or more of our moves drilled below it stays
+- **His moves are not absolute unless discussed** (the owner, 2026-12-06: "Don't treat any of "my moves" as
+  absolute unless we've discussed them"; PLAN.md §5.258). Discussed: its line, or one through it, named in
+  `corrections.md`; in `audit.json`'s `exceptions` or `width.keep`; or answered by him in a review list that is or
+  was in the repo. The judge's head says which reading ran. A reply of his not discussed is judged as a
+  session's, `HIS DEEPER LINE` or not: every row of his the judge changes says **`HIS, NOT DISCUSSED`**, and
+  `judge --check` lists them apart (`SAY his moves, not discussed, that the judge changes`). Make the change like a
+  session's, and put each of them in his review list, marked "look first" (pass 2 has no list otherwise: write one
+  for these, `chapter-diff --review` from the batch's base), never applied silently. `audit.json`'s `"his":
+  { "absolute": true }` gives the reading below for a study whose coordinator wants it.
+- **`HIS DEEPER LINE`** (discussed, or `his.absolute`): a drilled reply of his with two or more of our moves drilled below it stays
   drilled whatever a bar or the width rule says, and so does a session's reply above it that carries it;
   `judge --check` lists apart (`SAY his deeper lines …`) those the measure or the width rule reads as a
   line. Cut none; name in the report's head the few that look unwarranted, as a question to him with
@@ -172,7 +180,7 @@ Drilled too, whatever the class: a reply that is sharp, whose answer is a trap o
 measure does not see, or that shows a key idea (`rules.md` section 3, "Also drill"); say which in a
 sentence of the comment, not a round of measuring.
 
-Kept whatever the judge says: his deeper lines and his words (`O`: his original file, his decisions, his
+Kept whatever the judge says: his discussed deeper lines and his words (`O`: his original file, his decisions, his
 device's commits, or no known writer, as `moves` reads it; the judge's head counts them, and needs the
 data repo's whole history for it; `clickables` says whose each comment is), his `exceptions`, a reply he decided (`corrections.md`). A finding on any of them
 is a question for the list (step 4), never an edit. A cut the measure asks for on a session's line
