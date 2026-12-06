@@ -73,7 +73,7 @@ never, tokens never.
    Except with an easy answer (the owner, 2026-12-01): `clickable: unclear, easy answer`, a line;
    Practical 5+ above every other move stays drilled. The hard bar is 1 in 5,000 (PLAN.md §5.240).
 10. **His alternatives are not drilled.** A line whose first move's comment starts `[ALTERNATIVE]` is an
-    option he keeps: `inventory`, `difficulty`, `judge`, `ends`, `siblings` and `moves` read the study without
+    option he keeps: `inventory`, `difficulty`, `judge`, `ends`, `storms`, `siblings` and `moves` read the study without
     it (no gap, no reply to judge, no reach through it, nothing screened) and name it in their head
     (`ALTERNATIVES`); the one a `--line` lies in is read as drilled for that run. Never cut or edited for
     the audit's sake; a finding there is a question to him (PLAN.md §5.255).
@@ -150,6 +150,12 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   Stockfish or Maia was doing.
   A process that sits idle after its last line is a fault of the tools: kill it, rerun (it resumes
   from the caches), and report it.
+- **An early end is never a result** (PLAN.md §5.258): a command that ends with `exit: … ended before its
+  work was done` (exit code 13, the last step it reported and what still waited), or with Node's
+  "Detected unsettled top-level await", printed nothing complete: rerun it (it resumes from the
+  caches) and log it as a fault with that line. An engine process that ends during a search is said
+  (`engine: Stockfish (…) ended during a search (exit code N)…`) and its search asked again of a new
+  one; a log with such lines goes into the report's faults.
 - **One process that asks ChessDB at a time** (`practical.ts`, `moves`, `practical`, `chessdb`,
   `close-calls`, `rejudge`, `explore-run`): each keeps three lookups in flight of its own, and two
   side by side met ChessDB's rate limit (2026-11-30). A run is clean when its last lines say

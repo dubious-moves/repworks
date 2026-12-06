@@ -127,7 +127,9 @@ Before a change:
   gets `$A ends $D --study $S --chapter <cid> --line "<the subtree>" --cache ~/cache/a --prepared --dir $W`
   on the result; a `BAD` end (our side under 50% on 100 games or more) is not left as it is: `THE POSITION`
   (the prepared score bad too) looks for an earlier deviation above the path's `HOLDS`, `THE PLAYERS` extends
-  the line or says the plan.
+  the line or says the plan. A change at an end with a pawn storm under way gets `$A storms $D --study $S
+  --chapter <cid> --line "<the subtree>" --sf-cache ~/cache/sf` too (his rule of 2026-12-06; pass 2's file,
+  "A pawn storm at a line's end", says what each verdict asks for).
 - **His work in progress** (`audit.json`'s `untouched`, his branch at 6... O-O): `moves` flags nothing there;
   nothing there is changed or asked.
 - **Two kinds of flag want a check first** (the screen's row says which): the evaluation beyond 1.5

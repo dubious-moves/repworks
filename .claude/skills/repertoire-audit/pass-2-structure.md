@@ -133,6 +133,19 @@ one verdict:
   PLAYERS`: the prepared score 52 or more), and the report says what was found. `FEW GAMES` decides nothing.
   At an end under 50% (his word of 2026-12-01 evening: "we make the clickables drilled, and extend some of
   them"): the clickable lines after our last move become drilled, some extended, each named in `width.keep`.
+- **A pawn storm at a line's end** (his rule of 2026-12-06, `rules.md` section 3: "In case of a pawn storm, we
+  need to see it "resolved" or at least explain how it should be resolved"): on the result, `$A storms $D --study
+  $S --chapter <cid> --line "$L" --sf-cache ~/cache/sf` (PLAN.md §5.258). Each end with the kings castled on
+  opposite wings (`OPPOSITE CASTLING`) or a wing's pawns run at a castled king (`PAWNS AT THE KING`: g- and
+  h-pawns at a king on g or h, a- to c-pawns at one on a to c; two on their fourth rank or one on its fifth),
+  ours or his, gets a verdict: `RESOLVED` (each comment line from the end, read by Stockfish 19 over its last
+  positions, `SETTLES`, the last two within half a pawn, or is `WON`, 3.00 or more for one side on both),
+  `EXPLAINED` (the end's comment has two sentences or more of prose with a word of how it resolves: storm,
+  attack, break, file, faster, …; the test sees the words, you read what they say), or `OPEN`. An `OPEN` end:
+  carry each `STILL MOVING` line on (Practical's pick for our move, the likeliest reply, a move pair at a time)
+  until it settles, or write two to four sentences on how it resolves (who is faster and why, the pawn break,
+  where the pieces go, every claim checked with Stockfish). His `[ALTERNATIVE]` lines and `untouched` are left
+  out, as in `ends`; `--all` lists the quiet ends too, `--json` for a script.
 - **His work in progress** (`audit.json`'s `untouched`): `judge` keeps every row there as it stands
   (`UNTOUCHED`), `judge --check` counts nothing there; nothing there is written.
 - **`PRACTICAL NOT ASKED`** on a row the judge drills that the study does not drill yet: our move

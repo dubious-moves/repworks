@@ -119,7 +119,9 @@
 //                  --judge (audit.ts judge --out): the judge's word on each line, DRILL when it would drill a reply the line shows
 //   apply        --ops ops.json[,more.json] [--base REV] [--dry-run]: the ops written against --base, applied onto it and merged
 //                  with HEAD; several files (batches prepared on one base) applied in the order given, merged once (PLAN.md §5.233);
-//                  refused when they remove the position a "transposes to" note leads to ([--drop-notes] drops it, §5.242)
+//                  refused when they remove the position a "transposes to" note leads to ([--drop-notes] drops it, §5.242);
+//                  a base per file, --ops a.json@REV,b.json@REV2 (§5.258): each file's chapters must have no commit since its
+//                  base (refused with the commits named), then all are applied on HEAD in the order given
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
 //                  --notes and --list: every note's and summary's words, one rule for both (a run of moves stands from move 1,
 //                  on the position's line, branching off at its last two moves, or after a line from move 1 in its sentence;
@@ -169,6 +171,12 @@
 //                  ends, read from Practical's reports (--practical, the study's batch folders) or asked at depth 7 with the
 //                  study's flags into --dir: THE PLAYERS (prepared decent, ends.prepared 52: extend or say the plan), THE POSITION
 //                  (both bad: an earlier deviation); a SUMMARY line with the count at 48, 50, 52 and 54; audit.json's untouched apart
+//   storms       --chapter C [--line "<moves>"] [--sf-cache DIR] [--nodes N] [--all] [--json] [--out storms.json] (PLAN.md §5.258;
+//                  his rule of 2026-12-06): every end of a drilled line with a pawn storm under way (OPPOSITE CASTLING, PAWNS AT
+//                  THE KING) and why; each comment line from it with Stockfish 19 over its last three positions (one thread,
+//                  1,000,000 nodes), SETTLES (the last two within half a pawn), WON (3.00 or more for one side on both) or STILL
+//                  MOVING; EXPLAINED (the end's prose: two sentences and a word of how it resolves); RESOLVED, EXPLAINED or OPEN;
+//                  --all lists the quiet ends too; his alternatives and audit.json's untouched left out, as in ends
 //   misses       [--chapter C] [--since YYYY-MM-DD] [--all] [--json] [--out m.json] (PLAN.md §5.250; his word of 2026-12-03):
 //                  writes nothing to the study. The chapter's moves of ours he gets wrong in repertoire training, from every
 //                  device's progress/ (the review grades of its move cards; the storm and the idea cards not read): missed/reviews,
@@ -248,7 +256,8 @@ import { frontiersOf, NEXT_PLIES, walkBeyond, type Beyond } from './beyond.ts';
 import { measureOn, noteEnds, noteTargets, placesOf, placeText, WINDOW, type NoteRecord } from './notes.ts';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, MID_REACH, NODES, ratedText, rateLine, rateSubtree, setHardBar, type MoveRow } from './difficulty.ts';
-import { buildOf, cpOf, createEngines, pawns, quitAll, WON_CP, type EngineKind } from './engine.ts';
+import { oursText, settleOf, SETTLE_CP, stormEnds, verdictOf, WON_STORM_CP, type StormVerdict } from './storms.ts';
+import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploreState } from './explore.ts';
@@ -266,7 +275,7 @@ import { scanText, stops } from './scan.ts';
 import { continuedAt, systemTest, systemTestText, type SystemTest } from './systemtest.ts';
 import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
 import { gateText, gateTotals } from '../local-gate.ts';
-import { closeFetch, exitWhenWritten, runOwn } from '../exit.ts';
+import { closeFetch, exitWhenWritten, guardEarlyEnd, runOwn, stepNoted } from '../exit.ts';
 import { shownInSentence } from './sentence.ts';
 import { pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, summaryText, type EndRow, type EndsRule } from './ends.ts';
@@ -311,7 +320,10 @@ function fail(message: string): never {
 }
 // Every line printed with its paths relative or from ~ (§5.243): a batch keeps what a command prints.
 const say = (s = '') => process.stdout.write(`${scrubPaths(s)}\n`);
-const note = (s: string) => process.stderr.write(`${scrubPaths(s)}\n`);
+const note = (s: string) => {
+  stepNoted(s);
+  return process.stderr.write(`${scrubPaths(s)}\n`);
+};
 const need = (name: string): string => flags.get(name) ?? fail(`--${name} is needed\n${USAGE}`);
 const num = (name: string, fallback: number): number => {
   const v = Number(flags.get(name) ?? fallback);
@@ -2883,6 +2895,25 @@ async function lint(): Promise<number> {
 
 /* ------------------------------------------------------------------ apply */
 
+/** An `--ops` entry: a file, with its own base after the last `@` (`a.json@fba885db`, §5.258) unless the whole is a file's name. */
+function opsEntry(entry: string): { file: string; base?: string } {
+  const at = entry.lastIndexOf('@');
+  if (at <= 0 || existsSync(entry)) return { file: entry };
+  return { file: entry.slice(0, at), base: entry.slice(at + 1) };
+}
+
+/** The commits in `range` that changed any of `paths` (relative to the checkout), newest first. */
+function commitsTouching(dir: string, range: string, paths: readonly string[]): CommitInfo[] {
+  const out = git(dir, 'log', '--format=%x01%H%x00%s%x00%b%x00%an%x00', range, '--', ...paths);
+  return out
+    .split('\x01')
+    .filter(Boolean)
+    .map((rec) => {
+      const [hash, subject, body, author] = rec.split('\x00');
+      return { hash: hash!.trim(), subject: subject ?? '', body: body ?? '', author: (author ?? '').trim(), files: [] };
+    });
+}
+
 function apply(): number {
   const o = open();
   if (o.side.rev) fail('apply writes into the checkout: give the folder, and the commit the ops were written against as --base');
@@ -2896,13 +2927,36 @@ function apply(): number {
   // Several files, comma-separated (§5.233): batches prepared on one base (pass 1's ops, then the answers' ops), applied in the
   // order given onto that base and merged with HEAD once, so none has to wait for the other's commit.
   need('ops');
-  const files = listOf('ops');
-  const batches = files.flatMap((f) => {
+  const entries = listOf('ops').map(opsEntry);
+  const files = entries.map((e) => e.file);
+  const readOps = (f: string): Ops[] => {
     const raw = JSON.parse(readFileSync(f, 'utf8')) as Ops | Ops[];
     return Array.isArray(raw) ? raw : [raw];
-  });
-  if (files.length > 1) say(`${files.length} ops files on one base, applied in this order: ${files.join(', ')}`);
+  };
+  const batches = files.flatMap(readOps);
   const head = revParse(dir, 'HEAD') ?? fail(`${dir} is not a git checkout`);
+  // A base per file (§5.258): `merge-2026-12-06` had four batches made on four bases. Each file's chapters must have no commit
+  // since its own base, by his device or a session; then the chapter at its base is the chapter at HEAD, and every file is
+  // applied on HEAD, in the order given. One that has is refused with the commits named: those batches are made again on
+  // the chapter as it stands (no three-way merge across bases here).
+  if (entries.some((e) => e.base !== undefined)) {
+    const fallback = flags.get('base') ?? 'HEAD';
+    const sinceBase: string[] = [];
+    for (const e of entries) {
+      const name = e.base ?? fallback;
+      const rev = revParse(dir, name) ?? fail(`no commit ${name} in ${dir} (the base of ${e.file})`);
+      if (!tryGit(dir, 'merge-base', '--is-ancestor', rev, head).ok) fail(`the base ${rev.slice(0, 7)} of ${e.file} is not an ancestor of HEAD ${head.slice(0, 7)}`);
+      const atBase = openSide(`${dir}@${rev}`)!;
+      const chapters = readStudy(atBase.tree, atBase.where, o.sid).chapters;
+      const paths = [...new Set(readOps(e.file).map((ops) => findChapter(chapters, ops.chapter)?.id).filter((id): id is string => id !== undefined))].map((id) => chapterPath(o.sid, id));
+      const touched = paths.length ? commitsTouching(dir, `${rev}..${head}`, paths) : [];
+      say(`${e.file}: base ${rev.slice(0, 7)}, ${paths.length} chapter file(s); ${touched.length ? `${touched.length} commit(s) to them since` : 'no commit to them since'}`);
+      if (touched.length) sinceBase.push(`${e.file} (base ${rev.slice(0, 7)}): ${paths.join(', ')} changed since by\n${touched.map((c) => `    ${c.hash.slice(0, 7)}  ${isSessionCommit(c) ? 'a session' : 'his device'}  ${c.subject}`).join('\n')}`);
+    }
+    if (sinceBase.length) fail(`REFUSED: ${sinceBase.length} ops file(s) touch a chapter that has a commit since that file's base (PLAN.md §5.258):\n  ${sinceBase.join('\n  ')}\nNothing written. Make those ops again on the chapter as it stands (HEAD), or apply them on their own with --base and the three-way merge of §5.233 (--ops FILE --base REV) where the commit since is his.`);
+    say(`${entries.length} ops file(s), each on its own base, their chapters untouched since: applied on HEAD ${head.slice(0, 7)} in this order: ${files.join(', ')}`);
+    flags.set('base', head);
+  } else if (files.length > 1) say(`${files.length} ops files on one base, applied in this order: ${files.join(', ')}`);
   const baseRev = revParse(dir, flags.get('base') ?? 'HEAD') ?? fail(`no commit ${flags.get('base')} in ${dir}`);
   try {
     git(dir, 'merge-base', '--is-ancestor', baseRev, head);
@@ -3790,6 +3844,85 @@ async function endsCommand(): Promise<number> {
   return 0;
 }
 
+/* ------------------------------------------------------------------ storms (PLAN.md §5.258) */
+
+/**
+ * The line ends with a pawn storm under way (his rule of 2026-12-06, storms.ts): each end's storm and why, Stockfish 19 over
+ * the last positions of each comment line from it (SETTLES, WON, STILL MOVING), whether its comment explains it, and a
+ * verdict, RESOLVED, EXPLAINED or OPEN. His alternatives and audit.json's untouched left out, as `ends` leaves them.
+ */
+async function stormsCommand(): Promise<number> {
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const prefix = prefixOf(chapter0);
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
+  if (altWords) say(altWords);
+  const state = maybeState(o);
+  const side = sideOf(chapter);
+  const untouched = untouchedPaths(chapter, state?.untouched ?? []);
+  const all = stormEnds(chapter, prefix, side);
+  const apart = all.filter((e) => untouchedAt(untouched, e.path) !== undefined);
+  const ends = all.filter((e) => untouchedAt(untouched, e.path) === undefined);
+  const storms = ends.filter((e) => e.storm.kinds.length);
+  const nodes = num('nodes', 1_000_000);
+  const fens = [...new Set(storms.flatMap((e) => e.lines.flatMap((l) => l.fens)))];
+  const E = fens.length ? engines() : undefined;
+  const scores = new Map<string, number>();
+  if (E) {
+    note(`storms: ${storms.length} storm end(s) of ${ends.length}; Stockfish over ${fens.length} position(s) of their comment lines`);
+    let done = 0;
+    const tick = ticking(() => `storms: ${done} of ${fens.length} position(s); Stockfish ${E.counts().cached} from --sf-cache, ${E.counts().searched} searched`, note);
+    try {
+      await Promise.all(
+        fens.map(async (fen) => {
+          const found = await E.search({ fen, nodes });
+          const cp = found[0] ? cpOf(found[0].score) : 0;
+          scores.set(fen, side === 'white' ? cp : -cp);
+          done++;
+        }),
+      );
+    } finally {
+      tick.stop();
+    }
+  }
+  const engineName = E ? await E.name() : undefined;
+  E?.quit();
+  const rows = storms.map((e) => {
+    const lines = e.lines.map((l) => {
+      const got = l.fens.map((f) => scores.get(f)!);
+      return { line: l.line, path: l.path, scores: got, settle: settleOf(got) };
+    });
+    return { line: e.line, path: e.path, kinds: e.storm.kinds, why: e.storm.why, lines, explained: e.explained, explainedWhy: e.explainedWhy, verdict: verdictOf(lines.map((l) => l.settle), e.explained) };
+  });
+  const count = (v: StormVerdict) => rows.filter((r) => r.verdict === v).length;
+  const json = { chapter: chapter.id, line: lineOf(chapter, prefix), side, engine: engineName, nodes, summary: { ends: ends.length, storms: storms.length, resolved: count('RESOLVED'), explained: count('EXPLAINED'), open: count('OPEN'), untouched: apart.length }, rows };
+  if (flags.has('out')) writeFileSync(flags.get('out')!, `${JSON.stringify(json, null, 1)}\n`);
+  if (flags.has('json')) {
+    process.stdout.write(`${JSON.stringify(json, null, 1)}\n`);
+    return 0;
+  }
+  const head = `The line ends of ${lineOf(chapter, prefix) || chapterName(chapter)} with a pawn storm under way (PLAN.md §5.258; his rule of 2026-12-06, rules.md section 3: "In case of a pawn storm, we need to see it "resolved" or at least explain how it should be resolved"). A storm: OPPOSITE CASTLING (the kings castled on opposite wings), PAWNS AT THE KING (g- and h-pawns at a king on the g- or h-file, a- to c-pawns at a king on the a- to c-file: two on their fourth rank or further, or one on its fifth), ours (${side}) and his alike. Each comment line from the end: Stockfish (${engineName ?? 'not run: no comment line at a storm end'}${E ? `, ${nodes.toLocaleString('en')} nodes, one thread` : ''}) over its last three positions from our side, read on the last two: SETTLES (within ${SETTLE_CP / 100} of a pawn), WON (${WON_STORM_CP / 100}.00 or more for one side on both), STILL MOVING. EXPLAINED: the end's comment, its lines and brackets taken out, has two sentences or more and a word of how it resolves (storm, attack, break, file, faster, …). The verdict: RESOLVED (every line SETTLES or WON), else EXPLAINED, else OPEN.`;
+  say(head);
+  say(`\nSUMMARY: ${ends.length} end(s), ${storms.length} with a storm under way: ${count('RESOLVED')} RESOLVED, ${count('EXPLAINED')} EXPLAINED, ${count('OPEN')} OPEN${apart.length ? `; ${apart.length} end(s) in audit.json's untouched, not read` : ''}.`);
+  rows.forEach((r, i) => {
+    say(`\n${i + 1}. ${r.verdict}  ${r.line}`);
+    say(`   ${r.kinds.join(', ')}: ${r.why.join('; ')}`);
+    if (!r.lines.length) say('   no comment line from this end');
+    for (const l of r.lines) say(`   ${l.settle}  ${l.line}\n      Stockfish ${l.scores.map(oursText).join(' -> ')} (our side) over its last ${l.scores.length} positions`);
+    say(`   ${r.explained ? 'EXPLAINED' : 'not explained'}: ${r.explainedWhy}`);
+  });
+  if (flags.has('all')) {
+    const quiet = ends.filter((e) => !e.storm.kinds.length);
+    say(`\n== no storm under way: ${quiet.length} end(s)`);
+    for (const e of quiet) say(`   ${e.line}`);
+  }
+  if (apart.length) {
+    say(`\n== his work in progress (audit.json's untouched): ${apart.length} end(s), not read`);
+    for (const e of apart) say(`   ${e.line}`);
+  }
+  return 0;
+}
+
 /* ------------------------------------------------------------------ siblings (PLAN.md §5.243) */
 
 async function siblingsCommand(): Promise<number> {
@@ -3964,11 +4097,14 @@ function missesCommand(): number {
   return 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.
 export type { MoveNode };
+// An early end is said, with code 13, never read as a clean run (§5.258).
+guardEarlyEnd(`audit.ts ${command}`, enginesText);
+stepNoted(`audit.ts ${command} started`);
 let code: number;
 try {
   code = await run();

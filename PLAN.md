@@ -15971,3 +15971,98 @@ ended after 1 s, its code 3 from its steps, its stdout kept, the variable not pa
 left alone with its code. §5.256's test (a held process ended by its own watchdog, and its control) runs on the new
 watchdog. Checked on Linux only. What only his PC can show (TESTING.md): that the detached watchdog lives through the
 command's end on Windows and sees the pipe close, that taskkill ends a process hung in its exit, and which step it hangs at.
+
+#### 5.258 The engine pool that let Node's loop empty, a detector for storms at a line's end, a base per ops file (the audit's coordinator, 2026-12-06, built)
+
+Three faults the batches on the owner's PC (Windows) wrote down on 2026-12-06, and one small one.
+
+**1. The engine pool let Node's loop empty while searches waited (a correctness fault).** Batch `setup-be3-2026-12-06`:
+`audit.ts lint --since` on a scratch clone ended at 48 of 81 comments with Node's "Warning: Detected unsettled top-level
+await" (at `code = await run()`), no finding and no `exit:` line, exit code 13; run again it went to the end. The batch's own
+script on `createEngines` did the same with 270 searches queued, until a `setInterval` of its own held the loop. The next
+batch ran `lint`, `round` and `check --deck` with no early end: intermittent. What was read:
+
+- The pool's engines are child processes (`spawn`, not unref'd) with their pipes read: on Linux a live child holds the loop
+  (checked: a script that awaits a promise nothing resolves stays up as long as an idle child runs, then ends with 13). So the
+  loop can only have emptied with the searches still waiting if **every engine process of the command had ended**, or if
+  Windows does not count them. The code had no answer to an engine that ends: `One.until` waited for a line that never came,
+  and a search queued for an engine waited for one nobody gave back, with nothing left open. Why engines would end on his PC
+  is not known (two `round` processes ran beside `lint`, each with its own pools on every core, which is a likely memory
+  squeeze; not proven).
+- Fixed both ways, so neither cause can end a command silently (`scripts/audit/engine.ts`): **the loop is held** by a timer
+  that does nothing from the first search waiting to the last answered, over every pool (`searchesHeld()`), and let go as
+  soon as none waits (a clean ending is unchanged); **an engine that ends** during a search (or before it is ready, or that
+  cannot be run) rejects that search with `EngineExited`, its last words on stderr in the message; the pool drops it, gives a
+  search waiting for an engine a new one in its place, and asks the search again of a new engine, saying so (`engine:
+  Stockfish (sf19, pid N) ended during a search (exit code C); its search is asked again of a new engine`), at most twice
+  (`ENGINE_RETRIES`); a third end stops the command in words. Answers are deterministic (fixed nodes, one thread, a cleared
+  hash), so a search asked again gives the same answer. A write to an ended engine's pipe is no crash; `quit()` tells a search
+  still waiting instead of leaving it to hold the loop.
+- **An early end is said** (`scripts/exit.ts`, `guardEarlyEnd`): `audit.ts` and `practical.ts` register it; when Node's loop
+  empties before `exitWhenWritten` was reached (`beforeExit`, which `process.exit()` never fires), the command writes
+  `exit: audit.ts lint ended before its work was done: Node's event loop emptied while the command still waited, so nothing
+  could answer it (Node calls it an unsettled top-level await). The last step it reported: lint: 48 of 81 comment(s). Still
+  waiting: Stockfish (sf19): 2 search(es) running, 270 waiting for an engine, 0 engine process(es), … . Nothing it printed
+  is a complete result; it ends with exit code 13.` The step is the last progress line the command printed (`note` in
+  audit.ts, `say` in practical.ts); what waited is every pool's searches (`enginesText()`). practical.ts, whose work is no
+  top-level await, would have ended with 0: its code is 13 now too.
+- A seam for the tests: `createEngines({ make })` makes the engines (a fake that answers from an unref'd timer, holding
+  nothing), `createEngines({ command })` runs another program as the engine (a fake UCI program that exits during a search).
+
+**2. `audit.ts storms`: the line ends with a pawn storm under way (his rule of 2026-12-06 about 08:17 UTC: "In case of a
+pawn storm, we need to see it "resolved" or at least explain how it should be resolved").** A command of its own, not a flag
+of `ends`: `ends` reads the games at an end and needs the explorer, `storms` reads the board and Stockfish only. The
+readings are the batch's and the coordinator's, sent to him as a question (recommended yes), his to change
+(`scripts/audit/storms.ts`, pure, with the command in audit.ts):
+- **Under way** at the end of a drilled line (our last move, nothing after it, no "transposes to" note): `OPPOSITE
+  CASTLING`, the kings castled on opposite wings (a king is castled on a wing when it stands on the a- to c-file or the g- or
+  h-file on its own first two ranks); or `PAWNS AT THE KING`, a wing's pawns run at a castled king: the attacker's g- and
+  h-pawns at a king on the g- or h-file, its a-, b- and c-pawns at a king on the a- to c-file (his words, "our g- and
+  h-pawns, with f3, against ...O-O; Black's a-, b- and c-pawns against our O-O-O"), two of them on their fourth rank or
+  further, or one on its fifth or further. Both sides are read; the repertoire's colour says which is "our". Why is said:
+  "our king c1, Black's g8"; "Black's pawns b4 at our king on c1".
+- **Each comment line from that end** (a line that starts after our last move, or a branch deeper in one; a line that
+  starts from the position before, another move of ours, is not one): Stockfish 19 at the tools' fixed settings (one
+  thread, a cleared hash, 1,000,000 nodes as the screens; `--nodes`), over its last three positions from our side (the end's
+  own position among them when the line is short), read on the last two: `SETTLES` (within half a pawn), `WON` (3.00 or
+  more for one side on both: the attack has won; the sign says whose), else `STILL MOVING`. The answers go into the
+  `--sf-cache` the other commands use; a progress line a minute.
+- **`EXPLAINED`**: the end's comment, its clickable lines and every bracketed group taken out, holds two sentences or more
+  (of three words or more) and a word of how a storm resolves (`STORM_WORDS`: storm, attack, race, faster, slower, break,
+  lever, open, file, mate, locked, blocked, closed, exchange, trade, safe). A test of the words' presence only: the batch
+  reads what they say.
+- **The verdict** per end: `RESOLVED` (it has comment lines and each `SETTLES` or is `WON`), else `EXPLAINED`, else `OPEN`.
+  A `SUMMARY` line counts them; `--all` lists the quiet ends; his `[ALTERNATIVE]` lines are left out and `untouched` listed
+  apart, as `ends` does; every line in full from move 1, paths relative; `--json`, `--out`.
+- Checked on his study, read-only, in the cloud: the Pirc with 4. Be3 has 39 ends, 23 with a storm under way (each
+  `OPPOSITE CASTLING`), all 23 `RESOLVED`, the Stockfish numbers those of the batch's `storm-ends.md` (+8.38 → +8.69 → +8.65
+  and the rest), 168 positions in 2 min 39 s on 4 cores; the Modern with 4. Be3 has 17 ends and none, as the batch found.
+
+**3. `apply` with a base per ops file.** The merge batch `merge-2026-12-06` had four batches made on four bases, and got
+through by hand: before each it showed that the chapter files its ops touch had no commit since that batch's base, then
+applied on HEAD with the base set to HEAD. Now `--ops a.json@REV,b.json@REV2` (or `--ops` once a file; an entry without
+`@` takes `--base`, else HEAD; a file whose name holds `@` and exists is read as a file): for each file, the chapter files
+its ops touch (by its chapters at its base) must have no commit in `REV..HEAD`, by his device or a session; one that has is
+refused with the commits named and whose (`a session` by `isSessionCommit`, else `his device`), and nothing is written.
+Otherwise every file is applied on HEAD in the order given (the base set to HEAD, so the merge is a plain apply), each file's
+line printed (`a.json: base fba885d, 1 chapter file(s); no commit to them since`). A three-way merge across bases was the
+stretch goal and is not built: a file refused is made again on the chapter as it stands, or applied on its own with
+`--base` (§5.233's three-way merge) where the commit since is his. The old form (`--ops a.json,b.json --base REV`) is as
+before.
+
+**4. `chapter-diff --chapter` given twice read only the last.** It takes several now, as `--line` does (a name may hold a
+comma, so never split): the items of every chapter named; one not found on either side stops it, named. A single-game file
+still stands for the one chapter asked for, whatever its name.
+
+Tests in `test/unit/scripts/auditPcFaults1206.test.ts`: the pool with a fake engine whose answers come from unref'd timers
+answers all 30 searches and exits 0, nothing held after, and the control (the same answer awaited with no pool) ends with
+13 as on the PC; an engine that ends is replaced, a search waiting for the only engine gets the new one, three ends stop the
+search in words; a fake UCI program that exits during a search, through the real `One`: told, asked again of a new process,
+its stderr in the message; an early end said with the step and what waited, code 13 for a top-level await and for a
+promise (practical.ts's shape), a clean end silent with its code; storms on his Pirc line at 9. Nce2 (opposite castling and
+Black's b4, his two lines, their last three positions), the h-pawn storm with no castling of ours (explained), a quiet end;
+the readings, the prose test, the verdict; the command with Stockfish at 20,000 nodes, the cache, `--json` and untouched;
+`apply` with two files on two bases (applies), his commit to one chapter since its base (refused, the commit named), the old
+form; `chapter-diff --chapter` twice. Checked on Linux only. What only his PC can show (TESTING.md): whether an early end
+comes back, and if it does, the line that now says what waited and which step it reached, and whether engines are said to
+end during a search.

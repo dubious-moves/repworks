@@ -22,6 +22,14 @@ node scripts/chapter-diff.ts $D@<base> $D --study $S --max-lines 0
   `$A apply $D --study $S --ops $B/answers-ops.json,$B/ops.json --base $(cat $B/base.txt)` (each
   file's ops onto the base, one merge with his edits). One at a time, the second is refused once
   the first is committed (its base is behind a session's commit); PLAN.md §5.233.
+- **Batches made on different bases** (a merge of several batches, PLAN.md §5.258): give each file its own
+  base, `--ops $B1/ops.json@<its base>,$B2/ops.json@<its base>` (or `--ops` once a file, as Git Bash
+  wants), in the order they go in. `apply` checks for each file that the chapter files its ops touch
+  have no commit since its base (by his device or a session, the last batch's own commit included) and
+  applies all of them on HEAD; one that has is refused with the commits named, and nothing is written:
+  make that batch's ops again on the chapter as it stands, or apply it on its own with `--base` (the
+  three-way merge) where the commit since is his. Read each file's line (`base …, N chapter file(s); no
+  commit to them since`) into the report.
 - **Write every No, note and edit into `corrections.md`** under its type (move, drilled or
   clickable, wording, format), with the full line, his words, and its **kind** at the end (`Kind: an
   equal eval given as a reason`: the same words as an earlier entry when the reason is the same).

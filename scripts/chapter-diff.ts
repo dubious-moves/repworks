@@ -10,7 +10,8 @@
 //                  checked out, `<dir>@<rev>` at a commit (any git revision: a hash, HEAD~3, a tag)
 //   --study S      the study of a data repo side: its name (any case) or its id
 //   --old-study S  another study on the old side (a review copy against the study it came from)
-//   --chapter C    only this chapter: its name (any case) or its id
+//   --chapter C    only this chapter: its name (any case) or its id. Given several times, those
+//                  chapters (PLAN.md §5.258; before, only the last one given was read)
 //   --line MOVES   only the items at or below that line ("1. Nc3 d5 2. d4 Nf6 3. Bf4 a6"): a
 //                  list for one subtree. Given several times, the items at or below any of the
 //                  lines: a list for a few branches of a subtree (PLAN.md §5.227). Headers and
@@ -68,19 +69,22 @@ import { markdown, report, reviewList, SITE, versionChapters, type Note, type Re
 import { gitSources, leftMarkdown, netFilter, onLine, type NetResult } from './chapter-diff-net.ts';
 import { queryPosition } from '../src/core/study/search.ts';
 
-const USAGE = 'usage: node scripts/chapter-diff.ts <old> <new> [--study S] [--old-study S] [--chapter C] [--line MOVES]… [--net] [--mark TEXT] [--wraps] [--max-lines N] [--site URL] [--no-links] [--json] [--out FILE] [--review NAME [--title TEXT] [--notes FILE]]\n  each side a PGN file, a data repo checkout <dir>, or <dir>@<rev>';
+const USAGE = 'usage: node scripts/chapter-diff.ts <old> <new> [--study S] [--old-study S] [--chapter C]… [--line MOVES]… [--net] [--mark TEXT] [--wraps] [--max-lines N] [--site URL] [--no-links] [--json] [--out FILE] [--review NAME [--title TEXT] [--notes FILE]]\n  each side a PGN file, a data repo checkout <dir>, or <dir>@<rev>';
 const BOOLEAN = new Set(['wraps', 'no-links', 'json', 'help', 'net']);
 const args = process.argv.slice(2);
 const flags = new Map<string, string>();
 const sides: string[] = [];
 /** Every --line given: it may be given several times. */
 const lines: string[] = [];
+/** Every --chapter given (§5.258): it may be given several times, as --line; a name may hold a comma, so never split. */
+const chaptersAsked: string[] = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
   if (!a.startsWith('--')) sides.push(a);
   else if (BOOLEAN.has(a.slice(2))) flags.set(a.slice(2), 'true');
   else if (args[i + 1] === undefined) fail(`${a} takes a value`);
   else if (a === '--line') lines.push(args[++i]!);
+  else if (a === '--chapter') chaptersAsked.push(args[++i]!);
   else flags.set(a.slice(2), args[++i]!);
 }
 
@@ -124,14 +128,15 @@ if (flags.has('help') || sides.length !== 2) fail(USAGE);
 // The new side first: the old side of the same repo then takes the same study by its id, whatever it was named then.
 const now = side(sides[1]!, flags.get('study'));
 const old = side(sides[0]!, flags.get('old-study') ?? flags.get('study'), flags.has('old-study') ? undefined : now.sid);
-const only = flags.get('chapter');
-if (only !== undefined) {
-  const pick = (v: Version) => v.chapters.filter((c) => c.cid === only || c.name.trim().toLowerCase() === only.trim().toLowerCase());
+if (chaptersAsked.length) {
+  const is = (only: string) => (c: Version['chapters'][number]) => c.cid === only || c.name.trim().toLowerCase() === only.trim().toLowerCase();
+  for (const only of chaptersAsked) if (!old.chapters.some(is(only)) && !now.chapters.some(is(only))) fail(`no chapter "${only}"; the new side has: ${now.chapters.map((c) => c.name).join(', ')}`);
+  const pick = (v: Version) => v.chapters.filter((c) => chaptersAsked.some((only) => is(only)(c)));
   const [a, b] = [pick(old), pick(now)];
-  if (!a.length && !b.length) fail(`no chapter "${only}"; the new side has: ${now.chapters.map((c) => c.name).join(', ')}`);
-  // A file's single game stands for the chapter asked for, whatever its own name.
-  old.chapters = a.length || old.sid !== undefined || old.chapters.length !== 1 ? a : old.chapters;
-  now.chapters = b.length || now.sid !== undefined || now.chapters.length !== 1 ? b : now.chapters;
+  // A file's single game stands for the one chapter asked for, whatever its own name.
+  const one = chaptersAsked.length === 1;
+  old.chapters = a.length || !one || old.sid !== undefined || old.chapters.length !== 1 ? a : old.chapters;
+  now.chapters = b.length || !one || now.sid !== undefined || now.chapters.length !== 1 ? b : now.chapters;
 }
 const maxLines = Number(flags.get('max-lines') ?? 8);
 if (!Number.isInteger(maxLines) || maxLines < 0) fail('--max-lines takes a whole number');

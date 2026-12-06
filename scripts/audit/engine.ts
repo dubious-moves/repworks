@@ -165,17 +165,106 @@ export function quitAll(ms = 1500): Promise<void> {
   }))).then(() => undefined);
 }
 
+/**
+ * An engine the pool hands searches to: `One` (a Stockfish process), or a fake in the tests (PLAN.md §5.258). A search whose
+ * engine ended before it answered rejects with `EngineExited`, and the pool asks a new engine.
+ */
+export interface EngineProcess {
+  readonly ready: Promise<string>;
+  search(a: Ask): Promise<FoundLine[]>;
+  quit(): void;
+}
+
+/** A search (or a start) whose engine process ended before it answered (§5.258): the pool starts another and asks it again. */
+export class EngineExited extends Error {
+  readonly engineExited = true;
+}
+
+/** How many times a search is asked again of a new engine after its engine ended (§5.258): past that the command stops, in words. */
+export const ENGINE_RETRIES = 2;
+
+/**
+ * The event loop held while any search of any pool is waiting for an engine or running (PLAN.md §5.258). On the owner's PC
+ * (Windows, 2026-12-06) `lint --since` ended at 48 of 81 comments with Node's "unsettled top-level await", and a batch's own
+ * script on `createEngines` did the same with 270 searches queued until a `setInterval` of its own held the loop: Node had
+ * found nothing open while searches waited, so nothing could ever answer them. An engine's process and its pipes should hold
+ * the loop while it runs (they do on Linux), but a search must not depend on that: a timer that does nothing holds it from
+ * the first search waiting to the last answered, whatever an engine's process does, and is let go as soon as none waits.
+ */
+let holding = 0;
+let holder: ReturnType<typeof setInterval> | undefined;
+function holdLoop(): () => void {
+  if (holding++ === 0) holder = setInterval(() => undefined, 60_000);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    if (--holding === 0 && holder) {
+      clearInterval(holder);
+      holder = undefined;
+    }
+  };
+}
+
+/** Searches waiting or running now, over every pool: what holds the loop (§5.258; 0 when none, and then nothing is held). */
+export const searchesHeld = (): number => holding;
+
+interface PoolState {
+  engine: string;
+  running: number;
+  waiting: number;
+  processes: number;
+  exited: number;
+  last?: string;
+}
+const pools = new Set<PoolState>();
+
+/**
+ * Every pool's searches as words, for a command that ended before its work was done (§5.258): "Stockfish (sf19): 2
+ * search(es) running, 5 waiting, 4 engine process(es), 1 ended during a search (…)"; empty when no pool has anything.
+ */
+export function enginesText(): string {
+  return [...pools]
+    .filter((p) => p.running || p.waiting || p.exited)
+    .map((p) => `Stockfish (${p.engine}): ${p.running} search(es) running, ${p.waiting} waiting for an engine, ${p.processes} engine process(es)${p.exited ? `, ${p.exited} ended during a search (the last: ${p.last})` : ''}`)
+    .join('; ');
+}
+
 /** One engine process: one thread, one search at a time, the hash cleared before each. */
-class One {
+class One implements EngineProcess {
   private proc: ChildProcessWithoutNullStreams;
   private listener: ((line: string) => void) | undefined;
+  private failed: ((e: Error) => void) | undefined;
+  /** Why the process is gone (its exit code, or why it never started); undefined while it runs. */
+  private gone: string | undefined;
+  private quitting = false;
+  /** The end of what it wrote on stderr, for the words when it ends (a wasm build's abort says why there). */
+  private errTail = '';
   readonly ready: Promise<string>;
+  private readonly label: string;
 
-  constructor(kind: EngineKind) {
-    const { cmd, args } = command(kind);
-    this.proc = spawn(cmd, args);
+  constructor(kind: EngineKind, cmd?: { cmd: string; args: string[] }) {
+    const { cmd: file, args } = cmd ?? command(kind);
+    this.proc = spawn(file, args);
+    this.label = `Stockfish (${kind}${this.proc.pid ? `, pid ${this.proc.pid}` : ''})`;
     live.add(this.proc);
-    this.proc.on('exit', () => live.delete(this.proc));
+    // A process that ends, or never starts, while a search waits on it: that search is told (§5.258), never left waiting with
+    // nothing that could answer it. A write to its pipe after it ended is no crash of the command.
+    const end = (why: string) => {
+      live.delete(this.proc);
+      if (this.gone) return;
+      this.gone = why;
+      const f = this.failed;
+      this.listener = undefined;
+      this.failed = undefined;
+      f?.(new EngineExited(`${this.label} ${why}${this.errTail.trim() ? `; its last words on stderr: ${this.errTail.trim().split(/\r?\n/).slice(-2).join(' / ')}` : ''}`));
+    };
+    this.proc.on('exit', (code, signal) => end(this.quitting ? 'was quit' : `ended during a search (exit code ${code ?? 'none'}${signal ? `, signal ${signal}` : ''})`));
+    this.proc.on('error', (e) => end(`could not be run: ${e.message}`));
+    this.proc.stdin.on('error', () => undefined);
+    this.proc.stderr.on('data', (c: Buffer) => {
+      this.errTail = (this.errTail + c.toString('utf8')).slice(-400);
+    });
     createInterface({ input: this.proc.stdout }).on('line', (line) => this.listener?.(line));
     let name: string = kind;
     this.ready = this.until(
@@ -184,15 +273,28 @@ class One {
         if (l.startsWith('id name ')) name = l.slice('id name '.length).trim();
       },
     ).then(() => name);
-    this.proc.stdin.write('uci\nsetoption name Threads value 1\nsetoption name Hash value 64\nisready\n');
+    // Rejected only when the process ended: whoever waits on it is told; nobody waiting is no unhandled rejection.
+    this.ready.catch(() => undefined);
+    this.send('uci\nsetoption name Threads value 1\nsetoption name Hash value 64\nisready\n');
+  }
+
+  private send(text: string): void {
+    if (this.gone || this.proc.stdin.writableEnded || this.proc.stdin.destroyed) return;
+    this.proc.stdin.write(text);
   }
 
   private until(done: (line: string) => boolean, each?: (line: string) => void): Promise<string> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      if (this.gone) {
+        reject(new EngineExited(`${this.label} ${this.gone}`));
+        return;
+      }
+      this.failed = reject;
       this.listener = (line) => {
         each?.(line);
         if (done(line)) {
           this.listener = undefined;
+          this.failed = undefined;
           resolve(line);
         }
       };
@@ -200,17 +302,18 @@ class One {
   }
 
   async search(a: Ask): Promise<FoundLine[]> {
+    if (this.quitting) throw new Error(`${this.label} was quit: no more searches`);
     await this.ready;
     const turn = positionOf(a.fen).turn;
     const lines = a.lines ?? 1;
-    this.proc.stdin.write(`setoption name MultiPV value ${lines}\nucinewgame\nisready\n`);
-    await this.until((l) => l === 'readyok');
+    const ok = this.until((l) => l === 'readyok');
+    this.send(`setoption name MultiPV value ${lines}\nucinewgame\nisready\n`);
+    await ok;
     // The engine prints every line each time one of them is done, the ones not yet searched at the
     // new depth with the depth before's score: the last print of each is its view when it stopped,
     // every line another move.
     const latest = new Map<number, FoundLine>();
-    this.proc.stdin.write(`position fen ${a.fen}\ngo nodes ${a.nodes}${a.moves?.length ? ` searchmoves ${a.moves.join(' ')}` : ''}\n`);
-    await this.until(
+    const best = this.until(
       (l) => parseBestmove(l) !== undefined,
       (l) => {
         const info = parseInfo(l, turn);
@@ -218,12 +321,15 @@ class One {
         latest.set(info.multipv, { score: info.score, pv: info.pv, depth: info.depth });
       },
     );
+    this.send(`position fen ${a.fen}\ngo nodes ${a.nodes}${a.moves?.length ? ` searchmoves ${a.moves.join(' ')}` : ''}\n`);
+    await best;
     return [...latest.entries()].sort((x, y) => x[0] - y[0]).map(([, b]) => b);
   }
 
   quit(): void {
-    this.proc.stdin.write('quit\n');
-    this.proc.stdin.end();
+    this.quitting = true;
+    this.send('quit\n');
+    if (!this.proc.stdin.writableEnded) this.proc.stdin.end();
     setTimeout(() => this.proc.kill(), 200).unref();
   }
 }
@@ -239,44 +345,100 @@ export interface Engines {
 
 /**
  * `size` engines (the machine's cores by default) answering in turn, with the answers kept in
- * `cacheDir` (none kept without one). `engine`: `sf19` unless another is asked.
+ * `cacheDir` (none kept without one). `engine`: `sf19` unless another is asked. `make` (the tests,
+ * §5.258) makes the engines in place of Stockfish's processes; `command` runs another program as one
+ * (a fake UCI engine in the tests).
  */
-export function createEngines(o: { size?: number; cacheDir?: string; engine?: EngineKind } = {}): Engines {
+export function createEngines(o: { size?: number; cacheDir?: string; engine?: EngineKind; make?: () => EngineProcess; command?: { cmd: string; args: string[] } } = {}): Engines {
   const size = Math.max(1, o.size ?? availableParallelism());
-  const idle: One[] = [];
-  const all: One[] = [];
-  const waiting: ((e: One) => void)[] = [];
+  const kind = o.engine ?? 'sf19';
+  const idle: EngineProcess[] = [];
+  const all: EngineProcess[] = [];
+  const waiting: { ok: (e: EngineProcess) => void; no: (e: Error) => void }[] = [];
   const counts = { cached: 0, searched: 0 };
-  const take = (): Promise<One> => {
+  const state: PoolState = { engine: kind, running: 0, waiting: 0, processes: 0, exited: 0 };
+  pools.add(state);
+  let quit = false;
+  const make = (): EngineProcess => {
+    const made = o.make ? o.make() : new One(kind, o.command);
+    all.push(made);
+    state.processes = all.length;
+    return made;
+  };
+  const take = (): Promise<EngineProcess> => {
+    if (quit) return Promise.reject(new Error(`the ${kind} engines were quit: no more searches`));
     const e = idle.pop();
     if (e) return Promise.resolve(e);
-    if (all.length < size) {
-      const made = new One(o.engine ?? 'sf19');
-      all.push(made);
-      return Promise.resolve(made);
-    }
-    return new Promise((resolve) => waiting.push(resolve));
+    if (all.length < size) return Promise.resolve(make());
+    state.waiting++;
+    return new Promise((resolve, reject) => waiting.push({
+      ok: (got) => {
+        state.waiting--;
+        resolve(got);
+      },
+      no: (e) => {
+        state.waiting--;
+        reject(e);
+      },
+    }));
   };
-  const give = (e: One) => {
+  const give = (e: EngineProcess) => {
     const next = waiting.shift();
-    if (next) next(e);
+    if (next) next.ok(e);
     else idle.push(e);
+  };
+  // An engine that ended is never handed out again; a search waiting for one gets a new engine in its place (§5.258), or it
+  // would wait for ever for an engine nobody gives back.
+  const drop = (e: EngineProcess) => {
+    const i = all.indexOf(e);
+    if (i >= 0) all.splice(i, 1);
+    state.processes = all.length;
+    if (waiting.length && !quit) waiting.shift()!.ok(make());
+  };
+  /** `fn` on an engine of the pool, asked again of a new one when its engine ended before it answered (§5.258). */
+  const withEngine = async <T>(fn: (e: EngineProcess) => Promise<T>): Promise<T> => {
+    const release = holdLoop();
+    try {
+      for (let tries = 0; ; tries++) {
+        const e = await take();
+        state.running++;
+        try {
+          const got = await fn(e);
+          state.running--;
+          give(e);
+          return got;
+        } catch (err) {
+          state.running--;
+          if (!(err instanceof EngineExited) || quit) {
+            if (!(err instanceof EngineExited)) give(e);
+            else drop(e);
+            throw err;
+          }
+          drop(e);
+          state.exited++;
+          state.last = err.message;
+          if (tries >= ENGINE_RETRIES) throw new Error(`${err.message}. Its search was asked of ${tries + 1} engine(s) in turn, and each ended before it answered: the command stops here (PLAN.md §5.258).`);
+          process.stderr.write(`engine: ${err.message}; its search is asked again of a new engine (PLAN.md §5.258)\n`);
+        }
+      }
+    } finally {
+      release();
+    }
   };
   let named: Promise<string> | undefined;
   const name = () => {
-    named ??= take().then((e) => e.ready.finally(() => give(e)));
+    named ??= withEngine((e) => e.ready);
     return named;
   };
   return {
     name,
     counts: () => ({ ...counts }),
     async search(a) {
-      const build = buildOf(o.engine ?? 'sf19');
-      const file = o.cacheDir ? join(o.cacheDir, `${answerKey(build, a)}.json`) : undefined;
+      const file = o.cacheDir ? join(o.cacheDir, `${answerKey(buildOf(kind), a)}.json`) : undefined;
       if (file && existsSync(file)) {
         try {
           const hit = JSON.parse(readFileSync(file, 'utf8')) as KeptAnswer;
-          if (hit.b === build && Array.isArray(hit.v)) {
+          if (hit.b === buildOf(kind) && Array.isArray(hit.v)) {
             counts.cached++;
             return hit.v;
           }
@@ -284,22 +446,24 @@ export function createEngines(o: { size?: number; cacheDir?: string; engine?: En
           // A file half written by a stopped run: search again.
         }
       }
-      const e = await take();
-      try {
-        const found = await e.search(a);
-        counts.searched++;
-        if (file) {
-          mkdirSync(o.cacheDir!, { recursive: true });
-          const tmp = `${file}.${process.pid}.tmp`;
-          writeFileSync(tmp, JSON.stringify({ b: build, t: today(), v: found } satisfies KeptAnswer));
-          renameSync(tmp, file);
-        }
-        return found;
-      } finally {
-        give(e);
+      const found = await withEngine((e) => e.search(a));
+      counts.searched++;
+      if (file) {
+        const build = buildOf(kind);
+        mkdirSync(o.cacheDir!, { recursive: true });
+        const tmp = `${file}.${process.pid}.tmp`;
+        writeFileSync(tmp, JSON.stringify({ b: build, t: today(), v: found } satisfies KeptAnswer));
+        renameSync(tmp, file);
       }
+      return found;
     },
-    quit: () => all.forEach((e) => e.quit()),
+    quit: () => {
+      quit = true;
+      // A search still waiting for an engine is told, not left holding the loop (§5.258).
+      for (const w of waiting.splice(0)) w.no(new Error(`the ${kind} engines were quit: no more searches`));
+      all.forEach((e) => e.quit());
+      pools.delete(state);
+    },
   };
 }
 

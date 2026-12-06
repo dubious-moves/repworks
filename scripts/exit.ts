@@ -32,7 +32,7 @@
 // REPWORKS_EXIT_WATCHDOG_MS turns both on elsewhere (a test) and sets their wait; 0 turns them off.
 
 import { spawn } from 'node:child_process';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { killFromOutside, readSteps } from './exit-watchdog.ts';
@@ -171,8 +171,44 @@ export function runOwn(args: readonly string[], o: { name: string; stdio?: 'inhe
   });
 }
 
+// An early end (PLAN.md §5.258): `lint --since` on the owner's PC ended at 48 of 81 comments with Node's "Warning: Detected
+// unsettled top-level await" and code 13, no finding and no `exit:` line: Node had found nothing open while the command still
+// waited, and a batch could read the silence as a clean run. practical.ts, whose work is no top-level await, would have ended
+// with 0. So a script that ends here registers `guardEarlyEnd`: when Node's loop empties before `exitWhenWritten` was reached
+// ('beforeExit', which process.exit() never fires), it says so on stderr with the last step it reported and what was still
+// waiting, and the code is 13 whatever it was.
+
+let ending = false;
+let lastStep: string | undefined;
+
+/** The last progress line a script printed: the step an early end names (§5.258). */
+export function stepNoted(text: string): void {
+  const t = text.trim();
+  if (t) lastStep = t.split(/\r?\n/)[0]!.slice(0, 300);
+}
+
+/** The line an early end prints (§5.258), apart for the tests. */
+export function earlyEndText(name: string, step: string | undefined, waiting: string): string {
+  return `exit: ${name} ended before its work was done: Node's event loop emptied while the command still waited, so nothing could answer it (Node calls it an unsettled top-level await). The last step it reported: ${step ?? 'none'}${waiting ? `. Still waiting: ${waiting}` : ''}. Nothing it printed is a complete result; it ends with exit code 13. Run it again; it resumes from its caches (PLAN.md §5.258).`;
+}
+
+/** Says an early end and makes its code 13 (§5.258); `waiting` names what was still waiting (the engines' searches). */
+export function guardEarlyEnd(name: string, waiting: () => string = () => ''): void {
+  process.on('beforeExit', () => {
+    if (ending) return;
+    ending = true;
+    try {
+      writeSync(2, `${earlyEndText(name, lastStep, waiting())}\n`);
+    } catch {
+      // stderr gone: the code still says it.
+    }
+    process.exitCode = 13;
+  });
+}
+
 /** Exits with `code` once stdout and stderr have taken what was written (pipes are asynchronous on Windows). */
 export function exitWhenWritten(code: number, settle?: () => Promise<unknown>): void {
+  ending = true;
   startWatchdog(code);
   let left = 2;
   const done = () => {

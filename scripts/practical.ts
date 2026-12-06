@@ -85,11 +85,16 @@ import {
 import { EXPLORER_ENV, explorerSetting, openSource, sourceText, type LocalIndex } from './explorer-source.ts';
 import { gateText, isLocalUrl, localGate } from './local-gate.ts';
 import { infoAnswers } from './audit/lookups.ts';
-import { closeFetch, exitWhenWritten } from './exit.ts';
+import { closeFetch, exitWhenWritten, guardEarlyEnd, stepNoted } from './exit.ts';
 import { scrubPaths } from './audit/paths.ts';
 
 // Paths relative or from ~ (PLAN.md §5.243): a batch keeps what this prints (Cache:, Report:, the echoed command).
-const say = (s: string) => process.stderr.write(scrubPaths(s) + '\n');
+const say = (s: string) => {
+  stepNoted(s);
+  return process.stderr.write(scrubPaths(s) + '\n');
+};
+// An early end is said, with code 13, never read as a clean run (§5.258): its work is no top-level await, so Node would end with 0.
+guardEarlyEnd('practical.ts');
 const args = process.argv.slice(2);
 const flags = new Map<string, string>();
 for (let i = 0; i < args.length; i++) {
