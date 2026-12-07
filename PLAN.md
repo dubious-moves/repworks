@@ -16166,3 +16166,70 @@ keys; the siblings' move found (and not for one against one or two against two) 
 siblings' move asked at d3, `SIBLING` on to d5 and d7, the games' line and `GAMES DISAGREE` from a local index, the siblings'
 move added to a `PRACTICAL` flag, and the bars from the command line. Not run live: a real chapter (the next pass 1 batch's
 table is the first), and Lichess's ratings in the line, read from the explorer's answer as the panel reads them.
+
+#### 5.260 Route pools: the short ways into a transposition train as one card (the owner, 2026-12-07, built)
+
+The owner, 2026-12-07: "I've noticed that there are many lines with only 2~ unique moves showing a transposition. I don't
+think it makes sense to have to "learn" these 2 moves as a line?", then "another solution would be to have all the
+transpositions in the study, but they wouldn't count as unique lines ... we should be able to either have a "pool" of
+alternative ways to reach a variation end, or some other way of optimizing reviewing transpositional lines." Told how it
+works (each short route's one or two own moves are cards of their own; the route is a line of its own: a new-line slot,
+and when its card is due, a walk from move 1 that stops at the note), he chose the pool, asking about nested
+transpositions. The request came through the Scandi Gambit audit's coordinator, who set the shape; the details below are
+this session's.
+
+- **A route** (`findPools`, `src/core/train/pools.ts`): the end of a line, from where it leaves every other line to its
+  last position, when that position is drilled elsewhere: another node of the same side's repertoire reaches it and goes
+  on (by position key: a "transposes to" note or none; any chapter or study). Where it leaves the others is the last
+  position it shares with another line of its chapter (the lines beside it in tree order) or reaches by another move
+  order anywhere. Only a route of at most **2 own moves** pools (his "2~ unique moves"; the setting below); a longer one
+  stays a line of its own. Its own moves must lie on routes only: a move some other line plays too keeps its own
+  schedule, and its route is none (a line that transposes one move earlier, its last move the drilled line's). A paused
+  line is no route. A line that meets a drilled line and goes on beside it (the continuation copied) is not pooled: its
+  moves past the meeting are the drilled line's cards already.
+- **A pool** is keyed by the meeting position and the side, card `q|<w|b>|<position key>` (a card kind of its own, like
+  the idea decks' `i|`). Routes from any chapter or study of the side meet in one pool. **Nested transpositions are a
+  pool at each meeting point**: a route into a line that is itself a route into a third position makes two pools, each
+  its own card; a walk is its route's own line from move 1, so each meeting point it reaches is its pool's, and the
+  routes of one pool are not spliced into another's walk. His question ("Or am I overthinking?"): no, this is it.
+- **One card, one schedule.** Before its first review a pool's state is its weakest route move's (a move taught and
+  never reviewed first, else the one due first; moves never taught and suspended ones left out), so it comes due when
+  the first of its moves would have and nothing learnt is lost. Its first review folds onto that move's state as the log
+  had it just before (`foldCard`'s new `from`), and its own reviews on from there; a route move reviewed on its own later
+  (pools off, or an older build) changes nothing of the pool. A pool none of whose moves was taught has no state (new).
+- **Each review walks one route**, in turn (`routeToWalk`): the route numbered by the pool's reviews not Again
+  (`turns`), so a route missed is walked again at the pool's next review, and the routes come round. The walk is a review
+  line (§5.106) from move 1 to the route's end, the moves before the route asked when due as ever. The route's own moves
+  are asked; the trainer records no review of them, only **one review of the pool** once the last of them is answered
+  (or the walk leaves the line), its grade the lowest of theirs (a wrong move or a hint on any is Again). A route move
+  never taught is taught there (D16) and the pool graded on what was asked; a pooled move met on any other walk (a line
+  picked, Learn, Difficult lines) is practice, never graded.
+- **New lines**: a route taken as a new line brings its pool's other routes with new moves along at once, walked one
+  after another: the routes don't take the day's new lines one by one. Their moves are taught once each and counted as
+  new moves of the day (they are); a route added to the study later comes in as new material in the same way. Pooled
+  moves are never due on their own; the queue holds the pool instead, ordered by its recall like any card.
+- **The setting**: "Transposition routes" in Training settings, shared by every device (it changes which cards are
+  scheduled): pooled up to 1, 2 (the default), 3 or 4 own moves, or Off (each route a line of its own, training exactly
+  as before). Kept as `train.routePoolMoves` in `settings.json` (0 for off); an older build keeps the field as it is.
+- **Where it shows**: the training screen's line says "route 2 of 3, one card" on a pool's review; the line list marks
+  each route "· route 1 of 3", its row due only on the route the pool's next review walks (its pooled moves counted by the
+  pool's state), with a tooltip. The study's moves by stage (the home's study cards) count a pooled move by its pool.
+- **The log**: nothing new in the study data, and the progress log gains no field or kind: a pool's reviews are ordinary
+  `review` events on its `q|` card, which an older build reads as a card no repertoire move has and leaves out (its queue,
+  stats and orphan count look at `r|` cards only), so an older app version trains the routes' moves as before, their own
+  states as they last stood. The audit tools write nothing of training; `audit.ts misses` and `fsrs-fit.ts` read the
+  repertoire's `r|` reviews only, so a pooled route's misses (now on its pool) are not among `misses`' rows.
+- **Where**: `src/core/train/pools.ts` (`findPools`, `withPools`, `poolStates`, `withPoolStates`, `routeToWalk`),
+  `src/core/progress/cards.ts` (`poolCard`, `parsePoolCard`), `src/core/progress/replay.ts` (`foldCard`'s `from`,
+  `CardState.turns`), `src/core/repertoire/index.ts` (`RepertoireIndex.pools`), `src/core/train/queue.ts`, `plan.ts`
+  (`PlannedLine.pool`), `trainer.ts` (`recordReview`, `flushPool`), `browse.ts` (`LineRow.route`), `stats.ts`,
+  `settings.ts` (`routePoolMoves`), `src/app/train.ts` (`loadTraining`, `SessionView.pool`), `src/ui/Train.tsx`,
+  `LineList.tsx`, `TrainSettings.tsx`. Tests: `test/unit/core/train/pools.test.ts` (routes by position with no note,
+  two in a chapter; a route over the threshold, pooled under a higher one from another chapter; nested pools; a move
+  another line plays; no drilled position, no route; the pool due from its weakest move and the list's rows; the seed,
+  the fold and the turns, a route missed walked again; a pool never taught, one in learning; new lines brought in
+  together and counted once; a route move never taught taught on the walk; a session taken up again; the trainer's one
+  review, Good and Again, and pools off; the setting), `test/e2e/routePools.spec.ts` (desktop and phone: a pool of two
+  routes reviewed twice, route 1 then route 2, one review of the pool pushed each time, the routes marked in the list).
+
+Live: TESTING.md.

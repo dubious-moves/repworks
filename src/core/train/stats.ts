@@ -434,8 +434,11 @@ export function studyMoves(index: RepertoireIndex, states: ReadonlyMap<string, C
   const held = heldCards(index);
   const out = new Map<string, StudyMoves>();
   for (const [card, places] of index.cards) {
-    const state = states.get(card);
-    if (state?.suspended || held.has(card)) continue;
+    const own = states.get(card);
+    if (own?.suspended || held.has(card)) continue;
+    // A pooled move once taught is as far on as its pool (§5.260).
+    const pool = index.pools?.pooled.get(card);
+    const state = pool && statusOf(own) !== 'fresh' ? (states.get(pool) ?? own) : own;
     const status = statusOf(state);
     const stage = status === 'fresh' ? 'fresh' : status === 'review' && state!.card.stability >= MATURE_DAYS ? 'mature' : 'young';
     for (const sid of new Set(places.map((p) => p.sid))) {

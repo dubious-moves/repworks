@@ -629,6 +629,12 @@ function Session(props: { s: SessionView }) {
         </div>
         <p class="train-line">
           <strong>{chapterName}</strong> <span class="muted train-moves">{moves}</span>
+          {s.pool && !aside && (
+            <span class="muted train-route" data-testid="train-route" title="A transposition route: the routes into this position train as one card, one route a review">
+              {' '}
+              · route {s.pool.route} of {s.pool.routes}, one card
+            </span>
+          )}
           {aside && (
             <span class="train-aside-moves">
               {' '}

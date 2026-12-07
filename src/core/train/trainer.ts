@@ -65,6 +65,10 @@
 //   session by itself. A line that would ask nothing before the limit is skipped: the moves the plan
 //   needs all lie past it, unless the line starts at the chapter's start (or where it branches from
 //   the line before) and the auto-play mode asks a move before the limit. Moves past it stay due.
+// - Route pools (§5.260): on a pool's review (the planned line's `pool`), the route's own moves are
+//   asked as due moves, but no review is recorded for them: once the last of them is answered (or
+//   the walk leaves the line), one review of the pool's card is, its grade the lowest of theirs.
+//   A pooled move met anywhere else is never graded: practice.
 // - Again (`again`, the owner's request, 2026-11-17, §5.199): at a line's end, held or the
 //   session's, the line walked is walked once more from the chapter's start to where the walk ended,
 //   every own move asked but a suspended one, nothing graded, taught, retried or counted, and back
@@ -216,7 +220,7 @@ export interface Summary {
 
 export type TrainerEffect =
   /** A line starts: show the position after `path` (a prefix shared with the board, or []). */
-  | { type: 'line'; line: Line; number: number; total: number; kind: PlannedLine['kind']; path: string[] }
+  | { type: 'line'; line: Line; number: number; total: number; kind: PlannedLine['kind']; path: string[]; pool?: PlannedLine['pool'] }
   /** Play a move; the board's arrows go with it. `path` is the line's moves up to and including it. */
   | { type: 'play'; uci: string; san: string; path: string[]; by: 'opponent' | 'auto' | 'user' | 'preview' }
   /** The user's move is refused: show the position after `path` again. */
@@ -499,6 +503,8 @@ export class Trainer {
   private readonly redo = new Set<PlannedLine>();
   /** "Again": the line walked once more, nothing graded; the session's end it came from, if it did. */
   private replaying: { fromDone: boolean } | undefined;
+  /** A route pool's review under way (§5.260): its route's moves answered so far, with their grades. */
+  private poolAnswers: { pool: NonNullable<PlannedLine['pool']>; grades: Map<CardId, Grade>; ms: number; hint: boolean } | undefined;
 
   constructor(setup: TrainerSetup) {
     this.setup = setup;
@@ -767,6 +773,7 @@ export class Trainer {
   }
 
   private finish(out: TrainerEffect[]) {
+    this.flushPool(out);
     this.replaying = undefined;
     this.phase = 'sessionDone';
     out.push({ type: 'done', summary: this.summary() });
@@ -825,6 +832,7 @@ export class Trainer {
   }
 
   private nextLine(now: number, out: TrainerEffect[]) {
+    this.flushPool(out);
     const found = this.upcoming ?? this.findNext();
     this.upcoming = undefined;
     this.seq = undefined;
@@ -874,7 +882,7 @@ export class Trainer {
     this.reached = ply;
     this.quiz = this.quizOf(planned);
     if (!this.redo.has(planned)) this.walked++;
-    out.push({ type: 'line', line: planned.line, number: this.at + 1, total: lines.length, kind: planned.kind, path: planned.line.path.slice(0, this.ply) });
+    out.push({ type: 'line', line: planned.line, number: this.at + 1, total: lines.length, kind: planned.kind, path: planned.line.path.slice(0, this.ply), ...(planned.pool ? { pool: planned.pool } : {}) });
     this.advance(now, out);
   }
 
@@ -1421,6 +1429,8 @@ export class Trainer {
   private graded(card: CardId) {
     if (!this.record || this.replaying || this.answered.has(card)) return false;
     if (this.gradeOnly && !this.gradeOnly.has(card)) return false;
+    // A pooled move is graded only on its pool's review, as part of it (§5.260).
+    if (this.setup.index.pools?.pooled.has(card)) return this.lines[this.at]?.pool?.cards.includes(card) === true;
     if (this.toAsk.has(card)) return true;
     const status = statusOf(this.state(card));
     return status === 'review' || (status === 'fresh' && this.known.has(card));
@@ -1451,11 +1461,38 @@ export class Trainer {
       const event: TrainerRecord = { k: 'review', card, g, ms: Math.max(0, now - p.since) };
       if (p.wrong.length) event.w = [...p.wrong];
       if (p.hint) event.h = 1;
-      out.push({ type: 'record', event });
-      this.counts.reviews++;
-      if (g === 3) this.counts.good++;
+      this.recordReview(event, out);
     }
     return g;
+  }
+
+  /** A review recorded, or kept for its route pool's one review when its move is pooled (§5.260). */
+  private recordReview(event: Extract<TrainerRecord, { k: 'review' }>, out: TrainerEffect[]) {
+    const pool = this.lines[this.at]?.pool;
+    if (!pool || !pool.cards.includes(event.card)) {
+      out.push({ type: 'record', event });
+      this.counts.reviews++;
+      if (event.g === 3) this.counts.good++;
+      return;
+    }
+    const a = this.poolAnswers?.pool === pool ? this.poolAnswers : (this.poolAnswers = { pool, grades: new Map(), ms: 0, hint: false });
+    a.grades.set(event.card, event.g);
+    a.ms += event.ms;
+    if (event.h) a.hint = true;
+    if (pool.cards.every((c) => a.grades.has(c))) this.flushPool(out);
+  }
+
+  /** The route pool's review, from its moves answered so far; nothing when none was. */
+  private flushPool(out: TrainerEffect[]) {
+    const a = this.poolAnswers;
+    this.poolAnswers = undefined;
+    if (!a || a.grades.size === 0) return;
+    const g = Math.min(...a.grades.values()) as Grade;
+    const event: TrainerRecord = { k: 'review', card: a.pool.card, g, ms: a.ms };
+    if (a.hint) event.h = 1;
+    out.push({ type: 'record', event });
+    this.counts.reviews++;
+    if (g === 3) this.counts.good++;
   }
 
   private accept(p: Pending, now: number, out: TrainerEffect[]) {
@@ -1515,11 +1552,7 @@ export class Trainer {
     } else {
       const g = selfGrade(knew && !w.failed);
       this.answer(w.card, g === 3, out);
-      if (w.graded) {
-        out.push({ type: 'record', event: { k: 'review', card: w.card, g, ms: Math.max(0, now - w.since) } });
-        this.counts.reviews++;
-        if (g === 3) this.counts.good++;
-      }
+      if (w.graded) this.recordReview({ k: 'review', card: w.card, g, ms: Math.max(0, now - w.since) }, out);
       ok = g === 3;
       out.push({ type: 'note', note: { kind: ok ? 'correct' : 'played' } });
     }

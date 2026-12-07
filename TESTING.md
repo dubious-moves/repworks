@@ -2477,3 +2477,19 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - The pool chapters read in the study like any chapter ("… (its positions)"): each move marked `!` is a position asked.
   Are the positions the right ones, the near-misses useful, the explanations enough? Cards the session folded into a
   pool are gone as cards (its report names them).
+
+### Route pools: the short ways into a transposition, one card (PLAN.md §5.260, 2026-12-07)
+- Training settings: "Transposition routes" should read "Pooled, up to 2 own moves" (on by default, shared by your
+  devices). In the Scandi Gambit study (FNocDdpM), open the line list on the training screen: the short transposing
+  lines should be marked "· route 1 of N", e.g. 1. e4 d5 2. exd5 c6 3. dxc6 Nxc6 4. Nf3 e5 5. Bb5 Bd6 with 6. Nc3 Ne7 7. Nf3
+  meeting the 4. Nf3 order. Are the lines marked the ones you meant (about two moves of your own, then a transposition),
+  and none you want kept as lines of their own? Your 1.Nc3 study too.
+- Train the study's queue on a day a pool is due: the line under the board says "route 1 of N, one card"; your move(s) on
+  the route are asked, the other routes not: the day's reviews hold the pool once, not one walk per route. On the
+  pool's next review (a later day) the next route comes; a miss brings the same route back next time.
+- Moves you had learnt on those routes before should not come back as new: the pool starts from the weakest of them.
+  New transposing lines come in together on the day the first is new, one after another, not one new line each.
+- Switch "Transposition routes" to Off: the routes are lines of their own again, trained as before (their moves' own
+  schedules as they last stood, so some may come due at once); switch back on and the pools carry on where they were.
+- An older app version (a device not yet updated) trains the routes as before and ignores the pools' reviews: say if a
+  device does anything else with them.

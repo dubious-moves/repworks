@@ -239,6 +239,12 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
                   <span class={`dot dot-${paused ? 'paused' : row.due > 0 ? 'due' : row.state}`} aria-hidden="true" />
                   <span class="line-list-number">
                     Line {row.number}
+                    {row.route && (
+                      <span class="line-list-route" data-testid="line-route" title={`A transposition route: its ${row.route.of === 1 ? 'pool' : `${row.route.of} routes`} into one position train as one card${row.route.next ? ', and the next review walks this one' : ''}`}>
+                        {' '}
+                        · route {row.route.n} of {row.route.of}
+                      </span>
+                    )}
                     {row.line.must && (
                       <span class="line-list-must" title="Must learn" aria-label="must learn">
                         {' '}

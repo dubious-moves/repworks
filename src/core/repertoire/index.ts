@@ -15,6 +15,7 @@ import { positionKeyOf, type PositionKey } from '../chess/positionKey.ts';
 import { standardUci } from '../chess/uci.ts';
 import { repertoireCard, type CardId } from '../progress/cards.ts';
 import { header, type Chapter, type MoveNode, type RootNode } from '../study/model.ts';
+import type { Pools } from '../train/pools.ts';
 import { startPosition } from '../study/tree.ts';
 
 /** The header that marks a chapter's lines as learned before (PLAN.md §5.3). */
@@ -83,6 +84,8 @@ export interface RepertoireIndex {
   lines: Line[];
   /** Chapters that make no cards, and why. */
   skipped: { sid: string; cid: string; reason: string }[];
+  /** The route pools (§5.260), set by `withPools` when the settings have them on and any exist. */
+  pools?: Pools;
 }
 
 const sideOf = (value: string | undefined): Color | undefined => (value === 'white' || value === 'black' ? value : undefined);

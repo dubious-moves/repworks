@@ -3143,3 +3143,18 @@ The technical calls, each with its reason:
   blockade etc."). Not the batch's reading (opposite castling carried on until Stockfish holds): where an opponent's pawn
   is in contact with our king's pawns (or hits a piece in front of the king), the line shows our answer until no contact is
   left, or a comment says which way to take or how to blockade. `audit.ts storms` reads it.
+
+## Revision of 2026-12-07 (route pools: the short ways into a transposition, one card: PLAN.md §5.260)
+
+- **The short routes into a position the study drills elsewhere train as one card, a route pool** (the owner,
+  2026-12-07: "many lines with only 2~ unique moves showing a transposition. I don't think it makes sense to have to
+  "learn" these 2 moves as a line", then "Go with the pool"). Adds to the cards decision (`r|<positionKey>|<uci>`, one
+  card per position and move, so transpositions share a card) a card for the ways into a position: `q|<w|b>|<positionKey>`,
+  keyed by the meeting position and the side, as an idea deck's rule pool is one card asking many positions (§5.248).
+  A route is a line's end of at most `routePoolMoves` own moves (2 by default; 0 is off, training as before) from where it
+  leaves the other lines to a position another line goes on from, read from the study as it stands (no data format
+  changes); its moves lie on routes only. Each review walks one route in turn, a route missed walked again; the pool's
+  first schedule is its weakest route move's, so nothing learnt is lost. Its moves are taught once each (D16) and never
+  scheduled on their own while pooled; a route taken as new material brings its pool's other routes along at once.
+  Nested transpositions are a pool at each meeting point. The log gains no kind or field: a pool's reviews are `review`
+  events on its card, which older builds leave out, training the routes' moves as before.

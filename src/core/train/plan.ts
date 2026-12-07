@@ -13,6 +13,8 @@
 //   come after, by recall as above. A due card lying on several lines is asked on the best-ranked.
 // - Then today's new lines (§5.3), walked whole; then the known pool, line by line, each up to
 //   its last card never reviewed.
+// - A route pool due (§5.260) walks the route its turn names, as a review line holding a due card:
+//   the route's own moves are asked (one never taught is taught), graded as one review of the pool.
 // On the way, a card never answered is taught where it is first met (§5.6), or asked if it is
 // known; every card is asked or taught at most once in a plan. A line left with nothing to ask or
 // teach is dropped. The plan is data: the trainer may still change course when a conflict move
@@ -21,6 +23,7 @@ import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import type { RankOf } from '../repertoire/priorityFile.ts';
+import { routeToWalk } from './pools.ts';
 import { knownCardsOf, statusOf, type DailyQueue } from './queue.ts';
 
 /** `pick`: a line picked from the training screen's list (§5.16). */
@@ -37,6 +40,11 @@ export interface PlannedLine {
   teach: CardId[];
   /** Where the walk starts, as a number of moves already on the board (drill's lead-in, §5.8). */
   from?: number;
+  /**
+   * A route pool's review (§5.260): the pool's card, the route walked (from 1) of how many, and the
+   * route's own moves asked here, whose answers are the pool's one review.
+   */
+  pool?: { card: CardId; route: number; routes: number; cards: CardId[] };
 }
 
 export interface SessionPlan {
@@ -52,6 +60,17 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
   const known = knownCardsOf(index);
   const handled = new Set<CardId>();
   const out: PlannedLine[] = [];
+  // The route each due pool walks, with its own moves as that line's due cards and the pool's recall.
+  const walks = new Map<Line, { card: CardId; route: number; routes: number; cards: Set<CardId>; recall: number }>();
+  for (const d of queue.due) {
+    const pool = index.pools?.pools.get(d.card);
+    const route = pool && routeToWalk(pool, states.get(d.card), queue.scope);
+    if (!pool || !route || route.line.paused) continue;
+    const routes = queue.scope === undefined ? pool.routes.length : pool.routes.filter((r) => r.line.sid === queue.scope).length;
+    const n = queue.scope === undefined ? route.n : pool.routes.filter((r) => r.line.sid === queue.scope).indexOf(route) + 1;
+    walks.set(route.line, { card: pool.card, route: n, routes, cards: new Set(route.cards.filter((c) => !states.get(c)?.suspended)), recall: d.recall });
+  }
+  const isDue = (line: Line, card: CardId) => due.has(card) || walks.get(line)?.cards.has(card) === true;
 
   const unanswered = (card: CardId) => {
     const state = states.get(card);
@@ -61,14 +80,21 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
   const walk = (kind: PlannedKind, line: Line, end: number) => {
     const ask: CardId[] = [];
     const teach: CardId[] = [];
+    const pool = kind === 'review' ? walks.get(line) : undefined;
     line.cards.forEach((card, i) => {
       if (line.plies[i]! >= end || handled.has(card)) return;
-      if (due.has(card) || (unanswered(card) && known.has(card))) ask.push(card);
+      // A pooled move never taught is taught first (D16), whatever its pool says.
+      if (pool?.cards.has(card) && unanswered(card) && !known.has(card)) teach.push(card);
+      else if (isDue(line, card) || (unanswered(card) && known.has(card))) ask.push(card);
       else if (unanswered(card)) teach.push(card);
       else return;
       handled.add(card);
     });
-    if (ask.length + teach.length > 0) out.push({ kind, line, end, ask, teach });
+    if (ask.length + teach.length === 0) return;
+    const planned: PlannedLine = { kind, line, end, ask, teach };
+    const asked = pool ? ask.filter((c) => pool.cards.has(c)) : [];
+    if (pool && asked.length) planned.pool = { card: pool.card, route: pool.route, routes: pool.routes, cards: asked };
+    out.push(planned);
   };
   /** One past the ply of the line's last card that `wanted` picks and that isn't handled yet. */
   const endAt = (line: Line, wanted: (card: CardId) => boolean) => {
@@ -95,9 +121,10 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
     return Math.max(end, to);
   };
 
-  for (const chapter of rankOf ? byPriority(lines, queue, rankOf) : byRecall(lines, queue)) {
+  const pooledRecall = new Map<Line, number>([...walks].map(([line, w]) => [line, w.recall]));
+  for (const chapter of rankOf ? byPriority(lines, queue, rankOf, pooledRecall) : byRecall(lines, queue, pooledRecall)) {
     for (const line of chapter) {
-      const end = endAt(line, (c) => due.has(c));
+      const end = endAt(line, (c) => isDue(line, c));
       if (end > 0) walk('review', line, tailEnd(line, end));
     }
   }
@@ -112,9 +139,10 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
 /**
  * The active lines of the chapters holding a due card, grouped by chapter, the chapter whose
  * weakest due card has the lowest recall first; ties, and the lines within a chapter, in the
- * index's order. A card shared by chapters counts for each.
+ * index's order. A card shared by chapters counts for each; a route a due pool walks (§5.260)
+ * counts with its pool's recall (`pooled`).
  */
-function byRecall(lines: readonly Line[], queue: DailyQueue): Line[][] {
+function byRecall(lines: readonly Line[], queue: DailyQueue, pooled: ReadonlyMap<Line, number> = new Map()): Line[][] {
   const recall = new Map<CardId, number>(queue.due.map((d) => [d.card, d.recall]));
   const chapters = new Map<string, { lines: Line[]; weakest: number; at: number }>();
   for (const line of lines) {
@@ -128,6 +156,8 @@ function byRecall(lines: readonly Line[], queue: DailyQueue): Line[][] {
       const r = recall.get(card);
       if (r !== undefined && r < chapter.weakest) chapter.weakest = r;
     }
+    const p = pooled.get(line);
+    if (p !== undefined && p < chapter.weakest) chapter.weakest = p;
   }
   return [...chapters.values()]
     .filter((c) => c.weakest !== Infinity)
@@ -140,13 +170,13 @@ function byRecall(lines: readonly Line[], queue: DailyQueue): Line[][] {
  * card first, by their best such rank (ties by recall's order), each chapter's lines by rank, its
  * unranked lines after in the index's order; then the other chapters as `byRecall` has them.
  */
-function byPriority(lines: readonly Line[], queue: DailyQueue, rankOf: RankOf): Line[][] {
+function byPriority(lines: readonly Line[], queue: DailyQueue, rankOf: RankOf, pooled: ReadonlyMap<Line, number> = new Map()): Line[][] {
   const due = new Set<CardId>(queue.due.map((d) => d.card));
-  const chapters = byRecall(lines, queue).map((chapter, at) => {
+  const chapters = byRecall(lines, queue, pooled).map((chapter, at) => {
     let best = Infinity;
     for (const line of chapter) {
       const r = rankOf(line);
-      if (r !== undefined && r < best && line.cards.some((c) => due.has(c))) best = r;
+      if (r !== undefined && r < best && (pooled.has(line) || line.cards.some((c) => due.has(c)))) best = r;
     }
     const order = chapter.map((line, i) => ({ line, i, r: rankOf(line) ?? Infinity }));
     order.sort((a, b) => a.r - b.r || a.i - b.i);
@@ -190,7 +220,14 @@ export function withoutAnswered(plan: SessionPlan, answered: ReadonlySet<string>
     p.line.cards.forEach((card, i) => {
       if (left.has(card) && p.line.plies[i]! < p.end) last = Math.max(last, p.line.plies[i]! + 1);
     });
-    lines.push({ ...p, ask, teach, end: p.kind === 'known' ? last : p.end });
+    const next: PlannedLine = { ...p, ask, teach, end: p.kind === 'known' ? last : p.end };
+    // A pool's route half answered before: its review is what is left of it (§5.260).
+    if (p.pool) {
+      const cards = p.pool.cards.filter((c) => !answered.has(c));
+      if (cards.length) next.pool = { ...p.pool, cards };
+      else delete next.pool;
+    }
+    lines.push(next);
   }
   return { ...plan, lines };
 }

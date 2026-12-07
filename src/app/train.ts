@@ -24,6 +24,7 @@ import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
+import { withPools, withPoolStates } from '../core/train/pools.ts';
 import { difficultPlan, findLine, learnPlan, pickedPlan } from '../core/train/browse.ts';
 import { interactivePlan, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
 import { ShowGrade, type Press, type ShowGradeEffect } from '../core/train/showGrade.ts';
@@ -121,14 +122,19 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   for (const path of parts.keys()) if (!seen.has(path)) parts.delete(path);
   const indexMs = performance.now() - began;
 
-  const replay = new Replay({ ...DEFAULT_PARAMS, retention: settings.retention });
+  const params = { ...DEFAULT_PARAMS, retention: settings.retention };
+  const replay = new Replay(params);
   replay.add(readProgress(files).events);
   const device = await store.device();
   if (device) replay.add(toDeviceEvents(device.id, parseLog((await store.unsentEvents()).map((e) => e.raw).join('\n')).lines));
   const eventsOf = (card: string) => replay.eventsOf(card);
   // Paused and must-learn lines (§5.70) are marked on the index the queue, the plan and the list read.
-  const { index, orphans } = markLines(combineIndex(indexing), lineMarksOf(replay.states.keys(), eventsOf));
-  return { index, states: replay.states, settings, chapters, studyNames, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()) };
+  const marked = markLines(combineIndex(indexing), lineMarksOf(replay.states.keys(), eventsOf));
+  const orphans = marked.orphans;
+  // Route pools (§5.260): read from the study as it stands, each with its state from the log.
+  const index = withPools(marked.index, settings.routePoolMoves);
+  const states = withPoolStates(replay.states, index.pools, eventsOf, params);
+  return { index, states, settings, chapters, studyNames, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()) };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */
@@ -211,6 +217,8 @@ export interface SessionView {
   /** The line on the board, and the chapter it is in. */
   line?: Line;
   chapter?: Chapter;
+  /** The line on the board is a route pool's review (§5.260): the route walked, of how many. */
+  pool?: { route: number; routes: number };
   side: 'white' | 'black';
   /** The moves on the board, and the position they reach. */
   path: string[];
@@ -722,6 +730,9 @@ function apply(t: Trainer, effects: readonly ShowGradeEffect[], always = false):
     switch (e.type) {
       case 'line': {
         next.line = e.line;
+        const pool = e.pool;
+        if (pool) next.pool = { route: pool.route, routes: pool.routes };
+        else delete next.pool;
         const c = s.data.chapters.get(`${e.line.sid}/${e.line.cid}`);
         if (c) next.chapter = c;
         next.side = c && header(c, 'Orientation') === 'black' ? 'black' : 'white';

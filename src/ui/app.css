@@ -6210,6 +6210,13 @@ a.button.disabled {
   color: var(--must);
 }
 
+/* A transposition route (PLAN.md §5.260): its place among its pool's routes. */
+.line-list-route {
+  color: var(--muted);
+  font-weight: normal;
+  font-size: 0.9em;
+}
+
 .dot-paused {
   width: 8px;
   height: 9px;

@@ -28,6 +28,8 @@ export interface CardState {
   snapshot?: true;
   /** The games whose relapse (§5.59) was folded, so each counts once. */
   relapses?: Set<string>;
+  /** A route pool's card (§5.260): its reviews not Again, which pick the route its next review walks. */
+  turns?: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -42,8 +44,9 @@ export function toDeviceEvents(device: string, lines: readonly LogLine[]): Devic
   });
 }
 
-export function foldCard(events: readonly DeviceEvent[], params: FsrsParams = DEFAULT_PARAMS): CardState {
-  const state: CardState = { card: newCard(), suspended: false, reviews: 0 };
+/** `from`: the state the events fold onto (a route pool's seed, §5.260); a new card without. */
+export function foldCard(events: readonly DeviceEvent[], params: FsrsParams = DEFAULT_PARAMS, from?: CardState): CardState {
+  const state: CardState = from ? { ...from, card: { ...from.card } } : { card: newCard(), suspended: false, reviews: 0 };
   for (const { event, t } of events) {
     if (!event) continue;
     switch (event.k) {

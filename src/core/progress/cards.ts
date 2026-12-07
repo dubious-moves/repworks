@@ -2,7 +2,8 @@
 // The storm (§5.41) adds `s|<positionKey>` (a storm position) and `z|<id>` (a Lichess puzzle);
 // Phase 5 adds `p|key` (plan recall) and `m|…` (game mistakes); §5.70 `l|sid|cid|moves` (a line's mark);
 // §5.128 `i|sid|cid` (an idea card: one chapter of an idea deck); §5.130 `t|sid` (a study's checklist);
-// §5.175 `e|<positionKey>` (a course endgame: its score and removal).
+// §5.175 `e|<positionKey>` (a course endgame: its score and removal); §5.260 `q|<w|b>|<positionKey>` (a
+// route pool: the short ways into a position, one card).
 import type { PositionKey } from '../chess/positionKey.ts';
 
 export type CardId = string & { readonly __brand: 'CardId' };
@@ -37,6 +38,17 @@ export const ideaCard = (sid: string, cid: string) => `i|${sid}|${cid}` as CardI
 export function parseIdeaCard(id: string): { sid: string; cid: string } | undefined {
   const m = /^i\|([^|]+)\|([^|]+)$/.exec(id);
   return m ? { sid: m[1]!, cid: m[2]! } : undefined;
+}
+/**
+ * A route pool (§5.260): the short routes of one side's repertoire into a position the study drills,
+ * by the side (`w` or `b`) and the position where they meet. Older builds read its reviews as a card
+ * no repertoire move has, and leave it out.
+ */
+export const poolCard = (side: 'white' | 'black', key: PositionKey) => `q|${side === 'white' ? 'w' : 'b'}|${key}` as CardId;
+/** A route pool card's side and meeting position, or undefined for any other card. */
+export function parsePoolCard(id: string): { side: 'white' | 'black'; key: PositionKey } | undefined {
+  const m = /^q\|([wb])\|([^|]+)$/.exec(id);
+  return m ? { side: m[1] === 'w' ? 'white' : 'black', key: m[2] as PositionKey } : undefined;
 }
 /** The rest of a card ID after its kind letter: `m|abc_17` → `abc_17`. */
 export const cardBody = (id: string) => id.slice(id.indexOf('|') + 1);

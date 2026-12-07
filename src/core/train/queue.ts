@@ -6,6 +6,10 @@
 //   The limit counts the cards taught in the day, from every device's log.
 // - Known lines: lines of chapters marked known with a card never reviewed. Those cards skip
 //   teaching and the limit; their first answer is an ordinary review.
+// - Route pools (§5.260, `index.pools`): a pooled move is never due on its own; its pool is due as a
+//   card is, by the pool's state. A new line that is a route brings its pool's other routes with
+//   new moves along at once, walked one after another: the routes don't take the day's new lines
+//   one by one (their moves are still taught, and counted, as new moves).
 // Core has no clock: the app passes in the day's bounds (the device's local midnights) and now.
 import type { CardId } from '../progress/cards.ts';
 import { retrievability } from '../progress/fsrs.ts';
@@ -112,11 +116,15 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
 
   // A card every line of which is paused is neither due nor new (§5.70).
   const held = heldCards(index);
+  const pools = index.pools;
   const due: DueCard[] = [];
   const later: DueCard[] = [];
-  for (const card of index.cards.keys()) {
+  const scheduled: { card: CardId; inScope: boolean }[] = [];
+  for (const card of index.cards.keys()) if (!held.has(card) && !pools?.pooled.has(card)) scheduled.push({ card, inScope: inScope(card) });
+  if (pools) for (const pool of pools.pools.values()) scheduled.push({ card: pool.card, inScope: scope === undefined || pool.routes.some((r) => r.line.sid === scope) });
+  for (const { card, inScope: here } of scheduled) {
     const state = states.get(card);
-    if (!state || state.suspended || held.has(card) || !inScope(card)) continue;
+    if (!state || state.suspended || !here) continue;
     const at = dueAt(state, settings);
     if (at === undefined) continue;
     const learning = statusOf(state) === 'learning';
@@ -129,7 +137,8 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
   later.sort(byDue);
 
   let taughtToday = 0;
-  for (const state of states.values()) if (state.taught !== undefined && state.taught >= day.start && state.taught < day.end) taughtToday++;
+  // A pool's state carries its route move's teaching (§5.260): counted on the move alone.
+  for (const [card, state] of states) if (state.taught !== undefined && state.taught >= day.start && state.taught < day.end && !card.startsWith('q|')) taughtToday++;
   const room = Math.max(0, settings.newPerDay - taughtToday);
 
   const known = knownCardsOf(index);
@@ -138,17 +147,24 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
   const newLines: Line[] = [];
   const newCards: CardId[] = [];
   const taken = new Set<CardId>();
-  for (const line of lines) {
-    if (line.known || line.paused) continue;
-    if (newCards.length >= room) break;
+  const take = (line: Line): boolean => {
+    if (line.known || line.paused || (scope !== undefined && line.sid !== scope)) return false;
     const brings = [...new Set(line.cards)].filter((c) => !known.has(c) && !taken.has(c) && fresh(c));
-    if (brings.length === 0) continue;
-    // Taken whole, even past the limit: the day's new material is whole lines.
+    if (brings.length === 0) return false;
     newLines.push(line);
     for (const c of brings) {
       taken.add(c);
       newCards.push(c);
     }
+    return true;
+  };
+  for (const line of lines) {
+    if (newCards.length >= room) break;
+    // Taken whole, even past the limit: the day's new material is whole lines.
+    if (!take(line)) continue;
+    // A route's pool comes in at once: its other routes with new moves, one after another.
+    const route = pools?.routeOf.get(line);
+    if (route) for (const other of pools!.pools.get(route.pool)!.routes) if (other !== route) take(other.line);
   }
 
   const knownLines: Line[] = [];
