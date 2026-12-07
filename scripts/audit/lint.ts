@@ -2,6 +2,8 @@
 // in words to the owner (a review list's notes, a message) every line is written in full from
 // move 1 and never cut with "…"; in a chapter's comment, moves stand inside parentheses (where the
 // app makes them clickable) and prose outside. Pure: text in, what to look at out.
+import { chapterRefs } from '../../src/core/repertoire/lines.ts';
+
 export interface LineSeen {
   /** The moves as written. */
   text: string;
@@ -159,7 +161,10 @@ export function lintComment(text: string): Lint[] {
   // it so): it is a place, not a line to click from this move, so its moves stand outside parentheses (§5.233).
   const named = (at: number) => /(?:transposes to|continues in)\s*$/i.test(text.slice(0, at));
   for (const l of linesIn(text)) if (l.moves >= 2 && (depthAt[l.at] ?? 0) === 0 && !named(l.at)) out.push({ kind: 'moves outside parentheses', text: l.text });
+  // A chapter reference names a chapter (§5.263): its name's parentheses are no line.
+  const refs = chapterRefs(text);
   for (const m of text.matchAll(/\(([^()]*)\)/g)) {
+    if (refs.some((r) => m.index >= r.from && m.index < r.to)) continue;
     const inner = m[1]!;
     const moves = linesIn(inner).reduce((s, l) => s + l.moves, 0);
     const words = inner.replace(RUN, ' ').split(/\s+/).filter((w) => /^[A-Za-z’'-]{3,}$/.test(w)).length;

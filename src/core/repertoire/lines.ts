@@ -32,6 +32,10 @@
 //   struck through.
 // - Line jumping (q_extension v1.13.1): a cursor runs through a comment's lines end to end,
 //   skipping lines whose first move is illegal; stepping back before the first line leaves.
+// - **A chapter reference** (PLAN.md §5.263): a group that opens with the word "chapter",
+//   `(chapter Other first moves (1... d5, g6, Nc6))`, names a chapter (the audit's "transposes to"
+//   note writes one); it is a remark, and so is every group inside it, whatever it holds, so a
+//   chapter's name may carry parentheses, numbers and moves. `chapterRef` writes one.
 // - Each move keeps its glyph (`Nf6?!`, or `Nf6 $6` standing after it) and the move number printed
 //   before it, for the lines quizzed in review (src/core/train/commentQuiz.ts, PLAN.md §5.98).
 import type { Position } from 'chessops/chess';
@@ -175,6 +179,39 @@ function groupsOf(text: string): { from: number; to: number }[] {
   return out.sort((a, b) => a.from - b.from);
 }
 
+/** Whether a group's inner text opens with the word "chapter": a chapter reference, never a line. */
+const isChapterRef = (inner: string) => /^\s*chapter\b/i.test(inner);
+
+/**
+ * The chapter references of a text (`(chapter …)`, §5.263), each with the groups inside it: text,
+ * never a line or a remark of its own. Outermost only.
+ */
+export function chapterRefs(text: string): { from: number; to: number }[] {
+  if (!text.includes('(')) return [];
+  const out: { from: number; to: number }[] = [];
+  for (const g of groupsOf(text)) {
+    if (out.some((r) => g.from > r.from && g.to <= r.to)) continue;
+    if (isChapterRef(text.slice(g.from + 1, g.to - 1))) out.push(g);
+  }
+  return out;
+}
+
+/**
+ * A chapter reference as the tools write it (§5.263), `(chapter <name>)`: a name whose parentheses
+ * don't pair (a group would close early, or a group in it never close) has them as brackets, so
+ * the reference is always one group.
+ */
+export function chapterRef(name: string): string {
+  let depth = 0;
+  let paired = true;
+  for (const ch of name) {
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth < 0) paired = false;
+  }
+  const safe = paired && depth === 0 ? name : name.replace(/\(/g, '[').replace(/\)/g, ']');
+  return `(chapter ${safe})`;
+}
+
 /**
  * Every line written in a comment, in the order they open: a line, then the lines written inside
  * it, then the next. A group is read without the groups inside it, each of which is read on its
@@ -185,15 +222,18 @@ export function parseCommentLines(text: string, leadIns = true): CommentLine[] {
   const out: CommentLine[] = [];
   // The groups still open at the one being read: its index among the lines, or -1 for a remark.
   const around: { to: number; line: number }[] = [];
+  // A chapter reference and the groups inside it are text (§5.263).
+  const refs = chapterRefs(text);
   const all = groupsOf(text);
   all.forEach((g, n) => {
+    if (refs.some((r) => g.from > r.from && g.to <= r.to)) return;
     while (around.length && around.at(-1)!.to <= g.from) around.pop();
     // The groups directly inside: those that follow with no group between.
     const inside: { from: number; to: number }[] = [];
     for (let k = n + 1; k < all.length && all[k]!.from < g.to; k++) if (!inside.length || all[k]!.from >= inside.at(-1)!.to) inside.push(all[k]!);
     let inner = text.slice(g.from + 1, g.to - 1);
     for (const h of inside) inner = inner.slice(0, h.from - g.from - 1) + ' '.repeat(h.to - h.from) + inner.slice(h.to - g.from - 1);
-    const group = parseGroup(inner, g.from + 1, leadIns);
+    const group = refs.some((r) => r.from === g.from) ? undefined : parseGroup(inner, g.from + 1, leadIns);
     if (group) {
       const up = around.findLast((a) => a.line >= 0);
       const parent = up && { line: up.line, after: out[up.line]!.moves.filter((m) => m.from < g.from).length };

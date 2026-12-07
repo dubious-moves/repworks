@@ -16374,3 +16374,27 @@ Nf6, sometimes 4. Nc3 Nf6 5. Nf3 e5), by the games. The details below are this s
 Live: on the data repo (2026-12-07), `audit.ts pools --study FNocDdpM`: 10 pools, each now with its drilled way (10 drilled
 ways, 23 pooled cards); on his log, tomorrow's queue of the study walks the lines below by the drilled way where the route
 was never trained (most of them: they come in as new material first), and alternates where both were. TESTING.md.
+
+#### 5.263 A chapter's name in a note is never a line (found by the English audit's batch answers-2026-12-07b, built)
+
+A "transposes to" note names the chapter where its position goes on, `transposes to 1. e4 e5 2. Nf3 (chapter Main)` (study.ts
+`transposeNotes`). A chapter whose name holds parentheses, "Other first moves (1... d5, g6, Nc6)", put a group inside the
+note that opens with a move number and a move: the comment reader took it for a clickable line that plays nothing (`audit.ts
+check` counted it dead, the app showed it as a line), and the batch had to put such homes in the other order's chapter.
+
+- **Decided: the reader, not the note's form.** A group that opens with the word "chapter" is a chapter reference: a remark,
+  and every group inside it is text, whatever it holds (`chapterRefs` in `src/core/repertoire/lines.ts`; `parseCommentLines`
+  skips them, so the app's comments, the quiz, the review summary and every audit tool read it alike). The form stays, so the
+  notes already in his data read as before and nothing is rewritten: over every comment of the data repo (6,501 comments,
+  2,696 lines) the reader finds the same lines before and after, and `check` on the English study says the same. Only the
+  word "chapter" opens a reference: `(see the main chapter (2... d6 3. d4))` keeps its line.
+- **Written by one helper**: `chapterRef(name)` writes `(chapter <name>)` for the note (`transposeNotes`, so `apply`), the
+  note follower's places (`notes.ts` `placeText`, `noteTargets`), the system test and `siblings`; a name whose parentheses
+  don't pair is written with brackets for them, so the reference is always one group. `pools`' proposed home may now be any
+  chapter, whatever its name.
+- **Checked alike**: `check`'s clickable lines count none in a reference and its prose count skips it (the inner groups
+  too); `lint`'s "prose inside a line" skips it.
+- **Tests**: `test/unit/core/repertoire/lines.test.ts` (a name with parentheses and commas, an older note in the same form
+  beside a line, a reference inside a line, a remark that is no reference, unpaired names), `test/unit/scripts/audit.test.ts`
+  (the note written and read back as right, `check`'s lines and prose, `lint`, `placeText` and `noteTargets`),
+  `test/e2e/views.spec.ts` (desktop and phone: such a note in a comment, the name shown as text, the line beside it clickable).

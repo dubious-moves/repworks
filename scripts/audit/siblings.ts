@@ -19,6 +19,7 @@ import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKe
 import { fenKey } from '../../src/core/explorer/search.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { oneIn, type Games } from './inventory.ts';
+import { chapterRef } from '../../src/core/repertoire/lines.ts';
 import { chapterName, isTransposeNote, lineOf, sideOf, visits, type Colour } from './study.ts';
 import { untouchedAt } from './untouched.ts';
 
@@ -285,7 +286,7 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
         const after = r.pos.clone();
         after.play(played);
         const p = places.get(positionKeyOf(after));
-        if (p) transposesTo = `${lineOf(p.chapter, p.path)}${p.chapter.id === o.chapter.id ? '' : ` (chapter ${chapterName(p.chapter)})`}`;
+        if (p) transposesTo = `${lineOf(p.chapter, p.path)}${p.chapter.id === o.chapter.id ? '' : ` ${chapterRef(chapterName(p.chapter))}`}`;
       }
       const pr = played ? o.practical?.(fen, r.ours, move) : undefined;
       const sf = played ? o.sf?.get(sfKey(fen, r.ours, move)) : undefined;

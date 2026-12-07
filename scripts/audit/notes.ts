@@ -13,6 +13,7 @@ import { makeSan, parseSan } from 'chessops/san';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import type { Measure, MoveRow } from './difficulty.ts';
+import { chapterRef } from '../../src/core/repertoire/lines.ts';
 import { chapterName, isTransposeNote, lineOf, nodeAtSans, visits, type Colour, type TreeNode } from './study.ts';
 
 /** Where the study continues a position: the place with the most moves below it, the first chapter on a tie (as study.ts transposeNotes names it). */
@@ -40,7 +41,7 @@ export function placesOf(chapters: readonly Chapter[]): Map<PositionKey, Place> 
 }
 
 /** A place in words: its line from move 1, and its chapter when that is not `from`. */
-export const placeText = (p: Place, from?: Chapter): string => `${lineOf(p.chapter, p.path)}${from && p.chapter.id === from.id ? '' : ` (chapter ${chapterName(p.chapter)})`}`;
+export const placeText = (p: Place, from?: Chapter): string => `${lineOf(p.chapter, p.path)}${from && p.chapter.id === from.id ? '' : ` ${chapterRef(chapterName(p.chapter))}`}`;
 
 /** The plies after a reply that its next three moves of ours can stand on (plies 1, 3 and 5 below it). */
 export const WINDOW = 5;
@@ -143,7 +144,7 @@ export function noteTargets(chapters: readonly Chapter[], chapter: Chapter): Not
       if (v.node.children.length || !v.node.comments.some(isTransposeNote)) continue;
       const place = places.get(positionKeyOf(v.after));
       if (!place || place.chapter.id !== chapter.id) continue;
-      out.push({ to: place.path, line: `${lineOf(c, v.path)}${c.id === chapter.id ? '' : ` (chapter ${chapterName(c)})`}`, ...(c.id === chapter.id ? { notePath: v.path } : {}) });
+      out.push({ to: place.path, line: `${lineOf(c, v.path)}${c.id === chapter.id ? '' : ` ${chapterRef(chapterName(c))}`}`, ...(c.id === chapter.id ? { notePath: v.path } : {}) });
     }
   }
   return out;

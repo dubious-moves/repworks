@@ -486,6 +486,18 @@ test('clickable lines: a group opening with Or or Not is a line, and a remark na
   await expect(bar).toHaveCount(0);
 });
 
+test('clickable lines: a note naming a chapter whose name holds parentheses shows the name as text, the line beside it clickable (§5.263)', async ({ page }) => {
+  await setUp(page);
+  await page.goto(`${site.url}#/study/Rep0Najd/Ch1Najdf?at=e4,c5,Nf3,d6`);
+  await expect(page.locator('.move.current')).toHaveAttribute('data-path', 'e4 c5 Nf3 d6');
+  // Before §5.263, "(2... d6, e6, Nc6)" in the name was read as a line replacing 2...d6.
+  await comment(page, 'Or (3. d4). Transposes to 1. e4 c5 2. Nf3 d6 (chapter Other second moves (2... d6, e6, Nc6))');
+  const written = page.locator('.notation .comment', { hasText: 'Other second moves' });
+  await expect(written).toContainText('(chapter Other second moves (2... d6, e6, Nc6))');
+  await expect(written.locator('.comment-line')).toHaveText(['(3. d4)']);
+  await expect(written.locator('.line-move')).toHaveText(['d4']);
+});
+
 test('a line with words and null moves; ↓ enters a move’s lines, ↑ ↓ between them, ← → along', async ({ page, isMobile }) => {
   test.skip(isMobile, 'arrow keys: the desktop');
   await setUp(page);

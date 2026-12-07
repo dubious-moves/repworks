@@ -42,6 +42,7 @@ import { inventory, inventoryText, oneIn, positionsNeeded } from '../../../scrip
 import { behindRows, changed, chessdbFloor, depthRow, depthText, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, fullLine, leftOf, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, type ExploreState, type Target } from '../../../scripts/audit/explore.ts';
 import { batchesTable, correctedOf, ledgerRows, listsTable, regionsIn, subtreeTable, suggestedOrder, todoOrder, writeRegions } from '../../../scripts/audit/ledger.ts';
 import { lintComment, lintMarks, lintSummaries, lintWords, linesIn } from '../../../scripts/audit/lint.ts';
+import { noteTargets, placesOf, placeText } from '../../../scripts/audit/notes.ts';
 import { lockStand, lockText, lockWords, parseLock } from '../../../scripts/audit/lock.ts';
 import { createLookups } from '../../../scripts/audit/lookups.ts';
 import { applyOps, behind, isSessionCommit, merge3 } from '../../../scripts/audit/ops.ts';
@@ -142,6 +143,30 @@ test('a "transposes to" note names where the position really continues', () => {
   assert.deepEqual(comment(m, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. Nf3'), ['transposes to 1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 Be7 5. Bg5 (chapter Side)']);
   assert.deepEqual(comment(s, '1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 Be7 5. Bg5 O-O 6. e3 b6'), [], 'a note to nowhere is dropped');
   assert.deepEqual(transposeNotes([m, s]).stale, [], 'fixed, the notes are right');
+});
+
+test('a note naming a chapter whose name has parentheses and commas: written, read and checked alike (§5.263)', () => {
+  const odd = 'Other first moves (1... d5, g6, d6, b6, f5, Nc6)';
+  const main = () => chapter('chMain01', 'Main', '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 (5. Nf3) 5... O-O');
+  const side = () => chapter('chSide01', odd, '1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 Be7 5. Bg5 O-O 6. e3 h6 7. Bh4');
+  const [m, s] = [main(), side()];
+  comment(m, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. Nf3').push('transposes to somewhere');
+  transposeNotes([m, s], true);
+  const note = 'transposes to 1. d4 d5 2. c4 e6 3. Nf3 Nf6 4. Nc3 Be7 5. Bg5 (chapter Other first moves (1... d5, g6, d6, b6, f5, Nc6))';
+  assert.deepEqual(comment(m, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. Nf3'), [note]);
+  const again = transposeNotes([m, s]);
+  assert.deepEqual([again.notes, again.stale, again.dead, again.below], [1, [], [], []], 'the note it wrote reads as right');
+  // check: no line in the note, dead or not, and no prose in parentheses; lint: nothing to say.
+  const lines = clickableLines([m, s]);
+  assert.deepEqual([lines.lines, lines.dead, lines.partial, lines.prose], [0, 0, 0, []]);
+  assert.deepEqual(lintComment(note), []);
+  // The note follower and the places name the chapter the same way.
+  const place = placesOf([m, s]).get([...placesOf([m, s]).keys()].find((k) => placesOf([m, s]).get(k)!.chapter.id === s.id && placesOf([m, s]).get(k)!.path.length === 9)!)!;
+  assert.equal(placeText(place, m), `${lineOf(s, place.path)} (chapter ${odd})`);
+  assert.deepEqual(noteTargets([m, s], s).map((t) => t.line), ['1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. Nf3 (chapter Main)']);
+  // A line beside the note in the same comment is still read and played.
+  comment(m, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. Nf3')[0] = `${note}. Or (5... O-O 6. e3)`;
+  assert.deepEqual([clickableLines([m, s]).lines, clickableLines([m, s]).full], [1, 1]);
 });
 
 test('a position continues in one place: chapters sharing their first moves are one place', () => {

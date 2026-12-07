@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
-import { cursorAt, firstCursor, foldedTo, lastCursor, lineAsSequence, lineHistory, lineStart, parseCommentLines, playedLines, playLine, sansFromStart, stepComments, stepCursor, switchLine } from '../../../../src/core/repertoire/lines.ts';
+import { chapterRef, chapterRefs, cursorAt, firstCursor, foldedTo, lastCursor, lineAsSequence, lineHistory, lineStart, parseCommentLines, playedLines, playLine, sansFromStart, stepComments, stepCursor, switchLine } from '../../../../src/core/repertoire/lines.ts';
 import { makeFen } from 'chessops/fen';
 import type { Chapter } from '../../../../src/core/study/model.ts';
 import { nodeAt, positionAt, positionsTo, startPosition } from '../../../../src/core/study/tree.ts';
@@ -467,4 +467,25 @@ test('branches: the history and the sequence go from the outermost line’s star
   // A line of one move folds when a branch is written after it; one with nothing after it doesn't.
   const parsed = parseCommentLines(nodeAt(c, path)!.comments[0]!);
   assert.deepEqual([foldedTo(parsed[0]!), foldedTo(parsed[2]!), foldedTo(parsed[4]!)], [0, 0, undefined]);
+});
+
+test('a chapter reference is a name: its parentheses, numbers and commas are never a line (§5.263)', () => {
+  const name = 'Other first moves (1... d5, g6, d6, b6, f5, Nc6)';
+  const note = `transposes to 1. e4 e5 2. Nf3 ${chapterRef(name)}`;
+  assert.equal(note, 'transposes to 1. e4 e5 2. Nf3 (chapter Other first moves (1... d5, g6, d6, b6, f5, Nc6))', 'a name whose parentheses pair is written as it is');
+  assert.deepEqual(parseCommentLines(note), []);
+  assert.deepEqual(chapterRefs(note).map((r) => note.slice(r.from, r.to)), ['(chapter Other first moves (1... d5, g6, d6, b6, f5, Nc6))']);
+  // A note written before, in the same form, reads the same: and a line beside a reference is read as before.
+  const c = chapter('1. e4 c5 2. Nf3 { Main: (2... d6 3. d4 cxd4) or (2... Nc6 3. d4) transposes to 1. e4 c5 2. Nf3 Nc6 (Chapter Side lines (2... Nc6, e6)). }');
+  assert.deepEqual(linesAt(c, ['e4', 'c5', 'Nf3']).map((l) => l.sans), [['d6', 'd4', 'cxd4'], ['Nc6', 'd4']]);
+  // Inside a line, a reference is a remark of it: the line goes on after it.
+  const inside = parseCommentLines('(2... d6 3. d4 (chapter Open (3... cxd4, Nf6)) 3... cxd4)');
+  assert.equal(inside.length, 1);
+  assert.deepEqual(inside[0]!.moves.map((m) => m.san), ['d6', 'd4', 'cxd4']);
+  // Any other remark holding a line keeps it as before: only the word "chapter" opens a reference.
+  assert.deepEqual(parseCommentLines('(see the main chapter (2... d6 3. d4))').map((l) => l.moves.map((m) => m.san)), [['d6', 'd4']]);
+  // A name whose parentheses don't pair is written with brackets, so the reference is one group.
+  assert.equal(chapterRef('Sicilian (2... d6 3. d4'), '(chapter Sicilian [2... d6 3. d4)');
+  assert.equal(chapterRef('Main) (1. e4 e5'), '(chapter Main] [1. e4 e5)');
+  for (const odd of ['Sicilian (2... d6 3. d4', 'Main) (1. e4 e5', 'A (b) c (d']) assert.deepEqual(parseCommentLines(`transposes to 1. e4 ${chapterRef(odd)} (1... c5 2. Nf3)`).map((l) => l.moves.length), [2], odd);
 });

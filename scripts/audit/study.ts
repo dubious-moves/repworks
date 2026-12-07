@@ -5,7 +5,7 @@ import type { Position } from 'chessops/chess';
 import { makeSan, parseSan } from 'chessops/san';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import type { ImportNote } from '../../src/core/pgn/parse.ts';
-import { playedLines } from '../../src/core/repertoire/lines.ts';
+import { chapterRef, chapterRefs, playedLines } from '../../src/core/repertoire/lines.ts';
 import { header, type Chapter, type MoveNode, type RootNode } from '../../src/core/study/model.ts';
 import { lineText } from '../../src/core/study/search.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
@@ -161,10 +161,11 @@ export function clickableLines(chapters: readonly Chapter[]): ClickableLines {
           }
         }
         // A group that is neither a line nor inside one: prose in parentheses, which the rules keep out.
+        // A chapter reference, and whatever it holds, is a name (§5.263).
+        for (const r of chapterRefs(text)) spans.push([r.from, r.to]);
         for (const m of text.matchAll(/\(([^()]*)\)/g)) {
           const from = m.index;
           if (spans.some(([a, b]) => from >= a && from < b)) continue;
-          if (/^\s*chapter\b/i.test(m[1]!)) continue;
           out.prose.push({ chapter: chapterName(chapter), line: lineOf(chapter, v.path), text: m[0] });
         }
       }
@@ -278,7 +279,7 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false): { not
         if (fix) v.node.comments.splice(i, 1);
         continue;
       }
-      const now = `transposes to ${lineOf(to.chapter, to.path)}${to.chapter === chapter ? '' : ` (chapter ${chapterName(to.chapter)})`}`;
+      const now = `transposes to ${lineOf(to.chapter, to.path)}${to.chapter === chapter ? '' : ` ${chapterRef(chapterName(to.chapter))}`}`;
       if (flat(was) === now) continue;
       out.stale.push({ ...where, now });
       if (fix) v.node.comments[i] = now;

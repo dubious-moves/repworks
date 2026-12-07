@@ -9,6 +9,7 @@
 import { parseSan } from 'chessops/san';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
+import { chapterRef } from '../../src/core/repertoire/lines.ts';
 import { chapterName, lineOf, nodeAtSans, visits } from './study.ts';
 
 /** "About 1 in 1,000 games": the reach at or above which a move other than the system move may be chosen for a gain of 3 at Practical depth 7. */
@@ -64,7 +65,7 @@ export function systemTest(chapter: Chapter, path: readonly string[], others: re
     const after = at.pos.clone();
     after.play(move);
     const there = continued.get(positionKeyOf(after));
-    if (there && !(there.chapter.id === chapter.id && there.path.join(' ') === own)) c.transposes = `${lineOf(there.chapter, there.path)}${there.chapter.id === chapter.id ? '' : ` (chapter ${chapterName(there.chapter)})`}`;
+    if (there && !(there.chapter.id === chapter.id && there.path.join(' ') === own)) c.transposes = `${lineOf(there.chapter, there.path)}${there.chapter.id === chapter.id ? '' : ` ${chapterRef(chapterName(there.chapter))}`}`;
     return c;
   });
   const moved = candidates.filter((c) => c.transposes);
