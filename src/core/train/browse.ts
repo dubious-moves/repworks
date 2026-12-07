@@ -11,15 +11,17 @@
 //   is not saved). Suspended moves are still played for the user.
 // - A paused line (§5.70) is listed as paused, outside the chapter's count; picked, it is practised:
 //   every own move asked, nothing graded or taught.
-// - A route of a route pool (§5.260) says so (`route`: its place, of how many): its pooled moves count
-//   by the pool's state, due only on the route the pool's next review walks.
+// - A route of a route pool (§5.260) says so (`route`: its place among the pool's ways, of how many,
+//   the drilled way first, §5.262): its pooled moves count by the pool's state, due only on the line
+//   the pool's next review walks (a route, or the drilled way's first line). A line through a drilled
+//   way counts its pooled moves by the pool as well.
 // - Difficult lines (§5.124, overstudy): the lines through difficult moves, each one asked whether
 //   it is due or not; only the moves due are graded, so a line not due changes no schedule.
 import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
-import { routeToWalk } from './pools.ts';
+import { homeLine, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
 import { dueAt, knownCardsOf, statusOf, type DailyQueue, type Day } from './queue.ts';
 import type { TrainSettings } from './settings.ts';
 import { isDifficult } from './trainer.ts';
@@ -68,6 +70,16 @@ const fresh = (state: CardState | undefined) => statusOf(state) === 'fresh' && !
 export function chapterRows(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, scope?: string): ChapterRows[] {
   const known = knownCardsOf(index);
   const out: ChapterRows[] = [];
+  // Each pool's next review walks a way: its line (§5.260, §5.262).
+  const homes = new Map<CardId, Line | undefined>();
+  const usable = trainedWay(states);
+  const homeOf = (pool: RoutePool) => {
+    if (!homes.has(pool.card)) {
+      const way = routeToWalk(pool, states.get(pool.card), scope, usable);
+      homes.set(pool.card, way && homeLine(index, way, scope));
+    }
+    return homes.get(pool.card);
+  };
   let current: ChapterRows | undefined;
   let previous: readonly string[] = [];
   for (const line of index.lines) {
@@ -84,11 +96,16 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
     let learning = false;
     let next: number | undefined;
     const route = index.pools?.routeOf.get(line);
-    const pool = route && index.pools!.pools.get(route.pool)!;
+    // The pools whose moves lie on the line: a route's, a line through a drilled way (§5.262).
+    const onLine = new Set<CardId>();
+    for (const card of line.cards) {
+      const p = index.pools?.pooled.get(card);
+      if (p !== undefined) onLine.add(p);
+    }
     for (const card of new Set(line.cards)) {
       const state = states.get(card);
       // A pooled move counts by its pool once taught (§5.260); one never taught is still new.
-      if (route && route.cards.includes(card) && !fresh(state)) continue;
+      if (index.pools?.pooled.has(card) && !fresh(state)) continue;
       if (fresh(state)) {
         // A known move (D19) is reviewed, not learned: it counts as due.
         if (known.has(card)) due++;
@@ -101,15 +118,22 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
       const at = dueAt(state, settings);
       if (at !== undefined && (next === undefined || at < next)) next = at;
     }
-    const walksNext = pool !== undefined && routeToWalk(pool, states.get(pool.card), scope) === route;
-    if (pool) {
-      const state = states.get(pool.card);
-      if (walksNext && isDue(state, settings, day)) due++;
+    let walksNext = false;
+    for (const card of onLine) {
+      const pool = index.pools!.pools.get(card)!;
+      const state = states.get(card);
+      // Its due counted once, on the line its next review walks.
+      const home = homeOf(pool);
+      if (home === line) {
+        if (isDue(state, settings, day)) due++;
+        if (route?.pool === card) walksNext = true;
+      }
       if (statusOf(state) === 'learning') learning = true;
       const at = dueAt(state, settings);
       if (at !== undefined && (next === undefined || at < next)) next = at;
     }
-    const routeOf = route && pool ? { route: { n: route.n, of: pool.routes.length, next: walksNext } } : {};
+    const listed = route && waysIn(index.pools!.pools.get(route.pool)!, scope);
+    const routeOf = route && listed ? { route: { n: listed.indexOf(route) + 1, of: listed.length, next: walksNext } } : {};
     if (line.paused) {
       current.lines.push({ line, number: current.lines.length + 1, state: 'paused', fresh: freshCount, due: 0, fork, ...routeOf });
       current.paused++;
@@ -160,6 +184,8 @@ export function pickedPlan(index: RepertoireIndex, states: States, settings: Tra
   const teach: CardId[] = [];
   for (const card of new Set(line.cards)) {
     const state = states.get(card);
+    // A pooled move once taught is practice here (§5.260): its own state no longer schedules it.
+    if (index.pools?.pooled.has(card) && !fresh(state)) continue;
     if (fresh(state)) (known.has(card) ? ask : teach).push(card);
     else if (isDue(state, settings, day)) ask.push(card);
   }

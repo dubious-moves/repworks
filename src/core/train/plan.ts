@@ -15,6 +15,12 @@
 //   its last card never reviewed.
 // - A route pool due (§5.260) walks the route its turn names, as a review line holding a due card:
 //   the route's own moves are asked (one never taught is taught), graded as one review of the pool.
+// - Ways into a meeting position (§5.262): a review walk that reaches a pool's meeting through its
+//   drilled way goes by one of the pool's ways (`walkVia`), the t-th walk through the pool taking
+//   the way the weighted turn names (t: the pool's reviews not Again, plus the walks through it
+//   earlier in the plan). The first walk through a pool asks its way's own moves and grades the
+//   pool once; a later walk takes its way with nothing of the pool asked. A pool due with nothing
+//   below it due walks its way alone, to the meeting (`homeLine`).
 // On the way, a card never answered is taught where it is first met (§5.6), or asked if it is
 // known; every card is asked or taught at most once in a plan. A line left with nothing to ask or
 // teach is dropped. The plan is data: the trainer may still change course when a conflict move
@@ -23,7 +29,7 @@ import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import type { RankOf } from '../repertoire/priorityFile.ts';
-import { routeToWalk } from './pools.ts';
+import { homeLine, trainedWay, walkVia, wayAt, waysIn, type RoutePool, type Way, type WayChoice } from './pools.ts';
 import { knownCardsOf, statusOf, type DailyQueue } from './queue.ts';
 
 /** `pick`: a line picked from the training screen's list (§5.16). */
@@ -41,10 +47,18 @@ export interface PlannedLine {
   /** Where the walk starts, as a number of moves already on the board (drill's lead-in, §5.8). */
   from?: number;
   /**
-   * A route pool's review (§5.260): the pool's card, the route walked (from 1) of how many, and the
-   * route's own moves asked here, whose answers are the pool's one review.
+   * The ways the walk takes into route pools' meetings (§5.260, §5.262), the deepest first: the pool's
+   * card, the way walked (from 1) of how many, and the way's own moves asked here, whose answers are
+   * the pool's one review (none: the pool is not graded on this walk).
    */
-  pool?: { card: CardId; route: number; routes: number; cards: CardId[] };
+  ways?: PoolWay[];
+}
+
+export interface PoolWay {
+  card: CardId;
+  route: number;
+  routes: number;
+  cards: CardId[];
 }
 
 export interface SessionPlan {
@@ -60,17 +74,28 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
   const known = knownCardsOf(index);
   const handled = new Set<CardId>();
   const out: PlannedLine[] = [];
-  // The route each due pool walks, with its own moves as that line's due cards and the pool's recall.
-  const walks = new Map<Line, { card: CardId; route: number; routes: number; cards: Set<CardId>; recall: number }>();
+  const pools = index.pools;
+  const choice: WayChoice = { ...(queue.scope !== undefined ? { scope: queue.scope } : {}), usable: trainedWay(states) };
+  const turns = (pool: RoutePool) => states.get(pool.card)?.turns ?? 0;
+  // The walks through each pool so far in the plan, and the pools graded (once a plan).
+  const met = new Map<CardId, number>();
+  const graded = new Set<CardId>();
+  const choose = (pool: RoutePool): Way | undefined => {
+    const k = met.get(pool.card) ?? 0;
+    met.set(pool.card, k + 1);
+    return wayAt(pool, turns(pool) + k, choice);
+  };
+  // Each due pool's own walk, by the way its next turn names: that line, the way's moves as its due
+  // cards, and the pool's recall.
+  const homes = new Map<Line, { pool: RoutePool; cards: Set<CardId>; end: number; recall: number }>();
   for (const d of queue.due) {
-    const pool = index.pools?.pools.get(d.card);
-    const route = pool && routeToWalk(pool, states.get(d.card), queue.scope);
-    if (!pool || !route || route.line.paused) continue;
-    const routes = queue.scope === undefined ? pool.routes.length : pool.routes.filter((r) => r.line.sid === queue.scope).length;
-    const n = queue.scope === undefined ? route.n : pool.routes.filter((r) => r.line.sid === queue.scope).indexOf(route) + 1;
-    walks.set(route.line, { card: pool.card, route: n, routes, cards: new Set(route.cards.filter((c) => !states.get(c)?.suspended)), recall: d.recall });
+    const pool = pools?.pools.get(d.card);
+    const way = pool && wayAt(pool, turns(pool), choice);
+    const home = way && homeLine(index, way, queue.scope);
+    if (!pool || !way || !home) continue;
+    homes.set(home, { pool, cards: new Set(way.cards.filter((c) => !states.get(c)?.suspended)), end: way.path.length, recall: d.recall });
   }
-  const isDue = (line: Line, card: CardId) => due.has(card) || walks.get(line)?.cards.has(card) === true;
+  const isDue = (line: Line, card: CardId) => due.has(card) || homes.get(line)?.cards.has(card) === true;
 
   const unanswered = (card: CardId) => {
     const state = states.get(card);
@@ -80,20 +105,47 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
   const walk = (kind: PlannedKind, line: Line, end: number) => {
     const ask: CardId[] = [];
     const teach: CardId[] = [];
-    const pool = kind === 'review' ? walks.get(line) : undefined;
-    line.cards.forEach((card, i) => {
-      if (line.plies[i]! >= end || handled.has(card)) return;
+    // A review's walk goes by a way into each meeting it passes (§5.262); a route walked as its own
+    // line meets its pool by itself.
+    let walked = line;
+    let walkEnd = end;
+    let ways: { pool: RoutePool; way: Way }[] = [];
+    if (kind === 'review' && pools) {
+      const via = walkVia(pools, line, end, choose);
+      [walked, walkEnd, ways] = [via.line, via.end, via.ways];
+      const route = pools.routeOf.get(line);
+      if (route && end >= line.path.length) {
+        const pool = pools.pools.get(route.pool)!;
+        met.set(pool.card, (met.get(pool.card) ?? 0) + 1);
+        ways = [{ pool, way: route }, ...ways];
+      }
+    }
+    // The ways' own moves of the pools not graded yet in the plan: asked, the pool's one review.
+    const wayCard = new Map<CardId, CardId>();
+    for (const { pool, way } of ways) if (!graded.has(pool.card)) for (const c of way.cards) if (!states.get(c)?.suspended) wayCard.set(c, pool.card);
+    const asked = new Map<CardId, CardId[]>();
+    walked.cards.forEach((card, i) => {
+      if (walked.plies[i]! >= walkEnd || handled.has(card)) return;
+      const pool = wayCard.get(card);
       // A pooled move never taught is taught first (D16), whatever its pool says.
-      if (pool?.cards.has(card) && unanswered(card) && !known.has(card)) teach.push(card);
-      else if (isDue(line, card) || (unanswered(card) && known.has(card))) ask.push(card);
-      else if (unanswered(card)) teach.push(card);
+      if (pool !== undefined && unanswered(card) && !known.has(card)) teach.push(card);
+      else if (pool !== undefined || isDue(line, card) || (unanswered(card) && known.has(card))) {
+        ask.push(card);
+        if (pool !== undefined) asked.set(pool, [...(asked.get(pool) ?? []), card]);
+      } else if (unanswered(card)) teach.push(card);
       else return;
       handled.add(card);
     });
     if (ask.length + teach.length === 0) return;
-    const planned: PlannedLine = { kind, line, end, ask, teach };
-    const asked = pool ? ask.filter((c) => pool.cards.has(c)) : [];
-    if (pool && asked.length) planned.pool = { card: pool.card, route: pool.route, routes: pool.routes, cards: asked };
+    const planned: PlannedLine = { kind, line: walked, end: walkEnd, ask, teach };
+    if (ways.length) {
+      planned.ways = ways.map(({ pool, way }) => {
+        const cards = asked.get(pool.card) ?? [];
+        if (cards.length) graded.add(pool.card);
+        const listed = waysIn(pool, queue.scope);
+        return { card: pool.card, route: listed.indexOf(way) + 1, routes: listed.length, cards };
+      });
+    }
     out.push(planned);
   };
   /** One past the ply of the line's last card that `wanted` picks and that isn't handled yet. */
@@ -121,11 +173,15 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
     return Math.max(end, to);
   };
 
-  const pooledRecall = new Map<Line, number>([...walks].map(([line, w]) => [line, w.recall]));
+  const pooledRecall = new Map<Line, number>([...homes].map(([line, w]) => [line, w.recall]));
   for (const chapter of rankOf ? byPriority(lines, queue, rankOf, pooledRecall) : byRecall(lines, queue, pooledRecall)) {
     for (const line of chapter) {
       const end = endAt(line, (c) => isDue(line, c));
-      if (end > 0) walk('review', line, tailEnd(line, end));
+      if (end <= 0) continue;
+      // A pool's own walk with nothing else due on its line stops at the meeting (§5.262).
+      const home = homes.get(line);
+      const alone = home !== undefined && endAt(line, (c) => due.has(c)) === 0;
+      walk('review', line, alone ? Math.max(end, Math.min(home.end, line.path.length)) : tailEnd(line, end));
     }
   }
   for (const line of queue.newLines) walk('new', line, line.path.length);
@@ -221,12 +277,8 @@ export function withoutAnswered(plan: SessionPlan, answered: ReadonlySet<string>
       if (left.has(card) && p.line.plies[i]! < p.end) last = Math.max(last, p.line.plies[i]! + 1);
     });
     const next: PlannedLine = { ...p, ask, teach, end: p.kind === 'known' ? last : p.end };
-    // A pool's route half answered before: its review is what is left of it (§5.260).
-    if (p.pool) {
-      const cards = p.pool.cards.filter((c) => !answered.has(c));
-      if (cards.length) next.pool = { ...p.pool, cards };
-      else delete next.pool;
-    }
+    // A pool's way half answered before: its review is what is left of it (§5.260).
+    if (p.ways) next.ways = p.ways.map((w) => ({ ...w, cards: w.cards.filter((c) => !answered.has(c)) }));
     lines.push(next);
   }
   return { ...plan, lines };

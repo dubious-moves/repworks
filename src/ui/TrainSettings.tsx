@@ -174,7 +174,7 @@ function Dialog() {
           <input type="number" name="new-ideas-per-day" min={0} max={100} step={1} inputMode="numeric" value={ideas} onInput={(e) => setIdeas(e.currentTarget.value)} />
         </label>
         <label>
-          Transposition routes <span class="muted">(short ways into a position the study drills elsewhere train as one card, one route a review)</span>
+          Transposition routes <span class="muted">(the short ways into a position the study drills elsewhere, and the drilled way, train as one card; the lines below go by one way in turn)</span>
           <select name="route-pools" value={routeMoves} onChange={(e) => setRouteMoves(e.currentTarget.value)}>
             <option value="0">Off: each route is a line of its own</option>
             <option value="1">Pooled, up to 1 own move</option>

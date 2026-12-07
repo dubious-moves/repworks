@@ -8,6 +8,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Chess } from 'chessops/chess';
+import { parseFen } from 'chessops/fen';
+import { standardUci } from '../../../src/core/chess/uci.ts';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import type { StudyChapters } from '../../../src/core/repertoire/files.ts';
@@ -52,7 +55,7 @@ test('pools: a route from another study, over the max at 2 and pooled at 3; the 
   const cut = copy.orders.find((o) => !o.home)!;
   assert.deepEqual([cut.line, cut.moves, cut.own, cut.pools[2], cut.free], ['1. d4 Nf6 2. c4 e6 3. Nc3 d5 (Indian)', 2, '1... Nf6 2. c4 e6 3. Nc3 d5', true, undefined], 'cut at the meeting, a route of two own moves from after 1. d4: it pools');
   assert.deepEqual([g.cutOrders, g.poolAt[2], g.poolAt[3], g.poolAt[4], g.freeOrders], [1, 1, 1, 1, 0]);
-  assert.match(poolsSummary(g), /^2 lines, 0 routes, 0 pools, 0 pooled cards, 1 copy \(3 positions continued twice\), 0 routes over the max \(2\)$/);
+  assert.match(poolsSummary(g), /^2 lines, 0 routes, 0 drilled ways, 0 pools, 0 pooled cards, 1 copy \(3 positions continued twice\), 0 routes over the max \(2\)$/);
 
   // No word of whose: the pooling rule decides, at a max of 1. With 3... Bb4 beside the Indian order, home in QG leaves the Indian
   // order nothing of its own once cut (its moves are 3... Bb4's line's); home in the Indian, QG's order would be a route of two
@@ -123,6 +126,28 @@ test('pools: a copy by the opponent\'s move order whose own moves its neighbours
   assert.deepEqual(black.studies.map((s) => s.sid), ['Study001', 'Study002'], 'the black study not read');
 });
 
+test('pools: the ways weighted by the games from the explorer\'s cache (§5.262), the positions read named; one missing, equal turns', () => {
+  const studies = [study('Study001', 'Gambit', [chapterOf(QG, 'chQg0001', 'QG'), chapterOf(OTHER, 'chFr0001', 'French')])];
+  const fens = new Set<string>();
+  const counted = poolsReport({ studies, sid: 'Study001', max: 3, noCopies: true, wayFens: fens });
+  assert.equal(counted.pools[0]!.turns, 'in equal turns (no --cache)');
+  // The positions before the opponent's moves on both ways from move 1: 1... d5, 2... e6, 3... Nf6 on the drilled
+  // way; 1... e6 (after 1. d4 too), 2... d5, 3... Nf6 on the route.
+  assert.equal(fens.size, 5);
+  // Every legal move equally likely: a way's reach is the product of 1 / the number of moves at each position.
+  const games = (fen: string) => {
+    const pos = Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+    const moves = [...pos.allDests()].flatMap(([from, tos]) => [...tos].map((to) => standardUci(pos, { from, to })));
+    return { total: 100, moves: moves.map((uci) => ({ uci, san: '', share: 1 / moves.length })) };
+  };
+  const r = poolsReport({ studies, sid: 'Study001', max: 3, noCopies: true, games });
+  const ways = r.pools[0]!.ways;
+  assert.equal(r.pools[0]!.turns, "by the games (the explorer's cache)");
+  assert.ok(ways.every((w) => w.reach! > 0));
+  assert.ok(Math.abs(ways[0]!.share / ways[1]!.share - ways[0]!.reach! / ways[1]!.reach!) < 1e-9);
+  assert.equal(poolsReport({ studies, sid: 'Study001', max: 3, noCopies: true, games: (f) => (fens.has(f) && f.includes(' b ') ? undefined : games(f)) }).pools[0]!.turns, "in equal turns (the explorer's cache lacks a position on a way)");
+});
+
 test('segmentText numbers a part of a line from its place', () => {
   const c = chapterOf(QG, 'chQg0001');
   assert.equal(segmentText(c, sansOf(QG), 3), '2... e6 3. Nc3 Nf6 4. Nf3 Be7 5. Bf4');
@@ -161,13 +186,18 @@ test('audit.ts pools over a data repo: the max from settings.json or --max, the 
     const d = repoWith(dir, { [SID]: { name: 'Gambit', chapters: { chQg0001: QG, chFr0001: OTHER } }, Study002: { name: 'Other', chapters: { chOt0001: '1. d4 d5 2. Nf3' } } });
     const two = run('pools', d.repo, '--study', SID);
     assert.equal(two.status, 0, two.stderr);
-    assert.match(two.stdout, /^SUMMARY: 3 lines, 0 routes, 0 pools, 0 pooled cards, 0 copies \(0 positions continued twice\), 1 route over the max \(2\)\n/);
+    assert.match(two.stdout, /^SUMMARY: 3 lines, 0 routes, 0 drilled ways, 0 pools, 0 pooled cards, 0 copies \(0 positions continued twice\), 1 route over the max \(2\)\n/);
     assert.match(two.stdout, /routes of at most 2 own moves \(the default, 2: settings\.json has no train\.routePoolMoves\); the side's repertoire read \(white\): Gambit \(Study001, 2 chapters\), Other \(Study002, 1 chapter\)\./);
     assert.match(two.stdout, /OVER THE MAX  1\. d4 e6 2\. Nf3 d5 3\. c4 Nf6 4\. Nc3 \(chFr0001\)\n    own moves \(3\): 2\. Nf3 d5 3\. c4 Nf6 4\. Nc3; 3 own moves, more than 2/);
     d.file('settings.json', '{ "format": 1, "train": { "routePoolMoves": 3 } }\n');
     const three = run('pools', d.repo, '--study', SID, '--json');
-    const report = JSON.parse(three.stdout) as { max: number; routes: number; pools: { at: string }[] };
-    assert.deepEqual([report.max, report.routes, report.pools[0]!.at], [3, 1, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 (chQg0001)']);
+    const report = JSON.parse(three.stdout) as { max: number; routes: number; drilled: number; pools: { at: string; ways: { kind: string; moves: number; share: number }[]; turns: string }[] };
+    assert.deepEqual([report.max, report.routes, report.drilled, report.pools[0]!.at], [3, 1, 1, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 (chQg0001)']);
+    // The drilled way is route 1 (§5.262): the QG's own moves from where it leaves the others (1. d4 d5, which
+    // Study002 plays too), in equal turns without --cache.
+    assert.deepEqual(report.pools[0]!.ways.map((w) => [w.kind, w.moves, w.share]), [['drilled', 3, 0.5], ['route', 3, 0.5]]);
+    assert.equal(report.pools[0]!.turns, 'in equal turns (no --cache)');
+    assert.match(run('pools', d.repo, '--study', SID).stdout, /POOL at 1\. d4 d5 2\. c4 e6 3\. Nc3 Nf6 4\. Nf3 \(chQg0001\): 2 ways \(the drilled way and 1 route\), walked in equal turns \(no --cache\)\n  route 1 \(the drilled way\): 1\. d4 d5 2\. c4 e6 3\. Nc3 Nf6 4\. Nf3 \(chQg0001\)\n    own moves \(3\): 2\. c4 e6 3\. Nc3 Nf6 4\. Nf3; it leaves the others after 1\. d4 d5 \(chQg0001\); 50% of the walks\n  route 2: 1\. d4 e6/);
     assert.match(run('pools', d.repo, '--study', SID, '--max', '1').stdout, /routes of at most 1 own moves \(--max\)/);
     // check: no target reads as none (ok, the count said); a target of 0 misses on the one route over settings.json's max.
     d.file('settings.json', '{ "format": 1, "train": { "routePoolMoves": 2 } }\n');

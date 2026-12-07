@@ -19,6 +19,8 @@ import { startApp } from './state.ts';
 import { startFileLaunch } from './share.ts';
 import { applyTheme } from './theme.ts';
 import { keepTitle } from './title.ts';
+import { useWayWeights } from './train.ts';
+import { measureWayWeights, withKeptWeights } from './wayWeights.ts';
 
 // First of all: a setup link's token, or Lichess's login code, leaves the address bar before
 // anything else runs.
@@ -26,6 +28,8 @@ const link = takeSetupFromAddress();
 const lichessCallback = takeLichessCallback();
 
 applyTheme();
+// The ways into a route pool's meeting weighted by the games (§5.262), before training is read.
+useWayWeights({ kept: withKeptWeights, measure: measureWayWeights });
 render(h(App, {}), document.getElementById('app')!);
 // The home's studies by when each was last opened (§5.252).
 trackStudyOpens();

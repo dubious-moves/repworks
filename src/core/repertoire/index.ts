@@ -55,6 +55,18 @@ export interface Line {
   paused?: true;
   /** Marked must-learn (§5.70): ranked first when a study is prioritized. Set by `markLines`. */
   must?: true;
+  /**
+   * A review's walk by another way into a meeting position (§5.262), made by the planner, never in
+   * the index: the line of the study it stands for, and where each stretch of its moves is.
+   */
+  via?: { line: Line; parts: readonly WalkPart[] };
+}
+
+/** A stretch of a walk (§5.262): from the walk's ply `from`, the moves of `line` from its ply `at`. */
+export interface WalkPart {
+  line: Line;
+  from: number;
+  at: number;
 }
 
 export interface ChapterIndex {

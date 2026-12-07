@@ -64,11 +64,26 @@ test('short routes into a position drilled elsewhere pool there, by position, wi
   const pools = findPools(ix, 2);
   assert.equal([...pools.pools.keys()][0], poolCard('white', P));
   assert.deepEqual(parsePoolCard(poolCard('white', P)), { side: 'white', key: P });
-  // The routes' own moves are pooled; the moves they share with the other lines are not.
-  assert.deepEqual([...pools.pooled.keys()].sort(), [card('d4 Nf6 c4 e6 Nc3'), card('d4 Nf6 c4 d5 Nc3')].sort());
+  // The routes' own moves are pooled, and the drilled way's (§5.262); the moves they share with the
+  // other lines are not.
+  const drilledCards = [card('d4 d5 c4'), card('d4 d5 c4 e6 Nc3')];
+  assert.deepEqual([...pools.pooled.keys()].sort(), [card('d4 Nf6 c4 e6 Nc3'), card('d4 Nf6 c4 d5 Nc3'), ...drilledCards].sort());
   assert.equal(pools.pooled.has(card('d4 Nf6 c4')), false);
-  // The drilled line itself is no route.
+  assert.equal(pools.pooled.has(card('d4')), false);
+  // The drilled line itself is no route, but its way into the meeting is a way, the first: from
+  // where it leaves the others (after 1. d4, which the Indian lines play too) to 3... Nf6.
   assert.equal([...pools.routeOf.keys()].some((l) => l.cid === 'QGD'), false);
+  const pool = pools.pools.get(poolCard('white', P))!;
+  assert.deepEqual(
+    pool.ways.map((w) => [w.n, w.kind, w.cid, w.path.join(' '), w.from, w.cards.length]),
+    [
+      [1, 'drilled', 'QGD', 'd4 d5 c4 e6 Nc3 Nf6', 1, 2],
+      [2, 'route', 'Indian', 'd4 Nf6 c4 e6 Nc3 d5', 3, 1],
+      [3, 'route', 'Indian', 'd4 Nf6 c4 d5 Nc3 e6', 3, 1],
+    ],
+  );
+  assert.deepEqual(pool.drilled!.cards, drilledCards);
+  assert.deepEqual([...pools.drilledAt.values()], [pool.card]);
 });
 
 test('a route over the threshold stays a line of its own; under a higher one it pools, from another chapter', () => {
@@ -126,38 +141,42 @@ const POOL = poolCard('white', P);
 const known = (ix: RepertoireIndex, except: CardId[]) =>
   Object.fromEntries([...ix.cards.keys()].filter((c) => !except.includes(c)).map((c) => [c, [[start - 40 * DAY, 3], [start - 20 * DAY, 4]] as [number, 3 | 4][]]));
 
-test('a pooled move is never due on its own; its pool is, from its weakest route move, and a review walks one route', () => {
+const DRILLED = [card('d4 d5 c4'), card('d4 d5 c4 e6 Nc3')];
+
+test('a pooled move is never due on its own; its pool is, from its weakest way move, and a review walks one way', () => {
   const ix = withPools(index(QGD, INDIAN), 2);
   // A reviewed a day ago (due in two days), B ten days ago (overdue).
   const { eventsOf, states } = history({ ...known(ix, [routeA, routeB]), [routeA]: [[start - DAY, 3]], [routeB]: [[start - 10 * DAY, 3]] });
   const all = withPoolStates(states, ix.pools, eventsOf, DEFAULT_PARAMS);
-  // Before its first review the pool is its weakest route move: B, overdue.
+  // Before its first review the pool is its weakest way move: B, overdue.
   assert.equal(all.get(POOL)!.card.due, states.get(routeB)!.card.due);
   const queue = todaysQueue(ix, all, DEFAULT_TRAIN, day);
   assert.deepEqual(queue.due.map((d) => d.card), [POOL]);
   const plan = planSession(ix, queue, all);
   assert.equal(plan.lines.length, 1);
+  // Its first turn is the drilled way (route 1 of 3): the QGD walked to the meeting, its two own moves asked.
   const [walk] = plan.lines;
-  assert.deepEqual(walk!.line.path, ['d4', 'Nf6', 'c4', 'e6', 'Nc3', 'd5']);
-  assert.deepEqual(walk!.ask, [routeA]);
-  assert.deepEqual(walk!.pool, { card: POOL, route: 1, routes: 2, cards: [routeA] });
-  // The list shows both routes, the pool due on the one walked next.
-  const rows = chapterRows(ix, all, DEFAULT_TRAIN, day).find((c) => c.cid === 'Indian')!.lines;
-  assert.deepEqual(rows.map((r) => [r.route, r.due]), [
-    [{ n: 1, of: 2, next: true }, 1],
-    [{ n: 2, of: 2, next: false }, 0],
+  assert.deepEqual(walk!.line.path.slice(0, walk!.end), ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6']);
+  assert.deepEqual(walk!.ask, DRILLED);
+  assert.deepEqual(walk!.ways, [{ card: POOL, route: 1, routes: 3, cards: DRILLED }]);
+  // The list shows both routes, numbered after the drilled way, the pool due on the line walked next.
+  const rows = chapterRows(ix, all, DEFAULT_TRAIN, day);
+  assert.deepEqual(rows.find((c) => c.cid === 'Indian')!.lines.map((r) => [r.route, r.due]), [
+    [{ n: 2, of: 3, next: false }, 0],
+    [{ n: 3, of: 3, next: false }, 0],
   ]);
+  assert.deepEqual(rows.find((c) => c.cid === 'QGD')!.lines.map((r) => [r.route, r.due]), [[undefined, 1]]);
   // Pools off: both moves are cards of their own again, B due.
   const off = index(QGD, INDIAN);
   assert.deepEqual(todaysQueue(off, states, DEFAULT_TRAIN, day).due.map((d) => d.card), [routeB]);
 });
 
-test('the pool folds its reviews onto its seed, and walks its routes in turn, a route missed again next time', () => {
+test('the pool folds its reviews onto its seed, and walks its ways in turn, a way missed again next time', () => {
   const ix = withPools(index(QGD, INDIAN), 2);
   const pool = ix.pools!.pools.get(POOL)!;
   const base = { [routeA]: [[start - 6 * DAY, 3]] as [number, 3][], [routeB]: [[start - 2 * DAY, 3]] as [number, 3][] };
   const seedOnly = poolStates(ix.pools, history(base).eventsOf, DEFAULT_PARAMS).get(POOL)!;
-  // The seed is the weakest route move's own state as the log has it: A, due first.
+  // The seed is the weakest way move's own state as the log has it: A, due first.
   assert.deepEqual(seedOnly.card, history(base).states.get(routeA)!.card);
   assert.equal(seedOnly.turns, 0);
   const t1 = start - 2 * HOUR;
@@ -168,10 +187,11 @@ test('the pool folds its reviews onto its seed, and walks its routes in turn, a 
   assert.ok(after.card.stability > foldCard(good.eventsOf(POOL)).card.stability);
   assert.equal(after.turns, 1);
   assert.equal(routeToWalk(pool, after)!.n, 2);
-  // Again on route 2: route 2 next time too; then Good moves on, round to route 1.
+  // Again on route 2: route 2 next time too; then Good moves on to route 3, and round to the drilled way.
   const turn = (g: [number, 1 | 3][]) => routeToWalk(pool, poolStates(ix.pools, history({ ...base, [POOL]: g }).eventsOf, DEFAULT_PARAMS).get(POOL))!.n;
   assert.equal(turn([[t1, 3], [t1 + DAY, 1]]), 2);
-  assert.equal(turn([[t1, 3], [t1 + DAY, 1], [t1 + 2 * DAY, 3]]), 1);
+  assert.equal(turn([[t1, 3], [t1 + DAY, 1], [t1 + 2 * DAY, 3]]), 3);
+  assert.equal(turn([[t1, 3], [t1 + DAY, 3], [t1 + 2 * DAY, 3]]), 1);
   // A move reviewed on its own after the pool's first review changes nothing of the pool.
   const later = history({ ...base, [routeA]: [[start - 6 * DAY, 3], [t1 + HOUR, 1]], [POOL]: [[t1, 3]] });
   assert.deepEqual(poolStates(ix.pools, later.eventsOf, DEFAULT_PARAMS).get(POOL)!.card, after.card);
@@ -193,7 +213,7 @@ test('new lines: a route brings its pool along at once; its moves are taught, an
   const queue = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 1 }, day);
   assert.deepEqual(queue.newLines.map((l) => l.path.join(' ')), ['d4 Nf6 c4 e6 Nc3 d5', 'd4 Nf6 c4 d5 Nc3 e6']);
   const plan = planSession(ix, queue, states);
-  assert.deepEqual(plan.lines.map((l) => [l.kind, l.teach.length, l.pool]), [
+  assert.deepEqual(plan.lines.map((l) => [l.kind, l.teach.length, l.ways]), [
     ['new', 1, undefined],
     ['new', 1, undefined],
   ]);
@@ -204,16 +224,26 @@ test('new lines: a route brings its pool along at once; its moves are taught, an
   assert.equal(todaysQueue(ix, all, DEFAULT_TRAIN, day).taughtToday, 2);
 });
 
-test('a pool walk teaches a route move never taught, and grades the pool only on what it asked', () => {
+test('a way never trained is not walked in review; one half trained teaches its move never taught, the pool graded on what it asked', () => {
+  // The QGD's own moves suspended: its drilled way is no way to walk.
   const ix = withPools(index(QGD, INDIAN), 2);
   const { eventsOf, states } = history({ ...known(ix, [routeA, routeB]), [routeB]: [[start - 10 * DAY, 3]] });
+  for (const c of DRILLED) states.get(c)!.suspended = true;
   const all = withPoolStates(states, ix.pools, eventsOf, DEFAULT_PARAMS);
-  // Route 1 (A) was never taught: the pool is due by B, and its walk teaches A, asking nothing of the pool.
+  // Route 2 (A) was never taught: the pool is due by B, and its walk goes by B (route 3), A waiting as new material.
   const plan = planSession(ix, todaysQueue(ix, all, { ...DEFAULT_TRAIN, newPerDay: 0 }, day), all);
-  assert.deepEqual(plan.lines.map((l) => [l.line.path.join(' '), l.ask.length, l.teach.length, l.pool]), [['d4 Nf6 c4 e6 Nc3 d5', 0, 1, undefined]]);
-  // A session taken up again after half a route: the pool's review is what is left of it.
-  const two = { lines: [{ kind: 'review' as const, line: plan.lines[0]!.line, end: 6, ask: [routeA, routeB], teach: [], pool: { card: POOL, route: 1, routes: 2, cards: [routeA, routeB] } }] };
-  assert.deepEqual(withoutAnswered(two, new Set([routeA])).lines[0]!.pool!.cards, [routeB]);
+  assert.deepEqual(plan.lines.map((l) => [l.line.path.join(' '), l.ask, l.teach.length, l.ways]), [['d4 Nf6 c4 d5 Nc3 e6', [routeB], 0, [{ card: POOL, route: 3, routes: 3, cards: [routeB] }]]]);
+  // A route of two own moves, 2. c4 and 3. Nc3, only the first ever taught: the walk teaches the second.
+  const ix1 = withPools(index(QGD, INDIAN1), 2);
+  const own = ix1.pools!.pools.get(POOL)!.routes[0]!.cards;
+  const h = history({ ...known(ix1, [...own]), [own[0]!]: [[start - 10 * DAY, 3]] });
+  for (const c of DRILLED) h.states.get(c)!.suspended = true;
+  const all1 = withPoolStates(h.states, ix1.pools, h.eventsOf, DEFAULT_PARAMS);
+  const plan1 = planSession(ix1, todaysQueue(ix1, all1, { ...DEFAULT_TRAIN, newPerDay: 0 }, day), all1);
+  assert.deepEqual(plan1.lines.map((l) => [l.ask, l.teach, l.ways]), [[[own[0]], [own[1]], [{ card: POOL, route: 2, routes: 2, cards: [own[0]] }]]]);
+  // A session taken up again after half a way: the pool's review is what is left of it.
+  const two = { lines: [{ kind: 'review' as const, line: plan.lines[0]!.line, end: 6, ask: [routeA, routeB], teach: [], ways: [{ card: POOL, route: 2, routes: 3, cards: [routeA, routeB] }] }] };
+  assert.deepEqual(withoutAnswered(two, new Set([routeA])).lines[0]!.ways![0]!.cards, [routeB]);
 });
 
 // ---- the trainer ----
@@ -270,9 +300,11 @@ test('the trainer records one review of the pool for its route, the lowest grade
   const own = ix.pools!.pools.get(POOL)!.routes[0]!.cards;
   assert.deepEqual(own, [card('d4 Nf6 c4'), card('d4 Nf6 c4 e6 Nc3')]);
   const { eventsOf, states } = history({ ...known(ix, [own[0]!]), [own[0]!]: [[start - 10 * DAY, 3]] });
-  const all = withPoolStates(states, ix.pools, eventsOf, DEFAULT_PARAMS);
+  // The pool's first turn would be the drilled way: it has had one review, so the route comes next.
+  const all = withPoolStates(states, ix.pools, (c) => (c === POOL ? history({ [POOL]: [[start - 30 * DAY, 3]] }).eventsOf(c) : eventsOf(c)), DEFAULT_PARAMS);
+  all.get(POOL)!.card.due = start - DAY;
   const plan = planSession(ix, todaysQueue(ix, all, DEFAULT_TRAIN, day), all);
-  assert.deepEqual(plan.lines[0]!.pool, { card: POOL, route: 1, routes: 1, cards: own });
+  assert.deepEqual(plan.lines[0]!.ways, [{ card: POOL, route: 2, routes: 2, cards: own }]);
   // Right first time on both: one Good on the pool, none on its moves.
   const good = runSession(new Trainer({ index: ix, plan, states: all, startOf: startOf(chapters), paceMs: 200 }));
   assert.deepEqual(good.map((r) => [r.k, r.card, r.k === 'review' ? r.g : undefined]), [['review', POOL, 3]]);

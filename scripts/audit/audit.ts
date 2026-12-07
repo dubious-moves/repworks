@@ -209,7 +209,9 @@
 //                  each order as a route if cut at the meeting, and the home proposed (the most of his or the quickstarter's
 //                  moves below, else the one whose other orders all pool, else the most played order in --cache's explorer
 //                  answers, never asked, else the first), the rule said; --max: settings.json's train.routePoolMoves, else 2;
-//                  a SUMMARY line first (lines, routes, pools, pooled cards, copies, routes over the max)
+//                  a SUMMARY line first (lines, routes, drilled ways, pools, pooled cards, copies, routes over the max);
+//                  each pool's ways (§5.262): the drilled way first (route 1), then the routes, each with its share of the
+//                  walks: by the games from --cache's explorer answers (never asked), else in equal turns, the reason said
 //
 // --explorer ADDRESS|lichess|local:ID: the explorer every command here asks (PLAN.md §5.232), from
 // this flag, else the environment variable REPWORKS_EXPLORER, else audit.json's "explorer", else
@@ -303,7 +305,7 @@ import { untouchedAt, untouchedPaths } from './untouched.ts';
 import { alternativesText, dropAlternatives, type Alternatives } from './alternatives.ts';
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from './parts.ts';
-import { poolsReport, poolsText, type PoolsReport } from './pools.ts';
+import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
 import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
@@ -4259,7 +4261,7 @@ function repoFiles(o: Opened, progress: boolean): Map<string, string> {
  * The route pools of the study (§5.261), as the app finds them: every repertoire study of the side, the paused lines from the
  * progress log, the max from --max, else settings.json's train.routePoolMoves (off reads as the default), else 2.
  */
-function routesOf(o: Opened, extra: { noCopies?: boolean; his?: (chapter: Chapter, path: readonly string[]) => boolean; played?: (chapter: Chapter, path: readonly string[]) => number | undefined } = {}): { report: PoolsReport; maxFrom: string } {
+function routesOf(o: Opened, extra: Pick<PoolsIn, 'noCopies' | 'his' | 'played' | 'games' | 'wayFens'> = {}): { report: PoolsReport; maxFrom: string } {
   const files = repoFiles(o, true);
   const { studies, unreadable } = studiesFromFiles(files);
   if (unreadable.length) note(`pools: ${unreadable.length} file(s) of the data repo can't be read, left out: ${unreadable.slice(0, 3).map((u) => u.path).join(', ')}${unreadable.length > 3 ? ', …' : ''}`);
@@ -4325,7 +4327,26 @@ async function poolsCommand(): Promise<number> {
       return m ? m.white + m.draws + m.black : undefined;
     };
   }
-  const { report, maxFrom } = routesOf(o, { his, ...(played ? { played } : {}) });
+  // The ways' weights by the games (§5.262), from the explorer's cache alone: the positions read
+  // first, then the report again with the answers the cache holds.
+  let games: PoolsIn['games'];
+  if (flags.has('cache')) {
+    const wayFens = new Set<string>();
+    routesOf(o, { noCopies: true, wayFens });
+    const look = createLookups({ cacheDir: need('cache'), token: '', offline: true });
+    opened.push(look);
+    const answers = new Map<string, CompactExplorer>();
+    for (const fen of wayFens) {
+      const ex = await look.explorer(fen);
+      if (ex) answers.set(fen, ex);
+    }
+    note(`pools: the explorer's cache answers ${answers.size} of the ${wayFens.size} positions on the pools' ways (nothing asked)`);
+    games = (fen) => {
+      const ex = answers.get(fen);
+      return ex && { total: ex.total, moves: ex.total ? ex.moves.map((m) => ({ uci: m.uci, san: m.san, share: (m.white + m.draws + m.black) / ex.total })) : [] };
+    };
+  }
+  const { report, maxFrom } = routesOf(o, { his, ...(played ? { played } : {}), ...(games ? { games } : {}) });
   if (flags.has('out')) writeFileSync(need('out'), `${JSON.stringify(report, null, 1)}\n`);
   say(flags.has('json') ? JSON.stringify(report, null, 1) : poolsText(report, maxFrom));
   return 0;

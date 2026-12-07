@@ -13,8 +13,10 @@ import { combineIndex, indexChapter, type ChapterIndexing, type Line, type Reper
 import { header, type Chapter, type MoveNode, type RootNode } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { markLines } from '../../src/core/train/paused.ts';
-import { findPools, occurrenceId, routeCandidates, type Pools, type RouteCandidate } from '../../src/core/train/pools.ts';
+import { findPools, occurrenceId, routeCandidates, wayMoves, wayWeights, type Pools, type RouteCandidate, type RoutePool, type Way } from '../../src/core/train/pools.ts';
 import { chapterName, continuedTwiceAt, lineOf, nodeAtSans } from './study.ts';
+
+const bareSan = (san: string) => san.replace(/[+#!?]/g, '');
 
 /** The own moves the report counts pools at, beside the max, for the copies' summary. */
 export const POOL_AT = [2, 3, 4] as const;
@@ -34,6 +36,13 @@ export interface PoolsIn {
   played?: (chapter: Chapter, path: readonly string[]) => number | undefined;
   /** Counts only: no copies (check). */
   noCopies?: boolean;
+  /**
+   * The explorer's games at a position, from its cache alone (never asked): the ways' weights by the
+   * games (§5.262); undefined where the cache has no answer.
+   */
+  games?: (fen: string) => { total: number; moves: readonly { uci: string; san: string; share: number }[] } | undefined;
+  /** Filled with the positions the ways' weights read (the opponent's moves on every way), for a caller to look up. */
+  wayFens?: Set<string>;
 }
 
 export interface RouteOut {
@@ -46,9 +55,22 @@ export interface RouteOut {
   here: boolean;
 }
 
+export interface WayOut extends RouteOut {
+  /** The drilled way (§5.262: the moves to the meeting of the line that goes on from it) or a short route. */
+  kind: 'drilled' | 'route';
+  /** Its reach in the explorer's games (the opponent's moves' shares from move 1), when the cache had every answer. */
+  reach?: number;
+  /** Its share of the pool's walks: by the games, else equal. */
+  share: number;
+}
+
 export interface PoolOut {
   at: string;
   routes: RouteOut[];
+  /** Every way into the meeting, the drilled one first (§5.262): "route n of N" in the app. */
+  ways: WayOut[];
+  /** How the ways take turns: by the games (from the explorer's cache), or in equal turns and why. */
+  turns: string;
 }
 
 export interface NotPooled {
@@ -93,6 +115,8 @@ export interface PoolsReport {
   max: number;
   lines: number;
   routes: number;
+  /** Pools whose drilled way is a way (§5.262), in the study (and chapters) asked about. */
+  drilled: number;
   pooledCards: number;
   pools: PoolOut[];
   notPooled: NotPooled[];
@@ -173,17 +197,51 @@ export function poolsReport(input: PoolsIn): PoolsReport {
   const lineEnds = new Set(index.lines.map((l) => `${l.sid}\t${l.cid}\t${l.path.join(' ')}`));
   const poolsOut: PoolOut[] = [];
   let routes = 0;
+  let drilled = 0;
   const pooledCards = new Set<string>();
+  const wayOut = (way: Way): Omit<WayOut, 'share'> => {
+    const c = chapterAt.get(`${way.sid}/${way.cid}`)!;
+    return { kind: way.kind, line: lineAt(way.sid, way.cid, way.path), leaves: lineAt(way.sid, way.cid, way.path.slice(0, way.from)), own: segmentText(c, way.path, way.from), moves: way.cards.length, here: inScope(way.sid, way.cid) };
+  };
+  /** The ways' turns (§5.262): by their reach in the games where the cache has every answer, else equal. */
+  const turnsOf = (pool: RoutePool): { reach?: (number | undefined)[]; shares: number[]; turns: string } => {
+    const equal = pool.ways.map(() => 1 / pool.ways.length);
+    if (pool.ways.length < 2) return { shares: equal, turns: 'one way' };
+    const reach = pool.ways.map((way) => {
+      const c = chapterAt.get(`${way.sid}/${way.cid}`);
+      const start = c && startPosition(c);
+      if (!start) return undefined;
+      let r: number | undefined = 1;
+      for (const m of wayMoves(start, way)) {
+        input.wayFens?.add(m.fen);
+        const g = input.games?.(m.fen);
+        if (!g) r = undefined;
+        else if (r !== undefined) r *= g.total > 0 ? (g.moves.find((x) => x.uci === m.uci || bareSan(x.san) === bareSan(m.san))?.share ?? 0) : 0;
+      }
+      return r;
+    });
+    const weights = input.games ? wayWeights(reach) : undefined;
+    if (weights) return { reach, shares: weights, turns: "by the games (the explorer's cache)" };
+    const why = !input.games ? 'no --cache' : reach.some((r) => r === undefined) ? "the explorer's cache lacks a position on a way" : 'no way was played in the games';
+    return { reach, shares: equal, turns: `in equal turns (${why})` };
+  };
   for (const pool of pools.pools.values()) {
-    if (!pool.routes.some((r) => inScope(r.line.sid, r.line.cid))) continue;
+    if (!pool.ways.some((w) => inScope(w.sid, w.cid))) continue;
     // The meeting as the drilled line has it: an occurrence that goes on, the study's own first.
     const occs = (index.reached.get(pool.key) ?? []).filter((o) => !lineEnds.has(occurrenceId(o)));
     const home = occs.find((o) => o.sid === input.sid) ?? occs[0];
-    poolsOut.push({ at: home ? lineAt(home.sid, home.cid, home.path) : pool.key, routes: pool.routes.map((r) => routeOut(r.line, r.from, r.cards.length)) });
-    for (const r of pool.routes) {
-      if (!inScope(r.line.sid, r.line.cid)) continue;
-      routes++;
-      for (const card of r.cards) pooledCards.add(card);
+    const t = turnsOf(pool);
+    poolsOut.push({
+      at: home ? lineAt(home.sid, home.cid, home.path) : pool.key,
+      routes: pool.routes.map((r) => routeOut(r.line, r.from, r.cards.length)),
+      ways: pool.ways.map((w, i) => ({ ...wayOut(w), share: t.shares[i]!, ...(t.reach?.[i] !== undefined ? { reach: t.reach[i] } : {}) })),
+      turns: t.turns,
+    });
+    for (const w of pool.ways) {
+      if (!inScope(w.sid, w.cid)) continue;
+      if (w.kind === 'route') routes++;
+      else drilled++;
+      for (const card of w.cards) pooledCards.add(card);
     }
   }
 
@@ -228,6 +286,7 @@ export function poolsReport(input: PoolsIn): PoolsReport {
     max: input.max,
     lines,
     routes,
+    drilled,
     pooledCards: pooledCards.size,
     pools: poolsOut,
     notPooled,
@@ -369,17 +428,24 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 
 /** The summary line: what a batch's report quotes before and after. */
 export function poolsSummary(r: PoolsReport): string {
-  return `${plural(r.lines, 'line')}, ${plural(r.routes, 'route')}, ${plural(r.pools.length, 'pool')}, ${plural(r.pooledCards, 'pooled card')}, ${plural(r.copies.length, 'copy', 'copies')} (${plural(r.continuedTwice, 'position')} continued twice), ${plural(r.overMax, 'route')} over the max (${r.max})`;
+  return `${plural(r.lines, 'line')}, ${plural(r.routes, 'route')}, ${plural(r.drilled, 'drilled way')}, ${plural(r.pools.length, 'pool')}, ${plural(r.pooledCards, 'pooled card')}, ${plural(r.copies.length, 'copy', 'copies')} (${plural(r.continuedTwice, 'position')} continued twice), ${plural(r.overMax, 'route')} over the max (${r.max})`;
 }
 
 export function poolsText(r: PoolsReport, maxFrom: string): string {
   const out: string[] = [];
   out.push(`SUMMARY: ${poolsSummary(r)}`);
-  out.push(`Route pools (PLAN.md §5.260, §5.261) of ${r.study.name} (${r.study.sid}), routes of at most ${r.max} own moves (${maxFrom}); the side's repertoire read (${r.side}): ${r.studies.map((s) => `${s.name} (${s.sid}, ${plural(s.chapters, 'chapter')})`).join(', ')}.${r.paused ? ` ${plural(r.paused, 'paused line')} (the progress log).` : ''}`);
+  out.push(`Route pools (PLAN.md §5.260 to §5.262) of ${r.study.name} (${r.study.sid}), routes of at most ${r.max} own moves (${maxFrom}); the side's repertoire read (${r.side}): ${r.studies.map((s) => `${s.name} (${s.sid}, ${plural(s.chapters, 'chapter')})`).join(', ')}.${r.paused ? ` ${plural(r.paused, 'paused line')} (the progress log).` : ''}`);
   out.push('', `== pools: ${r.pools.length}`);
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
   for (const p of r.pools) {
-    out.push(`POOL at ${p.at}: ${plural(p.routes.length, 'route')}`);
-    p.routes.forEach((x, i) => out.push(`  route ${i + 1}: ${x.line}`, `    own moves (${x.moves}): ${x.own}; it leaves the others after ${x.leaves}${x.here ? '' : ' (outside the chapters asked)'}`));
+    const drilled = p.ways.some((w) => w.kind === 'drilled');
+    out.push(`POOL at ${p.at}: ${plural(p.ways.length, 'way')} (${drilled ? `the drilled way and ${plural(p.routes.length, 'route')}` : `${plural(p.routes.length, 'route')}, no drilled way`}), walked ${p.turns}`);
+    p.ways.forEach((x, i) =>
+      out.push(
+        `  route ${i + 1}${x.kind === 'drilled' ? ' (the drilled way)' : ''}: ${x.line}`,
+        `    own moves (${x.moves}): ${x.own}; it leaves the others after ${x.leaves}${x.here ? '' : ' (outside the chapters asked)'}; ${pct(x.share)} of the walks${x.reach !== undefined ? ` (reach ${x.reach.toPrecision(3)})` : ''}`,
+      ),
+    );
   }
   out.push('', `== lines that end at a position drilled elsewhere but do not pool: ${r.notPooled.length} (${r.overMax} over the max, ${r.notPooled.filter((n) => n.kind === 'shared').length} with an own move another line plays, ${r.notPooled.filter((n) => n.kind === 'free').length} with nothing of their own to drill, ${r.notPooled.filter((n) => n.kind === 'paused').length} paused)`);
   for (const n of r.notPooled) out.push(`${n.kind === 'over' ? 'OVER THE MAX' : n.kind === 'paused' ? 'PAUSED' : n.kind === 'free' ? 'NOTHING OF ITS OWN' : 'SHARED MOVE'}  ${n.line}`, `    own moves (${n.moves}): ${n.own}; ${n.why}`);

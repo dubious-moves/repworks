@@ -65,9 +65,10 @@
 //   session by itself. A line that would ask nothing before the limit is skipped: the moves the plan
 //   needs all lie past it, unless the line starts at the chapter's start (or where it branches from
 //   the line before) and the auto-play mode asks a move before the limit. Moves past it stay due.
-// - Route pools (§5.260): on a pool's review (the planned line's `pool`), the route's own moves are
-//   asked as due moves, but no review is recorded for them: once the last of them is answered (or
-//   the walk leaves the line), one review of the pool's card is, its grade the lowest of theirs.
+// - Route pools (§5.260, §5.262): on a pool's review (a way of the planned line's `ways` with moves
+//   to ask), the way's own moves are asked as due moves, but no review is recorded for them: once
+//   the last of them is answered (or the walk leaves the line), one review of the pool's card is,
+//   its grade the lowest of theirs. A walk may grade two pools (nested meetings), each once.
 //   A pooled move met anywhere else is never graded: practice.
 // - Again (`again`, the owner's request, 2026-11-17, §5.199): at a line's end, held or the
 //   session's, the line walked is walked once more from the chapter's start to where the walk ended,
@@ -85,7 +86,7 @@ import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { alternativesAt } from './alternatives.ts';
 import { grade, selfGrade } from './grade.ts';
 import type { QuizLine } from './commentQuiz.ts';
-import type { PlannedLine, SessionPlan } from './plan.ts';
+import type { PlannedLine, PoolWay, SessionPlan } from './plan.ts';
 import { knownCardsOf, statusOf } from './queue.ts';
 
 /** The quickest pace (§5.2): lichessable's floor was 450; the owner asked for faster (2026-10-22), and a move can still be followed at 100. */
@@ -220,7 +221,7 @@ export interface Summary {
 
 export type TrainerEffect =
   /** A line starts: show the position after `path` (a prefix shared with the board, or []). */
-  | { type: 'line'; line: Line; number: number; total: number; kind: PlannedLine['kind']; path: string[]; pool?: PlannedLine['pool'] }
+  | { type: 'line'; line: Line; number: number; total: number; kind: PlannedLine['kind']; path: string[]; ways?: PlannedLine['ways'] }
   /** Play a move; the board's arrows go with it. `path` is the line's moves up to and including it. */
   | { type: 'play'; uci: string; san: string; path: string[]; by: 'opponent' | 'auto' | 'user' | 'preview' }
   /** The user's move is refused: show the position after `path` again. */
@@ -504,7 +505,7 @@ export class Trainer {
   /** "Again": the line walked once more, nothing graded; the session's end it came from, if it did. */
   private replaying: { fromDone: boolean } | undefined;
   /** A route pool's review under way (§5.260): its route's moves answered so far, with their grades. */
-  private poolAnswers: { pool: NonNullable<PlannedLine['pool']>; grades: Map<CardId, Grade>; ms: number; hint: boolean } | undefined;
+  private readonly poolAnswers = new Map<CardId, { way: PoolWay; grades: Map<CardId, Grade>; ms: number; hint: boolean }>();
 
   constructor(setup: TrainerSetup) {
     this.setup = setup;
@@ -882,7 +883,7 @@ export class Trainer {
     this.reached = ply;
     this.quiz = this.quizOf(planned);
     if (!this.redo.has(planned)) this.walked++;
-    out.push({ type: 'line', line: planned.line, number: this.at + 1, total: lines.length, kind: planned.kind, path: planned.line.path.slice(0, this.ply), ...(planned.pool ? { pool: planned.pool } : {}) });
+    out.push({ type: 'line', line: planned.line, number: this.at + 1, total: lines.length, kind: planned.kind, path: planned.line.path.slice(0, this.ply), ...(planned.ways ? { ways: planned.ways } : {}) });
     this.advance(now, out);
   }
 
@@ -1430,7 +1431,7 @@ export class Trainer {
     if (!this.record || this.replaying || this.answered.has(card)) return false;
     if (this.gradeOnly && !this.gradeOnly.has(card)) return false;
     // A pooled move is graded only on its pool's review, as part of it (§5.260).
-    if (this.setup.index.pools?.pooled.has(card)) return this.lines[this.at]?.pool?.cards.includes(card) === true;
+    if (this.setup.index.pools?.pooled.has(card)) return this.lines[this.at]?.ways?.some((w) => w.cards.includes(card)) === true;
     if (this.toAsk.has(card)) return true;
     const status = statusOf(this.state(card));
     return status === 'review' || (status === 'fresh' && this.known.has(card));
@@ -1468,31 +1469,34 @@ export class Trainer {
 
   /** A review recorded, or kept for its route pool's one review when its move is pooled (§5.260). */
   private recordReview(event: Extract<TrainerRecord, { k: 'review' }>, out: TrainerEffect[]) {
-    const pool = this.lines[this.at]?.pool;
-    if (!pool || !pool.cards.includes(event.card)) {
+    const way = this.lines[this.at]?.ways?.find((w) => w.cards.includes(event.card));
+    if (!way) {
       out.push({ type: 'record', event });
       this.counts.reviews++;
       if (event.g === 3) this.counts.good++;
       return;
     }
-    const a = this.poolAnswers?.pool === pool ? this.poolAnswers : (this.poolAnswers = { pool, grades: new Map(), ms: 0, hint: false });
+    let a = this.poolAnswers.get(way.card);
+    if (!a || a.way !== way) this.poolAnswers.set(way.card, (a = { way, grades: new Map(), ms: 0, hint: false }));
     a.grades.set(event.card, event.g);
     a.ms += event.ms;
     if (event.h) a.hint = true;
-    if (pool.cards.every((c) => a.grades.has(c))) this.flushPool(out);
+    if (way.cards.every((c) => a.grades.has(c))) this.flushPool(out, way.card);
   }
 
-  /** The route pool's review, from its moves answered so far; nothing when none was. */
-  private flushPool(out: TrainerEffect[]) {
-    const a = this.poolAnswers;
-    this.poolAnswers = undefined;
-    if (!a || a.grades.size === 0) return;
-    const g = Math.min(...a.grades.values()) as Grade;
-    const event: TrainerRecord = { k: 'review', card: a.pool.card, g, ms: a.ms };
-    if (a.hint) event.h = 1;
-    out.push({ type: 'record', event });
-    this.counts.reviews++;
-    if (g === 3) this.counts.good++;
+  /** The route pools' reviews (one, or all), from their moves answered so far; nothing for one none was. */
+  private flushPool(out: TrainerEffect[], only?: CardId) {
+    for (const [card, a] of [...this.poolAnswers]) {
+      if (only !== undefined && card !== only) continue;
+      this.poolAnswers.delete(card);
+      if (a.grades.size === 0) continue;
+      const g = Math.min(...a.grades.values()) as Grade;
+      const event: TrainerRecord = { k: 'review', card, g, ms: a.ms };
+      if (a.hint) event.h = 1;
+      out.push({ type: 'record', event });
+      this.counts.reviews++;
+      if (g === 3) this.counts.good++;
+    }
   }
 
   private accept(p: Pending, now: number, out: TrainerEffect[]) {

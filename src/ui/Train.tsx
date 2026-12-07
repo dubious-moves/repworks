@@ -17,7 +17,7 @@ import { beginTraining } from '../app/state.ts';
 import { dataVersion } from '../app/sync.ts';
 import { decidingNow, timeOffset } from '../app/time.ts';
 import { goOnMs, moveMs, PACE_NAMES, paceSettings } from '../app/pace.ts';
-import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, playMove, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, setPace, setSelfGrade, setSpeech, speech, trainData, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
+import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, playMove, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setSelfGrade, setSpeech, speech, trainData, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
 import { browsedComment, browseStep, canBrowse, endBrowse, pressKey } from '../app/trainLines.ts';
 import { plyLimitMove, saveTrainPrefs, trainPrefs } from '../app/trainPrefs.ts';
 import type { Line, RepertoireIndex } from '../core/repertoire/index.ts';
@@ -29,6 +29,7 @@ import type { Note } from '../core/train/trainer.ts';
 import { header } from '../core/study/model.ts';
 import { nodeAt, positionAt, startPosition } from '../core/study/tree.ts';
 import { lineThrough } from '../core/train/browse.ts';
+import { studyLine, walkPlace } from '../core/train/pools.ts';
 import { Board } from './Board.tsx';
 import { useBoardMirror } from './boardMirror.ts';
 import { BoardNote } from './BoardLink.tsx';
@@ -257,7 +258,7 @@ export function TrainScreen(props: { of: SessionKind }) {
       {/* The frame the study's shares on a wide screen, so the board stays put on Study ↔ Train. */}
       <div class="train-frame">
         <div class={`train-body${listed ? ' with-list' : ''}`}>
-          {listed && <Lines data={data} scope={s.scope} active={s.line && { sid: s.line.sid, cid: s.line.cid, path: s.line.path }} nothing={!!s.done && s.plan.lines.length === 0} started={running ? key : undefined} />}
+          {listed && <Lines data={data} scope={s.scope} active={s.line && { sid: studyLine(s.line).sid, cid: studyLine(s.line).cid, path: studyLine(s.line).path }} nothing={!!s.done && s.plan.lines.length === 0} started={running ? key : undefined} />}
           {/* A line's or a session's end keeps the board on its last position (§5.17). */}
           <div class="train-main">{read !== undefined && s.line && s.chapter ? <ReadInSession s={s} line={s.line} ply={read} /> : s.done && !(s.position && s.plan.lines.length > 0) ? <Done s={s} /> : <Session s={s} />}</div>
         </div>
@@ -477,7 +478,12 @@ function Session(props: { s: SessionView }) {
   const stepping = show && lines === 'on' && !s.done && s.phase === 'lineDone';
   const arrow = s.arrow && !shownLine ? parseUci(s.arrow) : undefined;
   const sq = (n: number) => `${'abcdefgh'[n & 7]}${(n >> 3) + 1}` as SquareName;
-  const node = s.chapter ? nodeAt(s.chapter, s.path) : undefined;
+  // A walk by another way (§5.262) finds each stretch's node in its own chapter.
+  const nodeOf = (path: readonly string[]) => {
+    const at = studyAt(s, path);
+    return at.chapter ? nodeAt(at.chapter, at.path) : undefined;
+  };
+  const node = nodeOf(s.path);
   // At a line's end the study's arrows of its last move are drawn too (the owner's request,
   // 2026-10-09); before it they could give a move away.
   const atEnd = !!s.done || s.phase === 'lineDone';
@@ -518,7 +524,7 @@ function Session(props: { s: SessionView }) {
   const browsed = browsedComment(s);
   const browsing = linesMode.value === 'browse';
   const commentPath = browsed?.path ?? s.path;
-  const commentNode = browsed && s.chapter ? nodeAt(s.chapter, browsed.path) : node;
+  const commentNode = browsed ? nodeOf(browsed.path) : node;
   const comments = s.aside ? [] : s.done || COMMENTS_SHOWN.has(s.phase) ? (commentNode?.comments ?? []) : [];
   // A line of a comment shown that is still to be quizzed is left out of its text (§5.98).
   const quizzed = browsing ? undefined : quizzedLater(s);
@@ -529,8 +535,10 @@ function Session(props: { s: SessionView }) {
   const asideMoves = aside && aside.ply > 0 ? numbered(aside.line.positions[0]!, aside.line.sans.slice(0, aside.ply)) : '';
   const chapterName = s.chapter ? (header(s.chapter, 'ChapterName') ?? s.chapter.id) : '';
   const commentPositions = () => {
-    const after = s.chapter && positionAt(s.chapter, commentPath);
-    return after ? { after, before: commentPath.length ? positionAt(s.chapter!, commentPath.slice(0, -1)) : undefined } : undefined;
+    const at = studyAt(s, commentPath);
+    const was = commentPath.length ? studyAt(s, commentPath.slice(0, -1)) : undefined;
+    const after = at.chapter && positionAt(at.chapter, at.path);
+    return after ? { after, before: was?.chapter ? positionAt(was.chapter, was.path) : undefined } : undefined;
   };
   const browsedMove = browsed && start ? (browsed.path.length ? `After ${lastMoveNamed(start, browsed.path)}` : 'At the start') : '';
 
@@ -630,9 +638,10 @@ function Session(props: { s: SessionView }) {
         <p class="train-line">
           <strong>{chapterName}</strong> <span class="muted train-moves">{moves}</span>
           {s.pool && !aside && (
-            <span class="muted train-route" data-testid="train-route" title="A transposition route: the routes into this position train as one card, one route a review">
+            <span class="muted train-route" data-testid="train-route" title="A transposition route: the ways into this position train as one card, the lines below it walked by one way in turn">
               {' '}
-              · route {s.pool.route} of {s.pool.routes}, one card
+              · route {s.pool.route} of {s.pool.routes}
+              {s.pool.graded ? ', one card' : ''}
             </span>
           )}
           {aside && (
@@ -887,8 +896,12 @@ function TrainMenu(props: { graded: boolean; suspend: boolean; skip: boolean }) 
  */
 function ReadInSession(props: { s: SessionView; line: Line; ply: number }) {
   const close = () => readLine(undefined);
+  // A walk by another way (§5.262) reads the stretch at the move read, in its own chapter.
+  const place = walkPlace(props.line, props.ply);
+  const chapter = props.line.via ? props.s.data.chapters.get(`${place.line.sid}/${place.line.cid}`) : props.s.chapter;
+  if (!chapter) return null;
   return (
-    <LineReader chapter={props.s.chapter!} line={props.line.path} ply={props.ply} onPly={(n) => readLine(n)} onEscape={close}>
+    <LineReader chapter={chapter} line={place.line.path} ply={place.n} onPly={(n) => readLine(n - place.n + props.ply)} onEscape={close}>
       <button type="button" onClick={close}>
         Back to training
       </button>
@@ -900,7 +913,8 @@ function ReadInSession(props: { s: SessionView; line: Line; ply: number }) {
 }
 
 /** A line's number in its chapter, as the line list numbers it (Qchess's "Line 14"). */
-function lineNumber(index: RepertoireIndex, line: Line): number {
+function lineNumber(index: RepertoireIndex, walked: Line): number {
+  const line = studyLine(walked);
   let n = 0;
   for (const l of index.lines) {
     if (l.sid !== line.sid || l.cid !== line.cid) continue;
@@ -936,7 +950,8 @@ function PausedLine(props: { line: Line }) {
   );
 }
 
-function chapterNameOf(s: SessionView, line: Line): string {
+function chapterNameOf(s: SessionView, walked: Line): string {
+  const line = studyLine(walked);
   const c = s.data.chapters.get(`${line.sid}/${line.cid}`);
   return c ? (header(c, 'ChapterName') ?? line.cid) : line.cid;
 }

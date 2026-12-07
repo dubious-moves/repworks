@@ -9,7 +9,7 @@ import { lastCursor, stepComments, playedLines, type CommentsCursor, type Played
 import { nodeAt, positionAt } from '../core/study/tree.ts';
 import type { Press } from '../core/train/showGrade.ts';
 import { commentId, endPreview, preview, showLine } from './preview.ts';
-import { linesMode, press, quizzedLater, releaseHeld, session, type SessionView } from './train.ts';
+import { linesMode, press, quizzedLater, releaseHeld, session, studyAt, type SessionView } from './train.ts';
 
 /** A press of show and grade's keys, the lines mode's first. */
 export function pressKey(p: Press): void {
@@ -23,10 +23,13 @@ const atLineEnd = (s: SessionView | undefined): s is SessionView => !!s && !s.do
 /** The comments of the move on the board, each with its lines played; a line still to be quizzed (§5.98) has no moves to step to. */
 function commentsHere(s: SessionView): { key: string; lines: PlayedLine[] }[] {
   if (!s.chapter || s.aside) return [];
-  const node = nodeAt(s.chapter, s.path);
-  const after = positionAt(s.chapter, s.path);
+  // A walk by another way (§5.262) reads each stretch's comments in its own chapter.
+  const at = studyAt(s, s.path);
+  const was = s.path.length ? studyAt(s, s.path.slice(0, -1)) : undefined;
+  const node = at.chapter && nodeAt(at.chapter, at.path);
+  const after = at.chapter && positionAt(at.chapter, at.path);
   if (!node || !after) return [];
-  const before = s.path.length ? positionAt(s.chapter, s.path.slice(0, -1)) : undefined;
+  const before = was?.chapter ? positionAt(was.chapter, was.path) : undefined;
   const hidden = quizzedLater(s);
   return node.comments.map((text) => ({
     key: commentId(s.path.join(' '), text),
@@ -114,15 +117,18 @@ export const atBrowseEnd = (s: SessionView | undefined): s is SessionView => !!s
 
 /** Every comment of the line walked, its start's first, each with its lines played. */
 export function lineComments(s: SessionView): BrowsedComment[] {
-  const c = s.chapter;
-  if (!c) return [];
+  if (!s.chapter) return [];
   const out: BrowsedComment[] = [];
   for (let i = 0; i <= s.path.length; i++) {
     const path = s.path.slice(0, i);
-    const node = nodeAt(c, path);
-    const after = positionAt(c, path);
-    if (!node || !after || !node.comments.length) continue;
-    const before = i ? positionAt(c, s.path.slice(0, i - 1)) : undefined;
+    // A walk by another way (§5.262) reads each stretch's comments in its own chapter.
+    const at = studyAt(s, path);
+    const c = at.chapter;
+    const node = c && nodeAt(c, at.path);
+    const after = c && positionAt(c, at.path);
+    if (!c || !node || !after || !node.comments.length) continue;
+    const was = i ? studyAt(s, s.path.slice(0, i - 1)) : undefined;
+    const before = was?.chapter ? positionAt(was.chapter, was.path) : undefined;
     for (const text of node.comments) out.push({ path, key: commentId(path.join(' '), text), lines: playedLines(text, after, before) });
   }
   return out;

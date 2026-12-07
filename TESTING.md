@@ -2493,3 +2493,21 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   schedules as they last stood, so some may come due at once); switch back on and the pools carry on where they were.
 - An older app version (a device not yet updated) trains the routes as before and ignores the pools' reviews: say if a
   device does anything else with them.
+
+### The drilled way as one of a pool's ways (PLAN.md §5.262, 2026-12-07)
+- The line list of the Scandi Gambit study (FNocDdpM): a short transposing line should now read "· route 2 of 2" (the
+  drilled way is route 1), e.g. 1. e4 d5 2. exd5 c6 3. dxc6 Nxc6 4. Nc3 Nf6 5. Nf3 e5 beside the drilled 4. Nf3 e5 5. Nc3
+  Nf6. Its 10 pools all have the drilled way now (`audit.ts pools --study FNocDdpM` lists them).
+- A route you have never trained is not walked in review: it comes in as new material first (with its pool's other routes).
+  Once you have learnt it, train the queue on a day lines below its meeting are due: the first such line goes one way
+  (the line says "route 1 of 2, one card": your drilled moves asked, the pool graded once), the next goes the other
+  ("route 2 of 2": the route's moves played on the board, then the line below). On the next day the first walk starts
+  with the other way. Are the walks by the route ones you want to see, and is it clear which way the board took?
+- A miss on the way: the next session's first walk through that position should take the same way again.
+- With the Lichess login (or the local index) on this device, the ways are weighted by the games after a while (measured
+  behind training, kept on the device): a way played twice as often should come about twice as often. Offline, or before
+  it is measured, the ways take equal turns.
+- On a walk by the route, the comments and arrows at each move should be the study's own (the route's at its moves, the
+  drilled line's from the meeting on), and "Study" should open the line of the study at that move.
+- Moves of the drilled way you had learnt should not come back as new or due on their own; switching "Transposition
+  routes" Off trains them by their own schedules again.

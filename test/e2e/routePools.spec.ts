@@ -3,7 +3,8 @@
 // each, 3. Nc3), both reviewed long ago. They are one card: the study's queue walks route 1, the
 // pool's one review is pushed; weeks later the next review walks route 2. The line list says which
 // lines are routes. The moves the routes share with other lines are suspended, so only the pool is
-// ever due.
+// ever due. The QGD's own way into the meeting is the pool's first way (§5.262, route 1 of 3), its moves
+// suspended here, so the routes are walked.
 import { test, expect, type Page } from '@playwright/test';
 import { Chess } from 'chessops/chess';
 import { parseSan } from 'chessops/san';
@@ -78,16 +79,16 @@ test('a route pool reviewed twice walks its two routes in turn, one review of th
   await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
   await expect(page.locator('.chip')).toHaveText(/^synced/);
 
-  // The first review: route 1, 3. Nc3 after 1. d4 Nf6 2. c4 e6, asked as one card.
+  // The first review: route 2 (the first after the drilled way), 3. Nc3 after 1. d4 Nf6 2. c4 e6, asked as one card.
   await page.goto(`${site.url}#/train/${SID}`);
   await expect(phase(page)).toHaveAttribute('data-phase', 'ask');
-  await expect(page.getByTestId('train-route')).toContainText('route 1 of 2, one card');
+  await expect(page.getByTestId('train-route')).toContainText('route 2 of 3, one card');
   await expect(page.locator('.train-line')).toContainText('2. c4 e6');
   // The list: the Indian chapter's two lines are routes of one pool.
   const list = page.getByRole('complementary', { name: 'Lines to train' });
   if ((await list.getByRole('button', { name: /Show lines/ }).count()) > 0) await list.getByRole('button', { name: /Show lines/ }).click();
   await expect(list.getByRole('button', { name: 'Indian' })).toHaveAttribute('aria-expanded', 'true');
-  await expect(list.getByTestId('line-route')).toHaveText([' · route 1 of 2', ' · route 2 of 2']);
+  await expect(list.getByTestId('line-route')).toHaveText([' · route 2 of 3', ' · route 3 of 3']);
   if ((await list.getByRole('button', { name: /Hide lines/ }).count()) > 0 && (await list.getByRole('button', { name: /Hide lines/ }).isVisible())) await list.getByRole('button', { name: /Hide lines/ }).click();
   await clickSquare(page, 'b1', 'white');
   await clickSquare(page, 'c3', 'white');
@@ -97,14 +98,14 @@ test('a route pool reviewed twice walks its two routes in turn, one review of th
   await expect(page.locator('.chip')).toHaveText(/^synced/);
   await expect.poll(() => pushed(git)).toEqual([['review', POOL, 3]]);
 
-  // Months later the pool is due again: route 2, 3. Nc3 after 1. d4 Nf6 2. c4 d5, a miss first.
+  // Months later the pool is due again: route 3, 3. Nc3 after 1. d4 Nf6 2. c4 d5, a miss first.
   await page.clock.setSystemTime(new Date('2027-06-01T10:00:00Z'));
   await page.goto(`${site.url}#/`);
   await page.reload();
   await expect(page.locator('.chip')).toHaveText(/^synced/);
   await page.goto(`${site.url}#/train/${SID}`);
   await expect(phase(page)).toHaveAttribute('data-phase', 'ask');
-  await expect(page.getByTestId('train-route')).toContainText('route 2 of 2, one card');
+  await expect(page.getByTestId('train-route')).toContainText('route 3 of 3, one card');
   await expect(page.locator('.train-line')).toContainText('2. c4 d5');
   await clickSquare(page, 'g1', 'white');
   await clickSquare(page, 'f3', 'white');

@@ -14,25 +14,51 @@
 //   never reviewed first, else the earliest due), so nothing learnt is lost; its first review folds
 //   onto that state as it stood before it, and its own reviews on from there. Each review walks one
 //   route, in turn (`turns`, the reviews not Again: a route missed is walked again next time).
-import type { Color } from 'chessops/types';
+// - The drilled way (§5.262, the owner, 2026-12-07): where exactly one node of the side reaches the
+//   meeting position and goes on, its moves from where it leaves every other line (the last position
+//   on its way that branches or that another move order reaches) to the meeting are a way too, at most
+//   `DRILLED_FACTOR` times the setting's own moves, its moves pooled with the routes'. A review walk
+//   through the meeting (anything below it) then goes by one way in turn (`walkVia`), by the games'
+//   weights (`weights`, smooth weighted round robin over `turns`), and grades the pool once.
+import type { Position } from 'chessops/chess';
+import { makeFen } from 'chessops/fen';
+import { parseSan } from 'chessops/san';
+import { isNormal, type Color } from 'chessops/types';
 import type { PositionKey } from '../chess/positionKey.ts';
-import { poolCard, type CardId } from '../progress/cards.ts';
+import { standardUci } from '../chess/uci.ts';
+import { parsePoolCard, poolCard, type CardId } from '../progress/cards.ts';
 import type { FsrsParams } from '../progress/fsrs.ts';
 import { foldCard, type CardState, type DeviceEvent } from '../progress/replay.ts';
-import type { Line, Occurrence, RepertoireIndex } from '../repertoire/index.ts';
+import type { Line, Occurrence, RepertoireIndex, WalkPart } from '../repertoire/index.ts';
 
 /** The most own moves a route may have to pool, unless the settings say otherwise. */
 export const DEFAULT_ROUTE_MOVES = 2;
+/** The drilled way's own moves may be this many times the setting's (§5.262): 4 at the default 2. */
+export const DRILLED_FACTOR = 2;
+/** The least share of a pool's walks a way gets when weighted by the games (§5.262): one in ten. */
+export const MIN_WAY_SHARE = 0.1;
 
-export interface Route {
+/** A way into a pool's meeting position: a short route (a line ending there) or the drilled way (§5.262). */
+export interface Way {
   pool: CardId;
-  line: Line;
-  /** Where the route leaves the lines it shares moves with: the line's moves before this ply are theirs. */
+  kind: 'route' | 'drilled';
+  sid: string;
+  cid: string;
+  /** The way's moves from its chapter's start to the meeting position. */
+  path: readonly string[];
+  /** Where the way leaves the lines it shares moves with: its moves before this ply are theirs. */
   from: number;
-  /** The route's own moves' cards, in order, each once. */
+  /** The way's own moves' cards, in order, each once. */
   cards: readonly CardId[];
-  /** Its place among its pool's routes, from 1, in the index's order. */
+  /** Its place among its pool's ways, from 1: the drilled way first, then the routes in the index's order. */
   n: number;
+  /** A route's own line. */
+  line?: Line;
+}
+
+export interface Route extends Way {
+  kind: 'route';
+  line: Line;
 }
 
 export interface RoutePool {
@@ -41,6 +67,12 @@ export interface RoutePool {
   key: PositionKey;
   side: Color;
   routes: Route[];
+  /** The drilled way (§5.262), when one node alone goes on from the meeting and its own moves pool. */
+  drilled?: Way;
+  /** Every way: the drilled one first, then the routes. */
+  ways: Way[];
+  /** Each way's share of the walks, by the games (§5.262, `withWayWeights`); equal when unset. */
+  weights?: number[];
 }
 
 export interface Pools {
@@ -50,6 +82,8 @@ export interface Pools {
   routeOf: Map<Line, Route>;
   /** Each pooled card, with its pool's card. */
   pooled: Map<CardId, CardId>;
+  /** The drilled way's node at each meeting (`sid\tcid\tmoves`), with its pool's card (§5.262). */
+  drilledAt: Map<string, CardId>;
 }
 
 const nodeId = (sid: string, cid: string, path: readonly string[]) => `${sid}\t${cid}\t${path.join(' ')}`;
@@ -83,6 +117,24 @@ export interface RouteCandidate {
 /** The node id of an occurrence, as `RouteCandidate.moves` holds them. */
 export const occurrenceId = (o: Occurrence): string => occId(o);
 
+/** Each node's position, the moves each node goes on with, and each chapter's side. */
+function nodesOf(index: RepertoireIndex) {
+  const keyOf = new Map<string, PositionKey>();
+  const children = new Map<string, Set<string>>();
+  for (const [key, occs] of index.reached) {
+    for (const o of occs) {
+      keyOf.set(occId(o), key);
+      const parent = nodeId(o.sid, o.cid, o.path.slice(0, -1));
+      let set = children.get(parent);
+      if (!set) children.set(parent, (set = new Set()));
+      set.add(o.san);
+    }
+  }
+  const sideOf = new Map<string, Color>();
+  for (const line of index.lines) if (line.cards.length && !sideOf.has(`${line.sid}\t${line.cid}`)) sideOf.set(`${line.sid}\t${line.cid}`, sideOfCard(line.cards[0]!));
+  return { keyOf, children, sideOf };
+}
+
 /**
  * Every line, paused ones too, whose last position another node of the same side's repertoire
  * reaches and goes on from (by position key), with where it leaves the lines it shares moves with.
@@ -90,16 +142,8 @@ export const occurrenceId = (o: Occurrence): string => occId(o);
  */
 export function routeCandidates(index: RepertoireIndex): RouteCandidate[] {
   // Each node's position, and the nodes a move goes on from (they have children).
-  const keyOf = new Map<string, PositionKey>();
-  const inner = new Set<string>();
-  for (const [key, occs] of index.reached) {
-    for (const o of occs) {
-      keyOf.set(occId(o), key);
-      inner.add(nodeId(o.sid, o.cid, o.path.slice(0, -1)));
-    }
-  }
-  const sideOf = new Map<string, Color>();
-  for (const line of index.lines) if (line.cards.length && !sideOf.has(`${line.sid}\t${line.cid}`)) sideOf.set(`${line.sid}\t${line.cid}`, sideOfCard(line.cards[0]!));
+  const { keyOf, children, sideOf } = nodesOf(index);
+  const inner = new Set(children.keys());
 
   const candidates: RouteCandidate[] = [];
   index.lines.forEach((line, j) => {
@@ -139,9 +183,42 @@ export function routeCandidates(index: RepertoireIndex): RouteCandidate[] {
   return candidates;
 }
 
+/**
+ * A pool's drilled way (§5.262): the one node of the side that reaches the meeting position and goes
+ * on, its moves from the last position on its way that branches or that another move order reaches.
+ * None when no node or several go on (a copy, §5.261), when it has no own move or more than `limit`,
+ * when one of its moves is played anywhere else, or when every line through it is paused.
+ */
+function drilledWay(index: RepertoireIndex, nodes: ReturnType<typeof nodesOf>, pool: RoutePool, limit: number, pooled: ReadonlyMap<CardId, CardId>): Way | undefined {
+  const { keyOf, children, sideOf } = nodes;
+  const goers = (index.reached.get(pool.key) ?? []).filter((o) => children.has(occId(o)) && sideOf.get(`${o.sid}\t${o.cid}`) === pool.side);
+  if (goers.length !== 1) return undefined;
+  const o = goers[0]!;
+  const path = o.path;
+  const n = path.length;
+  let from = 0;
+  for (let i = n - 1; i >= 1; i--) {
+    const id = nodeId(o.sid, o.cid, path.slice(0, i));
+    const key = keyOf.get(id);
+    if ((children.get(id)?.size ?? 0) > 1 || (key !== undefined && (index.reached.get(key)?.length ?? 0) > 1)) {
+      from = i;
+      break;
+    }
+  }
+  const through = index.lines.filter((l) => l.sid === o.sid && l.cid === o.cid && l.path.length > n && common(l.path, path) === n);
+  const first = through[0];
+  if (!first || through.every((l) => l.paused)) return undefined;
+  const cards = [...new Set(first.cards.filter((_, i) => first.plies[i]! >= from && first.plies[i]! < n))];
+  if (cards.length === 0 || cards.length > limit) return undefined;
+  const segment = new Set<string>();
+  for (let i = from; i < n; i++) segment.add(nodeId(o.sid, o.cid, path.slice(0, i + 1)));
+  if (!cards.every((c) => !pooled.has(c) && (index.cards.get(c) ?? []).every((x) => segment.has(occId(x))))) return undefined;
+  return { pool: pool.card, kind: 'drilled', sid: o.sid, cid: o.cid, path, from, cards, n: 1 };
+}
+
 /** The repertoire's route pools, with routes of at most `max` own moves; none when `max` is 0. */
 export function findPools(index: RepertoireIndex, max: number): Pools {
-  const out: Pools = { max, pools: new Map(), routeOf: new Map(), pooled: new Map() };
+  const out: Pools = { max, pools: new Map(), routeOf: new Map(), pooled: new Map(), drilledAt: new Map() };
   if (!(max >= 1)) return out;
   let candidates = routeCandidates(index).filter((c) => !c.line.paused && c.cards.length > 0 && c.cards.length <= max);
   // A route's cards lie on routes only: one some other line plays keeps its own schedule. Dropping a
@@ -155,14 +232,29 @@ export function findPools(index: RepertoireIndex, max: number): Pools {
   }
   for (const c of candidates) {
     let pool = out.pools.get(c.pool);
-    if (!pool) out.pools.set(c.pool, (pool = { card: c.pool, key: c.key, side: c.side, routes: [] }));
-    const route: Route = { pool: c.pool, line: c.line, from: c.from, cards: c.cards, n: pool.routes.length + 1 };
+    if (!pool) out.pools.set(c.pool, (pool = { card: c.pool, key: c.key, side: c.side, routes: [], ways: [] }));
+    const route: Route = { pool: c.pool, kind: 'route', sid: c.line.sid, cid: c.line.cid, path: c.line.path, line: c.line, from: c.from, cards: c.cards, n: pool.routes.length + 1 };
     pool.routes.push(route);
     out.routeOf.set(c.line, route);
     for (const card of c.cards) out.pooled.set(card, c.pool);
   }
+  // The drilled way into each meeting (§5.262), its moves pooled with the routes'.
+  const nodes = nodesOf(index);
+  for (const pool of out.pools.values()) {
+    const drilled = drilledWay(index, nodes, pool, max * DRILLED_FACTOR, out.pooled);
+    if (drilled) {
+      pool.drilled = drilled;
+      out.drilledAt.set(nodeId(drilled.sid, drilled.cid, drilled.path), pool.card);
+      for (const card of drilled.cards) out.pooled.set(card, pool.card);
+    }
+    pool.ways = drilled ? [drilled, ...pool.routes] : [...pool.routes];
+    pool.ways.forEach((w, i) => (w.n = i + 1));
+  }
   return out;
 }
+
+/** A way's identity: its chapter and its moves to the meeting (the weights' cache keys, §5.262). */
+export const wayId = (way: Way): string => nodeId(way.sid, way.cid, way.path);
 
 /** The index with its route pools (`index.pools`), read by the queue, the planner, the list and the trainer. */
 export function withPools(index: RepertoireIndex, max: number): RepertoireIndex {
@@ -196,7 +288,7 @@ export function poolStates(pools: Pools | undefined, eventsOf: (card: string) =>
     const own = eventsOf(pool.card);
     const first = own.find((e) => e.event?.k === 'review');
     const t0 = first?.t ?? Infinity;
-    const cards = new Set(pool.routes.flatMap((r) => r.cards));
+    const cards = new Set(pool.ways.flatMap((r) => r.cards));
     const seed = weakest([...cards].map((card) => foldCard(eventsOf(card).filter((e) => e.t < t0), params)));
     if (!seed && !first) continue;
     const from: CardState | undefined = seed && { card: seed.card, suspended: false, reviews: seed.reviews, ...(seed.taught !== undefined ? { taught: seed.taught } : {}), ...(seed.firstReview !== undefined ? { firstReview: seed.firstReview } : {}), ...(seed.lastGrade !== undefined ? { lastGrade: seed.lastGrade } : {}) };
@@ -218,9 +310,229 @@ export function withPoolStates(states: Map<string, CardState>, pools: Pools | un
   return out;
 }
 
-/** The route a pool's next review walks: in turn, among its routes in `scope` (one study) when given. */
-export function routeToWalk(pool: RoutePool, state: CardState | undefined, scope?: string): Route | undefined {
-  const routes = scope === undefined ? pool.routes : pool.routes.filter((r) => r.line.sid === scope);
-  if (routes.length === 0) return undefined;
-  return routes[(state?.turns ?? 0) % routes.length];
+/** A pool's ways in `scope` (one study) when given, in their order: the numbers "route n of N" count. */
+export function waysIn(pool: RoutePool, scope?: string): Way[] {
+  return scope === undefined ? pool.ways : pool.ways.filter((w) => w.sid === scope);
 }
+
+/** Which ways a walk may take: in `scope`, and those `usable` says (when none is, every way in scope). */
+export interface WayChoice {
+  scope?: string;
+  usable?: (way: Way) => boolean;
+}
+
+/**
+ * The ways a walk may take (§5.262): in scope, a route's line not paused, and, of those, the ones
+ * the owner trained (some own move taught or reviewed, not suspended); a way never trained comes in
+ * as new material, never on a review's walk. When none is trained, all of them.
+ */
+export function eligibleWays(pool: RoutePool, choice: WayChoice = {}): Way[] {
+  const ways = waysIn(pool, choice.scope).filter((w) => !w.line?.paused);
+  const usable = choice.usable ? ways.filter(choice.usable) : ways;
+  return usable.length ? usable : ways;
+}
+
+/** Whether a way was trained, by its own moves' states: one taught or reviewed and not suspended. */
+export const trainedWay =
+  (states: ReadonlyMap<string, CardState>) =>
+  (way: Way): boolean =>
+    way.cards.some((c) => {
+      const s = states.get(c);
+      return !!s && !s.suspended && (s.card.due !== undefined || s.taught !== undefined);
+    });
+
+/**
+ * The `t`-th turn of a smooth weighted round robin: each turn every way gains its weight and the one
+ * holding the most goes, paying the total back; ties to the first. A way weighted twice another goes
+ * twice as often, evenly spread ([2, 1]: 0, 1, 0, 0, 1, 0, …).
+ */
+export function weightedTurn(weights: readonly number[], t: number): number {
+  const total = weights.reduce((a, b) => a + b, 0);
+  const current = weights.map(() => 0);
+  let pick = 0;
+  for (let k = 0; k <= Math.max(0, Math.floor(t)); k++) {
+    pick = 0;
+    for (let i = 0; i < weights.length; i++) {
+      current[i]! += weights[i]!;
+      if (current[i]! > current[pick]!) pick = i;
+    }
+    current[pick]! -= total;
+  }
+  return pick;
+}
+
+/**
+ * The way a pool's `t`-th walk takes, among its eligible ways, by their weights (equal when unset).
+ * `t` is the pool's reviews not Again (`turns`) plus the walks through it earlier in the session: a
+ * way missed is walked again at the next session's first walk through the pool.
+ */
+export function wayAt(pool: RoutePool, t: number, choice: WayChoice = {}): Way | undefined {
+  const ways = eligibleWays(pool, choice);
+  if (ways.length === 0) return undefined;
+  const weights = ways.map((w) => pool.weights?.[w.n - 1] ?? 1);
+  return ways[weightedTurn(weights, t)];
+}
+
+/** The way a pool's next review walks: in turn, among its ways in `scope` (one study) when given. */
+export function routeToWalk(pool: RoutePool, state: CardState | undefined, scope?: string, usable?: (way: Way) => boolean): Way | undefined {
+  return wayAt(pool, state?.turns ?? 0, { ...(scope !== undefined ? { scope } : {}), ...(usable ? { usable } : {}) });
+}
+
+/**
+ * The line a pool's own review walks by `way` when nothing below it is due: the route's own line, or
+ * the drilled way's first active line in scope (walked to the meeting).
+ */
+export function homeLine(index: RepertoireIndex, way: Way, scope?: string): Line | undefined {
+  if (way.line) return way.line.paused ? undefined : way.line;
+  const n = way.path.length;
+  return index.lines.find((l) => !l.paused && (scope === undefined || l.sid === scope) && l.sid === way.sid && l.cid === way.cid && l.path.length > n && common(l.path, way.path) === n);
+}
+
+/**
+ * Each way's share of the walks from its reach in the games (§5.262): reach over the pool's total,
+ * none under `MIN_WAY_SHARE`. Undefined (equal shares) when a way has no data or none was played.
+ */
+export function wayWeights(reach: readonly (number | undefined)[]): number[] | undefined {
+  if (reach.length < 2 || reach.some((r) => r === undefined || !(r >= 0))) return undefined;
+  const total = (reach as number[]).reduce((a, b) => a + b, 0);
+  if (!(total > 0)) return undefined;
+  const floor = Math.min(MIN_WAY_SHARE, 1 / reach.length);
+  const shares = (reach as number[]).map((r) => Math.max(floor, r / total));
+  const sum = shares.reduce((a, b) => a + b, 0);
+  return shares.map((s) => s / sum);
+}
+
+/** The index with each pool's weights (`weightsOf`, by pool), a copy; pools without keep equal shares. */
+export function withWayWeights(index: RepertoireIndex, weightsOf: (pool: RoutePool) => readonly number[] | undefined): RepertoireIndex {
+  const pools = index.pools;
+  if (!pools) return index;
+  const copy = new Map<CardId, RoutePool>();
+  let any = false;
+  for (const [card, pool] of pools.pools) {
+    const w = weightsOf(pool);
+    if (w && w.length === pool.ways.length) {
+      copy.set(card, { ...pool, weights: [...w] });
+      any = true;
+    } else copy.set(card, pool);
+  }
+  return any ? { ...index, pools: { ...pools, pools: copy } } : index;
+}
+
+/**
+ * The opponent's moves along a way from its chapter's start to the meeting (§5.262), each with the
+ * position before it as a FEN: their shares in the games, multiplied, are the way's reach.
+ */
+export function wayMoves(start: Position, way: Way): { fen: string; uci: string; san: string }[] {
+  const pos = start.clone();
+  const side = parsePoolCard(way.pool)?.side;
+  const out: { fen: string; uci: string; san: string }[] = [];
+  for (const san of way.path) {
+    const move = parseSan(pos, san);
+    if (!move || !isNormal(move)) return out;
+    if (pos.turn !== side) out.push({ fen: makeFen(pos.toSetup()), uci: standardUci(pos, move), san });
+    pos.play(move);
+  }
+  return out;
+}
+
+/** The explorer's games at a position, each move's share of them; undefined when it has no answer. */
+export type GamesAt = (fen: string) => Promise<{ total: number; moves: readonly { uci: string; san: string; share: number }[] } | undefined>;
+
+const bareSan = (san: string) => san.replace(/[+#!?]/g, '');
+
+/**
+ * Each way's reach in the games (§5.262): the product of the opponent's moves' shares from its
+ * chapter's start to the meeting, so a way played twice as often reaches twice as far; 0 where a
+ * position had no games or the move none, undefined where the explorer had no answer or the
+ * chapter no start. An explorer that fails (offline, refused) throws, and nothing is read.
+ */
+export async function poolReach(pool: RoutePool, startOf: (way: Way) => Position | undefined, games: GamesAt): Promise<(number | undefined)[]> {
+  const out: (number | undefined)[] = [];
+  for (const way of pool.ways) {
+    const start = startOf(way);
+    if (!start) {
+      out.push(undefined);
+      continue;
+    }
+    let reach: number | undefined = 1;
+    for (const m of wayMoves(start, way)) {
+      const g = await games(m.fen);
+      if (!g) {
+        reach = undefined;
+        break;
+      }
+      const share = g.total > 0 ? (g.moves.find((x) => x.uci === m.uci || bareSan(x.san) === bareSan(m.san))?.share ?? 0) : 0;
+      reach *= share;
+      if (reach === 0) break;
+    }
+    out.push(reach);
+  }
+  return out;
+}
+
+/**
+ * A review's walk of `line` up to `end` by one way into each meeting position it passes (§5.262):
+ * from the deepest meeting back, `choose` names the pool's way; by the drilled way the line's own
+ * moves stand, by a route its moves up to the meeting take the place of the line's. The walk's own
+ * line is `line` itself when every way chosen is the drilled one, else a line of its own (`via`:
+ * the line it stands for, and where each stretch is in the study), its `end` moved with it.
+ */
+export function walkVia(pools: Pools, line: Line, end: number, choose: (pool: RoutePool) => Way | undefined): { line: Line; end: number; ways: { pool: RoutePool; way: Way }[] } {
+  const ways: { pool: RoutePool; way: Way }[] = [];
+  const seen = new Set<CardId>();
+  type Stretch = { line: Line; start: number; stop: number };
+  const stretches = (l: Line, upTo: number): Stretch[] => {
+    for (let m = upTo; m >= 1; m--) {
+      const card = pools.drilledAt.get(nodeId(l.sid, l.cid, l.path.slice(0, m)));
+      const pool = card === undefined || seen.has(card) ? undefined : pools.pools.get(card);
+      if (!pool?.drilled) continue;
+      seen.add(pool.card);
+      const way = choose(pool) ?? pool.drilled;
+      ways.push({ pool, way });
+      if (way.kind === 'drilled' || !way.line) return [...stretches(l, pool.drilled.from), { line: l, start: pool.drilled.from, stop: upTo }];
+      return [...stretches(way.line, way.line.path.length), { line: l, start: m, stop: upTo }];
+    }
+    return [{ line: l, start: 0, stop: upTo }];
+  };
+  const merged: Stretch[] = [];
+  for (const s of [...stretches(line, end), { line, start: end, stop: line.path.length }]) {
+    const last = merged.at(-1);
+    if (last && last.line === s.line && last.stop === s.start) last.stop = s.stop;
+    else if (s.stop > s.start || merged.length === 0) merged.push({ ...s });
+  }
+  if (merged.length === 1) return { line, end, ways };
+  const path: string[] = [];
+  const cards: CardId[] = [];
+  const plies: number[] = [];
+  const parts: WalkPart[] = [];
+  let walkEnd = end;
+  for (const s of merged) {
+    const from = path.length;
+    parts.push({ line: s.line, from, at: s.start });
+    path.push(...s.line.path.slice(s.start, s.stop));
+    s.line.cards.forEach((c, i) => {
+      const p = s.line.plies[i]!;
+      if (p >= s.start && p < s.stop) {
+        cards.push(c);
+        plies.push(from + p - s.start);
+      }
+    });
+    if (s.line === line && s.start <= end && end <= s.stop) walkEnd = from + end - s.start;
+  }
+  const first = merged[0]!.line;
+  const walk: Line = { sid: first.sid, cid: first.cid, known: line.known, path, cards, plies, via: { line, parts } };
+  return { line: walk, end: walkEnd, ways };
+}
+
+/** The line of the study and its ply for a walk's first `n` moves (§5.262): the line itself without `via`. */
+export function walkPlace(line: Line, n: number): { line: Line; n: number } {
+  const parts = line.via?.parts;
+  if (!parts?.length) return { line, n };
+  let k = parts.length - 1;
+  while (k > 0 && parts[k]!.from > n) k--;
+  const part = parts[k]!;
+  return { line: part.line, n: part.at + n - part.from };
+}
+
+/** The line of the study a walk stands for (§5.262). */
+export const studyLine = (line: Line): Line => line.via?.line ?? line;

@@ -16191,7 +16191,8 @@ this session's.
   the idea decks' `i|`). Routes from any chapter or study of the side meet in one pool. **Nested transpositions are a
   pool at each meeting point**: a route into a line that is itself a route into a third position makes two pools, each
   its own card; a walk is its route's own line from move 1, so each meeting point it reaches is its pool's, and the
-  routes of one pool are not spliced into another's walk. His question ("Or am I overthinking?"): no, this is it.
+  routes of one pool are not spliced into another's walk (changed by §5.262: the drilled way is a way too, and a walk
+  through a meeting goes by one of its ways, a route spliced in). His question ("Or am I overthinking?"): no, this is it.
 - **One card, one schedule.** Before its first review a pool's state is its weakest route move's (a move taught and
   never reviewed first, else the one due first; moves never taught and suspended ones left out), so it comes due when
   the first of its moves would have and nothing learnt is lost. Its first review folds onto that move's state as the log
@@ -16285,3 +16286,91 @@ kept as the home; a batch does the cutting (the skill, `pass-2-structure.md` 2b)
 Live: on the data repo (2026-12-07), the 1.Nc3 study (JX3v8kXM): 722 lines, 37 routes, 37 pools, 43 pooled cards, 0 copies,
 3 routes over the max (2), in about a second; the study the owner asked about was read too (its numbers stay in the data
 repo and the coordinator's notes).
+
+#### 5.262 The drilled way into a meeting position is one of its pool's ways (the owner, 2026-12-07, built)
+
+The owner, through the Scandi Gambit audit's coordinator: on his Scandi Gambit study (FNocDdpM) `audit.ts pools` found 10
+pools, each of a single route, so almost nothing was saved: the drilled way into a meeting position is not a route (its
+moves go on into the lines below), so a pool of one route still had its own schedule and was walked from move 1. His
+request ("have all the transpositions in the study, but they wouldn't count as unique lines ... a "pool" of alternative
+ways to reach a variation end"), the coordinator's proposal and his yes ("Start it, as you recommend"): the drilled way
+counts as one of the ways, the lines below the meeting are reviewed through one way in turn (sometimes 4. Nf3 e5 5. Nc3
+Nf6, sometimes 4. Nc3 Nf6 5. Nf3 e5), by the games. The details below are this session's.
+
+- **The drilled way** (`findPools`, `drilledWay` in `src/core/train/pools.ts`): where exactly one node of the side reaches
+  the meeting position and goes on (none, or several: a copy, §5.261, and the pool stays as §5.260 has it), its moves from
+  where it leaves every other line to the meeting: from the last position on its way that branches or that another move
+  order reaches (the same rule as a route's start, so the two segments part where the ways part), to the meeting. Its own
+  moves are pooled with the routes' moves: the pool's schedule covers every way's own segment. It is a way when it has 1 to
+  **twice the setting's own moves** (4 at the default 2: the drilled way is the line he learnt first and usually the most
+  played, so a longer segment is still walked most often; past that its moves would go too long unasked), each played
+  nowhere else (one another line plays starts the segment after it: in his example 4... e5 is played on many lines, so
+  the drilled way is 5. Nc3 Nf6, one own move), and at least one line through it is not paused. It is way 1 ("route 1 of
+  N"), the routes after it in the index's order. `RoutePool.ways`, `RoutePool.drilled`, `Pools.drilledAt` (its node).
+- **A review walk through a meeting goes by one way** (`walkVia`): a review line whose walk reaches a meeting through the
+  drilled way's node takes, from the deepest meeting back, the way the pool's turn names. By the drilled way the line
+  stands; by a route the walk is a line of its own (`Line.via`: the line of the study it stands for, and where each stretch
+  of its moves is, `WalkPart`), the route's moves to the meeting and then the line's own, its end moved with it. The board,
+  the moves under it and the auto-play read the walk; its comments, arrows, comment lines, Read and "Study" read each
+  stretch in its own chapter (`walkPlace`, `studyAt` in `src/app/train.ts`); the line list marks the line of the study.
+- **Graded once**: the first walk through a pool in a session asks its way's own moves and grades the pool once, as §5.260
+  grades (the lowest of their grades, one review event on the `q|` card); a later walk through it that session takes its
+  way with nothing of the pool asked (each card is asked once a session). The ways' moves are asked on that first walk
+  whether the pool is due or not, an early review as §5.106 has for a move asked on the way: without it the default start
+  ("one move before the first move asked") would start past the meeting and the way would never be seen. A pool due with
+  nothing below it due walks its way alone to the meeting (`homeLine`: the route, or the drilled way's first active line,
+  stopped there).
+- **In turn, by the games** (`wayAt`, `weightedTurn`): the t-th walk through a pool takes the way of the t-th turn of a
+  smooth weighted round robin over the ways' weights (a way weighted twice another comes twice as often, evenly spread:
+  2:1 gives 1, 2, 1, 1, 2, 1). t is the pool's reviews not Again (`turns`, §5.260) plus the walks through it earlier in
+  the plan, so the graded walk of a session is always turn `turns`: **a way missed is walked again at the next session's
+  first walk through the pool**, whatever the weights. Two walks in a session take turns t and t + 1. Ties go to the first
+  way (the drilled one).
+- **The weights** (`poolReach`, `wayWeights`, `withWayWeights`; the app's `src/app/wayWeights.ts`): a way's reach in the
+  explorer's games, the product of the opponent's moves' shares from its chapter's start to the meeting (so ways from
+  other chapters or studies compare too), asked through the explorer worker (its limiter and IndexedDB cache; Lichess's
+  explorer or the local index, at the explorer's own filter) in the background after the training data is read, and kept
+  on the device by pool, its ways and the filter, measured again after 60 days or when its ways change. A way's share is
+  its reach over the pool's total, **never under one in ten** (a way he drills comes round now and then even if nobody
+  plays it). **Missing data** (no answer for a position, offline, no Lichess login and no local index, a pool not yet
+  measured, no games on any way): equal turns; training never waits for it. **Untrained ways** are not walked on a review
+  (no own move taught or reviewed, or all suspended): a route never trained comes in as new material, its pool's other
+  routes with it (§5.260); a way half trained is walked and teaches the rest (D16). When no way is trained, all are
+  eligible. A route whose line is paused is no way to walk.
+- **His old reviews**: the drilled moves' reviews carry into the pool as §5.260 reads the routes': before its first review
+  the pool's state is its weakest way move's (the drilled moves now among them), its first review folds onto that state,
+  so nothing learnt is lost. A pool that already had reviews (since §5.260, today) is re-seeded with the drilled moves
+  counted, which can only make it come due sooner. The drilled moves get no reviews of their own while pooled; an older
+  build, or the setting Off, schedules them by their own states as they last stood. **Nothing new in the log or the study
+  data**: the walk's way is not recorded; it follows from `turns` and the order of the session's walks, so a missed way
+  comes back without a field saying which it was.
+- **Nested meetings**: §5.260's answer stands, a pool at each meeting. A drilled way starts at the latest position another
+  order reaches, so a meeting before it is where its segment starts; a walk through two meetings picks the deeper one's way
+  first, then, in what remains before that way's own moves (the drilled line's, or the route's own line's), the earlier
+  meeting's way, and so on: a walk may go by a route into the first meeting, the drilled moves between, and the line below.
+  Each pool met is graded once a session. Seen on his Scandi study: 4. Bb5 e5 5. Nc3 Nf6, then 6. Bxc6+ bxc6 of the drilled
+  4. Nc3 Nf6 5. Bb5 e5 6. Bxc6+ bxc6, then the line below.
+- **The short-route threshold stays** (`routePoolMoves`, 2 own moves). Several due lines below a meeting are one walk each,
+  as before, each taking its way in turn.
+- **Where it shows**: the training screen's line says "route 2 of 3, one card" on the walk that grades the pool, "route 2
+  of 3" on a later walk through it; the line list marks the routes ("· route 2 of 3", the drilled way being route 1), the
+  pool's due counted on the line its next review walks (a route, or the drilled way's first line) and its next date on
+  every line holding its moves. A picked line treats a pooled move once taught as practice.
+- **`audit.ts pools`** (§5.261): each pool's ways, the drilled way first ("route 1 (the drilled way)"), each with its own
+  moves, where it leaves the others and its share of the walks: by the games from `--cache`'s explorer answers (never a
+  request; the positions read are named), else in equal turns with the reason. The `SUMMARY` line counts drilled ways;
+  `pooledCards` counts the drilled moves too; JSON: `pools[].ways`, `pools[].turns`, `drilled`.
+- **Where**: `src/core/train/pools.ts`, `plan.ts` (`PlannedLine.ways`, `PoolWay`), `trainer.ts` (a pool review per way),
+  `browse.ts`, `src/core/repertoire/index.ts` (`Line.via`, `WalkPart`), `src/app/train.ts` (`useWayWeights`, `studyAt`),
+  `src/app/wayWeights.ts`, `src/app/main.ts`, `src/app/trainLines.ts`, `src/ui/Train.tsx`, `scripts/audit/pools.ts`. Tests:
+  `test/unit/core/train/poolWays.test.ts` (his example as a pool of two from one short route, a shared move starting the
+  segment later, a copy with no drilled way; two lines below a meeting walked once by each way, the pool graded once, the
+  next session's first walk by the route; his old reviews carried, the pool's own walk stopping at the meeting, the list;
+  the setting Off; weights by the games with a fake explorer, offline and missing data; a miss overriding the weight;
+  nested meetings), `test/unit/core/train/pools.test.ts` (§5.260's tests with the drilled way among the ways),
+  `test/unit/scripts/auditPools.test.ts` (the ways and their weights), `test/e2e/routeWays.spec.ts` (desktop and phone:
+  two lines below his example's meeting, one walked by the drilled way, one by the short route, one review of the pool).
+
+Live: on the data repo (2026-12-07), `audit.ts pools --study FNocDdpM`: 10 pools, each now with its drilled way (10 drilled
+ways, 23 pooled cards); on his log, tomorrow's queue of the study walks the lines below by the drilled way where the route
+was never trained (most of them: they come in as new material first), and alternates where both were. TESTING.md.

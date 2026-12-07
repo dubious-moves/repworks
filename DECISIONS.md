@@ -3158,3 +3158,15 @@ The technical calls, each with its reason:
   scheduled on their own while pooled; a route taken as new material brings its pool's other routes along at once.
   Nested transpositions are a pool at each meeting point. The log gains no kind or field: a pool's reviews are `review`
   events on its card, which older builds leave out, training the routes' moves as before.
+
+## Revision of 2026-12-07 (the drilled way into a meeting position is one of its pool's ways: PLAN.md §5.262)
+
+- **A route pool's ways include the drilled way** (the owner, 2026-12-07, through the Scandi Gambit audit's coordinator:
+  "Start it, as you recommend"). Changes §5.260's revision above: there, only the short routes pooled and the drilled line
+  kept its moves' own schedules, so a pool of one route saved almost nothing (his Scandi study's 10 pools were all of one
+  route). Now the drilled way's moves from where the ways part to the meeting (up to twice the setting's own moves) are
+  pooled with the routes', and a review of anything below the meeting walks one way in turn: by the games (the explorer's
+  reach of each way, measured in the background and kept on the device; equal turns when there is no data), a way missed
+  walked again at the next session's first walk through the pool. The pool is graded once a session, on the first walk
+  through it, its way's moves asked whether it is due or not. Ways never trained wait as new material. Still nothing new
+  in the study data or the log: the way walked follows from the pool's reviews and the session's order.

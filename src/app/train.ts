@@ -24,7 +24,7 @@ import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
-import { withPools, withPoolStates } from '../core/train/pools.ts';
+import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
 import { difficultPlan, findLine, learnPlan, pickedPlan } from '../core/train/browse.ts';
 import { interactivePlan, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
 import { ShowGrade, type Press, type ShowGradeEffect } from '../core/train/showGrade.ts';
@@ -132,12 +132,23 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const marked = markLines(combineIndex(indexing), lineMarksOf(replay.states.keys(), eventsOf));
   const orphans = marked.orphans;
   // Route pools (§5.260): read from the study as it stands, each with its state from the log.
-  const index = withPools(marked.index, settings.routePoolMoves);
+  // The ways into each pool weighted by the games where this device has measured them (§5.262).
+  const pooled = withPools(marked.index, settings.routePoolMoves);
+  const index = wayWeights ? wayWeights.kept(pooled) : pooled;
   const states = withPoolStates(replay.states, index.pools, eventsOf, params);
   return { index, states, settings, chapters, studyNames, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()) };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */
+/**
+ * The pools' ways weighted by the games (§5.262), from app/wayWeights.ts, which main.ts hands in
+ * (it reads the explorer): the weights kept on this device, and the measuring behind training.
+ */
+let wayWeights: { kept(index: RepertoireIndex): RepertoireIndex; measure(index: RepertoireIndex, chapters: ReadonlyMap<string, Chapter>, changed: () => void): Promise<void> } | undefined;
+export function useWayWeights(w: typeof wayWeights): void {
+  wayWeights = w;
+}
+
 export const trainData = signal<TrainData | undefined>(undefined);
 let reading = 0;
 export async function refreshTrainData(store: IdbStore): Promise<void> {
@@ -145,6 +156,8 @@ export async function refreshTrainData(store: IdbStore): Promise<void> {
   try {
     const data = await loadTraining(store);
     if (mine === reading) trainData.value = data;
+    // The pools' ways weighted by the games, measured behind training (§5.262), read again once kept.
+    if (mine === reading && wayWeights) void wayWeights.measure(data.index, data.chapters, () => void refreshTrainData(store));
   } catch {
     // The home card and the move panel go without; a session says why.
   }
@@ -217,8 +230,11 @@ export interface SessionView {
   /** The line on the board, and the chapter it is in. */
   line?: Line;
   chapter?: Chapter;
-  /** The line on the board is a route pool's review (§5.260): the route walked, of how many. */
-  pool?: { route: number; routes: number };
+  /**
+   * The line on the board goes by a way into a route pool's meeting (§5.260, §5.262): the way walked,
+   * of how many, and whether this walk is the pool's one review.
+   */
+  pool?: { route: number; routes: number; graded: boolean };
   side: 'white' | 'black';
   /** The moves on the board, and the position they reach. */
   path: string[];
@@ -384,9 +400,21 @@ function commentLinesOf(data: TrainData): (line: Line) => readonly QuizLine[] {
   return (line) => {
     let lines = known.get(line);
     if (!lines) {
-      const c = data.chapters.get(`${line.sid}/${line.cid}`);
-      const side = c && header(c, 'Orientation') === 'black' ? 'black' : 'white';
-      lines = c ? quizLinesOf(c, line.path, side, data.index) : [];
+      const of = (l: Line) => {
+        const c = data.chapters.get(`${l.sid}/${l.cid}`);
+        const side = c && header(c, 'Orientation') === 'black' ? 'black' : 'white';
+        return c ? quizLinesOf(c, l.path, side, data.index) : [];
+      };
+      const parts = line.via?.parts;
+      if (!parts) lines = of(line);
+      else {
+        // A walk by another way (§5.262): each stretch's lines from its own chapter, at the walk's plies.
+        lines = [];
+        parts.forEach((p, k) => {
+          const to = (parts[k + 1]?.from ?? line.path.length) - p.from;
+          for (const q of of(p.line)) if (q.ply >= p.at && q.ply <= p.at + to) lines!.push({ ...q, ply: q.ply - p.at + p.from });
+        });
+      }
       known.set(line, lines);
     }
     return lines;
@@ -730,8 +758,8 @@ function apply(t: Trainer, effects: readonly ShowGradeEffect[], always = false):
     switch (e.type) {
       case 'line': {
         next.line = e.line;
-        const pool = e.pool;
-        if (pool) next.pool = { route: pool.route, routes: pool.routes };
+        const way = e.ways?.[0];
+        if (way) next.pool = { route: way.route, routes: way.routes, graded: way.cards.length > 0 };
         else delete next.pool;
         const c = s.data.chapters.get(`${e.line.sid}/${e.line.cid}`);
         if (c) next.chapter = c;
@@ -921,16 +949,30 @@ export function sessionMode(of: SessionKind): Mode {
 }
 
 /**
+ * The chapter and moves of the study for a walk's first moves: the line's own; for a walk by another
+ * way into a meeting position (§5.262), each stretch in its own chapter, so its comments and arrows
+ * are found there.
+ */
+export function studyAt(s: SessionView, path: readonly string[]): { chapter: Chapter | undefined; path: string[] } {
+  const line = s.line;
+  if (!line?.via) return { chapter: s.chapter, path: [...path] };
+  const place = walkPlace(line, path.length);
+  return { chapter: s.data.chapters.get(`${place.line.sid}/${place.line.cid}`), path: place.line.path.slice(0, place.n) };
+}
+
+/**
  * "Study" on the training screen: the chapter of the line on the board, at the move on the board,
  * editable. The session is kept, to be taken up again by "Train"; undefined when no line is on
  * the board yet.
  */
 export function leaveForStudy(): Mode | undefined {
   const s = session.peek();
-  const line = s?.line;
-  if (!s || !line) return undefined;
+  if (!s || !s.line) return undefined;
+  // A walk by another way (§5.262) opens the line of the study at the move it stands for.
+  const place = walkPlace(s.line, s.path.length);
+  const line = place.line;
   setLeft({ of: s.of, answered: [...answered], line: { sid: line.sid, cid: line.cid, path: [...line.path] } });
-  return { name: 'chapter', sid: line.sid, cid: line.cid, at: [...s.path] };
+  return { name: 'chapter', sid: line.sid, cid: line.cid, at: line.path.slice(0, place.n) };
 }
 
 /**
