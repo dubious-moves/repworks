@@ -16233,3 +16233,55 @@ this session's.
   routes reviewed twice, route 1 then route 2, one review of the pool pushed each time, the routes marked in the list).
 
 Live: TESTING.md.
+
+#### 5.261 The copies cut so that the routes pool: `audit.ts pools` (the owner, 2026-12-07, built)
+
+The owner, 2026-12-07, about a study's line list full of transposition marks: "Looks like there are many lines that
+transpose - we need to make sure these work in the expected way of the newly implemented "route pools". So that I don't
+have to drill every route to get to the same position." Measured through an audit's coordinator: a study built by the
+repertoire builder writes each transposition out as a copy (`check`'s "one place a position"), and under §5.260 a line that
+meets a drilled line and goes on beside it is no route. Each copy is cut at the meeting to a "transposes to" note, one order
+kept as the home; a batch does the cutting (the skill, `pass-2-structure.md` 2b); this is the tool it reads.
+
+- **`audit.ts pools <data repo> --study S [--chapter C …] [--max N] [--cache DIR] [--json] [--out p.json]`**, writes
+  nothing: the app's own index (`indexChapter`, `combineIndex`, `markLines` with the progress log's line marks) and
+  `findPools` over every repertoire study of the study's side (pools cross studies; the head names the studies read).
+  `--max` defaults to `settings.json`'s `train.routePoolMoves` (off reads as 2), else 2. It prints, every line from move 1:
+  a `SUMMARY` line first (lines, routes, pools, pooled cards, copies with the positions continued twice, routes over the
+  max); each pool's meeting and routes (own moves, where each leaves the others); the lines that end at a position drilled
+  elsewhere but do not pool, by why: `OVER THE MAX`, `SHARED MOVE` (an own move a line that is no route plays), `PAUSED`,
+  and `NOTHING OF ITS OWN` (no own move past where it leaves the others, or each is a card another active line plays: it
+  adds no card, so it needs no pool); and the copies.
+- **The copies**: `continuedTwice`'s groups (now `continuedTwiceAt` in `scripts/audit/study.ts`, the same grouping),
+  shown where they meet (a group whose every order goes on from another group's order is a position below a meeting, cut
+  with it). For each, the study is cut as the batch would cut it, every order but one below the meeting, and indexed
+  again with the app's code (only the changed chapter re-indexed), once for each home tried: each cut order is `POOLS at
+  N`, `NOTHING OF ITS OWN`, or `DOES NOT POOL` with why, its own moves and where it leaves the others, and `LOSES N`
+  where its continuation reaches positions the home lacks. **The home**: the most of his or the quickstarter's moves
+  below the meeting (whose a move is as `moves` and `judge` read it); else the one whose other orders all pool or have
+  nothing of their own at the max; else the most played order in the explorer's answers already cached (`--cache`, never
+  a request); else the one whose others lose the fewest moves; else the first in the study's order; the rule is said.
+  A last line: of the orders the proposed homes cut, how many pool at 2, 3, 4 (and the max), have nothing of their own,
+  stay lines of their own, and lose moves.
+- **Where the note goes**: at the meeting, on the opponent's move where that move makes it. A copy by the opponent's move
+  order cut one move later, after our move into the drilled position, ends in the drilled line's own card (the same move
+  in the same position) and so is no route (§5.260: "a line that transposes one move earlier"); cut at the meeting, its
+  own moves are those before it, and where its neighbours play them too it has nothing of its own. A line that ends on
+  the opponent's move with a "transposes to" note is no finding (`check`'s "lines end on our move").
+- **`check`** gains "routes over the max": the lines that end at a position drilled elsewhere with more own moves than the
+  setting pools, against `audit.json`'s `targets.routesOverMax` (optional; absent: no target, the count said).
+- **`apply`**: a "transposes to" note to a position the same ops make go on was already accepted (the note is checked on
+  the result of all the ops); one to a position that ends there (both orders end at the meeting) stays refused, as a
+  batch met it on 2026-12-06. A test holds both.
+- **Core**: `routeCandidates` and `occurrenceId` exported from `src/core/train/pools.ts` (`findPools` reads them; no
+  behaviour changed), so the tool says why a line does not pool without a second implementation.
+- **Tests**: `test/unit/scripts/auditPools.test.ts` (made-up Queen's Gambit chapters: a route from another study over the
+  max at 2 and pooled at 3; a copy with its home by his moves, by the pooling rule, by the explorer's cache, by the fewest
+  moves lost and by order, `LOSES`; a copy whose cut order has nothing of its own; a line one move late; paused; a shared
+  move; a reference study refused and the other side not read; the command over a data repo with the max from
+  `settings.json` and `--max`, `--json`; `check`'s line with and without a target; `apply` accepting the note to a position
+  the same ops extend and refusing one to a position that ends there).
+
+Live: on the data repo (2026-12-07), the 1.Nc3 study (JX3v8kXM): 722 lines, 37 routes, 37 pools, 43 pooled cards, 0 copies,
+3 routes over the max (2), in about a second; the study the owner asked about was read too (its numbers stay in the data
+repo and the coordinator's notes).

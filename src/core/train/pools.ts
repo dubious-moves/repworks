@@ -64,10 +64,31 @@ function common(a: readonly string[], b: readonly string[] | undefined): number 
   return n;
 }
 
-/** The repertoire's route pools, with routes of at most `max` own moves; none when `max` is 0. */
-export function findPools(index: RepertoireIndex, max: number): Pools {
-  const out: Pools = { max, pools: new Map(), routeOf: new Map(), pooled: new Map() };
-  if (!(max >= 1)) return out;
+/**
+ * A line whose end is drilled elsewhere, with its own moves from where it leaves the others: a route
+ * if it is short enough and its moves lie on routes only (`findPools`). `audit.ts pools` reads these
+ * to say why such a line does not pool (PLAN.md §5.261).
+ */
+export interface RouteCandidate {
+  line: Line;
+  from: number;
+  cards: CardId[];
+  pool: CardId;
+  key: PositionKey;
+  side: Color;
+  /** The route's own moves, as node ids. */
+  moves: Set<string>;
+}
+
+/** The node id of an occurrence, as `RouteCandidate.moves` holds them. */
+export const occurrenceId = (o: Occurrence): string => occId(o);
+
+/**
+ * Every line, paused ones too, whose last position another node of the same side's repertoire
+ * reaches and goes on from (by position key), with where it leaves the lines it shares moves with.
+ * Lines with no own move are left out.
+ */
+export function routeCandidates(index: RepertoireIndex): RouteCandidate[] {
   // Each node's position, and the nodes a move goes on from (they have children).
   const keyOf = new Map<string, PositionKey>();
   const inner = new Set<string>();
@@ -80,18 +101,9 @@ export function findPools(index: RepertoireIndex, max: number): Pools {
   const sideOf = new Map<string, Color>();
   for (const line of index.lines) if (line.cards.length && !sideOf.has(`${line.sid}\t${line.cid}`)) sideOf.set(`${line.sid}\t${line.cid}`, sideOfCard(line.cards[0]!));
 
-  interface Candidate {
-    line: Line;
-    from: number;
-    cards: CardId[];
-    pool: CardId;
-    key: PositionKey;
-    side: Color;
-    moves: Set<string>;
-  }
-  let candidates: Candidate[] = [];
+  const candidates: RouteCandidate[] = [];
   index.lines.forEach((line, j) => {
-    if (line.paused || line.cards.length === 0) return;
+    if (line.cards.length === 0) return;
     const path = line.path;
     const n = path.length;
     const key = keyOf.get(nodeId(line.sid, line.cid, path));
@@ -120,11 +132,18 @@ export function findPools(index: RepertoireIndex, max: number): Pools {
       }
     }
     const cards = [...new Set(line.cards.filter((_, i) => line.plies[i]! >= from))];
-    if (cards.length === 0 || cards.length > max) return;
     const moves = new Set<string>();
     for (let i = from; i < n; i++) moves.add(nodeId(line.sid, line.cid, path.slice(0, i + 1)));
     candidates.push({ line, from, cards, pool: poolCard(side, key), key, side, moves });
   });
+  return candidates;
+}
+
+/** The repertoire's route pools, with routes of at most `max` own moves; none when `max` is 0. */
+export function findPools(index: RepertoireIndex, max: number): Pools {
+  const out: Pools = { max, pools: new Map(), routeOf: new Map(), pooled: new Map() };
+  if (!(max >= 1)) return out;
+  let candidates = routeCandidates(index).filter((c) => !c.line.paused && c.cards.length > 0 && c.cards.length <= max);
   // A route's cards lie on routes only: one some other line plays keeps its own schedule. Dropping a
   // route can take a card it shared off the routes, so until nothing changes.
   for (;;) {

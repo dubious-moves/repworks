@@ -188,6 +188,44 @@ is a question for the list (step 4), never an edit. A cut the measure asks for o
 for (`SAY … drilled replies the width rule makes a clickable line`: the reply with everything below
 it, into the comment on our move before it).
 
+## 2b. Copies and routes (PLAN.md §5.260, §5.261)
+
+A position the study continues in two places by different move orders (`check`'s "one place a
+position") is a copy, and no route pools: the order that meets the drilled line and goes on beside it
+repeats its moves as lines of their own. Cut it, so that the other orders are routes (the owner,
+2026-12-07: "So that I don't have to drill every route to get to the same position"):
+
+```sh
+t pools  $A pools $D --study $S > $W/pools-before.txt     # --chapter <cid> for one chapter; --cache ~/cache/a for the explorer's counts
+```
+
+- **Each `COPY`**: keep its `HOME`, cut every `cut` order below the meeting (ops `cut` with `mode:
+  "children"` at the line shown) and put the tools' note on that move, `transposes to <the home's line
+  from move 1>` (`apply` rewrites it to where the position continues). The note sits where the copy
+  meets, on the opponent's move where that move makes the meeting: a line that ends there with a note is
+  no finding (`check`'s "lines end on our move" reads the note). Each cut order then `POOLS` (a route of
+  at most the setting's own moves, `train.routePoolMoves`, 2: one card for its pool) or has `NOTHING OF
+  ITS OWN` (its moves are other lines' cards: it adds nothing to drill, no pool needed). A `DOES NOT
+  POOL` order stays a line of its own: named in the report from `pools`' list, never lengthened by
+  copying moves past the meeting.
+- **The home**, as `pools` proposes and says why (`home:`): the most of his or the quickstarter's moves
+  below it; else the one whose other orders all pool or have nothing of their own; else the most played
+  order in the explorer's cache (never asked); else the one whose other orders lose the fewest moves;
+  else the first. A cut order that `LOSES` moves the home lacks: add them to the home in the same ops
+  first (`cost --line` shows them), or take that order as the home.
+- **Nothing drilled is lost**: the cut changes no move of ours, it only removes the repeated moves below
+  a meeting. `cost` on each cut line and `check` after (`one place a position` down by the copies cut,
+  `targets.continuedTwice` lowered to the new count; `routes over the max` not above
+  `targets.routesOverMax` where it is set) show it. A note refused by `apply` because its position
+  ends there (both orders end at the meeting) is a comment line instead; one to a position the same ops
+  make go on is accepted.
+- **`pools` again after**, its `SUMMARY` line before and after in the report, and its `DOES NOT POOL`
+  and `OVER THE MAX` lines named.
+
+A batch that only cuts copies may run before a chapter's pass 2 when the owner asks for it: it changes
+no move, and `cost` and `check` show nothing drilled is lost. Within a pass-2 batch, a copy in a
+subtree is cut in the same ops as the subtree's other changes.
+
 ## 3. Write, apply, check
 
 `$B/ops.json` (format: `scripts/audit/ops.ts`), then:

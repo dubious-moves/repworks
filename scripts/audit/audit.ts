@@ -201,6 +201,15 @@
 //                  than apart), met with different moves. Practical from the reports kept (--practical, the study's batch
 //                  folders unless --no-batches), --ask asks the rest at depth 7; ranked for the coordinator, counts at the head
 //   lf           audit.json written with LF line ends, nothing else changed (check names CRLF; PLAN.md §5.243)
+//   pools        [--chapter C …] [--max N] [--cache DIR] [--json] [--out p.json] (PLAN.md §5.261): writes nothing. The route
+//                  pools of §5.260 as the app finds them (its own index and findPools, over every repertoire study of the
+//                  study's side, named in the head): each pool's meeting and routes (own moves, where each leaves the others);
+//                  the lines that end at a position drilled elsewhere but do not pool, and why (OVER THE MAX, SHARED MOVE,
+//                  PAUSED); the copies (positions continued in two places, continuedTwice's grouping, shown where they meet):
+//                  each order as a route if cut at the meeting, and the home proposed (the most of his or the quickstarter's
+//                  moves below, else the one whose other orders all pool, else the most played order in --cache's explorer
+//                  answers, never asked, else the first), the rule said; --max: settings.json's train.routePoolMoves, else 2;
+//                  a SUMMARY line first (lines, routes, pools, pooled cards, copies, routes over the max)
 //
 // --explorer ADDRESS|lichess|local:ID: the explorer every command here asks (PLAN.md §5.232), from
 // this flag, else the environment variable REPWORKS_EXPLORER, else audit.json's "explorer", else
@@ -294,10 +303,17 @@ import { untouchedAt, untouchedPaths } from './untouched.ts';
 import { alternativesText, dropAlternatives, type Alternatives } from './alternatives.ts';
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from './parts.ts';
+import { poolsReport, poolsText, type PoolsReport } from './pools.ts';
+import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
+import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
+import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
+import { lineMarksOf } from '../../src/core/train/paused.ts';
+import { Replay } from '../../src/core/progress/replay.ts';
+import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { gateOf, gatePaths, gateWords, type Gate, type GateCommit } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
-import { chapterName, clickableLines, continuedTwice, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
+import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
 const BOOLEAN = new Set(['prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes']);
@@ -682,6 +698,11 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const twice = continuedTwice(chapters);
   const twiceTarget = state.targets.continuedTwice ?? 0;
   add('one place a position', twice.length <= twiceTarget, `${twice.length} position(s) continue in two places by different move orders (target at most ${twiceTarget})`, twice.map((t) => t.lines.join('  AND  ')));
+
+  // Routes over the setting's max (§5.261): a line ending at a position drilled elsewhere with more own moves than pool; a batch adds none.
+  const routes = routesOf(o, { noCopies: true });
+  const overTarget = state.targets.routesOverMax;
+  add('routes over the max', overTarget === undefined || routes.report.overMax <= overTarget, `${routes.report.overMax} line(s) end at a position drilled elsewhere with more than ${routes.report.max} own moves (${routes.maxFrom}), so they train as lines of their own (${overTarget === undefined ? "no target: audit.json's targets.routesOverMax" : `target at most ${overTarget}`}); audit.ts pools lists them`, routes.report.notPooled.filter((n) => n.kind === 'over').map((n) => `${n.line}: ${n.why}`));
 
   // audit.json written with Windows line ends (a session's own script on his PC, 2026-12-01): read either, kept LF (§5.243).
   const crlf = (notesOf(o).read(auditStatePath(o.sid)) ?? '').includes('\r\n');
@@ -4219,7 +4240,98 @@ function missesCommand(): number {
   return 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand };
+/** The data repo's files the app reads for its index, the progress log and the settings, from the checkout (or its commit). */
+function repoFiles(o: Opened, progress: boolean): Map<string, string> {
+  const files = new Map<string, string>();
+  const t = o.side.tree;
+  for (const sid of t.list('studies')) for (const f of t.list(`studies/${sid}`)) {
+    const text = t.read(`studies/${sid}/${f}`);
+    if (text !== undefined) files.set(`studies/${sid}/${f}`, text);
+  }
+  if (progress) for (const dev of t.list('progress')) for (const f of t.list(`progress/${dev}`)) {
+    const text = t.read(`progress/${dev}/${f}`);
+    if (text !== undefined) files.set(`progress/${dev}/${f}`, text);
+  }
+  return files;
+}
+
+/**
+ * The route pools of the study (§5.261), as the app finds them: every repertoire study of the side, the paused lines from the
+ * progress log, the max from --max, else settings.json's train.routePoolMoves (off reads as the default), else 2.
+ */
+function routesOf(o: Opened, extra: { noCopies?: boolean; his?: (chapter: Chapter, path: readonly string[]) => boolean; played?: (chapter: Chapter, path: readonly string[]) => number | undefined } = {}): { report: PoolsReport; maxFrom: string } {
+  const files = repoFiles(o, true);
+  const { studies, unreadable } = studiesFromFiles(files);
+  if (unreadable.length) note(`pools: ${unreadable.length} file(s) of the data repo can't be read, left out: ${unreadable.slice(0, 3).map((u) => u.path).join(', ')}${unreadable.length > 3 ? ', …' : ''}`);
+  let max = DEFAULT_ROUTE_MOVES;
+  let maxFrom = `the default, ${DEFAULT_ROUTE_MOVES}: settings.json has no train.routePoolMoves`;
+  const settings = o.side.tree.read(SETTINGS_FILE);
+  const parsed = settings === undefined ? undefined : parseSettings(settings);
+  const written = parsed?.ok ? parsed.value.fields.some(([k]) => k === 'routePoolMoves') : false;
+  if (parsed?.ok && written) {
+    const v = parsed.value.train.routePoolMoves;
+    if (v === 0) maxFrom = `settings.json has route pools off; read at the default, ${DEFAULT_ROUTE_MOVES}`;
+    else {
+      max = v;
+      maxFrom = "settings.json's train.routePoolMoves";
+    }
+  } else if (settings !== undefined && !parsed?.ok) maxFrom = `the default, ${DEFAULT_ROUTE_MOVES}: settings.json can't be read`;
+  if (flags.has('max')) {
+    max = num('max', DEFAULT_ROUTE_MOVES);
+    if (!(Number.isInteger(max) && max >= 1)) fail('--max takes a whole number of own moves, 1 or more');
+    maxFrom = '--max';
+  }
+  const replay = new Replay(DEFAULT_PARAMS);
+  replay.add(readProgress(files).events);
+  const marks = lineMarksOf(replay.states.keys(), (card) => replay.eventsOf(card));
+  const cids = chaptersNamed(o).map((c) => c.id);
+  try {
+    const report = poolsReport({ studies, sid: o.sid, max, marks, ...(cids.length ? { cids } : {}), ...extra });
+    return { report, maxFrom };
+  } catch (e) {
+    fail(e instanceof Error ? e.message : String(e));
+  }
+}
+
+/** `pools` (§5.261): the pools, the lines that end at a drilled position but do not pool, and the copies with a home each. */
+async function poolsCommand(): Promise<number> {
+  const o = open();
+  const state = maybeState(o);
+  const whose = new Map<string, ReturnType<typeof whoseMoveOf>>();
+  const his = (chapter: Chapter, path: readonly string[]): boolean => {
+    let w = whose.get(chapter.id);
+    if (!w) whose.set(chapter.id, (w = whoseMoveOf(o, state, chapter)));
+    return w.of(path).his !== undefined;
+  };
+  // The most played order only from the explorer's answers already cached (Lichess's): never a request.
+  let played: ((chapter: Chapter, path: readonly string[]) => number | undefined) | undefined;
+  if (flags.has('cache')) {
+    const look = createLookups({ cacheDir: need('cache'), token: '', offline: true });
+    opened.push(look);
+    const before = (chapter: Chapter, path: readonly string[]) => {
+      const at = nodeAtSans(chapter, path.slice(0, -1));
+      return at ? makeFen(at.pos.toSetup()) : undefined;
+    };
+    const fens = [...new Set(continuedTwiceAt(o.study.chapters).flatMap((g) => g.orders.map((x) => before(x.chapter, x.path))).filter((f): f is string => f !== undefined))];
+    const answers = new Map<string, CompactExplorer>();
+    for (const fen of fens) {
+      const ex = await look.explorer(fen);
+      if (ex) answers.set(fen, ex);
+    }
+    note(`pools: the explorer's cache answers ${answers.size} of the ${fens.length} positions before the copies' move orders (nothing asked)`);
+    played = (chapter, path) => {
+      const fen = before(chapter, path);
+      const m = fen === undefined ? undefined : answers.get(fen)?.moves.find((x) => bareSan(x.san) === bareSan(path.at(-1)!));
+      return m ? m.white + m.draws + m.black : undefined;
+    };
+  }
+  const { report, maxFrom } = routesOf(o, { his, ...(played ? { played } : {}) });
+  if (flags.has('out')) writeFileSync(need('out'), `${JSON.stringify(report, null, 1)}\n`);
+  say(flags.has('json') ? JSON.stringify(report, null, 1) : poolsText(report, maxFrom));
+  return 0;
+}
+
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.

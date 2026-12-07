@@ -117,7 +117,7 @@ export interface AuditState {
   /** By chapter id, then by the subtree's line as the ledger writes it ("1. Nc3 d5 2. d4 Nf6 3. Bf4 c5"). */
   subtrees: Record<string, Record<string, SubtreeState>>;
   /** What every check must give; a check with no target here must give 0. */
-  targets: { parenProse?: number; continuedTwice?: number; singlesMany?: number };
+  targets: { parenProse?: number; continuedTwice?: number; singlesMany?: number; routesOverMax?: number };
   /**
    * The idea deck checked against the study after every batch. `engine`: the Stockfish its moves
    * are graded with, `lite18` (the vendored build, the same file on every machine) unless the

@@ -292,11 +292,16 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false): { not
  * position continues in one place only; chapters that share their first moves are one place).
  */
 export function continuedTwice(chapters: readonly Chapter[]): { lines: string[] }[] {
-  const out: { lines: string[] }[] = [];
-  for (const list of continuations(chapters).values()) {
+  return continuedTwiceAt(chapters).map((g) => ({ lines: g.orders.map((c) => `${lineOf(c.chapter, c.path)}${chapters.length > 1 ? ` (${chapterName(c.chapter)})` : ''}`) }));
+}
+
+/** `continuedTwice`'s groups with their positions and move orders (each order once, by its moves; `audit.ts pools`, §5.261). */
+export function continuedTwiceAt(chapters: readonly Chapter[]): { key: PositionKey; orders: { chapter: Chapter; path: string[] }[] }[] {
+  const out: { key: PositionKey; orders: { chapter: Chapter; path: string[] }[] }[] = [];
+  for (const [key, list] of continuations(chapters)) {
     const orders = new Map<string, Continuation>();
     for (const c of list) if (!orders.has(c.path.join(' '))) orders.set(c.path.join(' '), c);
-    if (orders.size > 1) out.push({ lines: [...orders.values()].map((c) => `${lineOf(c.chapter, c.path)}${chapters.length > 1 ? ` (${chapterName(c.chapter)})` : ''}`) });
+    if (orders.size > 1) out.push({ key, orders: [...orders.values()].map((c) => ({ chapter: c.chapter, path: c.path })) });
   }
   return out;
 }

@@ -83,6 +83,12 @@ never, tokens never.
 11. **A step log and a lean folder.** Every command and every stretch of judgement is logged
     (below); the folder keeps what a later session needs to see why a line is as it is, the rest
     stays in a work folder outside the repos.
+12. **One place a position, and its other move orders routes** (the owner, 2026-12-07; PLAN.md §5.260,
+    §5.261). A position continued in two places is a copy: cut to a "transposes to" note at the meeting,
+    the home as `$A pools $D --study $S` proposes, so that each other order is a route of at most the
+    setting's own moves (`train.routePoolMoves`, 2) that trains as one card with its pool, or trains
+    nothing of its own; never lengthened by copying. `pools` before and after, its `SUMMARY` line in the
+    report; `check`'s "routes over the max" against `targets.routesOverMax`. The how: pass-2-structure.md, 2b.
 
 ## Set-up (once a container)
 
