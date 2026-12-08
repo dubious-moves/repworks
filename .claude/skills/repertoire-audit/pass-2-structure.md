@@ -74,7 +74,7 @@ one verdict:
   that remove the position a note leads to (`--drop-notes` where that is meant), and `check` names a
   note in the tools' form with moves below it.
 - **`OUR MOVE FROM THE WALK`**: the reply's class comes from the walk's move of ours (the engine's) at a
-  position the study has without one. Settle that move at Practical (named candidates) before the
+  position the study has without one. Settle that move at Practical (the app's rows beside the walk's move, rule 13) before the
   round, or the verdict turns once the move is chosen (5. Qf3 or 5. Qg4; 13. O-O-O or 13. Rh3).
 - **`clickable: unclear, easy answer`** (`UNCLEAR, EASY ANSWER: A CLICKABLE LINE`; the owner, 2026-12-01):
   unclear where the reply's class (the hardest of our next three moves) is easy: a clickable line, not
@@ -114,7 +114,8 @@ one verdict:
 - A new drilled line ends on our move, with Black's likely replies as clickable lines in its last
   comment (Practical's `--replies`, or the walk's `show` / `clickables`' `ABSENT`). Where `judge --check`
   lists such a reply with `PRACTICAL NOT ASKED` (§5.245: the move shown is the walk's, the engine's), run
-  `audit.ts practical` there with named candidates first, and show Practical's pick.
+  `audit.ts practical` there first, the app's rows beside the move shown (a positions file's `"rows": true`; SKILL.md
+  rule 13), and show Practical's pick.
 - **Before our move is chosen** (a new drilled line, a move of the walk settled, an extension): `$A siblings
   $D --study $S --chapter <cid> --line "<the position before our move>" --cache ~/cache/a` first, and the
   siblings' move where it is playable and not significantly worse (pass 1's step 2, "The same move in
@@ -150,8 +151,8 @@ one verdict:
 - **`PRACTICAL NOT ASKED`** on a row the judge drills that the study does not drill yet: our move
   there is the walk's (the engine's best) or a comment line's, and nothing in pass 2 has set it
   against others (the first batch: Practical moved 4 of 81 such moves). Before the ops are written,
-  run `audit.ts practical` on those positions with named candidates (ours and the engine's next two,
-  `--candidates`), and play Practical's pick; the judge's tail counts them.
+  run `audit.ts practical` on those positions with the app's rows beside ours (rule 13: all the panel's rows, not
+  only named candidates), and play Practical's pick; the judge's tail counts them.
 - **`HIS SINGLE-MOVE BRANCH`** (the owner, 2026-12-01: "convert my single-move branches"; §5.241): a
   drilled reply of his with one move of ours and nothing drilled after it **as he made it** (deep where his
   original file or one of his own commits has it deep, §5.242; else the batch's base: always give `judge`
@@ -237,7 +238,14 @@ t check  $A check $D --study $S --deck --cache ~/cache/a > $B/checks.txt
 t after  $A round $D --study $S --chapter <cid> --line "$L" --dir $W --name after --from $W/judge.json --cache ~/cache/a --sf-cache ~/cache/sf >> $B/judge-check.txt
 t lint   $A lint $D --study $S --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf > $B/lint.txt
 t lines  $A lines $D --study $S --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $W/lines.txt
+# every move of ours the batch adds (extensions, gaps, a storm line's answers, comment lines): the screen, then the check
+t moves-since $A moves $D --study $S --since $(cat $B/base.txt) --dir $B/since --cache ~/cache/a --sf-cache ~/cache/sf --ort-node ~/ort
+$A screened $D --study $S --since $(cat $B/base.txt) --dir $B   # exit 0 before the push (SKILL.md rule 13)
 ```
+
+A move of ours the batch adds is chosen over all the panel's rows (SKILL.md rule 13: Practical with the app's rows, not
+only the walk's move or named candidates), and `moves --since` screens it as pass 1 screens a chapter: a flag there is
+judged by pass 1's step 2 before the push, a change to a move of his goes to his list.
 
 `--from $W/judge.json` (the judge's `--out` before the ops) gives `--check` the Practical files that
 judge read (named from that file's folder, never as the machine's path), so a reply it called unclear

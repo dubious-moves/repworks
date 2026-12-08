@@ -19,6 +19,10 @@ node scripts/chapter-diff.ts $D@<base> $D --study $S --max-lines 0
   "OK all low" or "OK all open" (`(by "OK all low")`). Such an OK is his OK; but a position he waved through
   that he later corrects in the app, or a No on a medium or low one, says the level was wrong: note it in
   `corrections.md` (`Kind: a level too low`) so the next lists put that kind higher.
+- **The moves his answers bring** (a move he asks for, an answer to a reply he adds) are chosen over all the panel's
+  rows and screened before the push like every move of ours a batch writes: `moves --since <base>`, then `screened`
+  exits 0 (SKILL.md rule 13, PLAN.md §5.266). His own edits since the base are screened by the same run: a flag on a
+  move of his is reported, a question in the next list where it stands, never a change unasked.
 - What his answers ask for becomes ops (`$B/ops.json`, or a folder `answers-<date>` of its own when
   the batch's pass is not ready), applied with `apply` and checked as the pass's file says. A move
   he asks for that needs a decision goes through pass 1's judgement. **The answers' ops and the

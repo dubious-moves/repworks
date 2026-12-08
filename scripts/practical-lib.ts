@@ -7,6 +7,7 @@
 // value) and ChessDB's root answer (the search's cached one, not the panel's re-asked one).
 import { existsSync, mkdirSync, readFileSync, appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { Chess } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
@@ -540,6 +541,100 @@ export function reportedSans(report: Report, fen: string, key: string): Set<stri
     for (const c of p.candidates) if (doneRow(c)) out.add(moveKey(c.san));
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ reuse of kept reports (§5.266) */
+
+/** Another run's report kept in a batch folder, with the inputs it was run on (beside it: `X.json` for `X_out.json`). */
+export interface KeptReport {
+  /** How the counts name it: its path as given. */
+  name: string;
+  report: Report;
+  /** Its inputs by position (fenKey): the moves asked there and whether with the app's rows. Absent: none kept, nothing reused. */
+  inputs?: Map<string, { candidates: string[]; rows: boolean }>;
+}
+
+/** A JSON file, gzipped (`.gz`) or not; undefined when missing or unreadable. */
+export function readJsonMaybeGz<T>(path: string): T | undefined {
+  try {
+    if (!existsSync(path)) return undefined;
+    const raw = readFileSync(path);
+    return JSON.parse((path.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8')) as T;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The inputs file a report was run on: `X.json` (or `X.json.gz`) beside `X_out.json` (or `X_out.json.gz`). */
+export function inputsPathOf(outPath: string): string[] {
+  const base = outPath.replace(/_out\.json(\.gz)?$/, '');
+  return base === outPath ? [] : [`${base}.json`, `${base}.json.gz`];
+}
+
+/** A kept report read from its file, with its inputs resolved by position. Undefined when the report can't be read. */
+export function readKept(path: string): KeptReport | undefined {
+  const j = readJsonMaybeGz<Report>(path);
+  if (!j || !Array.isArray(j.positions)) return undefined;
+  const inPath = inputsPathOf(path).find((f) => existsSync(f));
+  const raw = inPath ? readJsonMaybeGz<PositionInput[]>(inPath) : undefined;
+  let inputs: KeptReport['inputs'];
+  if (Array.isArray(raw)) {
+    inputs = new Map();
+    for (const i of raw) {
+      try {
+        const r = resolvePosition(i);
+        inputs.set(fenKey(r.fen), { candidates: r.candidates, rows: !!r.withRows });
+      } catch {
+        // A position that no longer resolves is not reused.
+      }
+    }
+  }
+  return { name: path, report: { positions: j.positions }, ...(inputs ? { inputs } : {}) };
+}
+
+/** Why a position was not taken from a kept report: none has it at these settings; its moves asked differ; older than the limit; a row not done. */
+export type ReuseMiss = 'none' | 'changed' | 'old' | 'short';
+
+/**
+ * A position's result from a kept report (§5.266), only where everything that decides it is the same: the position (by
+ * its FEN key), the settings key (the depth, Maia, the owner's settings and the explorer source: a local index's answer
+ * never stands for Lichess's, or the other way), and the moves asked (the kept run's inputs name the same candidates,
+ * with the app's rows or without them as this one); every row done at the depth asked, the app's rows among them where
+ * asked; and at most `days` old (0: no limit). A position whose moves asked differ (a move of ours changed, a row added)
+ * is run again, never reused. The newest such result wins.
+ */
+export function reusedRow(p: Pick<Resolved, 'fen' | 'candidates' | 'withRows'>, kept: readonly KeptReport[], o: { key: string; now: number; days: number }): { row: PositionResult; from: string } | { miss: ReuseMiss } {
+  const k = fenKey(p.fen);
+  const asked = new Set(p.candidates.map(moveKey));
+  let miss: ReuseMiss = 'none';
+  const rank: Record<ReuseMiss, number> = { none: 0, old: 1, short: 2, changed: 3 };
+  const worse = (m: ReuseMiss) => {
+    if (rank[m] > rank[miss]) miss = m;
+  };
+  let best: { row: PositionResult; from: string; t: number } | undefined;
+  for (const kr of kept) {
+    for (const e of kr.report.positions) {
+      if (fenKey(e.fen) !== k || e.key !== o.key) continue;
+      const input = kr.inputs?.get(k);
+      const same = !!input && input.rows === !!p.withRows && input.candidates.length === asked.size && input.candidates.every((c) => asked.has(moveKey(c)));
+      if (!same) {
+        worse('changed');
+        continue;
+      }
+      const done = new Set(e.candidates.filter(doneRow).map((c) => moveKey(c.san)));
+      if ((p.withRows && !(e.autoRows && done.size)) || ![...asked].every((c) => done.has(c)) || !p.candidates.length && !done.size) {
+        worse('short');
+        continue;
+      }
+      const t = Date.parse(e.at);
+      if (!Number.isFinite(t) || (o.days > 0 && o.now - t > o.days * 86_400_000)) {
+        worse('old');
+        continue;
+      }
+      if (!best || t > best.t) best = { row: e, from: kr.name, t };
+    }
+  }
+  return best ? { row: best.row, from: best.from } : { miss };
 }
 
 /** Adds a position's result: candidates already there for the same position and settings are replaced. */

@@ -3185,3 +3185,21 @@ The technical calls, each with its reason:
   measure carries or the measures disagree on, a new line drilled; low: comments and sentences, a change all three
   measures agree on by a clear margin, what he decided in chat, a cut by a rule he set).
 
+## Revision of 2026-12-08 (one thorough way of choosing moves: PLAN.md §5.266)
+
+- **Every move of ours a batch writes is chosen over all the panel's rows and screened before the push** (the owner,
+  2026-12-08 about 11:00 UTC: "Make sure there are no other mistakes like this left where moves were chosen without the
+  proper analysis. We should always have the same thorough way of selecting moves."). Chosen: Practical with the app's own
+  rows beside any named candidate, never only between moves named. Screened: `audit.ts moves --since <the batch's base>`
+  (pass 1's whole screen on the moves of ours added or changed, trees and comment lines, every chapter), then `audit.ts
+  screened --since <base> --dir <batch folder>` exits 0; a separate command, not part of `scan`, because `scan` runs
+  before every push of the data repo (notes too) and knows no base. A move of his since the base is screened and
+  reported, not changed unless his rules say so.
+- **An exploration that changed nothing makes nothing stale** (replaces §5.233's reading for it): its record's `changed:
+  0` says no best move changed and no eval moved by 0.30 or more, so ChessDB's cached answers there stand. One whose
+  chapter is in another study of the data repo is read against that chapter; only one whose chapter is nowhere still
+  makes every position's answer stale.
+- **A d3 screen is run once while nothing that decides it changes**: a batch folder's kept report is reused for a
+  position with the same FEN key, the same settings key (depth, Maia, the settings, the explorer source) and the same
+  moves asked, at most 14 days old (`audit.json`'s `screen.reuseDays`); anything else is run again. What else may be
+  skipped is a measurement session's to decide.

@@ -51,6 +51,12 @@
 // (positions, those already in the report, those run, requests by kind, seconds, the exit code): `audit.ts
 // moves` reads it for its table of parts, and it and `audit.ts practical` take the code from it (§5.256: on
 // Windows a process its exit watchdog ended reads 1, whatever it set). The process exits with its code once its output is out.
+//
+// --reuse FILE (several times, or a comma list; `.json` or `.json.gz`) [--reuse-days 14]: other runs' kept reports, each
+// with its inputs file beside it (`X.json` for `X_out.json`), PLAN.md §5.266: a position this report lacks is taken from
+// one where everything that decides it is the same (the position, the settings key: depth, Maia, the settings, the
+// explorer source; the same moves asked, with the app's rows or not; every row done; at most --reuse-days old, 0 no
+// limit), and written into this report. Counted in --summary (`reused`, `reusedFrom` by file, `reuseMissed`).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -68,8 +74,12 @@ import {
   createRunner,
   limiterFile,
   mergeReport,
+  readKept,
   readReport,
   reportedRows,
+  reusedRow,
+  type KeptReport,
+  type ReuseMiss,
   reportedSans,
   repliesText,
   NO_ROW,
@@ -102,6 +112,8 @@ for (let i = 0; i < args.length; i++) {
   if (!a.startsWith('--')) continue;
   const next = args[i + 1];
   if (next === undefined || next.startsWith('--')) flags.set(a.slice(2), 'true');
+  // --reuse may be given several times (one path a flag: Git Bash converts a whole-argument path only), or as a comma list.
+  else if (a === '--reuse' && flags.has('reuse')) flags.set('reuse', `${flags.get('reuse')},${args[++i]!}`);
   else flags.set(a.slice(2), args[++i]!);
 }
 const flag = (name: string, fallback: string): string => flags.get(name) ?? fallback;
@@ -229,7 +241,7 @@ let gated: LocalIndex | undefined;
 const http: Http = (url, init) => (gated && url.startsWith(`${gated.address}/lichess?`) ? localGate(gated.address).http(url, init) : plain(url, init));
 
 /** The run's counts, written to --summary FILE at the end however it ends (§5.233). */
-const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0, chessdbLimited: 0, chessdbCachedRefusals: 0, stoppedBy: '' };
+const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0, chessdbLimited: 0, chessdbCachedRefusals: 0, stoppedBy: '', reused: 0, reusedFrom: {} as Record<string, number>, reuseMissed: { none: 0, changed: 0, old: 0, short: 0 } as Record<ReuseMiss, number>, reuseDays: 0, reuseFiles: 0 };
 const started = Date.now();
 
 /** Exit status of a run the local explorer stopped, or ChessDB's rate limit (§5.234): audit.ts moves stops on it. */
@@ -310,6 +322,19 @@ async function main(): Promise<void> {
 
   let report = out ? readReport(out) : { positions: [] };
   const key = settingsKey(settings);
+  // Other runs' kept reports (§5.266, a batch folder's screen): a position not in this report is taken from one where
+  // everything that decides it is the same (reusedRow), at most --reuse-days old (14; 0: no limit), and written here.
+  const kept: KeptReport[] = (flags.get('reuse') ?? '').split(',').map((f) => f.trim()).filter(Boolean).flatMap((f) => {
+    const k = readKept(f);
+    if (!k) say(`Reuse: ${f} can't be read; nothing taken from it`);
+    else if (!k.inputs) say(`Reuse: ${f} has no inputs file beside it (${f.replace(/_out\.json(\.gz)?$/, '.json')}): nothing taken from it, the moves asked there unknown`);
+    return k?.inputs ? [k] : [];
+  });
+  const reuseDays = num('reuse-days', 14);
+  if (reuseDays < 0) throw new Error('--reuse-days takes 0 or more (0: no age limit)');
+  totals.reuseDays = reuseDays;
+  totals.reuseFiles = kept.length;
+  if (kept.length) say(`Reuse: ${kept.length} kept report(s), ${kept.reduce((a, k) => a + k.report.positions.length, 0)} position(s), rows at most ${reuseDays ? `${reuseDays} day(s)` : 'any number of days'} old`);
   const positions = inputs();
   const done = [];
   // What this run read from the report (positions resumed) and what it asked, for --summary (audit.ts moves' table of its parts).
@@ -324,9 +349,26 @@ async function main(): Promise<void> {
   try {
     for (const [i, input] of positions.entries()) {
       const p = resolvePosition(input);
-      const have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key);
+      let have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key);
       // The app's rows with the candidates (§5.256): resumed only where the report has the app's rows and every candidate.
-      const rowsHad = !p.withRows || (!flags.has('force') && reportedRows(report, p.fen, key));
+      let rowsHad = !p.withRows || (!flags.has('force') && reportedRows(report, p.fen, key));
+      const whole = p.candidates.length ? rowsHad && p.candidates.every((c) => have.has(moveKey(c))) : have.size > 0;
+      // Not whole in this report, and nothing of it here: from a kept report where the same (a part here is resumed as before).
+      if (!whole && !have.size && kept.length && !flags.has('force')) {
+        const got = reusedRow(p, kept, { key, now: Date.now(), days: reuseDays });
+        if ('row' in got) {
+          report = mergeReport(report, got.row);
+          if (out) writeFileSync(out, JSON.stringify(report, null, 2) + '\n');
+          done.push(got.row);
+          totals.reused++;
+          totals.reusedFrom[got.from] = (totals.reusedFrom[got.from] ?? 0) + 1;
+          say(`[${i + 1}/${positions.length}] ${p.label}: from ${got.from}`);
+          continue;
+        }
+        totals.reuseMissed[got.miss]++;
+      }
+      have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key);
+      rowsHad = !p.withRows || (!flags.has('force') && reportedRows(report, p.fen, key));
       if (p.candidates.length) {
         const left = p.candidates.filter((c) => !have.has(moveKey(c)));
         if (!left.length && rowsHad) {

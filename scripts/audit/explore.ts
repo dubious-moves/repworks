@@ -5,16 +5,16 @@
 // that end in a "transposes to" note left out), its record and log read back as a report the next
 // worker finds in the data repo (`notes/<sid>/cdbexplore/<name>.md` and `.json`), and the time
 // before which a cached ChessDB answer is stale. Pure: chapters, texts and answers in.
-import { Chess } from 'chessops/chess';
-import { makeFen } from 'chessops/fen';
+import { Chess, type Position } from 'chessops/chess';
+import { makeFen, parseFen } from 'chessops/fen';
 import { ChildNode, defaultGame, makePgn, Node, type PgnNodeData } from 'chessops/pgn';
 import { makeSan, parseSan } from 'chessops/san';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
-import type { ChessdbAnswer } from '../../src/core/explorer/search.ts';
+import { fenKey, type ChessdbAnswer } from '../../src/core/explorer/search.ts';
 import { header, type Chapter } from '../../src/core/study/model.ts';
 import { lineText } from '../../src/core/study/search.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
-import { chapterName, sideOf, type Colour, type TreeNode } from './study.ts';
+import { chapterName, nodeAtSans, sansOf, sideOf, visits, type Colour, type TreeNode } from './study.ts';
 
 export const exploreDir = (sid: string) => `notes/${sid}/cdbexplore/`;
 export const EXPLORE_NAME = /^[a-z0-9][a-z0-9-]{0,79}$/;
@@ -412,6 +412,74 @@ export interface ExploredArea {
   /** The last position explored (ms): answers cached before it, at a covered position, are stale. */
   updated: number;
   covers(fenKey: string): boolean;
+}
+
+/** Where an exploration's chapter was found: this study, or another study of the same data repo (named). */
+export interface ExploredChapter {
+  chapter: Chapter;
+  /** The other study, "Name (id)"; absent: the study the command reads. */
+  study?: string;
+}
+
+/** A position's key with every position one move past it (the candidates Practical and the depth rows ask about). */
+function withMovesPast(positions: Iterable<Position>): Set<string> {
+  const keys = new Set<string>();
+  for (const p of positions) {
+    keys.add(fenKey(makeFen(p.toSetup())));
+    for (const [from, tos] of p.allDests()) {
+      for (const to of tos) {
+        const next = p.clone();
+        next.play({ from, to, ...(p.board.get(from)?.role === 'pawn' && (to >> 3 === 7 || to >> 3 === 0) ? { promotion: 'queen' as const } : {}) });
+        keys.add(fenKey(makeFen(next.toSetup())));
+      }
+    }
+  }
+  return keys;
+}
+
+/**
+ * What each exploration can have changed (§5.233, §5.266): the positions at and under its root in its chapter as it
+ * stands, and every position one move past one of them; for one explored on demand, the positions its record names
+ * (`recordFens`) and one move past them. Since §5.266: an exploration that changed nothing (`changed: 0`: no best move
+ * changed, no eval moved by 0.30 or more) makes nothing stale; one whose chapter is in another study of the same data
+ * repo is read against that study's chapter (`find` looks in every study); only one whose chapter (or line) is nowhere
+ * covers every position (the old rule), and its words say so.
+ */
+export function exploredAreasOf(states: readonly ExploreState[], find: (cid: string) => ExploredChapter | undefined, recordFens: (name: string) => readonly string[]): { areas: ExploredArea[]; words: string[] } {
+  const words: string[] = [];
+  const areas: ExploredArea[] = [];
+  for (const st of states) {
+    const updated = st.updated ? Date.parse(st.updated) : NaN;
+    if (!Number.isFinite(updated)) continue;
+    if (st.changed === 0) {
+      words.push(`${st.name} (changed nothing in ChessDB: no answer stale)`);
+      continue;
+    }
+    if (st.chapter === undefined) {
+      const positions = recordFens(st.name).flatMap((f) => {
+        const setup = parseFen(f);
+        const pos = setup.isOk ? Chess.fromSetup(setup.value) : undefined;
+        return pos?.isOk ? [pos.value] : [];
+      });
+      const keys = withMovesPast(positions);
+      areas.push({ name: st.name, updated, covers: (k) => keys.has(k) });
+      words.push(`${st.name} (on demand: ${positions.length} position(s))`);
+      continue;
+    }
+    const found = find(st.chapter);
+    const root = found && nodeAtSans(found.chapter, sansOf(st.line ?? ''));
+    if (!found || !root) {
+      areas.push({ name: st.name, updated, covers: () => true });
+      words.push(found ? `${st.name} (its line is not in the chapter "${chapterName(found.chapter)}"${found.study ? ` of ${found.study}` : ''}: every position, the old rule)` : `${st.name} (its chapter ${st.chapter} is in no study of the data repo: every position, the old rule)`);
+      continue;
+    }
+    const { chapter } = found;
+    const under = [...visits(chapter)].filter((v) => root.path.every((san, i) => v.path[i] === san) && v.path.length > root.path.length);
+    const keys = withMovesPast([root.pos, ...under.map((v) => v.before), ...under.map((v) => v.after)]);
+    areas.push({ name: st.name, updated, covers: (k) => keys.has(k) });
+    words.push(`${st.name} (${st.line ? st.line : `the chapter "${chapterName(chapter)}"`}${found.study ? ` of ${found.study}` : ''})`);
+  }
+  return { areas, words };
 }
 
 /** The position a ChessDB record of the cache folder is about: `<fen>`, `pv|<fen>`, `ask|<fen>` or `ask|<fen>|<uci>`. */

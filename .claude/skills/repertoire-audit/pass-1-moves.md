@@ -12,7 +12,12 @@ nothing about drilled or clickable (that is pass 2's). PLAN.md §5.231.
 t moves $A moves $D --study $S --chapter <cid> --cache ~/cache/a --sf-cache ~/cache/sf \
   --ort-node ~/ort --dir $W [--clickables <a clickables --out file>] > $W/moves.log 2>&1
 cat $W/moves-steps.log >> $B/steps.log     # its parts, for $A steps $B
+mkdir -p $B/screen/<cid> && cp $W/practical/p3-screen.json $W/practical/p3-screen_out.json $B/screen/<cid>/
 ```
+
+The d3 screen is taken from the batch folders' kept reports where nothing that decides it changed (SKILL.md rule 14,
+PLAN.md §5.266): its row in `moves-parts.txt` says how many positions came from which report and how many ran. Keep
+this run's in `$B/screen/<cid>/` (gzip `p3-screen_out.json` when it is large) for the batches after.
 
 Run it as a background command. What it does, in order (`scripts/audit/moves.ts`):
 
@@ -197,7 +202,13 @@ t apply $A apply $D --study $S --ops $B/ops.json --base $(cat $B/base.txt) --dry
 t check $A check $D --study $S --deck --cache ~/cache/a > $B/checks.txt
 t lines $A lines $D --study $S --since $(cat $B/base.txt) --sf --sf-cache ~/cache/sf --out $W/lines.txt
 t lint  $A lint $D --study $S --since $(cat $B/base.txt) --cache ~/cache/a --sf-cache ~/cache/sf
+t moves-since $A moves $D --study $S --since $(cat $B/base.txt) --dir $B/since --cache ~/cache/a --sf-cache ~/cache/sf --ort-node ~/ort
+$A screened $D --study $S --since $(cat $B/base.txt) --dir $B   # exit 0 before the push (SKILL.md rule 13)
 ```
+
+The new move was chosen over all the panel's rows (rule 13), and so are the answers to the likely replies it brings:
+`moves --since` screens every one of them, a comment line's too, and its flags are judged here as step 2 judges them,
+before the push.
 
 `check` meets every target (a `MISS` is fixed, or explained before a target changes). `lines`
 says `NOT COMPLETE` until its last comment is in; read it against each new comment's words. Its

@@ -180,6 +180,54 @@ export function screenPositions(list: readonly { before: string; ours: string; e
   return out;
 }
 
+/** The kept reports' rows are reused when at most this many days old (PLAN.md §5.266; audit.json's screen.reuseDays). */
+export const REUSE_DAYS = 14;
+
+/** What practical.ts says of a run in its --summary file (the parts `moves` reads). */
+export interface PracticalSummary {
+  resumed: number;
+  asked: number;
+  local: number;
+  explorer: number;
+  chessdb: number;
+  chessdbLimited?: number;
+  stoppedBy?: string;
+  code?: number;
+  /** §5.266: positions taken from kept reports, by file; those not, by why. */
+  reused?: number;
+  reusedFrom?: Record<string, number>;
+  reuseMissed?: { none?: number; changed?: number; old?: number; short?: number };
+  reuseDays?: number;
+  reuseFiles?: number;
+}
+
+/**
+ * How many of a screen's positions came from which kept report (§5.266), each named by its folder under the batch
+ * folders (`recheck-a-2026-12-08/screen/nJDnyql7`), and why the others were not taken; ends with ", " when it says
+ * anything (it sits between "already in the report" and "run"), empty when no kept report was read.
+ */
+export function reuseWords(sum: PracticalSummary, root: string): string {
+  if (!sum.reuseFiles) return '';
+  const norm = (p: string) => p.replace(/\\/g, '/');
+  const r = norm(root).replace(/\/+$/, '');
+  const folder = (file: string) => {
+    const f = norm(file);
+    const i = f.indexOf(`${r}/`);
+    const rel = i >= 0 ? f.slice(i + r.length + 1) : f;
+    return rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : rel;
+  };
+  const by = new Map<string, number>();
+  for (const [file, n] of Object.entries(sum.reusedFrom ?? {})) by.set(folder(file), (by.get(folder(file)) ?? 0) + n);
+  const from = [...by].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([f, n]) => `${f}: ${n}`).join('; ');
+  const m = sum.reuseMissed ?? {};
+  const not = [
+    m.changed ? `${m.changed} changed since their report (a move asked differs)` : '',
+    m.old ? `${m.old} older than ${sum.reuseDays} day(s)` : '',
+    m.short ? `${m.short} with a row not done there` : '',
+  ].filter(Boolean);
+  return `${sum.reused ?? 0} from ${sum.reuseFiles} kept report(s)${from ? ` (${from})` : ''}${not.length ? `, not taken: ${not.join(', ')}` : ''}, `;
+}
+
 /**
  * The siblings' move at the screen (§5.259; the English audit's batches of 2026-12-06, findings b and c): at a position where
  * the study meets the other replies to Black's last move with another move than ours (siblings.ts), that move is a candidate

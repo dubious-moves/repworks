@@ -89,6 +89,33 @@ never, tokens never.
     setting's own moves (`train.routePoolMoves`, 2) that trains as one card with its pool, or trains
     nothing of its own; never lengthened by copying. `pools` before and after, its `SUMMARY` line in the
     report; `check`'s "routes over the max" against `targets.routesOverMax`. The how: pass-2-structure.md, 2b.
+13. **One thorough way of choosing a move** (the owner, 2026-12-08: "Make sure there are no other mistakes like this
+    left where moves were chosen without the proper analysis. We should always have the same thorough way of selecting
+    moves."; PLAN.md §5.266). Every move of ours a batch writes (a changed move, an extension, a gap's or a storm line's
+    answer, an answer he asks for, our move in a comment line or a sentence) is **chosen over all the panel's rows**:
+    Practical with the app's own rows (a positions file's `"rows": true` beside your candidates, or no `--candidates`),
+    never only between moves you named. And **before any push that adds or changes moves of ours**, the screen as it
+    stands runs on them, then the check:
+
+    ```sh
+    t moves-since $A moves $D --study $S --since $(cat $B/base.txt) --dir $B/since --cache ~/cache/a \
+      --sf-cache ~/cache/sf --ort-node ~/ort > $W/moves-since.log 2>&1
+    cat $B/since/moves-steps.log >> $B/steps.log
+    $A screened $D --study $S --since $(cat $B/base.txt) --dir $B     # exit 1: what it names is not screened yet
+    ```
+
+    `moves --since` is pass 1's whole screen (Stockfish, Practical d3 over the panel's rows and the siblings' move, the
+    games, the triggers, every flag on to d5 and d7) on the moves of ours the working tree adds or changes against the
+    base, in every chapter, comment lines' moves included; a flag is judged as pass 1 judges one, before the push.
+    `screened` names, with its line from move 1, every such move no `moves.json` under `$B` screened with Practical's
+    answer, and exits 1; push only on its exit 0. A move of his since the base is screened too: reported (in the report,
+    and as a question where a flag stands), not changed unless `rules.md` or his word says so.
+14. **A screen is run once** (§5.266): `moves` takes a d3 position from the batch folders' kept reports
+    (`notes/<sid>/batches/**/p3-screen_out.json[.gz]` with its `p3-screen.json` beside it) where everything that
+    decides it is the same (the position, every Practical setting, the explorer source, the moves asked) and it is at
+    most 14 days old (`audit.json`'s `screen.reuseDays`, `--reuse-days N`, `--no-reuse`); the rest runs. Keep a
+    batch's d3 screen for the next ones: `$B/screen/<cid>/` with both files (`p3-screen_out.json` gzipped when large),
+    or `--dir` inside `$B` as `moves --since` above. Its line in `moves-parts.txt` says how many came from which report.
 
 **Priority in a review list** (the owner, 2026-12-08; PLAN.md §5.265). He reads high, then medium, and may wave the
 low ones through ("OK all low"); every position of a list carries a level, `"priority"` on its note
@@ -195,6 +222,8 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
 - **audit.json** is edited by the tools or by a script that writes LF line ends; `check` names CRLF (a
   Windows writer), `$A lf $D --study $S` writes it back as LF, nothing else changed. Its `untouched` lines are
   his work in progress: no command judges there and nothing there is written.
+- **Moves screened before the push** (rule 13): `moves --since <base>`, then `screened` exits 0, whenever the batch
+  adds or changes a move of ours (merge, both passes, gaps, extensions, storm lines, comment lines).
 - **The push** (both passes): `$A scan $D` before **every** push (a token, an address or a personal
   computer's path stops it); `node scripts/validate-data.ts $D`; commits starting `session:`;
   `git -C $D pull --rebase` then `git -C $D push`, never force. Rejected because he pushed: pull; if

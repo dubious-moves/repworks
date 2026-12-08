@@ -179,6 +179,11 @@ export interface AuditState {
     siblingGap?: number;
     /** GAMES DISAGREE's bars (PLAN.md §5.259): points, games each, standard errors. Absent, 1, 100 and 2. */
     gamesDisagree?: { points?: number; games?: number; z?: number };
+    /**
+     * The d3 screen's rows of a batch folder's kept report reused when they are at most this many days old (PLAN.md §5.266):
+     * absent, 14; 0, no age limit. `audit.ts moves --reuse-days N` for one run, `--no-reuse` for none.
+     */
+    reuseDays?: number;
   };
   /**
    * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games
@@ -262,8 +267,8 @@ export function parseAuditState(text: string): ReadState {
     const sc = o.screen as Record<string, unknown>;
     const above = (v: unknown, lo: number, strict: boolean) => v === undefined || (typeof v === 'number' && (strict ? v > lo : v >= lo));
     const gd = sc['gamesDisagree'] as Record<string, unknown> | undefined;
-    if (!isMap(o.screen) || !above(sc['practicalGap'], 0, true) || !above(sc['siblingGap'], 0, true) || !(gd === undefined || (isMap(gd) && above(gd['points'], 0, true) && above(gd['games'], 1, false) && above(gd['z'], 0, false))))
-      errors.push('screen must be { practicalGap (points, above 0), siblingGap (points, above 0), gamesDisagree: { points (above 0), games (1 or more), z (0 or more) } }');
+    if (!isMap(o.screen) || !above(sc['practicalGap'], 0, true) || !above(sc['siblingGap'], 0, true) || !above(sc['reuseDays'], 0, false) || !(gd === undefined || (isMap(gd) && above(gd['points'], 0, true) && above(gd['games'], 1, false) && above(gd['z'], 0, false))))
+      errors.push('screen must be { practicalGap (points, above 0), siblingGap (points, above 0), reuseDays (days, 0 or more), gamesDisagree: { points (above 0), games (1 or more), z (0 or more) } }');
   }
   if (o.ends !== undefined) {
     const e = o.ends as Record<string, unknown>;

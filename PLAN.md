@@ -16473,3 +16473,69 @@ confident in can go into low priority." On the coordinator's proposal (the level
   on the data repo's `moves-g6` with `review-answers.ts`, `status`, `lint --list` and the panel in a headless build.
 
 Live: TESTING.md.
+
+#### 5.266 One thorough way of choosing moves: the batch's own moves screened, a screen run once, the cache kept (the owner, 2026-12-08, built)
+
+The owner, 2026-12-08 about 11:00 UTC: "Make sure there are no other mistakes like this left where moves were chosen
+without the proper analysis. We should always have the same thorough way of selecting moves." The coordinator's reading:
+the whole study re-checked with pass 1's screen as it stands (§5.256, §5.259; `recheck-a-2026-12-08`, six chapters, and
+`recheck-b-2026-12-08`, "Jobava simplified", whose d3 screen of 821 positions took 2 hours); every batch from now chooses a
+move over all the panel's rows and screens the moves it added before its push; and the tools make that one command and a
+check, so the rule does not rest on a brief. With two faults the re-checks found.
+
+- **The stale cache** (found by recheck-b): `exploredAreas` read an exploration whose chapter the study lacks as covering
+  every position. `cdbexplore/modern-be3.json` names chapter `Z0tHqS5W` (the compare study's, `bGJmjoV4`) with
+  `"changed": 0`, so every `moves` run dropped every ChessDB answer cached before 2026-12-06 08:56 and asked it again:
+  never wrong, slow. Now (`exploredAreasOf` in `explore.ts`): an exploration that changed nothing (`changed: 0`) makes
+  nothing stale; one whose chapter is in another study of the data repo is read against that chapter (the head names the
+  study); only one whose chapter, or line, is nowhere keeps the old rule, and its words say so. On the real data, the
+  test data repo's cache (300,353 ChessDB records, `moves --chessdb-offline` on a copy each time): before, 117,835
+  dropped (117,833 under `modern-be3`, which read as every position); after, 42 (41 under `pirc-be3`, read against the
+  compare study's chapter "Pirc 4. Be3", 1 under `e5`), and `modern-be3` and `e6-c6-nc6` drop none (`changed: 0`).
+- **A d3 screen run once** (`practical.ts --reuse FILE [--reuse-days N]`, `reusedRow` in `practical-lib.ts`): `moves`
+  passes the study's kept reports, every `notes/<sid>/batches/**/p3-screen_out.json[.gz]` with its inputs file beside it
+  (`p3-screen.json`), but none in its own folders (those resume as before), and `practical.ts` takes a position it lacks
+  from one only where everything that decides it is the same: the FEN key; the settings key, which holds the depth, Maia,
+  every setting of the owner's and the explorer source (a local index's answer never stands for Lichess's, or the other
+  way); the moves asked, by the kept inputs (the same candidates, our move and the siblings', with the panel's rows as
+  now); every row done at the depth (none stopped short); and at most 14 days old (`audit.json`'s `screen.reuseDays`,
+  `--reuse-days N`, 0 no limit; `--no-reuse` reads none). A position changed since its report (a move of ours changed,
+  a candidate added) is run again whole, never patched. The newest result wins. Counted in practical.ts's `--summary`
+  (`reused`, `reusedFrom` by file, `reuseMissed`: changed, old, short), and said by `moves` in the head, in
+  `moves-parts.txt` and `moves-steps.log` ("347 position(s): 0 already in the report, 321 from 1 kept report(s)
+  (recheck-a-2026-12-08/screen/nJDnyql7: 321), not taken: …, 26 run"). Nothing is skipped for any other reason (a single
+  row, a reading): what else is safe to skip is a measurement session's to decide.
+- **`moves --since <rev>`: a batch's own moves, one command** (`since.ts`; `movesOn`, `movesSince` in `audit.ts`): the
+  full screen as it stands (Stockfish, Practical d3 over the panel's rows and the siblings' move, the games, the triggers,
+  every flag on to d5 and d7) on the moves of ours the working tree adds or changes against `<rev>`, in every chapter they
+  are in, no `--chapter`. A move is new when the study at `<rev>` had that move at that position nowhere (`moveId`: the
+  FEN key and the move without its marks), in a tree or a comment line: a line moved to another chapter, or reached by
+  another order, is not new; a move replaced is. A comment's clickable lines are put in as moves the judge's way
+  (`graftComments`: a move of ours a comment shows beside the tree's own is an alternative shown, not ours), so a move
+  of ours added in one is screened as the tree's; its flag reads as the comment's (`where: comment`, whose the comment
+  is). His alternatives (§5.255) are out on both sides. Each chapter's table and files in `DIR/<chapter id>/`, all the
+  chapters' tables in `DIR/moves.txt` and `moves.md`, one `DIR/moves-steps.log`, one `DIR/practical/` (a position met in
+  two chapters runs once).
+- **The push check, `audit.ts screened --since <rev> --dir <batch folder>`**: every move of ours the working tree adds
+  or changes since `<rev>` that no `moves.json` under the folder screened with Practical's d3 answer (`moves.json`'s new
+  `screened` list: each move a run screened and the d3 reading, `not run` where Practical gave none), named with its line
+  from move 1, its chapter, the comment it stands in, and his where the move is his ("reported, not changed unless the
+  batch's rules say so"); exit 1 when any is missing, 0 when none is. A separate command, not part of `scan`: `scan` runs
+  before every push of the data repo, notes alone too, and knows no base. A `moves.json` made before §5.266 covers
+  nothing (said).
+- **The skill** (SKILL.md rules 13 and 14, the push; `pass-1-moves.md`, `pass-2-structure.md`, `merge.md`): every move
+  of ours a batch writes (a changed move, an extension, a gap's or a storm line's answer, an answer he asks for, a comment
+  line's) is chosen over all the panel's rows, and before any push that adds or changes one, `moves --since <base> --dir
+  $B/since`, then `screened` exits 0; a flag there is judged as pass 1 judges one. A batch keeps its d3 screen in
+  `$B/screen/<cid>/` (or `since/`) for the next; the data repo's `batches/README.md` names both folders.
+- **Tests**: `test/unit/scripts/auditScreenOnce.test.ts`: the explorations (one that changed nothing, one of another
+  study, one nowhere, over a cache's records); `reusedRow` (the same, another key, our move changed, a candidate added,
+  without the rows, too old, no limit, a short row, no inputs kept, the newest of two) and its words; `practical.ts
+  --reuse` end to end (a gzipped kept report taken, nothing asked, the next run resuming its own); `changedMoves` and
+  `coverage` (a move replaced, a comment line's, a line moved and another order not new, an alternative shown not ours,
+  screened with no answer not covered); `moves --since` and `screened` end to end with a stand-in for practical.ts (both
+  named before, only those two screened, comment line included, the kept report passed on, its own folder not, exit 0
+  after, a move added after named again).
+- **Checked on the real study**: `screened --since 2150c91` (the morning's base) on the data repo as it stands: 9 moves
+  of ours added since and screened by no run (3 in the tree, his 9. f4 line by his device's commits 36494cf to 35942cd, named
+  as his; 6 in comment lines), exit 1. The rest below.
