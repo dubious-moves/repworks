@@ -9,7 +9,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { chapterPath, classifyPath, reviewDir } from '../core/data/layout.ts';
 import { parseChapterFile } from '../core/pgn/parse.ts';
 import type { Chapter } from '../core/study/model.ts';
-import { answerOf, itemState, newestFirst, parseReviewList, positionsOf, reviewCard, type Placed, type ReviewPosition, type ReviewList } from '../core/study/reviewList.ts';
+import { answerOf, itemState, newestFirst, parseReviewList, positionsOf, reviewCard, type AnswerBy, type LevelCounts, type Placed, type Priority, type ReviewPosition, type ReviewList } from '../core/study/reviewList.ts';
 import { positionSummary, type PositionSummary } from '../core/study/reviewSummary.ts';
 import { chapter, SCRATCH, study } from './editor.ts';
 import { localStore, recordEvents } from './state.ts';
@@ -26,14 +26,25 @@ export interface ShownChapter {
   name: string;
   positions: ShownPosition[];
 }
+/** A list's positions of one priority (§5.265), by chapter. */
+export interface ShownLevel {
+  level: Priority;
+  chapters: ShownChapter[];
+  positions: number;
+  open: number;
+}
 export interface ShownList {
   list: ReviewList;
   /** The positions shown under this list (one whose items are in several lists is under the first), by chapter. */
   chapters: ShownChapter[];
+  /** The same positions by priority (§5.265): high, medium, low, the levels with none left out; each by chapter. */
+  levels: ShownLevel[];
+  /** Positions of each level, and those still waiting. */
+  counts: LevelCounts;
   /** Positions still waiting for the owner: an item with no answer, and the chapter as the item says. */
   open: number;
   total: number;
-  /** Positions marked "look first" (§5.220) that still wait. */
+  /** Positions of high priority ("look first", §5.220) that still wait. */
   firstOpen: number;
 }
 
@@ -95,28 +106,37 @@ export const reviewLists = computed<ShownList[]>(() => {
     const answer = data ? answerOf(data.eventsOf(reviewCard(list.sid, list.name, item.id))) : undefined;
     return { state: itemState(item, answer, chapterOf(item.cid)), ...(answer ? { answer } : {}) };
   });
-  return shown.map(({ list, positions, open: waiting, firstOpen }) => {
-    const chapters: ShownChapter[] = [];
-    for (const p of positions) {
-      let of = chapters.find((c) => c.cid === p.cid);
-      if (!of) chapters.push((of = { cid: p.cid, name: names.get(p.cid) ?? p.items.map((i) => i.list.chapters[p.cid]).find(Boolean) ?? p.cid, positions: [] }));
-      of.positions.push({ ...p, summary: positionSummary(p.items, chapterOf(p.cid), r.lists) });
-    }
-    return { list, chapters, open: waiting, total: positions.length, firstOpen };
+  return shown.map(({ list, positions, open: waiting, levels: counts, firstOpen }) => {
+    const byChapter = (of: readonly ReviewPosition[]): ShownChapter[] => {
+      const chapters: ShownChapter[] = [];
+      for (const p of of) {
+        let c = chapters.find((x) => x.cid === p.cid);
+        if (!c) chapters.push((c = { cid: p.cid, name: names.get(p.cid) ?? p.items.map((i) => i.list.chapters[p.cid]).find(Boolean) ?? p.cid, positions: [] }));
+        c.positions.push({ ...p, summary: positionSummary(p.items, chapterOf(p.cid), r.lists) });
+      }
+      return chapters;
+    };
+    // The positions come high, medium, low (positionsOf): each level's chapters in the order their first position comes.
+    const levels: ShownLevel[] = (['high', 'medium', 'low'] as const).flatMap((level) => {
+      const of = positions.filter((p) => p.level === level);
+      return of.length ? [{ level, chapters: byChapter(of), positions: of.length, open: counts[level].open }] : [];
+    });
+    return { list, chapters: levels.flatMap((l) => l.chapters), levels, counts, open: waiting, total: positions.length, firstOpen };
   });
 });
 
 /**
  * The owner's answer to items, logged, an event per item under its own list's card; `open` with no
- * note takes an answer back. A position's answer and "OK all open" are several items at once.
+ * note takes an answer back. A position's answer and "OK all open" are several items at once; `by`
+ * marks the answers a list's "OK all open" or "OK all low" gave (§5.265).
  */
-export function answerItems(items: readonly Placed[], to: (item: Placed) => { a: 'ok' | 'no' | 'open'; note?: string | undefined }): void {
+export function answerItems(items: readonly Placed[], to: (item: Placed) => { a: 'ok' | 'no' | 'open'; note?: string | undefined }, by?: AnswerBy): void {
   const t = new Date().toISOString();
   void recordEvents(
     items.map((i) => {
       const { a, note } = to(i);
       const text = note?.trim();
-      return { t, k: 'answer' as const, card: reviewCard(i.list.sid, i.list.name, i.item.id), a, ...(text ? { note: text } : {}) };
+      return { t, k: 'answer' as const, card: reviewCard(i.list.sid, i.list.name, i.item.id), a, ...(text ? { note: text } : {}), ...(by ? { by } : {}) };
     }),
   );
 }

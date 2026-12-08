@@ -3170,3 +3170,18 @@ The technical calls, each with its reason:
   walked again at the next session's first walk through the pool. The pool is graded once a session, on the first walk
   through it, its way's moves asked whether it is due or not. Ways never trained wait as new material. Still nothing new
   in the study data or the log: the way walked follows from the pool's reviews and the session's order.
+
+## Revision of 2026-12-08 (priority levels in a review list: PLAN.md §5.265)
+
+- **A review item may carry `priority`: `"high" | "medium" | "low"`** (the owner, 2026-12-08: "Can we make it into levels
+  of priority? High (current "Look first"), medium and low? Comments, low risk choices and choices you're really confident
+  in can go into low priority"; on the coordinator's proposal, "There's room, go ahead"). Additive: a list made before
+  reads as it did, `first: true` as high, an item with neither as medium (not marked, but not known to be low). A
+  position's level is the highest of its items'. Lists made since write `priority` on every item and `first: true` beside
+  high, so an older app still marks those. The app never rewrites a list file.
+- **An `answer` event may carry `by: "all-open" | "all-low"`**: the list's button that gave it, so the session tells an OK
+  waved through from one given position by position. Additive: an older app reads past it.
+- **What each level holds** is the skill's (high: a decision that is really his; medium: a changed drilled move only one
+  measure carries or the measures disagree on, a new line drilled; low: comments and sentences, a change all three
+  measures agree on by a clear margin, what he decided in chat, a cut by a rule he set).
+

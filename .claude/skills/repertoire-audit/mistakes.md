@@ -11,7 +11,7 @@ Each was made by a session that knew chess; the tool or rule that now stops it i
 - A rare reply's first move never tested, 0.29 behind at the screen, where the better move scored
   62.3 against 57.4. Pass 1 screens every move of ours.
 - A move changed against the system test without asking. `moves` prints the test; a change away
-  from the system move is marked "look first".
+  from the system move is of high priority in the list.
 - A decision on a ChessDB answer cached before the position was explored. The commands drop those.
 - "First at depth 24" with no saved output, which did not reproduce. An engine claim keeps its file.
 

@@ -17,6 +17,13 @@ export const REVIEW_FORMAT = 1;
 export const ITEM_KINDS = ['move', 'reply', 'added', 'removed', 'comment', 'arrows', 'glyphs', 'order', 'question'] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
 
+/**
+ * How much an item needs the owner (§5.265): `high` a decision that is really his (what §5.220 called
+ * "look first"), `medium` a change he should see, `low` what he may wave through ("OK all low").
+ */
+export const PRIORITIES = ['high', 'medium', 'low'] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
 export interface ReviewItem {
   /** Its name within the list: letters, digits and `.,+#=-`, so a card ID can carry it. */
   id: string;
@@ -53,7 +60,20 @@ export interface ReviewItem {
    * version before this one reads past it.
    */
   went?: string;
+  /**
+   * Its priority (§5.265). Optional, so a list made before reads as it did: without it, `first: true`
+   * reads as high and an item with neither as medium (not marked, but not known to be low). A list
+   * made since writes it on every item, and `first: true` beside high, so an older app still marks
+   * those. A version before this one reads past it.
+   */
+  priority?: Priority;
 }
+
+/** An item's priority as read (§5.265): its own, else high where marked "look first", else medium; marked "look first", never under high. */
+export const itemPriority = (item: Pick<ReviewItem, 'priority' | 'first'>): Priority => (item.first ? 'high' : (item.priority ?? 'medium'));
+
+/** The higher of priorities: a position's is the highest of its items'. */
+export const highest = (levels: readonly Priority[]): Priority => PRIORITIES.find((p) => levels.includes(p)) ?? 'medium';
 
 export interface ReviewList {
   v: typeof REVIEW_FORMAT;
@@ -130,6 +150,10 @@ export function parseReviewList(text: string): ReadList {
       if (typeof it['first'] !== 'boolean') return { ok: false, error: `${where}: first must be true or false` };
       if (it['first']) item.first = true;
     }
+    if (it['priority'] !== undefined) {
+      if (!PRIORITIES.includes(it['priority'] as Priority)) return { ok: false, error: `${where}: priority must be one of ${PRIORITIES.join(', ')}` };
+      item.priority = it['priority'] as Priority;
+    }
     if (it['went'] !== undefined) {
       if (!isText(it['went']) || !SAN.test(it['went']) || !(it['at'] as string[]).length) return { ok: false, error: `${where}: went must be a move, below the item's position` };
       item.went = it['went'];
@@ -145,7 +169,7 @@ export function parseReviewList(text: string): ReadList {
 /** The file's text: one stable form, an item a line, so a list made again differs only where it changed. */
 export function writeReviewList(list: ReviewList): string {
   const head = { v: list.v, sid: list.sid, name: list.name, title: list.title, created: list.created, ...(list.from !== undefined ? { from: list.from } : {}), ...(list.to !== undefined ? { to: list.to } : {}), chapters: list.chapters };
-  const items = list.items.map((i) => `  ${JSON.stringify({ id: i.id, cid: i.cid, kind: i.kind, at: i.at, lead: i.lead, part: i.part, ...(i.detail?.length ? { detail: i.detail } : {}), ...(i.text ? { text: i.text } : {}), ...(i.summary ? { summary: i.summary } : {}), ...(i.san ? { san: i.san } : {}), ...(i.first ? { first: true } : {}), ...(i.went ? { went: i.went } : {}) })}`);
+  const items = list.items.map((i) => `  ${JSON.stringify({ id: i.id, cid: i.cid, kind: i.kind, at: i.at, lead: i.lead, part: i.part, ...(i.detail?.length ? { detail: i.detail } : {}), ...(i.text ? { text: i.text } : {}), ...(i.summary ? { summary: i.summary } : {}), ...(i.san ? { san: i.san } : {}), ...(i.first ? { first: true } : {}), ...(i.went ? { went: i.went } : {}), ...(i.priority ? { priority: i.priority } : {}) })}`);
   return `${JSON.stringify(head).slice(0, -1)},"items":[\n${items.join(',\n')}${items.length ? '\n' : ''}]}\n`;
 }
 
@@ -156,10 +180,16 @@ export const itemId = (cid: string, kind: ItemKind, path: readonly string[]) => 
 export const reviewCard = (sid: string, name: string, id: string) => `v|${sid}|${name}|${id}`;
 export const REVIEW_CARD = /^v\|[^|]+\|[a-z0-9][a-z0-9-]{0,39}\|[A-Za-z0-9.,+#=-]{1,400}$/;
 
+/** Which button of a list answered many positions at once (§5.265). */
+export const ANSWER_BY = ['all-open', 'all-low'] as const;
+export type AnswerBy = (typeof ANSWER_BY)[number];
+
 /** The owner's word on an item: accepted, not accepted, and anything he wrote. */
 export interface Answer {
   a: 'ok' | 'no' | 'open';
   note?: string;
+  /** Given by "OK all open" or "OK all low" on a list (§5.265), not position by position. */
+  by?: AnswerBy;
   /** When, and on which device. */
   t: number;
   device: string;
@@ -173,7 +203,7 @@ export function answerOf(events: readonly DeviceEvent[]): Answer | undefined {
   let last: Answer | undefined;
   for (const e of events) {
     if (e.event?.k !== 'answer') continue;
-    last = { a: e.event.a, ...(e.event.note ? { note: e.event.note } : {}), t: e.t, device: e.device };
+    last = { a: e.event.a, ...(e.event.note ? { note: e.event.note } : {}), ...(e.event.by ? { by: e.event.by } : {}), t: e.t, device: e.device };
   }
   return last && (last.a !== 'open' || last.note) ? last : undefined;
 }
@@ -284,17 +314,25 @@ export interface ReviewPosition {
   common?: ItemState;
   /** An item still waits for the owner. */
   waiting: boolean;
-  /** An item of it is marked "look first". */
+  /** Its priority (§5.265): the highest of its items'. */
+  level: Priority;
+  /** Its level is high: what §5.220 called "look first". */
   first: boolean;
 }
 
+/** Positions of a level: how many, and how many still wait. */
+export type LevelCounts = Record<Priority, { positions: number; open: number }>;
+const noLevels = (): LevelCounts => ({ high: { positions: 0, open: 0 }, medium: { positions: 0, open: 0 }, low: { positions: 0, open: 0 } });
+
 export interface ListPositions {
   list: ReviewList;
-  /** The marked positions ("look first") before the others, each kind in the file's order. */
+  /** By level (§5.265): high, then medium, then low, each level in the file's order. */
   positions: ReviewPosition[];
   /** Positions still waiting. */
   open: number;
-  /** Positions marked "look first", and those of them still waiting. */
+  /** Positions of each level, and those of them still waiting. */
+  levels: LevelCounts;
+  /** Positions of high priority ("look first", §5.220), and those of them still waiting. */
   first: number;
   firstOpen: number;
 }
@@ -310,34 +348,53 @@ export const newestFirst = (a: ReviewList, b: ReviewList) => (a.created < b.crea
  */
 export function positionsOf(lists: readonly ReviewList[], stand: (list: ReviewList, item: ReviewItem) => { state: ItemState; answer?: Answer }): ListPositions[] {
   const placed: Placed[] = lists.flatMap((list) => list.items.map((item) => ({ list, item, ...stand(list, item) })));
-  const out = new Map(lists.map((list) => [list, { list, positions: [] as ReviewPosition[], open: 0, first: 0, firstOpen: 0 }]));
+  const out = new Map(lists.map((list) => [list, { list, positions: [] as ReviewPosition[], open: 0, levels: noLevels(), first: 0, firstOpen: 0 }]));
   for (const items of byPosition(placed)) {
     const first = items.reduce((a, b) => (lists.indexOf(b.list) < lists.indexOf(a.list) ? b : a));
     const states = items.map((i) => i.state);
     const waiting = states.includes('open');
     const common = states.every((s) => s === states[0]) ? states[0] : undefined;
     const of = out.get(first.list)!;
-    const marked = items.some((i) => i.item.first === true);
-    of.positions.push({ key: positionKey(first.item), cid: first.item.cid, at: first.item.at, ...positionHead(items.map((i) => i.item)), items, state: positionState(states), ...(common ? { common } : {}), waiting, first: marked });
+    const level = highest(items.map((i) => itemPriority(i.item)));
+    const marked = level === 'high';
+    of.positions.push({ key: positionKey(first.item), cid: first.item.cid, at: first.item.at, ...positionHead(items.map((i) => i.item)), items, state: positionState(states), ...(common ? { common } : {}), waiting, level, first: marked });
+    of.levels[level].positions++;
     if (waiting) of.open++;
+    if (waiting) of.levels[level].open++;
     if (marked) of.first++;
     if (marked && waiting) of.firstOpen++;
   }
-  // Array.prototype.sort is stable: the marked ones first, each kind as the file has them.
-  for (const of of out.values()) of.positions.sort((a, b) => Number(b.first) - Number(a.first));
+  // Array.prototype.sort is stable: high, medium, low, each level as the file has them.
+  for (const of of out.values()) of.positions.sort((a, b) => PRIORITIES.indexOf(a.level) - PRIORITIES.indexOf(b.level));
   return [...out.values()];
 }
 
 /**
- * What "OK all open" on a list answers (§5.220): the items still waiting of the positions under it
- * that carry no "look first" mark. A marked position stays open for the owner to read, its
- * unmarked items too: it is answered as one.
+ * What "OK all open" on a list answers (§5.220, §5.265): the items still waiting of the positions
+ * under it that are not of high priority; with `only: 'low'` ("OK all low"), those of the low
+ * positions alone. A high position stays open for the owner to read, its other items too: it is
+ * answered as one. `levels`: the positions answered, by level; `kept`: the high ones left waiting.
  */
-export function okAllTargets(positions: readonly ReviewPosition[]): { items: Placed[]; positions: number; kept: number } {
+export function okAllTargets(positions: readonly ReviewPosition[], only?: 'low'): { items: Placed[]; positions: number; kept: number; levels: Record<Priority, number> } {
   const waiting = positions.filter((p) => p.waiting);
-  const plain = waiting.filter((p) => !p.first);
-  return { items: plain.flatMap((p) => p.items.filter((i) => i.state === 'open')), positions: plain.length, kept: waiting.length - plain.length };
+  const chosen = waiting.filter((p) => (only ? p.level === only : p.level !== 'high'));
+  const levels: Record<Priority, number> = { high: 0, medium: 0, low: 0 };
+  for (const p of chosen) levels[p.level]++;
+  return { items: chosen.flatMap((p) => p.items.filter((i) => i.state === 'open')), positions: chosen.length, kept: waiting.filter((p) => p.level === 'high').length, levels };
 }
+
+/** Counts by level in words, the levels with none left out: "1 high, 1 medium, 23 low". */
+export const levelWords = (n: Readonly<Record<Priority, number>>): string =>
+  PRIORITIES.filter((p) => n[p] > 0)
+    .map((p) => `${n[p]} ${p}`)
+    .join(', ');
+
+/**
+ * The priority a review list gives an item a session wrote no level for (§5.265): a question high, a
+ * change to a move or a line (my move, the main reply, a part added or removed) medium, the rest (a
+ * comment, arrows, glyphs, an order of side lines) low.
+ */
+export const defaultPriority = (kind: ItemKind): Priority => (kind === 'question' ? 'high' : kind === 'move' || kind === 'reply' || kind === 'added' || kind === 'removed' ? 'medium' : 'low');
 
 /**
  * The session's words a position shows outside its fold (§5.225): a question's always, since they
@@ -347,6 +404,7 @@ export function okAllTargets(positions: readonly ReviewPosition[]): { items: Pla
  * each says whose it is. Elsewhere a note stays in the fold (§5.222).
  */
 export function wordsOutside<T extends { item: ReviewItem }>(position: { first: boolean; items: readonly T[] }): { shown: T[]; named: boolean } {
+  // `first`: the position's level is high (§5.265), what "look first" was.
   const shown = position.items.filter((i) => !!i.item.text && (position.first || i.item.kind === 'question'));
   return { shown, named: position.first && shown.length > 1 };
 }

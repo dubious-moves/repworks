@@ -170,7 +170,7 @@ Before a change:
 - **An owner's rule or idea card the change goes against** is named in the note, with why.
 - **A pattern is a proposal.** Where several flagged moves point the same way (the same idea
   played or missed, the same set-up answered differently), propose the rule or idea to adjust or
-  add, as a question marked "look first": its wording for `rules.md` or the card, the moves it
+  add, as a question (high priority): its wording for `rules.md` or the card, the moves it
   would change, and what it changes in the idea deck (which card, or a new one). Change those moves
   only when he says yes.
 
@@ -220,7 +220,7 @@ your own for it.
 ## 4. The notes and the second reader
 
 `$B/notes.json`: one note a position, `[{ "moves": "<the full line to our move>", "summary": "…",
-"text": "…", "first": true }]`. **Every position is a change of a move or a real question**; a
+"text": "…", "priority": "high" | "medium" | "low" }]`. **Every position is a change of a move or a real question**; a
 `KEEP` gets no note and no item. **A changed move is one position, at the move that came** (the
 list folds the move that went into it, `went:` under "Details"): its note's `moves` is the line to
 the new move. The summary says what changed and why in one or two sentences
@@ -229,10 +229,14 @@ lines."); the text gives the numbers that decide, in a few sentences. **One rule
 both** (`lint --notes`): the reader sees the position's full line above them, so a move or a line
 that is on it, or branches off at its last two moves (the example's 6. Bb5 and 6. Nb5), stands as
 it is; anything that branches off earlier is written from move 1, or comes after a line from move 1
-in the same sentence. Questions and proposals go in a note marked `"first": true` (a question at an
-unchanged move is shown as one); **every question is marked**. Mark too: a move of his questioned, a
-change away from the system move, a decision within 3 points, a ChessDB eval still shallow, a claim
-the second reader questioned. Nothing else: `lint --list` counts the third over the changes alone.
+in the same sentence. **Every note gives its position's `"priority"`** (SKILL.md's "Priority in a
+review list", PLAN.md §5.265): questions and proposals are high (a question at an unchanged move is
+shown as one; **every question is high**, with your recommendation); high too: a move of his not
+discussed, a change away from the system move or against one of the measures, a close call (within 3
+points, a ChessDB eval still shallow), a claim the second reader questioned, his lines removed.
+Medium: a change only one measure carries or the measures disagree on, a new line drilled. Low: a
+change Practical, ChessDB and Stockfish all agree on by a clear margin, a comment or sentence, what he
+decided in chat, a cut by his rule. `lint --list` counts the high third over the changes alone.
 
 ```sh
 $A lint --notes $B/notes.json
@@ -266,11 +270,13 @@ $A lint $D --study $S --list <name>
 
 - **About 25 positions a list.** More: split by position with `--line` (several times for a few
   branches), each list its own name; never one position's items over two lists. `lint --list`
-  warns over 25, on no "look first" mark, on a question without one, on more than a third of the
-  changes marked (questions are not counted), and on a text too long.
+  warns over 25, on no high position, on a question not high, on more than a third of the changes
+  high (questions are not counted), and on a text too long; an item with no `priority` is a warning
+  (`chapter-diff --review` writes one on every item).
 - **`audit.json`**: the chapter's `"moves": { "state": "open", "batch": "<name>" }` (`done` once his
   answers are merged; with no list at all, `done` at once); every subtree with a changed move back
   to `todo`. Then the ledger, scan, validate, push, unlock (the core).
 - **The report**: the flagged moves by reading (`readingCounts`, the head of `moves.txt`), each
-  change and each question in full with its numbers, the proposals, what the second reader found,
+  list's positions by level ("2 high, 5 medium, 19 low"), each change and each question in full with
+  its numbers, the proposals, what the second reader found,
   where the time went.

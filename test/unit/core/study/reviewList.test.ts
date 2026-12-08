@@ -22,6 +22,11 @@
 // The session's words outside the fold on a marked position (§5.225), controls run 2026-11-28:
 // - `wordsOutside` ignoring the mark → "on a position marked look first, every note is shown";
 // - `named` for one note alone → "named only when there is more than one".
+// Priority levels (§5.265), controls run 2026-12-08:
+// - `itemPriority` ignoring `first` → "an older list reads as it did";
+// - `positionsOf` sorting high before the rest only → "high, then medium, then low";
+// - `okAllTargets(…, 'low')` taking medium too → "OK all low answers the low positions alone";
+// - `answerOf` dropping `by` → "an OK given by a list's button says which".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classifyPath, reviewDir, reviewListPath } from '../../../../src/core/data/layout.ts';
@@ -29,7 +34,7 @@ import { validateDataRepo } from '../../../../src/core/data/validate.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { formatEvent, parseLog } from '../../../../src/core/progress/events.ts';
 import { toDeviceEvents } from '../../../../src/core/progress/replay.ts';
-import { answerOf, answerTargets, byPosition, okAllTargets, wordsOutside, itemId, itemState, movedOn, newestFirst, orderedByPosition, parseReviewList, positionHead, positionKey, positionsOf, positionState, reviewCard, REVIEW_CARD, sharedAnswer, writeReviewList, type Answer, type ItemState, type ReviewItem, type ReviewList } from '../../../../src/core/study/reviewList.ts';
+import { answerOf, answerTargets, byPosition, defaultPriority, highest, itemPriority, levelWords, okAllTargets, wordsOutside, itemId, itemState, movedOn, newestFirst, orderedByPosition, parseReviewList, positionHead, positionKey, positionsOf, positionState, reviewCard, REVIEW_CARD, sharedAnswer, writeReviewList, type Answer, type ItemState, type ReviewItem, type ReviewList } from '../../../../src/core/study/reviewList.ts';
 
 function chapter(movetext: string) {
   const parsed = parseChapterFile(`[Event "Test"]\n[ChapterName "Jobava"]\n[Orientation "white"]\n\n${movetext} *\n`, 'Ch1Jobav');
@@ -311,4 +316,68 @@ test('on a position marked "look first", every note is shown outside the fold, n
   // One note alone needs no name.
   const one = wordsOutside(placed([COMMENT, { ...NOTED, first: true }]));
   assert.deepEqual([one.shown.map((i) => i.item.text), one.named], [[NOTED.text], false]);
+});
+
+// ---- Priority levels (§5.265) ----
+
+test('priority: written and read back; an older list reads as it did (first is high, neither is medium); anything else is refused', () => {
+  const levelled: ReviewList = { ...LIST, items: [{ ...MOVE, priority: 'medium' }, { ...ADDED, priority: 'low' }, REMOVED, { ...QUESTION, priority: 'high', first: true }] };
+  const text = writeReviewList(levelled);
+  assert.equal((text.match(/"priority":/g) ?? []).length, 3);
+  const read = parseReviewList(text);
+  assert.ok(read.ok);
+  assert.deepEqual(read.list, levelled);
+  assert.equal(writeReviewList(read.list), text);
+  // No level, no field: a list made before the levels is the same text.
+  assert.ok(!writeReviewList(LIST).includes('priority'));
+  assert.deepEqual([MOVE, { ...MOVE, first: true as const }, { ...MOVE, priority: 'low' as const }, { ...MOVE, priority: 'low' as const, first: true as const }].map(itemPriority), ['medium', 'high', 'low', 'high']);
+  const o = JSON.parse(writeReviewList(LIST)) as { items: Record<string, unknown>[] };
+  o.items[1]!['priority'] = 'urgent';
+  const bad = parseReviewList(JSON.stringify(o));
+  assert.ok(!bad.ok && /item 2: priority must be one of high, medium, low/.test(bad.error));
+  assert.deepEqual([highest(['low', 'medium']), highest(['low', 'high', 'medium']), highest(['low'])], ['medium', 'high', 'low']);
+  assert.deepEqual((['question', 'move', 'reply', 'added', 'removed', 'comment', 'arrows', 'glyphs', 'order'] as const).map(defaultPriority), ['high', 'medium', 'medium', 'medium', 'medium', 'low', 'low', 'low', 'low']);
+});
+
+test('priority: a position is the highest of its items; high, then medium, then low, each in the file order; counted by level', () => {
+  const COMMENT_LOW: ReviewItem = { ...COMMENT, priority: 'low' };
+  // At 3. Bf4: a low comment and a medium removed part: medium.
+  const list: ReviewList = { ...LIST, items: [{ ...MOVE, priority: 'low' }, COMMENT_LOW, { ...REMOVED, priority: 'medium' }, { ...ADDED, priority: 'low' }, { ...QUESTION, priority: 'high' }] };
+  const [shown] = positionsOf([list], (_l, item) => (item.kind === 'added' ? { state: 'ok', answer: said('ok') } : { state: 'open' }));
+  assert.deepEqual(shown!.positions.map((p) => [p.part, p.level, p.first]), [
+    ['Bxc3+', 'high', true],
+    ['3. Bf4', 'medium', false],
+    ['3. f3', 'low', false],
+    [ADDED.part, 'low', false],
+  ]);
+  assert.deepEqual(shown!.levels, { high: { positions: 1, open: 1 }, medium: { positions: 1, open: 1 }, low: { positions: 2, open: 1 } });
+  assert.deepEqual([shown!.first, shown!.firstOpen], [1, 1]);
+  assert.equal(levelWords({ high: 1, medium: 0, low: 23 }), '1 high, 23 low');
+  assert.equal(levelWords({ high: 0, medium: 0, low: 0 }), '');
+});
+
+test('"OK all open" leaves high waiting and counts what it answers by level; "OK all low" answers the low positions alone', () => {
+  const list: ReviewList = { ...LIST, items: [{ ...MOVE, priority: 'low' }, { ...COMMENT, priority: 'low' }, { ...REMOVED, priority: 'medium' }, { ...ADDED, priority: 'low' }, { ...QUESTION, priority: 'high' }] };
+  const [shown] = positionsOf([list], (_l, item) => (item.kind === 'added' ? { state: 'no', answer: said('no') } : { state: 'open' }));
+  const all = okAllTargets(shown!.positions);
+  assert.deepEqual(all.items.map((i) => i.item.kind), ['comment', 'removed', 'move']);
+  assert.deepEqual([all.positions, all.kept, all.levels], [2, 1, { high: 0, medium: 1, low: 1 }]);
+  const low = okAllTargets(shown!.positions, 'low');
+  assert.deepEqual(low.items.map((i) => i.item.kind), ['move']);
+  assert.deepEqual([low.positions, low.levels], [1, { high: 0, medium: 0, low: 1 }]);
+  // An older list: nothing is low, so "OK all low" has nothing; "OK all open" as before.
+  const [older] = positionsOf([{ ...LIST, items: [MOVE, { ...QUESTION, first: true }] }], () => ({ state: 'open' }));
+  assert.deepEqual([okAllTargets(older!.positions, 'low').positions, okAllTargets(older!.positions).positions, okAllTargets(older!.positions).kept], [0, 1, 1]);
+});
+
+test('an OK given by a list\'s button says which, written and read back; an answer without it reads as before; anything else is refused', () => {
+  const by = (n: number, t: string, a: string, mark?: string) => JSON.stringify({ v: 1, n, t, k: 'answer', card, a, ...(mark ? { by: mark } : {}) });
+  const parsed = parseLog([by(1, '2026-12-08T10:00:00.000Z', 'ok', 'all-low'), by(2, '2026-12-08T10:01:00.000Z', 'ok', 'all-open')].join('\n') + '\n');
+  assert.deepEqual(parsed.lines.map((l) => (l.event as { by?: string }).by), ['all-low', 'all-open']);
+  assert.equal(formatEvent(parsed.lines[0]!.event!), parsed.lines[0]!.raw);
+  assert.deepEqual(answerOf(log('Phone001', [by(1, '2026-12-08T10:00:00.000Z', 'ok', 'all-low')])), { a: 'ok', by: 'all-low', t: Date.parse('2026-12-08T10:00:00.000Z'), device: 'Phone001' });
+  // Answered again position by position: the latest decides, and it carries no mark.
+  assert.equal(answerOf(log('Phone001', [by(1, '2026-12-08T10:00:00.000Z', 'ok', 'all-low'), by(2, '2026-12-08T10:05:00.000Z', 'ok')]))?.by, undefined);
+  const bad = parseLog(by(1, '2026-12-08T10:00:00.000Z', 'ok', 'all') + '\n');
+  assert.deepEqual(bad.problems.map((p) => p.reason), ['by must be all-open or all-low']);
 });

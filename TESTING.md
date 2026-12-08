@@ -108,6 +108,29 @@ later change replaced are folded into the later item; items already reported wor
 
 ## 2. Studies and the study page
 
+### Priority levels in a review list: high, medium, low (PLAN.md §5.265, 2026-12-08)
+
+- After the app updates, open the 1. Nc3 study's Review panel on the desktop and on the phone. `moves-g6` is a list made
+  before the levels: its "look first" positions should read as high and everything else as medium (6 high, 26 medium),
+  the folded head "· 1 high, 24 medium" (or what is open then), and no "OK all low" (nothing in it is low). Your answers
+  given before stay as they were.
+- The next batch's list carries the levels: the positions grouped "High priority", "Medium priority", "Low priority",
+  each head with its open count, and the list's head "· 1 high, 1 medium, 23 low" or so. Readable on the phone?
+- "Next open" goes to a high position while one waits, then medium, then low. From a high one you skip, it goes on to
+  the next level, and comes back to the high one after that: right, or should a skipped one stay skipped?
+- "OK all low…" asks first ("OK for the N low-priority positions still open …?") and answers the low ones alone; "OK all
+  open…" names what it answers by level and leaves high waiting. Is the wording short enough, and are the two buttons
+  where you look for them?
+- Were the low positions ones you were happy to wave through, and was anything medium or low that you had to correct?
+  `review-answers.ts` tells an OK given by "OK all low" or "OK all open" from one given position by position.
+- An older app (a device not yet updated) shows the high positions as "Look first" and the rest as before: say if one
+  does anything else with a new list.
+- **Checked**: unit tests (the format read and written, an older list read as before, levels by position, "OK all" by
+  level, the answer's mark, `chapter-diff --review`'s defaults, `review-answers`, `lint --list`, `status`), Playwright for
+  the panel (desktop and emulated phone: grouping, counts, "Next open", both buttons, the marks in the synced log, an
+  older list with `first` only), and `moves-g6` from the data repo read by `review-answers.ts`, `status`, `lint --list`
+  and the panel in a headless build in a cloud container; **not** on a device.
+
 ### A summary first on each review position, the details in one fold (PLAN.md §5.222, 2026-11-28)
 
 - After the app updates, open the Jobava study's Review panel. Does every position open with a

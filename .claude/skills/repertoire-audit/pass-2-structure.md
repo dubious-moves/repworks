@@ -164,7 +164,7 @@ one verdict:
   was in the repo. The judge's head says which reading ran. A reply of his not discussed is judged as a
   session's, `HIS DEEPER LINE` or not: every row of his the judge changes says **`HIS, NOT DISCUSSED`**, and
   `judge --check` lists them apart (`SAY his moves, not discussed, that the judge changes`). Make the change like a
-  session's, and put each of them in his review list, marked "look first" (pass 2 has no list otherwise: write one
+  session's, and put each of them in his review list, of high priority (pass 2 has no list otherwise: write one
   for these, `chapter-diff --review` from the batch's base), never applied silently. `audit.json`'s `"his":
   { "absolute": true }` gives the reading below for a study whose coordinator wants it.
 - **`HIS DEEPER LINE`** (discussed, or `his.absolute`): a drilled reply of his with two or more of our moves drilled below it stays
@@ -274,7 +274,7 @@ node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study $S --max-lines 0 -
 
 - **No review list**, unless the batch has a question about his own text or an earlier decision of
   his. Then a list of those questions only: the notes as `[{ "moves": "<full line>", "text": "…",
-  "first": true }]`, made against the result itself so that no change becomes an item:
+  "priority": "high" }]` (the level of each position, SKILL.md's "Priority in a review list"), made against the result itself so that no change becomes an item:
   `node scripts/chapter-diff.ts $D $D --study $S --review <name> --title "<Study>: questions" --notes
   $B/questions.json`, then `$A lint $D --study $S --list <name>`.
 - **`audit.json`**: each subtree `"state": "closed", "batch": "<name>"` with a note of a few words

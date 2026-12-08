@@ -133,8 +133,8 @@
 //                  --notes and --list: every note's and summary's words, one rule for both (a run of moves stands from move 1,
 //                  on the position's line, branching off at its last two moves, or after a line from move 1 in its sentence;
 //                  too long: a summary over 2 sentences or 180 characters, an item's words over 5 sentences or 600);
-//                  --list: the "look first" marks (none; a question without one; more than a third of the changes), over about 25 positions, a summary's lines
-//                  against the chapter as it stands (a stale summary)
+//                  --list: the high priority (none; a question not high; more than a third of the changes), over about 25 positions, a summary's lines
+//                  against the chapter as it stands (a stale summary); a warning, not counted, for an item with no "priority" (§5.265)
 //                  --since with --cache: the clickable lines' rules too, on every comment new or changed since ("transposes to
 //                  <the line from move 1>" outside parentheses is the tools' own form, not a finding); [--stands "<a comment's
 //                  line>"] (given several times; or the critical line from move 1, to its reply or whole): a CRITICAL there the
@@ -285,7 +285,7 @@ import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDi
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type SiblingMove } from './moves.ts';
 import { parseSteps, stepsReport } from './steps.ts';
-import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
+import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintPriorities, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, planText, type Lookups } from './lookups.ts';
 import { chessdbInFlightFromEnv } from '../practical-lib.ts';
 import { EXPLORER_ENV, explorerSetting, NO_RATINGS, openSource, sourceText, type ExplorerSetting, type ExplorerSource } from '../explorer-source.ts';
@@ -886,7 +886,7 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   // Every error and every warning that is no open question: each card that fails, named whole (the cards' list is only details).
   const failing = stand.misses.map((l) => l.trim());
   const open = stand.open.length ? ` ${stand.open.length} open question(s) for the owner about the deck${stand.open.some((q) => q.warning) ? ` (${stand.open.filter((q) => q.warning).length} of the warnings are among them: not a miss)` : ''}.` : '';
-  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}.${chapterWords}${pastWords} Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, findings: failing, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, marked "look first")'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest).filter((l) => !failing.includes(l.trim()))] };
+  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}.${chapterWords}${pastWords} Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, findings: failing, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, of high priority)'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest).filter((l) => !failing.includes(l.trim()))] };
 }
 
 async function check(): Promise<number> {
@@ -2929,10 +2929,10 @@ async function lint(): Promise<number> {
     }
   };
   if (flags.has('notes')) {
-    let notes: { moves: string; text: string; first?: boolean; summary?: string }[];
+    let notes: { moves: string; text: string; first?: boolean; summary?: string; priority?: string }[];
     try {
-      notes = JSON.parse(readFileSync(flags.get('notes')!, 'utf8')) as { moves: string; text: string; first?: boolean; summary?: string }[];
-      if (!Array.isArray(notes) || !notes.every((n) => n && typeof n.moves === 'string' && typeof n.text === 'string' && (n.first === undefined || typeof n.first === 'boolean') && (n.summary === undefined || typeof n.summary === 'string'))) throw new Error('not a list of { "moves", "text", "first"?: true, "summary"?: "…" }');
+      notes = JSON.parse(readFileSync(flags.get('notes')!, 'utf8')) as { moves: string; text: string; first?: boolean; summary?: string; priority?: string }[];
+      if (!Array.isArray(notes) || !notes.every((n) => n && typeof n.moves === 'string' && typeof n.text === 'string' && (n.first === undefined || typeof n.first === 'boolean') && (n.summary === undefined || typeof n.summary === 'string') && (n.priority === undefined || ['high', 'medium', 'low'].includes(n.priority)))) throw new Error('not a list of { "moves", "text", "priority"?: "high" | "medium" | "low", "first"?: true, "summary"?: "…" }');
     } catch (e) {
       fail(`--notes ${flags.get('notes')}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -2970,6 +2970,8 @@ async function lint(): Promise<number> {
         return inComments.get(cid)!.has(bareLine(sans));
       };
       show(`the list ${r.list.name}`, [...lintMarks(r.list.items), ...lintSize(r.list.items), ...lintSummaries(r.list.items), ...lintSummaryLines(r.list.items, has, sansOf)]);
+      // The levels as written (§5.265): warnings, not counted, so a list made before them passes.
+      for (const w of lintPriorities(r.list.items)) say(`warning, ${w.kind}: ${w.text}\n     in the list ${r.list.name}`);
     }
     if (flags.has('since')) {
       // Only what the batch wrote (§5.243): a comment it appended to keeps his part, which is his and not read.

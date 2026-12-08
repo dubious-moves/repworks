@@ -12,7 +12,7 @@ import { readProgress } from '../src/core/progress/files.ts';
 import type { DeviceEvent } from '../src/core/progress/replay.ts';
 import { countChanges, diffChapters, markedLine, splitLine, type Change, type DiffCounts, type Part } from '../src/core/study/diff.ts';
 import type { Chapter, MoveNode, Shape } from '../src/core/study/model.ts';
-import { answerOf, itemId, itemState, LIST_NAME, orderedByPosition, positionsOf, REVIEW_FORMAT, reviewCard, sharedAnswer, type Answer, type ItemKind, type ItemState, type ReviewItem, type ReviewList, type ReviewPosition } from '../src/core/study/reviewList.ts';
+import { answerOf, defaultPriority, highest, itemId, itemState, LIST_NAME, orderedByPosition, positionKey, positionsOf, PRIORITIES, REVIEW_FORMAT, reviewCard, sharedAnswer, type Answer, type AnswerBy, type ItemKind, type ItemState, type LevelCounts, type Priority, type ReviewItem, type ReviewList, type ReviewPosition } from '../src/core/study/reviewList.ts';
 import { lineText, queryPosition } from '../src/core/study/search.ts';
 import { nodeAt, startPosition, type Path } from '../src/core/study/tree.ts';
 
@@ -371,6 +371,11 @@ export interface Note {
   first?: boolean;
   /** The position's summary in your words (§5.222): one sentence, what changed and why. The panel shows it first. */
   summary?: string;
+  /**
+   * The position's priority (§5.265): every item at the note's position takes it (the highest, where
+   * notes there differ). Without one: high with `first`, else each item its kind's (`defaultPriority`).
+   */
+  priority?: Priority;
 }
 
 const plain = (marked: string) => marked.replaceAll('**', '');
@@ -448,6 +453,12 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
   }
   // A changed move is one position, at the move that came (§5.233): the part that went is folded into that move's item.
   const folded = foldChangedMoves(items, now, new Map(r.chapters.map((c) => [c.cid ?? '', c.mine ?? 'white'])));
+  // The levels the notes give, by position (§5.265): the highest where several notes are at one.
+  const given = new Map<string, Priority[]>();
+  const give = (item: ReviewItem, note: Note) => {
+    const level = note.first ? 'high' : note.priority;
+    if (level) given.set(positionKey(item), [...(given.get(positionKey(item)) ?? []), level]);
+  };
   for (const note of options.notes ?? []) {
     const asked = queryPosition(note.moves);
     if (!asked?.sans?.length) return { ok: false, error: `a note's moves don't read as a line from the start: ${note.moves}` };
@@ -462,6 +473,7 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
       if (note.text.trim()) item.text = item.text ? `${item.text}\n${note.text}` : note.text;
       if (note.first) item.first = true;
       if (note.summary?.trim()) item.summary = note.summary.trim();
+      give(item, note);
       continue;
     }
     if (!note.text.trim()) return { ok: false, error: `a note with a summary and no text must be at a changed move: ${asked.line} is none` };
@@ -477,8 +489,20 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
       same.text = `${same.text ?? ''}\n${note.text}`;
       if (note.first) same.first = true;
       if (summary) same.summary = summary;
-    } else items.push({ id, cid: c.cid!, kind: 'question', at: [...sans], lead, part, text: note.text, ...(summary ? { summary } : {}), ...(note.first ? { first: true as const } : {}) });
+      give(same, note);
+    } else {
+      const asked: ReviewItem = { id, cid: c.cid!, kind: 'question', at: [...sans], lead, part, text: note.text, ...(summary ? { summary } : {}), ...(note.first ? { first: true as const } : {}) };
+      items.push(asked);
+      give(asked, note);
+    }
     chapters[c.cid!] = c.name;
+  }
+  // Every item carries its level (§5.265): its position's from the notes, else its kind's; "look first" beside high, for an older app.
+  for (const item of items) {
+    const levels = given.get(positionKey(item));
+    item.priority = levels ? highest(levels) : defaultPriority(item.kind);
+    if (item.priority === 'high') item.first = true;
+    else delete item.first;
   }
   return { ok: true, list: { v: REVIEW_FORMAT, sid: now.sid, name: options.name, title: options.title?.trim() || options.name, created: options.created, from: r.old, to: r.now, chapters, items: orderedByPosition(items) } };
 }
@@ -542,10 +566,14 @@ export interface AnsweredPosition {
   state: ItemState;
   /** An item still waits for the owner. */
   waiting: boolean;
-  /** The session marked it "look first" (§5.220). */
+  /** Its priority (§5.265): the highest of its items'. */
+  level: Priority;
+  /** Its level is high, what §5.220 called "look first". */
   first: boolean;
   /** The note every item answered carries, when it is one note (a position answered as one). */
   note?: string;
+  /** Every answered item's answer was given by this button of a list (§5.265), not position by position. */
+  by?: AnswerBy;
   /** Its items; `list` names the list of one that is in another list than the position is under. */
   items: (AnsweredItem & { list?: string })[];
 }
@@ -564,6 +592,10 @@ export interface AnsweredList {
    * (a No, a note, or his own edit in the chapter) or left unanswered.
    */
   first: { positions: number; corrected: number; open: number };
+  /** The positions of each level, and those still waiting (§5.265). */
+  levels: LevelCounts;
+  /** Positions answered OK by a list's "OK all open" or "OK all low" (§5.265), and one by one. */
+  oks: Record<AnswerBy | 'one', number>;
 }
 
 const fullLine = (i: { lead: string; part: string }) => `${i.lead}${i.lead && i.part ? ' ' : ''}${i.part}`;
@@ -587,7 +619,7 @@ export function answered(lists: readonly ReviewList[], files: ReadonlyMap<string
     const answer = answerOf(byCard.get(reviewCard(list.sid, list.name, item.id)) ?? []);
     return { state: itemState(item, answer, chapters.get(item.cid)), ...(answer ? { answer } : {}) };
   };
-  return positionsOf(lists, stand).map(({ list, positions, open }) => {
+  return positionsOf(lists, stand).map(({ list, positions, open, levels }) => {
     const counts = noCounts();
     const items = list.items.map((item) => {
       const s = stand(list, item);
@@ -597,20 +629,27 @@ export function answered(lists: readonly ReviewList[], files: ReadonlyMap<string
     const positionCounts = noCounts();
     const placed = positions.map((p: ReviewPosition): AnsweredPosition => {
       positionCounts[p.state]++;
-      const { note } = sharedAnswer(p.items.filter((i) => i.answer));
+      const given = p.items.filter((i) => i.answer);
+      const { note } = sharedAnswer(given);
+      const by = given[0]?.answer?.by;
+      const shared = by && given.every((i) => i.answer?.by === by) ? by : undefined;
       return {
         cid: p.cid,
         at: p.at,
         line: fullLine(p),
         state: p.state,
         waiting: p.waiting,
+        level: p.level,
         first: p.first,
         ...(note ? { note } : {}),
+        ...(shared ? { by: shared } : {}),
         items: p.items.map((i) => ({ item: i.item, state: i.state, ...(i.answer ? { answer: i.answer } : {}), line: fullLine(i.item), ...(i.list !== list ? { list: i.list.name } : {}) })),
       };
     });
     const marked = placed.filter((p) => p.first);
-    return { list, items, counts, positions: placed, positionCounts, waiting: open, first: { positions: marked.length, corrected: marked.filter((p) => corrected(p.state)).length, open: marked.filter((p) => p.state === 'open').length } };
+    const oks: Record<AnswerBy | 'one', number> = { 'all-open': 0, 'all-low': 0, one: 0 };
+    for (const p of placed) if (p.state === 'ok') oks[p.by ?? 'one']++;
+    return { list, items, counts, positions: placed, positionCounts, waiting: open, first: { positions: marked.length, corrected: marked.filter((p) => corrected(p.state)).length, open: marked.filter((p) => p.state === 'open').length }, levels, oks };
   });
 }
 
@@ -619,7 +658,10 @@ export const corrected = (state: ItemState): boolean => state === 'no' || state 
 
 const STATE_WORDS: Record<ItemState, string> = { open: 'not answered', ok: 'OK', no: 'No', noted: 'a note', moved: 'changed in the chapter since' };
 
-/** The answers by position (§5.218): what needs the session first, a position's items under it when it has several. */
+/** An OK given by a list's button (§5.265), said after the position's line. */
+const byWords = (p: AnsweredPosition) => (p.state === 'ok' && p.by ? ` (by "${p.by === 'all-low' ? 'OK all low' : 'OK all open'}")` : '');
+
+/** The answers by position (§5.218): what needs the session first, a position's items under it when it has several; each with its level (§5.265). */
 export function answersMarkdown(lists: readonly AnsweredList[]): string {
   const out: string[] = ['# Review answers', ''];
   if (!lists.length) out.push('No review list for this study.', '');
@@ -634,7 +676,9 @@ export function answersMarkdown(lists: readonly AnsweredList[]): string {
       `${plurals(l.positions.length, 'position')} (${plurals(shown, 'item')}): ${c.ok} OK, ${c.no} No, ${c.noted} with a note only, ${c.moved} changed in the chapter since, ${c.open} not answered.${partly > 0 ? ` ${plurals(partly, 'more position')} answered in part: ${plurals(l.waiting, 'position')} still open in the app.` : ''}`,
       '',
     );
-    if (l.first.positions) out.push(`Marked "look first": ${plurals(l.first.positions, 'position')}, ${l.first.corrected} of them corrected (a No, a note or his own edit)${l.first.open ? `, ${l.first.open} not answered` : ''}.`, '');
+    out.push(`By priority: ${PRIORITIES.filter((v) => l.levels[v].positions).map((v) => `${l.levels[v].positions} ${v} (${l.levels[v].open} open)`).join(', ') || 'none'}.`, '');
+    if (l.first.positions) out.push(`High ("look first"): ${plurals(l.first.positions, 'position')}, ${l.first.corrected} of them corrected (a No, a note or his own edit)${l.first.open ? `, ${l.first.open} not answered` : ''}.`, '');
+    if (l.oks['all-open'] || l.oks['all-low']) out.push(`OK given position by position: ${l.oks.one}; by "OK all low": ${l.oks['all-low']}; by "OK all open": ${l.oks['all-open']} (marked below).`, '');
     for (const state of ['no', 'noted', 'moved', 'open', 'ok'] as const) {
       const of = l.positions.filter((p) => p.state === state);
       if (!of.length) continue;
@@ -643,11 +687,11 @@ export function answersMarkdown(lists: readonly AnsweredList[]): string {
         const chapter = esc(l.list.chapters[p.cid] ?? p.cid);
         const one = p.items.length === 1 ? p.items[0]! : undefined;
         if (one) {
-          out.push(`- ${p.first ? '[look first] ' : ''}${chapter}, ${one.item.kind}: ${one.line}`);
+          out.push(`- [${p.level}] ${chapter}, ${one.item.kind}: ${one.line}${byWords(p)}`);
           if (one.answer?.note) out.push(...quote('note', [one.answer.note]));
           continue;
         }
-        out.push(`- ${p.first ? '[look first] ' : ''}${chapter}: ${p.line}`);
+        out.push(`- [${p.level}] ${chapter}: ${p.line}${byWords(p)}`);
         // Each item's own word where they differ; one note given to the position is said once.
         const same = p.items.every((i) => i.state === p.state);
         for (const i of p.items) {

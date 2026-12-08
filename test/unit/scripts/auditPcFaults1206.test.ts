@@ -424,7 +424,7 @@ test("pass 1: his moves below a flagged move, not discussed, make no question of
   const r = (ours: number, other: number) => ({ ours, oursGames: 500, other: 'Bc4', otherValue: other, otherGames: 500, gap: ours - other });
   const undiscussed = reading({ ...f, his: 'his own move (in his original file)', hisNotDiscussed: 5 }, r(58, 63), r(58, 62));
   assert.equal(undiscussed.reading, 'CHANGE?');
-  assert.match(undiscussed.why, /HIS, NOT DISCUSSED: 5 move\(s\) of his below it, never discussed, would go with a change; read as any built move \(the owner, 2026-12-06, PLAN\.md §5\.258\), the change marked "look first" in his review list\./);
+  assert.match(undiscussed.why, /HIS, NOT DISCUSSED: 5 move\(s\) of his below it, never discussed, would go with a change; read as any built move \(the owner, 2026-12-06, PLAN\.md §5\.258\), the change of high priority in his review list\./);
   const both = reading({ ...f, hisBelow: 2, hisNotDiscussed: 5 }, r(58, 63), r(58, 62));
   assert.equal(both.reading, 'ASK', 'his discussed moves below: still a question');
   assert.match(both.why, /HIS LINE BELOW: 2 move\(s\)/);

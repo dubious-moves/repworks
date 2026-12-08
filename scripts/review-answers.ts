@@ -4,7 +4,10 @@
 // what the owner said in the app (OK, No, a note), from every device's log, and the items whose
 // move he changed in the chapter since, where the edit is the answer. By position, as the app
 // shows them (§5.218): the items at one move together, a position whose items are in several
-// lists under the newest of them. A report that writes nothing.
+// lists under the newest of them. Each position with its priority (§5.265: `[high]`, `[medium]`, `[low]`;
+// an older list's "look first" as high, the rest medium), the counts by level, and an OK given by a list's
+// "OK all low" or "OK all open" marked and counted apart from one given position by position. A report that
+// writes nothing.
 //
 // Usage: node scripts/review-answers.ts <data-repo checkout> --study S [--list NAME] [--json]
 //   --study S    the study: its name (any case) or its id

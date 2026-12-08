@@ -21,14 +21,23 @@
 // The session's words on a marked position (§5.225): there a note may ask the owner something or
 // say what his OK and No will do, so every item's note is shown whole under the summary, named when
 // there are several; "Details" keeps the rest. An unmarked position keeps its notes in the fold.
+//
+// Priority levels (§5.265): each position is high (what "look first" was), medium or low, the
+// highest of its items'; a list shows its positions grouped by level, high first, each group headed
+// with its open count, and its head counts what is open by level. "Next open" goes high, medium,
+// low. "OK all open" leaves the high ones waiting; "OK all low" answers the low ones alone. Both ask
+// first, and their answers carry which button gave them.
 import { useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import { modeHash } from '../core/app/fsm.ts';
-import { answerTargets, okAllTargets, sharedAnswer, wordsOutside, type ItemKind, type ItemState, type Placed, type ReviewPosition } from '../core/study/reviewList.ts';
+import { answerTargets, levelWords, okAllTargets, PRIORITIES, sharedAnswer, wordsOutside, type ItemKind, type ItemState, type Placed, type Priority, type ReviewPosition } from '../core/study/reviewList.ts';
 import { samePath } from '../core/study/tree.ts';
 import { afterEdits, at, study } from '../app/editor.ts';
 import { open } from '../app/mode.ts';
 import { answerItems, reviewLists, type ShownList, type ShownPosition } from '../app/reviewLists.ts';
+
+/** A level's group head (§5.265). */
+const LEVEL: Record<Priority, string> = { high: 'High priority', medium: 'Medium priority', low: 'Low priority' };
 
 const LABEL: Record<ItemKind, string> = { move: 'My move', reply: 'Main reply', added: 'New', removed: 'Removed', comment: 'Comment', arrows: 'Arrows', glyphs: 'Glyph', order: 'Order', question: 'Question' };
 const STATE: Record<ItemState, string> = { open: '', ok: 'OK', no: 'No', noted: 'Noted', moved: 'Changed since' };
@@ -49,7 +58,7 @@ export function ReviewPanel() {
   if (!s || !lists.length) return null;
   const waiting = lists.reduce((n, l) => n + l.open, 0);
   const total = lists.reduce((n, l) => n + l.total, 0);
-  const firstOpen = lists.reduce((n, l) => n + l.firstOpen, 0);
+  const openBy = Object.fromEntries(PRIORITIES.map((p) => [p, lists.reduce((n, l) => n + l.counts[p].open, 0)])) as Record<Priority, number>;
   const go = (p: ReviewPosition) => {
     visited.value = p.key;
     // The open chapter's edits are saved before another chapter is read in its place.
@@ -58,10 +67,14 @@ export function ReviewPanel() {
   const all = lists.flatMap((l) => l.chapters.flatMap((c) => c.positions));
   const next = () => {
     const from = all.findIndex((p) => p.key === visited.value);
-    const order = [...all.slice(from + 1), ...all.slice(0, from + 1)];
-    // What the session marked "look first" before the rest.
-    const to = order.find((p) => p.waiting && p.first) ?? order.find((p) => p.waiting);
-    if (to) go(to);
+    // The positions after the one last gone to, round to it; that one itself only when nothing else waits (it was skipped).
+    const order = from < 0 ? all : [...all.slice(from + 1), ...all.slice(0, from)];
+    // High priority first, then medium, then low (§5.265).
+    for (const level of PRIORITIES) {
+      const to = order.find((p) => p.waiting && p.level === level);
+      if (to) return go(to);
+    }
+    if (from >= 0 && all[from]!.waiting) go(all[from]!);
   };
   return (
     <details class="review-panel" open={panelOpen.value} onToggle={(e) => (panelOpen.value = e.currentTarget.open)}>
@@ -71,7 +84,7 @@ export function ReviewPanel() {
           {waiting ? `${positions(waiting)} open` : 'all answered'}
         </span>{' '}
         <span class="muted">of {total}</span>
-        {firstOpen > 0 && <span class="review-first-count"> · {firstOpen} to look at first</span>}
+        {waiting > 0 && <span class="review-levels"> · {levelWords(openBy)}</span>}
       </summary>
       {waiting > 0 && (
         <p class="review-next">
@@ -91,14 +104,17 @@ function List(props: { shown: ShownList; sid: string; cid: string; go: (p: Revie
   const { shown } = props;
   // Open while it has something to answer, as found when first shown; then as the owner leaves it.
   const [unfolded, setUnfolded] = useState(shown.open > 0);
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<'open' | 'low' | undefined>(undefined);
   // Every item still waiting under this list, whichever list it is in; what has an answer, a note or an edit stays,
-  // and so does a position the session marked "look first": that one is read, not waved through.
-  const all = okAllTargets(shown.chapters.flatMap((c) => c.positions));
-  const okAll = () => {
-    answerItems(all.items, () => ({ a: 'ok' }));
-    setAsking(false);
+  // and so does a position of high priority ("look first"): that one is read, not waved through. "OK all low": the low ones alone.
+  const mine = shown.chapters.flatMap((c) => c.positions);
+  const all = okAllTargets(mine);
+  const low = okAllTargets(mine, 'low');
+  const okAll = (which: 'open' | 'low') => {
+    answerItems((which === 'low' ? low : all).items, () => ({ a: 'ok' }), which === 'low' ? 'all-low' : 'all-open');
+    setAsking(undefined);
   };
+  const openBy = Object.fromEntries(PRIORITIES.map((p) => [p, shown.counts[p].open])) as Record<Priority, number>;
   return (
     <details class="review-list" open={unfolded} onToggle={(e) => setUnfolded(e.currentTarget.open)}>
       <summary>
@@ -106,36 +122,61 @@ function List(props: { shown: ShownList; sid: string; cid: string; go: (p: Revie
         <span class="muted">
           {shown.open ? `${positions(shown.open)} open of ${shown.total}` : `${positions(shown.total)}, all answered`}
         </span>
-        {shown.firstOpen > 0 && <span class="review-first-count"> · {shown.firstOpen} to look at first</span>}
+        {shown.open > 0 && <span class="review-levels"> · {levelWords(openBy)}</span>}
       </summary>
-      {all.positions > 0 &&
-        (asking ? (
-          <p class="review-all" role="group" aria-label="OK all open">
-            <span>
-              OK for the {positions(all.positions)} still open in this list?{all.kept > 0 && ` The ${all.kept} marked “Look first” ${all.kept === 1 ? 'stays' : 'stay'} open.`} Each can be taken back.
-            </span>
-            <button type="button" class="primary" onClick={okAll}>
-              OK all {all.positions}
-            </button>
-            <button type="button" onClick={() => setAsking(false)}>
-              Cancel
-            </button>
-          </p>
-        ) : (
+      {asking === 'open' && all.positions > 0 ? (
+        <p class="review-all" role="group" aria-label="OK all open">
+          <span>
+            OK for the {positions(all.positions)} still open in this list ({levelWords(all.levels)})?{all.kept > 0 && ` The ${all.kept} of high priority ${all.kept === 1 ? 'stays' : 'stay'} open.`} Each can be taken back.
+          </span>
+          <button type="button" class="primary" onClick={() => okAll('open')}>
+            OK all {all.positions}
+          </button>
+          <button type="button" onClick={() => setAsking(undefined)}>
+            Cancel
+          </button>
+        </p>
+      ) : asking === 'low' && low.positions > 0 ? (
+        <p class="review-all" role="group" aria-label="OK all low">
+          <span>OK for the {low.positions} low-priority {low.positions === 1 ? 'position' : 'positions'} still open in this list? Each can be taken back.</span>
+          <button type="button" class="primary" onClick={() => okAll('low')}>
+            OK all {low.positions} low
+          </button>
+          <button type="button" onClick={() => setAsking(undefined)}>
+            Cancel
+          </button>
+        </p>
+      ) : (
+        (all.positions > 0 || low.positions > 0) && (
           <p class="review-all">
-            <button type="button" onClick={() => setAsking(true)}>
-              OK all open…
-            </button>
+            {all.positions > 0 && (
+              <button type="button" onClick={() => setAsking('open')}>
+                OK all open…
+              </button>
+            )}
+            {low.positions > 0 && (
+              <button type="button" onClick={() => setAsking('low')}>
+                OK all low…
+              </button>
+            )}
           </p>
-        ))}
-      {shown.chapters.map((c) => (
-        <section key={c.cid} class="review-group" aria-label={c.name}>
-          {(shown.chapters.length > 1 || c.cid !== props.cid) && <h3 class="review-chapter">{c.name}</h3>}
-          <ul>
-            {c.positions.map((p) => (
-              <PositionRow key={p.key} position={p} list={shown.list.name} sid={props.sid} here={c.cid === props.cid && samePath(at.value, p.at)} go={props.go} />
-            ))}
-          </ul>
+        )
+      )}
+      {shown.levels.map((l) => (
+        <section key={l.level} class="review-level" data-level={l.level} aria-label={LEVEL[l.level]}>
+          <h3 class="review-level-head">
+            {LEVEL[l.level]} <span class="muted">{l.open ? `${l.open} open of ${l.positions}` : `${l.positions}, all answered`}</span>
+          </h3>
+          {l.chapters.map((c) => (
+            <section key={c.cid} class="review-group" aria-label={c.name}>
+              {(l.chapters.length > 1 || c.cid !== props.cid) && <h4 class="review-chapter">{c.name}</h4>}
+              <ul>
+                {c.positions.map((p) => (
+                  <PositionRow key={p.key} position={p} list={shown.list.name} sid={props.sid} here={c.cid === props.cid && samePath(at.value, p.at)} go={props.go} />
+                ))}
+              </ul>
+            </section>
+          ))}
         </section>
       ))}
     </details>
@@ -157,7 +198,7 @@ function PositionRow(props: { position: ShownPosition; list: string; sid: string
   const outside = new Set<Placed>(words.shown);
   const folds = one ? one.item.kind !== 'question' && ((!!one.item.text && !outside.has(one)) || !!one.item.detail?.length) : true;
   return (
-    <li class={`review-item is-${p.common ?? 'mixed'}${p.waiting ? ' is-waiting' : ''}${p.first ? ' is-first' : ''}${props.here ? ' here' : ''}`} data-kind={one ? one.item.kind : 'position'}>
+    <li class={`review-item is-${p.common ?? 'mixed'}${p.waiting ? ' is-waiting' : ''} is-${p.level}${props.here ? ' here' : ''}`} data-kind={one ? one.item.kind : 'position'} data-level={p.level}>
       <a
         class="review-go"
         href={modeHash({ name: 'chapter', sid: props.sid, cid: p.cid, at: [...p.at] })}
@@ -167,7 +208,6 @@ function PositionRow(props: { position: ShownPosition; list: string; sid: string
           props.go(p);
         }}
       >
-        {p.first && <span class="review-first">Look first</span>}
         {one && HEADED.includes(one.item.kind) && <span class="review-kind">{LABEL[one.item.kind]}</span>}
         {(one ? one.item.lead : p.lead) && <span class="review-lead">{one ? one.item.lead : p.lead} </span>}
         <strong class="review-part">{one ? one.item.part : p.part}</strong>

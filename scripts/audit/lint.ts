@@ -3,6 +3,7 @@
 // move 1 and never cut with "…"; in a chapter's comment, moves stand inside parentheses (where the
 // app makes them clickable) and prose outside. Pure: text in, what to look at out.
 import { chapterRefs } from '../../src/core/repertoire/lines.ts';
+import { itemPriority, type Priority } from '../../src/core/study/reviewList.ts';
 
 export interface LineSeen {
   /** The moves as written. */
@@ -23,7 +24,7 @@ export function linesIn(text: string): LineSeen[] {
 }
 
 export interface Lint {
-  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first' | 'summary' | 'list size' | 'summary line' | 'too long';
+  kind: 'partial line' | 'cut with dots' | 'a move without its line' | 'moves outside parentheses' | 'prose inside a line' | 'look first' | 'priority' | 'summary' | 'list size' | 'summary line' | 'too long';
   text: string;
 }
 
@@ -174,29 +175,44 @@ export function lintComment(text: string): Lint[] {
 }
 
 /**
- * A review list's "look first" marks (PLAN.md §5.220): the owner reads the marked positions first
- * and may wave the rest through, so a list with none tells him nothing, one with most of them
- * marked tells him as little, and a question he is not pointed to may never be answered. `items`
- * are the list's; a position is the items of one chapter at one move.
+ * A review list's high priority (PLAN.md §5.220's "look first", §5.265's high): the owner reads the
+ * high positions first and may wave the rest through, so a list with none tells him nothing, one
+ * with most of them high tells him as little, and a question he is not pointed to may never be
+ * answered. `items` are the list's; a position is the items of one chapter at one move, its level
+ * the highest of its items' (`itemPriority`: an item with no priority is high where marked first,
+ * else medium).
  */
-export function lintMarks(items: readonly { cid: string; at: readonly string[]; kind: string; lead: string; part: string; first?: true }[]): Lint[] {
+export function lintMarks(items: readonly { cid: string; at: readonly string[]; kind: string; lead: string; part: string; first?: true; priority?: Priority }[]): Lint[] {
   const out: Lint[] = [];
   const positions = new Map<string, boolean>();
   for (const i of items) {
     const key = `${i.cid}|${i.at.join(',')}`;
-    positions.set(key, (positions.get(key) ?? false) || i.first === true);
+    positions.set(key, (positions.get(key) ?? false) || itemPriority(i) === 'high');
   }
   const marked = [...positions.values()].filter(Boolean).length;
-  if (positions.size && !marked) out.push({ kind: 'look first', text: `no position of ${positions.size} is marked "look first" ("first": true on a note): mark what he should read before the rest` });
-  // The skill says which to mark (pass-1-moves.md section 4, §5.233): every question, always; and among the changes a move of
-  // his questioned, a change away from the system move, a decision within 3 points, a shallow eval, a claim the second reader
-  // questioned. So the third counts the changes alone: a list of questions (pass 2's) is all marked, and rightly. More than a
-  // third of the changes, strictly (12 of 35 passed while it was "a third rounded up", the comparison of 2026-11-29), is said.
+  if (positions.size && !marked) out.push({ kind: 'look first', text: `no position of ${positions.size} is of high priority ("priority": "high" on a note): give it to what he should read before the rest (the skill's levels)` });
+  // The skill says which are high (§5.265; pass-1-moves.md section 4): every question, always; and among the changes a move of
+  // his not discussed, a close call, a recommendation against one of the measures, a draft of an idea or a rule, his lines removed.
+  // So the third counts the changes alone: a list of questions (pass 2's) is all high, and rightly. More than a third of the
+  // changes, strictly (12 of 35 passed while it was "a third rounded up", the comparison of 2026-11-29), is said.
   const asks = new Set(items.filter((i) => i.kind === 'question').map((i) => `${i.cid}|${i.at.join(',')}`));
   const changes = [...positions].filter(([k]) => !asks.has(k));
   const markedChanges = changes.filter(([, m]) => m).length;
-  if (changes.length >= 4 && markedChanges * 3 > changes.length) out.push({ kind: 'look first', text: `${markedChanges} of ${changes.length} positions with a change (no question) are marked "look first", more than about a third: mark only what the skill names (pass-1-moves.md section 4), or a mark on most of them points to none` });
-  for (const i of items) if (i.kind === 'question' && !i.first) out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not marked: every question is (pass-1-moves.md section 4)` });
+  if (changes.length >= 4 && markedChanges * 3 > changes.length) out.push({ kind: 'look first', text: `${markedChanges} of ${changes.length} positions with a change (no question) are of high priority, more than about a third: high is only what the skill names (pass-1-moves.md section 4), or a list of most of them high points to none` });
+  for (const i of items) if (i.kind === 'question' && itemPriority(i) !== 'high') out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not of high priority: every question is (pass-1-moves.md section 4)` });
+  return out;
+}
+
+/**
+ * A review list's levels as written (PLAN.md §5.265): a list made since writes a priority on every
+ * item, and "first" only beside high. Warnings, not findings: a list made before the levels reads
+ * as it did (an item with neither medium) and still passes.
+ */
+export function lintPriorities(items: readonly { lead: string; part: string; first?: true; priority?: Priority }[]): Lint[] {
+  const out: Lint[] = [];
+  const bare = items.filter((i) => i.priority === undefined);
+  if (bare.length) out.push({ kind: 'priority', text: `${bare.length} of ${items.length} item(s) carry no priority, read as ${bare.some((i) => i.first) ? 'high where marked "look first", else ' : ''}medium; the first at ${bare[0]!.lead} ${bare[0]!.part} (chapter-diff.ts --review writes one on every item: "priority" on a note)` });
+  for (const i of items) if (i.first && i.priority !== undefined && i.priority !== 'high') out.push({ kind: 'priority', text: `the item at ${i.lead} ${i.part} is marked "look first" but of ${i.priority} priority: read as high` });
   return out;
 }
 

@@ -14,7 +14,7 @@ he turned on again), it runs the batch as the core says, with these differences:
    read or written.
 2. **Nobody can be asked.** A question that can wait (an unclear note of his, a judgement between
    two fair options, a proposed rule): decide on the best guess, say in the note what you assumed,
-   and put it in the list as a question marked "look first". One that cannot (the data repo can't
+   and put it in the list as a question (high priority). One that cannot (the data repo can't
    be pushed, the explorer or ChessDB can't be reached, a finding that changes the shape of the
    plan, his lists and the chapters contradicting each other, a `REFUSED` you can't explain): stop.
    Undo what is not pushed (`git reset --hard origin/main` in the data repo, after making sure no

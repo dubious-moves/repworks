@@ -512,7 +512,7 @@ export const decidedBy = (his: string | undefined): boolean => his !== undefined
 export function reading(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { reading: Reading; why: string } {
   const base = readingOf(f, p5, p7);
   // His moves below it not discussed (§5.258): read as any built move, the change put in his review list, marked.
-  const read = f.hisNotDiscussed && (base.reading === 'CHANGE?' || base.reading === 'CLOSE') ? { ...base, why: `${base.why} HIS, NOT DISCUSSED: ${f.hisNotDiscussed} move(s) of his below it, never discussed, would go with a change; read as any built move (the owner, 2026-12-06, PLAN.md §5.258), the change marked "look first" in his review list.` } : base;
+  const read = f.hisNotDiscussed && (base.reading === 'CHANGE?' || base.reading === 'CLOSE') ? { ...base, why: `${base.why} HIS, NOT DISCUSSED: ${f.hisNotDiscussed} move(s) of his below it, never discussed, would go with a change; read as any built move (the owner, 2026-12-06, PLAN.md §5.258), the change of high priority in his review list.` } : base;
   if (!f.hisBelow || decidedBy(f.his) || (read.reading !== 'CHANGE?' && read.reading !== 'CLOSE')) return read;
   const words = ` HIS LINE BELOW: ${f.hisBelow} move(s) of his own below it would go with a change, so a change is a question to him with audit.ts cost --line "${full(f)}"'s numbers, not a change a session makes (§5.241).`;
   return { reading: read.reading === 'CHANGE?' ? 'ASK' : read.reading, why: read.why + words };
@@ -550,7 +550,7 @@ function readingOf(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { readi
   const reached = f.reach === undefined ? 'its reach not known' : `reached ${oneIn(f.reach)} games`;
   if (sys && bare(sys) !== bare(r.other)) {
     const rare = f.reach !== undefined && f.reach < SYSTEM_REACH * 0.8;
-    return { reading: rare ? 'KEEP' : 'CHANGE?', why: `${at(r, d)}, ${reached}; the system move is ${sys}. ${rare ? `Under about 1 in 1,000 the system move is played unless the other follows an idea card.` : `${r.other} is not the system move: a change needs an idea card, or this gain where the position is reached about 1 in 1,000 or more; mark it "look first".`}${hisWords}` };
+    return { reading: rare ? 'KEEP' : 'CHANGE?', why: `${at(r, d)}, ${reached}; the system move is ${sys}. ${rare ? `Under about 1 in 1,000 the system move is played unless the other follows an idea card.` : `${r.other} is not the system move: a change needs an idea card, or this gain where the position is reached about 1 in 1,000 or more; give it high priority in the list.`}${hisWords}` };
   }
   return { reading: 'CHANGE?', why: `${at(r, d)}, ${reached}${sys ? `; ${r.other} is the system move` : '; no system move stands out'}: ${CLOSE_POINTS}+ at depth 7. Change it, unless the repertoire's fit says otherwise.${hisWords}` };
 }

@@ -35,7 +35,7 @@ local index of Lichess games; [mistakes.md](mistakes.md) once, before your first
 |---|---|
 | The tools | `scripts/audit/audit.ts` in repworks (`--help`) |
 | The chapters | `studies/<sid>/<cid>.pgn` in the data repo (written by the app and by `audit.ts apply`) |
-| The review lists | `review/<sid>/<name>.json` (`scripts/chapter-diff.ts --review`) |
+| The review lists | `review/<sid>/<name>.json` (`scripts/chapter-diff.ts --review`); each position high, medium or low (below) |
 | **The rules**: his word, with his corrections | `notes/<sid>/rules.md`; it holds where this skill disagrees |
 | **The state** | `notes/<sid>/audit.json` (by hand: each chapter's `moves` pass, each subtree's state, targets, exceptions) and `ledger.md` (its tables by `audit.ts ledger`) |
 | His corrections, by kind | `notes/<sid>/corrections.md` |
@@ -58,8 +58,8 @@ never, tokens never.
    2026-12-06; PLAN.md §5.258). Your text goes after his. A move he decided or discussed
    (`corrections.md`, `audit.json`'s `exceptions` or `width.keep`, a review list he answered) is
    never changed unasked and never asked twice. His other moves are judged as any built move, and
-   every change to one is listed apart (`HIS, NOT DISCUSSED`) and goes into his review list, marked
-   "look first", never applied silently. A finding on his text is a question to him, not an edit.
+   every change to one is listed apart (`HIS, NOT DISCUSSED`) and goes into his review list, of
+   high priority, never applied silently. A finding on his text is a question to him, not an edit.
 5. **Full lines** in everything he reads: from move 1, never cut. In a chapter's comment a
    clickable line in parentheses continues from the commented move; prose stays outside them.
 6. **Short texts**, held by `lint --notes` and `lint --list` (`too long`): a summary is one or two
@@ -89,6 +89,22 @@ never, tokens never.
     setting's own moves (`train.routePoolMoves`, 2) that trains as one card with its pool, or trains
     nothing of its own; never lengthened by copying. `pools` before and after, its `SUMMARY` line in the
     report; `check`'s "routes over the max" against `targets.routesOverMax`. The how: pass-2-structure.md, 2b.
+
+**Priority in a review list** (the owner, 2026-12-08; PLAN.md §5.265). He reads high, then medium, and may wave the
+low ones through ("OK all low"); every position of a list carries a level, `"priority"` on its note
+(`chapter-diff.ts --review` gives an item no note names its kind's: a question high, a changed or added move or line
+medium, a comment low):
+
+- **High**, a decision that is really his: a change to a move of his he hasn't discussed (`HIS, NOT DISCUSSED`); a
+  close call (`CLOSE`, within 3 points, a shallow eval deciding); a recommendation against one of the measures (Practical,
+  ChessDB or Stockfish, or the system test); a draft of an idea or a rule; anything that removes his lines. Every
+  question is high, and every question still carries your recommendation.
+- **Medium**: a changed drilled move only one measure carries, or the measures disagree on; a new line drilled.
+- **Low**: comments and sentences; a change Practical, ChessDB and Stockfish all agree on by a clear margin; what he
+  already decided in chat (in the list for the record); a cut by a rule he set.
+
+When unsure between two levels, the higher. The report's line on the list names the counts by level ("26 positions: 2
+high, 5 medium, 19 low"); `audit.ts status` counts what is open by level.
 
 ## Set-up (once a container)
 

@@ -236,6 +236,8 @@ export interface AnswerEvent extends Base {
   card: string;
   a: 'ok' | 'no' | 'open';
   note?: string;
+  /** Given by a list's "OK all open" or "OK all low" (§5.265), not position by position. A version before this one reads past it. */
+  by?: 'all-open' | 'all-low';
 }
 /**
  * A line added to a study side's checklist by hand (§5.142): its UCI moves from the start. It is
@@ -567,7 +569,9 @@ function knownEvent(o: Record<string, unknown>): KnownEvent | string {
       if (a !== 'ok' && a !== 'no' && a !== 'open') return 'a must be ok, no or open';
       const note = o['note'];
       if (note !== undefined && typeof note !== 'string') return 'note must be a string';
-      return { ...base, k: 'answer', a, ...(note ? { note } : {}) };
+      const by = o['by'];
+      if (by !== undefined && by !== 'all-open' && by !== 'all-low') return 'by must be all-open or all-low';
+      return { ...base, k: 'answer', a, ...(note ? { note } : {}), ...(by ? { by } : {}) };
     }
     case 'note': {
       if (!card.startsWith('m|') || card.length < 3) return 'card must be a game card (m|…)';
@@ -695,6 +699,7 @@ export function formatEvent(event: KnownEvent): string {
   if (event.k === 'answer') {
     o['a'] = event.a;
     if (event.note) o['note'] = event.note;
+    if (event.by) o['by'] = event.by;
   }
   if (event.k === 'checklist') {
     Object.assign(o, { color: event.color, ply: event.ply, count: event.count, lines: event.lines, reserve: event.reserve, gaps: event.gaps });

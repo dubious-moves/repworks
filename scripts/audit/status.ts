@@ -5,6 +5,7 @@
 // half an hour; since §5.244 by chapter, and blind to his training events), no other session holds the lock, something is there to do (answers to merge, or a subtree left),
 // and ChessDB's exploration of the next subtree is not still running. Pure: what was read in.
 import type { AnsweredList } from '../chapter-diff-lib.ts';
+import { levelWords, type Priority } from '../../src/core/study/reviewList.ts';
 import { explorationWords, type Exploration } from './explore.ts';
 import { gateWords, QUIET_MINUTES, type Gate } from './gate.ts';
 import { lockWords, type LockStand } from './lock.ts';
@@ -21,12 +22,17 @@ export interface ListStand {
   answered: number;
   /** Positions still waiting. */
   open: number;
-  /** Marked "look first": in all, and still waiting. */
+  /** Of high priority ("look first"): in all, and still waiting. */
   first: number;
   firstOpen: number;
+  /** Positions still waiting by priority (§5.265). Absent in a stand made before it: none counted. */
+  openBy?: Record<Priority, number>;
 }
 
-export const listStand = (l: AnsweredList): ListStand => ({ name: l.list.name, title: l.list.title, positions: l.positions.length, answered: l.positions.length - l.waiting, open: l.waiting, first: l.first.positions, firstOpen: l.positions.filter((p) => p.first && p.waiting).length });
+/** What waits by level, in words: " (1 high, 1 medium, 23 low)"; '' when nothing does. */
+const openWords = (l: ListStand) => (l.openBy && l.open ? ` (${levelWords(l.openBy)})` : '');
+
+export const listStand = (l: AnsweredList): ListStand => ({ name: l.list.name, title: l.list.title, positions: l.positions.length, answered: l.positions.length - l.waiting, open: l.waiting, first: l.first.positions, firstOpen: l.positions.filter((p) => p.first && p.waiting).length, openBy: { high: l.levels.high.open, medium: l.levels.medium.open, low: l.levels.low.open } });
 
 export interface Next {
   /** Pass 1, a chapter's moves; pass 2, a subtree's structure (§5.231). Absent: 2 (a status read before the passes). */
@@ -73,7 +79,7 @@ export function statusOf(i: StatusIn): Status {
   if (i.behind > 0) return stop(`this checkout is ${i.behind} commit(s) behind the remote: git pull, then status again`);
   if (i.lock.state === 'unreadable') return stop(lockWords(i.lock));
   if (i.lock.state === 'held' && !i.lockMine) return stop(`another session is writing (the lock is ${lockWords(i.lock)})`);
-  if (open.length) return stop(`the owner is reviewing: ${open.map((l) => `${l.name} has ${l.open} of ${l.positions} position(s) open${l.firstOpen ? `, ${l.firstOpen} of them marked "look first"` : ''}`).join('; ')}`);
+  if (open.length) return stop(`the owner is reviewing: ${open.map((l) => `${l.name} has ${l.open} of ${l.positions} position(s) open${openWords(l)}`).join('; ')}`);
   if (!i.gate.open) return stop(`the gate: ${gateWords(i.gate)}`);
   if (!i.lists.length && !first) return stop('no review list to merge and nothing left to audit');
   const e = first?.exploration;
@@ -88,7 +94,7 @@ export function statusOf(i: StatusIn): Status {
 export function statusText(s: Status): string {
   const out = [s.line, ''];
   out.push(`Review lists: ${s.lists.length ? '' : 'none open'}`);
-  for (const l of s.lists) out.push(`  ${l.name} (${l.title}): ${l.positions} position(s), ${l.answered} answered, ${l.open} open${l.first ? `; "look first": ${l.first}, ${l.firstOpen} of them open` : ''}`);
+  for (const l of s.lists) out.push(`  ${l.name} (${l.title}): ${l.positions} position(s), ${l.answered} answered, ${l.open} open${openWords(l)}`);
   out.push(`The gate: ${gateWords(s.gate)}`);
   out.push(`The lock: ${lockWords(s.lock)}${s.lockMine ? ' (this checkout’s own)' : ''}`);
   if (s.behind) out.push(`The checkout: ${s.behind} commit(s) behind the remote`);

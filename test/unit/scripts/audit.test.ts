@@ -41,7 +41,7 @@ import { closeCalls, decisionFlags } from '../../../scripts/audit/closecalls.ts'
 import { inventory, inventoryText, oneIn, positionsNeeded } from '../../../scripts/audit/inventory.ts';
 import { behindRows, changed, chessdbFloor, depthRow, depthText, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, explorations, freshRecords, fullLine, leftOf, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, type ExploreState, type Target } from '../../../scripts/audit/explore.ts';
 import { batchesTable, correctedOf, ledgerRows, listsTable, regionsIn, subtreeTable, suggestedOrder, todoOrder, writeRegions } from '../../../scripts/audit/ledger.ts';
-import { lintComment, lintMarks, lintSummaries, lintWords, linesIn } from '../../../scripts/audit/lint.ts';
+import { lintComment, lintMarks, lintPriorities, lintSummaries, lintWords, linesIn } from '../../../scripts/audit/lint.ts';
 import { noteTargets, placesOf, placeText } from '../../../scripts/audit/notes.ts';
 import { lockStand, lockText, lockWords, parseLock } from '../../../scripts/audit/lock.ts';
 import { createLookups } from '../../../scripts/audit/lookups.ts';
@@ -545,16 +545,26 @@ test('the format rules: full lines in words to the owner, moves in parentheses i
 test("a list's look-first marks: none, most of them, a question without one", () => {
   const item = (at: string, kind = 'comment', first = false) => ({ cid: 'chMain01', at: at.split(' '), kind, lead: '1. d4', part: at, ...(first ? { first: true as const } : {}) });
   const six = ['d5', 'Nf6', 'f5', 'e6', 'c5', 'g6'];
-  assert.deepEqual(lintMarks(six.map((m) => item(`d4 ${m}`))).map((l) => l.text), ['no position of 6 is marked "look first" ("first": true on a note): mark what he should read before the rest']);
+  assert.deepEqual(lintMarks(six.map((m) => item(`d4 ${m}`))).map((l) => l.text), ['no position of 6 is of high priority ("priority": "high" on a note): give it to what he should read before the rest (the skill\'s levels)']);
   assert.deepEqual(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 2))), [], 'two of six');
-  assert.match(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 3)))[0]!.text, /^3 of 6 positions with a change \(no question\) are marked "look first", more than about a third/);
+  assert.match(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 3)))[0]!.text, /^3 of 6 positions with a change \(no question\) are of high priority, more than about a third/);
   // The skill marks every question (pass-1-moves.md section 4, §5.233): a list of questions alone is all marked, and the third counts the changes only.
   assert.deepEqual(lintMarks(six.map((m) => item(`d4 ${m}`, 'question', true))), [], "pass 2's list of questions about his text");
   assert.deepEqual(lintMarks([...six.slice(0, 3).map((m) => item(`d4 ${m}`, 'question', true)), ...six.slice(3).map((m, i) => item(`d4 ${m}`, 'comment', i < 1))]), [], 'three questions marked, one of three changes');
   // Two items at one move are one position; a small list may mark all it has.
   assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 d5', 'removed')]), []);
-  assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 Nf6', 'question')]).map((l) => l.text), ['the question at 1. d4 d4 Nf6 is not marked: every question is (pass-1-moves.md section 4)']);
+  assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 Nf6', 'question')]).map((l) => l.text), ['the question at 1. d4 d4 Nf6 is not of high priority: every question is (pass-1-moves.md section 4)']);
   assert.deepEqual(lintMarks([]), []);
+  // The levels (§5.265): "priority": "high" is a mark as "first" is; a question of low priority is said.
+  assert.deepEqual(lintMarks([{ ...item('d4 d5', 'comment'), priority: 'high' as const }, { ...item('d4 Nf6', 'question'), priority: 'high' as const }]), []);
+  assert.equal(lintMarks([{ ...item('d4 d5', 'comment'), priority: 'high' as const }, { ...item('d4 Nf6', 'question'), priority: 'low' as const }]).length, 1);
+});
+
+test("a list's levels as written (§5.265): an item with no priority, and \"first\" beside another level, are warnings", () => {
+  const item = (part: string, more: { first?: true; priority?: 'high' | 'medium' | 'low' } = {}) => ({ lead: '1. d4', part, ...more });
+  assert.deepEqual(lintPriorities([item('d5', { priority: 'high', first: true }), item('Nf6', { priority: 'low' })]), []);
+  assert.deepEqual(lintPriorities([item('d5', { first: true }), item('Nf6'), item('f5', { priority: 'low' })]).map((l) => l.text), ['2 of 3 item(s) carry no priority, read as high where marked "look first", else medium; the first at 1. d4 d5 (chapter-diff.ts --review writes one on every item: "priority" on a note)']);
+  assert.deepEqual(lintPriorities([item('d5', { first: true, priority: 'low' })]).map((l) => l.text), ['the item at 1. d4 d5 is marked "look first" but of low priority: read as high']);
 });
 
 test("a list's summaries (§5.222): one warning where a position with a change has none; a question alone needs none", () => {
@@ -760,7 +770,7 @@ test('the lock: none, held for six hours, then stale; a file that can\'t be read
 
 test('is there work: no list waiting for the owner, he has been quiet, nobody else holds the lock, something to do, the exploration done', () => {
   const now = Date.parse('2026-11-28T18:00:00.000Z');
-  const list = (open: number, firstOpen = 0): ListStand => ({ name: 'batch-6', title: 'Jobava: batch 6', positions: 25, answered: 25 - open, open, first: 4, firstOpen });
+  const list = (open: number, firstOpen = 0): ListStand => ({ name: 'batch-6', title: 'Jobava: batch 6', positions: 25, answered: 25 - open, open, first: 4, firstOpen, openBy: { high: firstOpen, medium: 0, low: open - firstOpen } });
   const next = { cid: 'chMain01', chapter: 'Main', line: '1. d4 d5 2. c4 c6', single: 3 };
   const base: StatusIn = { study: 'Test', sid: 'Study001', lists: [list(0)], gate: { open: true, scope: 'any file under studies/Study001/ or review/Study001/', left: 0 }, lock: { state: 'none' }, lockMine: false, next: [next], behind: 0, now };
   const work = statusOf(base);
@@ -771,7 +781,7 @@ test('is there work: no list waiting for the owner, he has been quiet, nobody el
     assert.equal(s.work, false);
     return s.line;
   };
-  assert.equal(stop({ lists: [list(3, 2)] }), 'Test: nothing done: the owner is reviewing: batch-6 has 3 of 25 position(s) open, 2 of them marked "look first"');
+  assert.equal(stop({ lists: [list(3, 2)] }), 'Test: nothing done: the owner is reviewing: batch-6 has 3 of 25 position(s) open (2 high, 1 low)');
   const closed = { open: false, scope: 'the chapter file studies/Study001/chMain01.pgn', by: { hash: 'abc1234', subject: 'desktop: 1 study file', file: 'studies/Study001/chMain01.pgn', minutes: 12, at: '2026-11-28T17:48:00.000Z' }, left: 18, until: '2026-11-28T18:18:00.000Z' };
   assert.equal(stop({ gate: closed }), 'Test: nothing done: the gate: WAIT 18 min (until 18:18 UTC): his last device commit that touched the chapter file studies/Study001/chMain01.pgn is abc1234 ("desktop: 1 study file", studies/Study001/chMain01.pgn), 12 min ago; a batch writes there 30 min after his last sync');
   const held = lockStand(lockText({ v: 1, session: 'session_b', at: '2026-11-28T17:00:00.000Z', for: 'batch-6' }), now);
@@ -792,7 +802,7 @@ test('is there work: no list waiting for the owner, he has been quiet, nobody el
   assert.equal(statusOf({ ...base, next: [{ ...next, line: '' }], lists: [] }).line, 'Test: work: audit the chapter "Main"');
   const text = statusText(statusOf({ ...base, lists: [list(3, 2)], next: [{ ...next, exploration: { ...running, state: done } }] }));
   assert.ok(text.startsWith('Test: nothing done: the owner is reviewing'), text);
-  assert.ok(text.includes('  batch-6 (Jobava: batch 6): 25 position(s), 22 answered, 3 open; "look first": 4, 2 of them open\n'), text);
+  assert.ok(text.includes('  batch-6 (Jobava: batch 6): 25 position(s), 22 answered, 3 open (2 high, 1 low)\n'), text);
   assert.ok(text.includes('The gate: OPEN: no commit of his in the history this checkout holds touched any file under studies/Study001/ or review/Study001/\nThe lock: none\n'), text);
   assert.ok(text.includes('  1. 1. d4 d5 2. c4 c6 (3 single-move): ChessDB c6, finished: 2 explored, 0 left\n'), text);
 });
@@ -1067,7 +1077,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     const diff = new URL('../../../scripts/chapter-diff.ts', import.meta.url).pathname;
     const listed = spawnSync(process.execPath, [diff, `${a}@${batch}~1`, a, '--study', sid, '--review', 'batch-2', '--title', 'Test: batch 2', '--notes', notes], { encoding: 'utf8', env });
     assert.equal(listed.status, 0, listed.stderr);
-    assert.ok(listed.stderr.includes('2 item(s) at 2 position(s), 1 with your words, 1 position(s) marked "look first"'), listed.stderr);
+    assert.ok(listed.stderr.includes('2 item(s) at 2 position(s) (1 high, 1 medium), 1 with your words'), listed.stderr);
     const refusedList = spawnSync(process.execPath, [diff, `${a}@${batch}~1`, a, '--study', sid, '--review', 'batch-2'], { encoding: 'utf8', env, cwd: b });
     assert.equal(refusedList.status, 0, 'the same checkout again is fine');
     git(b, 'pull', '-q');
@@ -1083,6 +1093,14 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     writeFileSync(notes, JSON.stringify(summaries));
     spawnSync(process.execPath, [diff, `${a}@${batch}~1`, a, '--study', sid, '--review', 'batch-2', '--title', 'Test: batch 2', '--notes', notes], { encoding: 'utf8', env });
     assert.equal(run('lint', a, '--study', sid, '--list', 'batch-2').status, 0, 'one of the two positions marked, each with a summary');
+    // A list as made before the levels (§5.265): its items without "priority" are a warning, not a finding: it still passes.
+    const listFile = join(a, `review/${sid}/batch-2.json`);
+    const levelled = readFileSync(listFile, 'utf8');
+    writeFileSync(listFile, levelled.replace(/,"priority":"(high|medium|low)"/g, ''));
+    const older = run('lint', a, '--study', sid, '--list', 'batch-2');
+    assert.equal(older.status, 0, older.stdout);
+    assert.ok(older.stdout.includes('warning, priority: 2 of 2 item(s) carry no priority, read as high where marked "look first", else medium'), older.stdout);
+    writeFileSync(listFile, levelled);
     commit(a, 'session: Test, batch-2, review list');
     const released = run('unlock', a, '--study', sid);
     assert.equal(released.status, 0, released.stdout + released.stderr);
@@ -1090,7 +1108,7 @@ test('the commands: the lock between two checkouts, status, a list by its holder
     assert.ok(!existsSync(join(a, `notes/${sid}/lock.json`)));
 
     // He has not answered: no work. Answered (a No to the comment, his device's log synced an hour ago): work, and the tally.
-    assert.equal(line1(run('status', a, '--study', sid)), 'Test: nothing done: the owner is reviewing: batch-2 has 2 of 2 position(s) open, 1 of them marked "look first"');
+    assert.equal(line1(run('status', a, '--study', sid)), 'Test: nothing done: the owner is reviewing: batch-2 has 2 of 2 position(s) open (1 high, 1 medium)');
     const items = (JSON.parse(readFileSync(join(a, `review/${sid}/batch-2.json`), 'utf8')) as { items: { id: string; kind: string }[] }).items;
     file(a, 'progress/Phone001/2026-11-28.jsonl', items.map((i, n) => JSON.stringify({ v: 1, n: n + 1, t: `2026-11-28T10:00:0${n}.000Z`, k: 'answer', card: `v|${sid}|batch-2|${i.id}`, a: i.kind === 'comment' ? 'no' : 'ok', ...(i.kind === 'comment' ? { note: 'keep it drilled' } : {}) })).join('\n') + '\n');
     commit(a, 'phone: 1 log', 60);

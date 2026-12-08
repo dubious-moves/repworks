@@ -204,9 +204,9 @@ test('the owner\'s answers read back: from every device\'s log, the latest of ea
   ]);
   assert.deepEqual([got!.positionCounts, got!.waiting], [{ open: 1, ok: 0, no: 1, noted: 1, moved: 1 }, 1]);
   const md = answersMarkdown([got!]);
-  assert.ok(md.includes('## Jobava batch 4 (batch-4)\n\n4 positions (5 items): 0 OK, 1 No, 1 with a note only, 1 changed in the chapter since, 1 not answered.\n'), md);
-  assert.ok(md.includes('### No (1)\n\n- Jobava, removed: 1. Nc3 d5 2. d4 g6 3. Bf4 a6 4. e3\n  - note:\n    > keep 3... a6, I meet it a lot\n'), md);
-  assert.ok(md.includes('### Changed in the chapter since (1)\n\n- Jobava: 1. Nc3 d5 2. d4 Bf5 3. f3\n  - move, OK\n  - added: 3. f3 e6 4. e4 Bg6 5. h4, changed in the chapter since\n'), md);
+  assert.ok(md.includes('## Jobava batch 4 (batch-4)\n\n4 positions (5 items): 0 OK, 1 No, 1 with a note only, 1 changed in the chapter since, 1 not answered.\n\nBy priority: 4 medium (1 open).\n'), md);
+  assert.ok(md.includes('### No (1)\n\n- [medium] Jobava, removed: 1. Nc3 d5 2. d4 g6 3. Bf4 a6 4. e3\n  - note:\n    > keep 3... a6, I meet it a lot\n'), md);
+  assert.ok(md.includes('### Changed in the chapter since (1)\n\n- [medium] Jobava: 1. Nc3 d5 2. d4 Bf5 3. f3\n  - move, OK\n  - added: 3. f3 e6 4. e4 Bg6 5. h4, changed in the chapter since\n'), md);
   assert.ok(md.indexOf('### No') < md.indexOf('### Not answered'), 'what needs the session first');
 });
 
@@ -260,12 +260,12 @@ test('the answers by position: one answer given to the items at a move, an item 
   assert.deepEqual(got[0]!.positions[2]!.items.map((i) => [i.item.kind, i.list]), [['comment', undefined], ['removed', 'batch-5-low']]);
   const md = answersMarkdown(got);
   assert.ok(md.includes('## Batch 5 (batch-5-high)\n\n4 positions (8 items): 0 OK, 1 No, 0 with a note only, 0 changed in the chapter since, 3 not answered.\n'), md);
-  assert.ok(md.includes('### No (1)\n\n- Jobava: 1. Nc3 d5 2. d4 g6 3. Bf4\n  - comment, OK\n    - note:\n      > fine as lines\n  - removed: a6 4. e3, OK (list batch-5-low)\n    - note:\n      > fine as lines\n  - removed: h6 4. e3, No (list batch-5-low)\n    - note:\n      > h6 I do meet\n'), md);
+  assert.ok(md.includes('### No (1)\n\n- [medium] Jobava: 1. Nc3 d5 2. d4 g6 3. Bf4\n  - comment, OK\n    - note:\n      > fine as lines\n  - removed: a6 4. e3, OK (list batch-5-low)\n    - note:\n      > fine as lines\n  - removed: h6 4. e3, No (list batch-5-low)\n    - note:\n      > h6 I do meet\n'), md);
   assert.ok(md.includes('## Batch 5, low priority (batch-5-low)\n\n0 positions (0 items)'), md);
   // One note on every item of a position is said once.
   files.set('progress/Phone001/2026-11-29.jsonl', JSON.stringify({ v: 1, n: 5, t: '2026-11-29T10:00:00.000Z', k: 'answer', card: reviewCard(low.sid, low.name, list.items[2]!.id), a: 'ok', note: 'fine as lines' }) + '\n');
   const again = answersMarkdown(answered([high, low], files, chapters));
-  assert.ok(again.includes('### OK (1)\n\n- Jobava: 1. Nc3 d5 2. d4 g6 3. Bf4\n  - comment\n  - removed: a6 4. e3 (list batch-5-low)\n  - removed: h6 4. e3 (list batch-5-low)\n  - note:\n    > fine as lines\n'), again);
+  assert.ok(again.includes('### OK (1)\n\n- [medium] Jobava: 1. Nc3 d5 2. d4 g6 3. Bf4\n  - comment\n  - removed: a6 4. e3 (list batch-5-low)\n  - removed: h6 4. e3 (list batch-5-low)\n  - note:\n    > fine as lines\n'), again);
   // A position answered in part is said to be still open in the app.
   files.set('progress/Phone001/2026-11-30.jsonl', JSON.stringify({ v: 1, n: 6, t: '2026-11-30T10:00:00.000Z', k: 'answer', card: reviewCard(low.sid, low.name, list.items[6]!.id), a: 'no' }) + '\n');
   assert.ok(answersMarkdown(answered([high, low], files, chapters)).includes('1 OK, 1 No, 0 with a note only, 0 changed in the chapter since, 2 not answered. 1 more position answered in part: 3 positions still open in the app.'));
@@ -280,12 +280,14 @@ test('"look first" (§5.220): a note\'s mark goes to its item, a change or a que
       { moves: '1. Nc3 d5 2. d4 Bf5 3. f3', text: 'Your 3. e3 changed.', first: true },
       { moves: '1.Nc3 d5 2.d4 g6 3.Bf4 a6', text: 'Not drilled: you play e4 there.' },
       { moves: '1. Nc3 d5 2. d4 Bf5 3. f3 e6 4. e4 Bg6 5. h4', text: 'Drill 5... h5 too?', first: true },
-      { chapter: 'Other', moves: '1. Nc3 e5', text: 'Keep this chapter?', first: false },
+      { chapter: 'Other', moves: '1. Nc3 e5', text: 'Keep this chapter?', priority: 'low' },
     ],
   });
   assert.ok(made.ok, made.ok ? '' : made.error);
   const { list } = made;
-  assert.deepEqual(list.items.filter((i) => i.first).map((i) => [i.kind, i.part]), [['move', '3. f3'], ['question', '5. h4']]);
+  // A note's level goes to every item at its position (§5.265), "look first" beside high; a question without one is high, a change medium.
+  assert.deepEqual(list.items.filter((i) => i.first).map((i) => [i.kind, i.part]), [['move', '3. f3'], ['added', '3. f3 e6 4. e4 Bg6 5. h4'], ['question', '5. h4']]);
+  assert.deepEqual(list.items.map((i) => [i.kind, i.priority]), [['move', 'high'], ['added', 'high'], ['removed', 'medium'], ['added', 'medium'], ['added', 'medium'], ['question', 'high'], ['question', 'low']]);
   const read = parseReviewList(writeReviewList(list));
   assert.ok(read.ok);
   assert.deepEqual(read.list, list);
@@ -293,22 +295,52 @@ test('"look first" (§5.220): a note\'s mark goes to its item, a change or a que
   const card = (kind: string) => reviewCard(list.sid, list.name, list.items.find((i) => i.kind === kind && i.first)!.id);
   const files = new Map([['progress/Phone001/2026-11-28.jsonl', [JSON.stringify({ v: 1, n: 1, t: '2026-11-28T19:00:00.000Z', k: 'answer', card: card('move'), a: 'no', note: 'keep 3. e3' }), JSON.stringify({ v: 1, n: 2, t: '2026-11-28T19:01:00.000Z', k: 'answer', card: card('question'), a: 'ok' })].join('\n') + '\n']]);
   const [got] = answered([list], files, new Map(now.chapters.map((c) => [c.cid!, c.chapter] as const)));
-  // The marked positions first, then the file's order.
-  assert.deepEqual(got!.positions.map((p) => [p.line, p.first, p.state]).slice(0, 3), [
-    ['1. Nc3 d5 2. d4 Bf5 3. f3', true, 'no'],
-    ['1. Nc3 d5 2. d4 Bf5 3. f3 e6 4. e4 Bg6 5. h4', true, 'ok'],
-    ['1. Nc3 d5 2. d4 g6 3. Bf4', false, 'open'],
+  // High first, then medium, then low, each in the file's order.
+  assert.deepEqual(got!.positions.map((p) => [p.line, p.level, p.first, p.state]), [
+    ['1. Nc3 d5 2. d4 Bf5 3. f3', 'high', true, 'no'],
+    ['1. Nc3 d5 2. d4 Bf5 3. f3 e6 4. e4 Bg6 5. h4', 'high', true, 'ok'],
+    ['1. Nc3 d5 2. d4 g6 3. Bf4', 'medium', false, 'open'],
+    ['1. Nc3 e5 2. Nf3 Nc6', 'medium', false, 'open'],
+    ['A new chapter (3 moves)', 'medium', false, 'open'],
+    ['1. Nc3 e5', 'low', false, 'open'],
   ]);
   assert.deepEqual(got!.first, { positions: 2, corrected: 1, open: 0 });
+  assert.deepEqual(got!.levels, { high: { positions: 2, open: 1 }, medium: { positions: 3, open: 3 }, low: { positions: 1, open: 1 } });
   assert.equal(corrected('no') && corrected('noted') && corrected('moved') && !corrected('ok') && !corrected('open'), true);
   const md = answersMarkdown([got!]);
-  assert.ok(md.includes('Marked "look first": 2 positions, 1 of them corrected (a No, a note or his own edit).\n'), md);
-  assert.ok(md.includes('### No (1)\n\n- [look first] Jobava: 1. Nc3 d5 2. d4 Bf5 3. f3\n'), md);
-  assert.ok(md.includes('- [look first] Jobava, question: 1. Nc3 d5 2. d4 Bf5 3. f3 e6 4. e4 Bg6 5. h4\n'), md);
-  assert.ok(!md.includes('[look first] Jobava, removed'), md);
-  // A list with no mark says nothing of marks.
+  assert.ok(md.includes('By priority: 2 high (1 open), 3 medium (3 open), 1 low (1 open).\n'), md);
+  assert.ok(md.includes('High ("look first"): 2 positions, 1 of them corrected (a No, a note or his own edit).\n'), md);
+  assert.ok(md.includes('### No (1)\n\n- [high] Jobava: 1. Nc3 d5 2. d4 Bf5 3. f3\n'), md);
+  assert.ok(md.includes('- [high] Jobava, question: 1. Nc3 d5 2. d4 Bf5 3. f3 e6 4. e4 Bg6 5. h4\n'), md);
+  assert.ok(md.includes('- [medium] Jobava, removed'), md);
+  assert.ok(md.includes('- [low] Other, question: 1. Nc3 e5'), md);
+  // A list with no high position says nothing of "look first".
   const plainList = reviewList(report(old, now), now, { name: 'batch-6', created: 't' });
   assert.ok(plainList.ok && !answersMarkdown(answered([plainList.list], new Map(), new Map())).includes('look first'));
+});
+
+test('priority (§5.265): a note\'s level, the defaults; the answers by level, and an OK given by "OK all low" or "OK all open" told apart from one given position by position', () => {
+  const [old, now] = reviewSides();
+  const made = reviewList(report(old, now), now, { name: 'batch-7', created: '2026-12-08T10:00:00.000Z', notes: [{ moves: '1.Nc3 d5 2.d4 g6 3.Bf4 a6', text: 'Your line, cut by your rule.', priority: 'low' }] });
+  assert.ok(made.ok, made.ok ? '' : made.error);
+  const { list } = made;
+  assert.ok(list.items.every((i) => i.priority !== undefined && (i.priority === 'high') === (i.first === true)), 'every item has its level, "first" beside high only');
+  const removed = list.items.find((i) => i.kind === 'removed')!;
+  assert.equal(removed.priority, 'low');
+  const [got0] = answered([list], new Map(), new Map(now.chapters.map((c) => [c.cid!, c.chapter] as const)));
+  const lows = got0!.positions.filter((p) => p.level === 'low');
+  assert.ok(lows.length >= 1);
+  const ev = (n: number, id: string, by?: string) => JSON.stringify({ v: 1, n, t: `2026-12-08T11:00:0${n}.000Z`, k: 'answer', card: reviewCard(list.sid, list.name, id), a: 'ok', ...(by ? { by } : {}) });
+  const medium = got0!.positions.find((p) => p.level === 'medium')!;
+  const lines = [...lows.flatMap((p) => p.items.map((i) => i.item.id)).map((id, k) => ev(k + 1, id, 'all-low')), ...medium.items.map((i, k) => ev(k + 5, i.item.id))];
+  const files = new Map([['progress/Phone001/2026-12-08.jsonl', lines.join('\n') + '\n']]);
+  const [got] = answered([list], files, new Map(now.chapters.map((c) => [c.cid!, c.chapter] as const)));
+  assert.deepEqual(got!.positions.filter((p) => p.level === 'low').map((p) => [p.state, p.by]), lows.map(() => ['ok', 'all-low']));
+  assert.deepEqual(got!.oks, { 'all-open': 0, 'all-low': lows.length, one: 1 });
+  const md = answersMarkdown([got!]);
+  assert.ok(md.includes(`OK given position by position: 1; by "OK all low": ${lows.length}; by "OK all open": 0 (marked below).`), md);
+  assert.ok(md.includes('- [low] Jobava, removed: 1. Nc3 d5 2. d4 g6 3. Bf4 a6 4. e3 (by "OK all low")\n'), md);
+  assert.ok(md.includes(`- [medium] Jobava`) && !md.includes('[medium] Jobava, move: 1. Nc3 d5 2. d4 Bf5 3. f3 (by'), md);
 });
 
 // ---- The script, over a scratch data repo ----
@@ -434,12 +466,12 @@ test('the scripts: --review writes the list into the checkout, which validates; 
 
     const made = run(`${repo}@HEAD~1`, `${repo}@HEAD`, '--study', 'Nc3Jobav', '--review', 'batch-4', '--title', 'Jobava batch 4', '--notes', notes);
     assert.equal(made.status, 0, made.stderr);
-    assert.match(made.stderr, /wrote .*review\/Nc3Jobav\/batch-4\.json: 3 item\(s\) at 2 position\(s\), 1 with your words, 1 position\(s\) marked "look first", 1 position\(s\) with your summary\. Commit it with the study\./);
+    assert.match(made.stderr, /wrote .*review\/Nc3Jobav\/batch-4\.json: 3 item\(s\) at 2 position\(s\) \(1 high, 1 medium\), 1 with your words, 1 position\(s\) with your summary\. Commit it with the study\./);
     assert.match(made.stdout, /^# What changed/, 'the list for the chat is still printed');
     const file = join(repo, 'review', 'Nc3Jobav', 'batch-4.json');
     const read = parseReviewList(readFileSync(file, 'utf8'));
     assert.ok(read.ok);
-    assert.deepEqual(read.list.items.map((i) => [i.kind, i.text ?? '', i.first ?? false]), [['move', 'The system move.', true], ['added', '', false], ['removed', '', false]]);
+    assert.deepEqual(read.list.items.map((i) => [i.kind, i.text ?? '', i.first ?? false]), [['move', 'The system move.', true], ['added', '', true], ['removed', '', false]]);
     assert.deepEqual(read.list.items.map((i) => i.summary ?? ''), ['', '', '3... a6 4. e3 is removed: you play e4 there.']);
     const noWords = join(dir, 'no-words.json');
     writeFileSync(noWords, JSON.stringify([{ moves: '1. Nc3 d5 2. d4 Bf5 3. f3', text: '' }]));
@@ -458,8 +490,9 @@ test('the scripts: --review writes the list into the checkout, which validates; 
     const got = spawnSync(process.execPath, [answers, repo, '--study', 'nc3 + jobava'], { encoding: 'utf8' });
     assert.equal(got.status, 0, got.stderr);
     assert.ok(got.stdout.includes('2 positions (3 items): 0 OK, 1 No, 0 with a note only, 0 changed in the chapter since, 1 not answered. 1 more position answered in part: 2 positions still open in the app.'), got.stdout);
-    assert.ok(got.stdout.includes('Marked "look first": 1 position, 1 of them corrected (a No, a note or his own edit).'), got.stdout);
-    assert.ok(got.stdout.includes('- [look first] Jobava: 1. Nc3 d5 2. d4 Bf5 3. f3\n  - move, No\n  - added: 3. f3 e6 4. e4 Bg6 5. h4, not answered\n  - note:\n    > e3 stays my move\n'), got.stdout);
+    assert.ok(got.stdout.includes('By priority: 1 high (1 open), 1 medium (1 open).'), got.stdout);
+    assert.ok(got.stdout.includes('High ("look first"): 1 position, 1 of them corrected (a No, a note or his own edit).'), got.stdout);
+    assert.ok(got.stdout.includes('- [high] Jobava: 1. Nc3 d5 2. d4 Bf5 3. f3\n  - move, No\n  - added: 3. f3 e6 4. e4 Bg6 5. h4, not answered\n  - note:\n    > e3 stays my move\n'), got.stdout);
     const json = JSON.parse(spawnSync(process.execPath, [answers, repo, '--study', 'Nc3Jobav', '--list', 'batch-4', '--json'], { encoding: 'utf8' }).stdout) as { counts: { no: number }; positionCounts: { no: number; open: number }; positions: { items: unknown[] }[] }[];
     assert.equal(json[0]!.counts.no, 1, 'the items as before');
     assert.deepEqual([json[0]!.positionCounts.no, json[0]!.positionCounts.open, json[0]!.positions.map((p) => p.items.length)], [1, 1, [2, 1]]);

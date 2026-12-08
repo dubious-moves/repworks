@@ -206,7 +206,7 @@ test("pass 1's table: flags put together, Practical head to head, depth 7 when c
   // The system move is ours and the position is rare: ours stays unless an idea card backs the other.
   const sys = { ...f, reach: 1 / 5000, system: { candidates: [{ san: 'Nb5', neighbours: 3 }, { san: 'e3', neighbours: 0 }], of: 3, system: 'Nb5' } };
   assert.equal(reading(sys, r(58, 63), r(58, 62)).reading, 'KEEP');
-  assert.match(reading({ ...sys, reach: 1 / 400 }, r(58, 63), r(58, 62)).why, /e3 is not the system move: a change needs an idea card, or this gain where the position is reached about 1 in 1,000 or more; mark it "look first"/);
+  assert.match(reading({ ...sys, reach: 1 / 400 }, r(58, 63), r(58, 62)).why, /e3 is not the system move: a change needs an idea card, or this gain where the position is reached about 1 in 1,000 or more; give it high priority in the list/);
   // His own move: read as any built move since §5.241; one he decided by word: a question at most.
   const his = { ...f, his: 'his own move (in his original file)' };
   assert.equal(reading(his, r(58, 63), r(58, 62)).reading, 'CHANGE?');

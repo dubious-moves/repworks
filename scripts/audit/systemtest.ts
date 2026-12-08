@@ -83,6 +83,6 @@ export function systemTestText(t: SystemTest): string {
   const sys = t.system ? `the system move is ${t.system}` : 'no system move stands out (no transposition, and the neighbouring lines name none alone)';
   const reach = t.reach === undefined ? 'its reach not known (screen --inventory inv.json)' : `reached ${oneInText(t.reach)}`;
   const rule = t.system === undefined ? 'Practical decides, and the note says that no system move stands out' : t.reach === undefined ? `another move than ${t.system} needs an idea card, or ${SYSTEM_GAIN}+ at Practical depth 7 where the position is reached about 1 in 1,000 or more` : t.reach >= SYSTEM_REACH * 0.8 ? `another move than ${t.system} needs an idea card, or ${SYSTEM_GAIN}+ at Practical depth 7` : `under about 1 in 1,000: the system move ${t.system} is played unless another move follows an idea card`;
-  const mark = t.system !== undefined && t.candidates[0]!.san !== t.system ? ' OURS IS NOT THE SYSTEM MOVE: keeping it, or a change away from the system move, is marked "look first" with the reason' : '';
+  const mark = t.system !== undefined && t.candidates[0]!.san !== t.system ? ' OURS IS NOT THE SYSTEM MOVE: keeping it, or a change away from the system move, is of high priority in the list ("look first"), with the reason' : '';
   return `system test: ${each}; ${sys}; ${reach}: ${rule}.${mark}`;
 }

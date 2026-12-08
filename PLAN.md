@@ -16422,3 +16422,54 @@ does not pool (more own moves than the setting, a move another line plays, pools
   (desktop and phone: the chapter's row and the study's bar).
 
 Live: TESTING.md.
+
+#### 5.265 Priority levels in a review list: high, medium, low (the owner, 2026-12-08, built)
+
+The owner, 2026-12-08: "I don't have time to go through 26 positions unless they all actually need my attention.
+Previously, I've mostly worked through "Look first" and settled with that, but maybe that's not enough. Can we make it into
+levels of priority? High (current "Look first"), medium and low? Comments, low risk choices and choices you're really
+confident in can go into low priority." On the coordinator's proposal (the levels below), "There's room, go ahead."
+
+- **The format** (`src/core/study/reviewList.ts`): an item's optional `priority`, `"high" | "medium" | "low"`. Additive: a
+  list made before reads as it did, `first: true` (§5.220's "look first") as high, an item with neither as medium, the
+  cautious reading (`itemPriority`); "look first" beside another level reads as high. A position's level is the highest of
+  its items' (`highest`). Lists made since write `priority` on every item and `first: true` beside high, so an older app
+  still marks those. The app never rewrites a list file. DECISIONS.md, 2026-12-08.
+- **The Review panel** (`src/ui/ReviewPanel.tsx`, `src/app/reviewLists.ts`): a list's positions grouped by level, high
+  first, each group headed "High priority 1 open of 6" and, inside it, by chapter; the panel's and the list's heads count
+  what is open by level ("25 positions open of 26 · 1 high, 1 medium, 23 low"). The "Look first" badge went: the group's
+  head says it, and a high row waiting keeps its coloured edge. "Next open" goes to a waiting high position, then medium,
+  then low; the position it is on comes last, so a high one skipped is left for the next level and comes back after it.
+  "OK all open…" still asks first, names what it answers by level ("OK for the 24 positions still open in this list (1
+  medium, 23 low)? The 1 of high priority stays open."), and leaves high waiting; "OK all low…" asks first and answers the
+  low positions alone ("OK all 23 low"). A low position's summary is as it was.
+- **The answer's mark**: an `answer` event may carry `by: "all-open" | "all-low"`, the button that gave it
+  (`src/core/progress/events.ts`; an older app reads past it). Only "OK all" writes it; an answer given position by
+  position, or given again, carries none (the latest decides, §5.216).
+- **The tools**: `chapter-diff.ts --review`: a note takes `"priority"`, the level of every item at its position (the
+  highest where notes there differ; `"first": true` is high); an item no note gives a level takes its kind's
+  (`defaultPriority`: a question high; my move, the main reply, a part added or removed medium; a comment, arrows, glyphs,
+  an order low). The "wrote …" line counts positions by level. `review-answers.ts`: each position's level (`[high]`), the
+  list's count by level, and an OK given by "OK all low" or "OK all open" marked (`(by "OK all low")`) and counted apart
+  from one given position by position (`oks` and a position's `by` in `--json`). `audit.ts lint --list`: an item with no
+  `priority`, or "look first" beside another level, is a warning, not counted (an older list passes); the "look first"
+  rules read high (none high; a question not high; more than a third of the changes high). `audit.ts status`: the open
+  count by level ("moves-g6 has 25 of 32 position(s) open (1 high, 24 medium)"). The tools' guidance that said "mark it
+  look first" says "high priority".
+- **The rules for a batch** (the skill, `.claude/skills/repertoire-audit/`, as the coordinator proposed and he accepted):
+  **high**, a decision that is really his: a change to a move of his he hasn't discussed, a close call, a recommendation
+  against one of the measures, a draft of an idea or a rule, anything that removes his lines; **medium**, a changed drilled
+  move only one measure carries or the measures disagree on, a new line drilled; **low**, comments and sentences, a change
+  Practical, ChessDB and Stockfish all agree on by a clear margin, what he already decided in chat (in the list for the
+  record), a cut by a rule he set. The report's line on the list names the counts by level; every question still carries
+  a recommendation.
+- **Not changed**: the lists already in the data repo (`moves-g6`, read as 6 high and 26 medium); the next merge sets
+  levels where it needs them.
+- **Tests**: `test/unit/core/study/reviewList.test.ts` (the format written and read, an older list, levels by position and
+  their order, "OK all" by level, the answer's mark; controls run), `test/unit/scripts/chapterDiff.test.ts` (a note's level
+  over its position, the defaults, the answers by level and by button), `test/unit/scripts/audit.test.ts` (`lint --list`'s
+  warnings and an older list passing, `status`'s count), `test/e2e/review.spec.ts` (desktop and phone: grouping, counts,
+  "Next open", both buttons and their confirmations, the marks in the synced log, an older list with `first` only). Checked
+  on the data repo's `moves-g6` with `review-answers.ts`, `status`, `lint --list` and the panel in a headless build.
+
+Live: TESTING.md.

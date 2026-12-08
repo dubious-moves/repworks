@@ -121,7 +121,7 @@ test('the judge as a check of a batch’s result: its targets, and what the repo
   assert.ok(text.includes('        1. d4 d5 2. c4 e6 3. Nc3 c5 4. cxd5 exd5 (20.0%, 1 in 3,000): drill: hard to find; hard, expected loss 6.2 on x; in the comment on 1. d4 d5 2. c4 e6 3. Nc3'), text);
   assert.ok(text.includes('MISS  positions with three or more single-move branches: 1 (target 0)'), text);
   assert.ok(text.includes('SAY   drilled replies the measure makes a clickable line: 1'), text);
-  assert.ok(text.endsWith('The judge MISSED a target: drill what it names, or explain each one to the owner in the report and the list ("look first").'), text);
+  assert.ok(text.endsWith('The judge MISSED a target: drill what it names, or explain each one to the owner in the report and the list (high priority).'), text);
   const clean = judgeCheck(rows.slice(0, 1), []);
   assert.equal(clean.ok, true);
   assert.ok(judgeCheckText(clean, c).includes('ok    replies in a comment the judge would drill: 0'));
@@ -136,7 +136,7 @@ test('the system test under a screen row: the system move, the neighbouring line
   assert.deepEqual(t.candidates, [{ san: 'Nf3', neighbours: 0 }, { san: 'Nc3', neighbours: 3 }]);
   assert.equal(t.of, 3);
   assert.equal(t.system, 'Nc3');
-  assert.equal(systemTestText(t), 'system test: Nf3 (ours): 0 of 3 neighbouring line(s); Nc3: 3 of 3 neighbouring line(s); the system move is Nc3; reached 1 in 500: another move than Nc3 needs an idea card, or 3+ at Practical depth 7. OURS IS NOT THE SYSTEM MOVE: keeping it, or a change away from the system move, is marked "look first" with the reason');
+  assert.equal(systemTestText(t), 'system test: Nf3 (ours): 0 of 3 neighbouring line(s); Nc3: 3 of 3 neighbouring line(s); the system move is Nc3; reached 1 in 500: another move than Nc3 needs an idea card, or 3+ at Practical depth 7. OURS IS NOT THE SYSTEM MOVE: keeping it, or a change away from the system move, is of high priority in the list ("look first"), with the reason');
   assert.ok(systemTestText({ ...t, reach: 1 / 5000 }).includes('reached 1 in 5,000: under about 1 in 1,000: the system move Nc3 is played unless another move follows an idea card.'));
   assert.ok(systemTestText({ ...t, reach: undefined }).includes('its reach not known (screen --inventory inv.json)'));
   // A move that transposes into a line the study plays is the system move, whatever the neighbours say.
@@ -161,7 +161,7 @@ test("a review list's size, marks and summaries", () => {
   assert.deepEqual(lintSize(list(25, 3)), []);
   assert.match(lintSize(list(26, 3))[0]!.text, /^26 positions, over about 25: split it into lists by position, not by item/);
   // 12 of 35 is more than a third: it passed while the limit was a third rounded up.
-  assert.match(lintMarks(list(35, 12))[0]!.text, /^12 of 35 positions with a change \(no question\) are marked "look first", more than about a third/);
+  assert.match(lintMarks(list(35, 12))[0]!.text, /^12 of 35 positions with a change \(no question\) are of high priority, more than about a third/);
   assert.deepEqual(lintMarks(list(36, 12)), []);
   // A summary: a line that continues the position (the skill's own example) or starts at move 1 stands; one that starts elsewhere is flagged.
   const at15 = sansOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7 5. e3 O-O 6. Nf3 Nbd7 7. Rc1 c6 8. Bd3');
