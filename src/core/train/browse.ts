@@ -15,13 +15,18 @@
 //   the drilled way first, §5.262): its pooled moves count by the pool's state, due only on the line
 //   the pool's next review walks (a route, or the drilled way's first line). A line through a drilled
 //   way counts its pooled moves by the pool as well.
+// - How the lines end (§5.264): a line whose end another line drills and goes on from transposes
+//   (`transposes`, a pooled route or not); each chapter counts its unique ends (the positions its
+//   active lines end in that no other line goes on from, each once) and how many are learned, its
+//   lines that transpose and its pooled routes, beside the lines `learned` counts.
 // - Difficult lines (§5.124, overstudy): the lines through difficult moves, each one asked whether
 //   it is due or not; only the moves due are graded, so a line not due changes no schedule.
 import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
-import { homeLine, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
+import type { PositionKey } from '../chess/positionKey.ts';
+import { homeLine, lineEnds, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
 import { dueAt, knownCardsOf, statusOf, type DailyQueue, type Day } from './queue.ts';
 import type { TrainSettings } from './settings.ts';
 import { isDifficult } from './trainer.ts';
@@ -42,6 +47,8 @@ export interface LineRow {
   fork: number;
   /** A route of a route pool (§5.260): its place among the pool's routes, of how many, and whether the pool's next review walks it. */
   route?: { n: number; of: number; next: boolean };
+  /** Its end is drilled in another line (§5.264): a transposition, pooled (`route`) or not. */
+  transposes?: true;
 }
 
 export interface ChapterRows {
@@ -53,6 +60,12 @@ export interface ChapterRows {
   dueLines: number;
   /** Paused lines (§5.70): outside `learned` and the chapter's count. */
   paused: number;
+  /** Unique ends (§5.264): the positions the active lines end in without transposing, each once; and those whose lines are all learned. */
+  ends: number;
+  endsLearned: number;
+  /** Active lines that transpose (§5.264), and of them the pooled routes. */
+  transposing: number;
+  routes: number;
 }
 
 type States = ReadonlyMap<string, CardState>;
@@ -80,13 +93,23 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
     }
     return homes.get(pool.card);
   };
+  const ends = lineEnds(index);
+  // Each chapter's unique ends: whether every line ending there is learned (§5.264).
+  let endKeys = new Map<PositionKey, boolean>();
+  const closeEnds = () => {
+    if (!current) return;
+    current.ends = endKeys.size;
+    current.endsLearned = [...endKeys.values()].filter(Boolean).length;
+  };
   let current: ChapterRows | undefined;
   let previous: readonly string[] = [];
   for (const line of index.lines) {
     if (scope !== undefined && line.sid !== scope) continue;
     if (!current || current.sid !== line.sid || current.cid !== line.cid) {
-      out.push((current = { sid: line.sid, cid: line.cid, lines: [], learned: 0, dueLines: 0, paused: 0 }));
+      closeEnds();
+      out.push((current = { sid: line.sid, cid: line.cid, lines: [], learned: 0, dueLines: 0, paused: 0, ends: 0, endsLearned: 0, transposing: 0, routes: 0 }));
       previous = [];
+      endKeys = new Map();
     }
     let fork = 0;
     while (fork < previous.length && fork < line.path.length && previous[fork] === line.path[fork]) fork++;
@@ -133,7 +156,11 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
       if (at !== undefined && (next === undefined || at < next)) next = at;
     }
     const listed = route && waysIn(index.pools!.pools.get(route.pool)!, scope);
-    const routeOf = route && listed ? { route: { n: listed.indexOf(route) + 1, of: listed.length, next: walksNext } } : {};
+    const end = ends.get(line);
+    const routeOf = {
+      ...(route && listed ? { route: { n: listed.indexOf(route) + 1, of: listed.length, next: walksNext } } : {}),
+      ...(end?.transposes || route ? { transposes: true as const } : {}),
+    };
     if (line.paused) {
       current.lines.push({ line, number: current.lines.length + 1, state: 'paused', fresh: freshCount, due: 0, fork, ...routeOf });
       current.paused++;
@@ -145,7 +172,12 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
     current.lines.push(row);
     if (state !== 'new') current.learned++;
     if (due > 0) current.dueLines++;
+    if (routeOf.transposes) {
+      current.transposing++;
+      if (route) current.routes++;
+    } else if (end) endKeys.set(end.key, (endKeys.get(end.key) ?? true) && state !== 'new');
   }
+  closeEnds();
   return out;
 }
 

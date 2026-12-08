@@ -2494,6 +2494,14 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - An older app version (a device not yet updated) trains the routes as before and ignores the pools' reviews: say if a
   device does anything else with them.
 
+### Unique ends and transpositions in the line list (PLAN.md §5.264, 2026-12-08)
+- A study's training screen, the line list: the bar over the chapters says "N lines · M unique ends · K transpose"; an
+  opened chapter's first row says the same for the chapter, with how many unique ends are learned and how many of its
+  transposing lines are pooled routes. Hover "Learn k/n" for the same words. Do the numbers match what you expect of the
+  Scandi Gambit study and your 1.Nc3 study (`audit.ts pools` lists the routes and the lines that don't pool)?
+- Lines that transpose but don't pool (three own moves or more, a move another line plays too) say "· transposes"; pooled
+  ones "· route n of N" as before. Is any line marked that you think ends in a position of its own, or one missing?
+
 ### The drilled way as one of a pool's ways (PLAN.md §5.262, 2026-12-07)
 - The line list of the Scandi Gambit study (FNocDdpM): a short transposing line should now read "· route 2 of 2" (the
   drilled way is route 1), e.g. 1. e4 d5 2. exd5 c6 3. dxc6 Nxc6 4. Nc3 Nf6 5. Nf3 e5 beside the drilled 4. Nf3 e5 5. Nc3

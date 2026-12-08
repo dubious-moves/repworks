@@ -5,6 +5,8 @@
 // Each line's menu (⋯, or a right-click) pauses it or marks it must-learn (§5.70); a paused line
 // shows ⏸ for its dot, and the chapter's menu pauses or unpauses all its lines. A line's menu also
 // adds it to its study's variation checklist, or takes it off (§5.142).
+// How the lines end (§5.264): an opened chapter says how many unique ends its lines have and how
+// many transpose; a line that transposes and is no pooled route says "· transposes".
 import { decidingNow } from '../app/time.ts';
 import { signal } from '@preact/signals';
 import { useEffect, useMemo } from 'preact/hooks';
@@ -34,6 +36,13 @@ const DAY_MS = 86_400_000;
 /** The one menu open in the list: a line's (`sid/cid/n`) or a chapter's (`sid/cid`). */
 const menuFor = signal<string | undefined>(undefined);
 const toggleMenu = (key: string) => (menuFor.value = menuFor.peek() === key ? undefined : key);
+
+/** The tooltip's words on a chapter's ends (§5.264). */
+function endsSaid(g: ChapterRows): string {
+  const said = `${g.ends} unique ${g.ends === 1 ? 'end' : 'ends'} (positions no other line goes on from)`;
+  if (g.transposing === 0) return `${said}, none transposing`;
+  return `${said}, and ${g.transposing} transposing into another line${g.routes > 0 ? ` (${g.routes} of them pooled routes)` : ''}`;
+}
 
 /** "Due now", "Due in 3 days", "New: 4 moves", as Qchess labels its lines. */
 function label(row: LineRow, today: { start: number; end: number }): { text: string; tone: string } {
@@ -109,8 +118,17 @@ function PriorityBar(props: { groups: ChapterRows[]; scope: string }) {
   const paused = groups.reduce((a, g) => a + g.paused, 0);
   const fresh = groups.some((g) => g.lines.some((r) => r.state === 'new'));
   const busy = growing.value?.sid === scope ? growing.value : undefined;
+  const lines = groups.reduce((a, g) => a + g.lines.length - g.paused, 0);
+  const ends = groups.reduce((a, g) => a + g.ends, 0);
+  const transposing = groups.reduce((a, g) => a + g.transposing, 0);
   return (
     <div class="line-list-bar" role="group" aria-label="Priority">
+      {lines > 0 && (
+        <span class="muted" data-testid="study-ends" title="The study's active lines; its unique ends (each chapter's positions no other line goes on from, each once); its lines that transpose into another line">
+          {lines} {lines === 1 ? 'line' : 'lines'} · {ends} unique {ends === 1 ? 'end' : 'ends'}
+          {transposing > 0 && ` · ${transposing} ${transposing === 1 ? 'transposes' : 'transpose'}`}
+        </span>
+      )}
       {paused > 0 && (
         <span class="muted">
           {!fresh && 'No new lines · '}
@@ -166,12 +184,12 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
           </span>
         )}
         {g.learned < total ? (
-          <button type="button" class="line-list-learn" title="Learn this chapter's new lines" onClick={() => open({ name: 'learn', sid: g.sid, cid: g.cid })}>
+          <button type="button" class="line-list-learn" title={`Learn this chapter's new lines: ${g.learned} of its ${total} lines learned, ${endsSaid(g)}`} onClick={() => open({ name: 'learn', sid: g.sid, cid: g.cid })}>
             Learn {g.learned}/{total}
           </button>
         ) : (
           total > 0 && (
-            <span class="line-list-count">
+            <span class="line-list-count" title={`All ${total} lines learned, ${endsSaid(g)}`}>
               {g.learned}/{total}
             </span>
           )
@@ -217,6 +235,13 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
       )}
       {isOpen && (
         <div class="line-list-lines">
+          {total > 0 && (
+            <p class="line-list-ends muted" data-testid="line-list-ends">
+              {total} {total === 1 ? 'line' : 'lines'} · {g.ends} unique {g.ends === 1 ? 'end' : 'ends'}
+              {g.endsLearned < g.ends && `, ${g.endsLearned} learned`}
+              {g.transposing > 0 && ` · ${g.transposing} ${g.transposing === 1 ? 'transposes' : 'transpose'}${g.routes > 0 ? `, ${g.routes} pooled as routes` : ''}`}
+            </p>
+          )}
           {g.lines.map((row) => {
             const l = label(row, day);
             const current = here && row.line.path.length === active!.path.length && row.line.path.every((m, i) => m === active!.path[i]);
@@ -243,6 +268,12 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
                       <span class="line-list-route" data-testid="line-route" title={`A transposition route: its ${row.route.of === 1 ? 'pool' : `${row.route.of} routes`} into one position train as one card${row.route.next ? ', and the next review walks this one' : ''}`}>
                         {' '}
                         · route {row.route.n} of {row.route.of}
+                      </span>
+                    )}
+                    {row.transposes && !row.route && (
+                      <span class="line-list-route" data-testid="line-transposes" title="Its end is drilled in another line: a transposition, not pooled (more own moves than Transposition routes allows, a move another line plays too, or routes off), so it trains as a line of its own">
+                        {' '}
+                        · transposes
                       </span>
                     )}
                     {row.line.must && (

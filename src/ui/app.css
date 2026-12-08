@@ -6210,6 +6210,13 @@ a.button.disabled {
   color: var(--must);
 }
 
+/* How a chapter's lines end (PLAN.md §5.264): over its lines when opened. */
+.line-list-ends {
+  margin: 2px 0 4px;
+  padding: 0 10px 0 26px;
+  font-size: 0.75rem;
+}
+
 /* A transposition route (PLAN.md §5.260): its place among its pool's routes. */
 .line-list-route {
   color: var(--muted);

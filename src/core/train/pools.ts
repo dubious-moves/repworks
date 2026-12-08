@@ -183,6 +183,34 @@ export function routeCandidates(index: RepertoireIndex): RouteCandidate[] {
   return candidates;
 }
 
+/** How a line ends (§5.264): in a position of its own, or transposing into one another line drills. */
+export interface LineEnd {
+  /** The position at the line's end. */
+  key: PositionKey;
+  /** Another node of the same side's repertoire reaches the end and goes on: a transposition. */
+  transposes: boolean;
+}
+
+const endsCache = new WeakMap<RepertoireIndex, Map<Line, LineEnd>>();
+
+/**
+ * Each line's end (PLAN.md §5.264): its position, and whether it transposes (`routeCandidates`'
+ * reading, paused lines too, routes pooled or not). Kept per index, as the list reads it each render.
+ */
+export function lineEnds(index: RepertoireIndex): Map<Line, LineEnd> {
+  const cached = endsCache.get(index);
+  if (cached) return cached;
+  const { keyOf } = nodesOf(index);
+  const transposing = new Set(routeCandidates(index).map((c) => c.line));
+  const out = new Map<Line, LineEnd>();
+  for (const line of index.lines) {
+    const key = keyOf.get(nodeId(line.sid, line.cid, line.path));
+    if (key !== undefined) out.set(line, { key, transposes: transposing.has(line) });
+  }
+  endsCache.set(index, out);
+  return out;
+}
+
 /**
  * A pool's drilled way (§5.262): the one node of the side that reaches the meeting position and goes
  * on, its moves from the last position on its way that branches or that another move order reaches.

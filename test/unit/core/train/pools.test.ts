@@ -117,6 +117,34 @@ test('routes need a drilled position: a line ending where nothing goes on is a l
   assert.deepEqual(routes(ix), []);
 });
 
+test('how the lines end (§5.264): unique ends counted once, transpositions marked, pooled or not', () => {
+  // QGD drilled; Indian 1 a route of two own moves (pooled at 2); English one of three (not pooled at
+  // 2, still transposing); and two lines of a chapter ending in one position, one unique end.
+  const twice = chapter('Twice', 'white', '1. e4 e5 2. Nf3 Nc6 (2... d6 3. d4) 3. d4');
+  const ix = withPools(index(QGD, INDIAN1, ENGLISH, twice), 2);
+  const rows = chapterRows(ix, new Map(), DEFAULT_TRAIN, day, 'Study001');
+  const by = (cid: string) => rows.find((g) => g.cid === cid)!;
+  assert.deepEqual(
+    rows.map((g) => [g.cid, g.lines.length, g.ends, g.transposing, g.routes]),
+    [
+      ['QGD', 1, 1, 0, 0],
+      ['Indian', 1, 0, 1, 1],
+      ['English', 1, 0, 1, 0],
+      ['Twice', 2, 2, 0, 0],
+    ],
+  );
+  assert.equal(by('Indian').lines[0]!.transposes, true);
+  assert.equal(by('Indian').lines[0]!.route?.n, 2);
+  assert.equal(by('English').lines[0]!.transposes, true);
+  assert.equal(by('English').lines[0]!.route, undefined);
+  assert.equal(by('QGD').lines[0]!.transposes, undefined);
+  // Nothing taught: no unique end learned yet.
+  assert.equal(by('QGD').endsLearned, 0);
+  // Two lines ending in one position, neither going on: one unique end.
+  const same = chapterRows(index(chapter('Same', 'white', '1. d4 d5 2. c4 (2. Nf3 e6 3. c4) 2... e6 3. Nf3')), new Map(), DEFAULT_TRAIN, day);
+  assert.deepEqual(same.map((g) => [g.lines.length, g.ends, g.transposing]), [[2, 1, 0]]);
+});
+
 // ---- the schedule ----
 
 /** A log of reviews (and teachings, grade 0) by card: its events, and the states it folds to. */

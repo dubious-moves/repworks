@@ -2,7 +2,7 @@
 // Queen's Gambit Declined drilled and two short ways into it after 3... d5 and 3... e6 (one own move
 // each, 3. Nc3), both reviewed long ago. They are one card: the study's queue walks route 1, the
 // pool's one review is pushed; weeks later the next review walks route 2. The line list says which
-// lines are routes. The moves the routes share with other lines are suspended, so only the pool is
+// lines are routes, and how many unique ends the chapter and the study have (§5.264). The moves the routes share with other lines are suspended, so only the pool is
 // ever due. The QGD's own way into the meeting is the pool's first way (§5.262, route 1 of 3), its moves
 // suspended here, so the routes are walked.
 import { test, expect, type Page } from '@playwright/test';
@@ -89,6 +89,9 @@ test('a route pool reviewed twice walks its two routes in turn, one review of th
   if ((await list.getByRole('button', { name: /Show lines/ }).count()) > 0) await list.getByRole('button', { name: /Show lines/ }).click();
   await expect(list.getByRole('button', { name: 'Indian' })).toHaveAttribute('aria-expanded', 'true');
   await expect(list.getByTestId('line-route')).toHaveText([' · route 2 of 3', ' · route 3 of 3']);
+  // How the lines end (§5.264): the Indian chapter's both transpose, the study's one unique end is the QGD's.
+  await expect(list.getByTestId('line-list-ends')).toHaveText('2 lines · 0 unique ends · 2 transpose, 2 pooled as routes');
+  await expect(list.getByTestId('study-ends')).toHaveText('3 lines · 1 unique end · 2 transpose');
   if ((await list.getByRole('button', { name: /Hide lines/ }).count()) > 0 && (await list.getByRole('button', { name: /Hide lines/ }).isVisible())) await list.getByRole('button', { name: /Hide lines/ }).click();
   await clickSquare(page, 'b1', 'white');
   await clickSquare(page, 'c3', 'white');

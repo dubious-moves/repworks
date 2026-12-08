@@ -16398,3 +16398,27 @@ check` counted it dead, the app showed it as a line), and the batch had to put s
   beside a line, a reference inside a line, a remark that is no reference, unpaired names), `test/unit/scripts/audit.test.ts`
   (the note written and read back as right, `check`'s lines and prose, `lint`, `placeText` and `noteTargets`),
   `test/e2e/views.spec.ts` (desktop and phone: such a note in a comment, the name shown as text, the line beside it clickable).
+
+#### 5.264 How a study's lines end: unique ends and transpositions in the line list (the owner, 2026-12-08, built)
+
+The owner, 2026-12-08, on a study's training screen: "the "Learn 42/121" numbers includes all routes correct? Can we make
+it visible which lines are routes? And can we show the amount unique line ends?" Yes: a chapter's "Learn k/n" counts every
+active line, pooled routes and other transposing lines among them (§5.16, unchanged: Learn walks those lines too). The
+pooled routes were marked "· route n of N" since §5.260, but only inside an opened chapter, and a line that transposes but
+does not pool (more own moves than the setting, a move another line plays, pools off) was not marked at all.
+
+- **A line transposes** when another node of the same side's repertoire reaches its end and goes on: `routeCandidates`'
+  reading (§5.260), any length, paused lines too (`lineEnds` in `src/core/train/pools.ts`, kept per index). A pooled route
+  says "· route n of N" as before; any other transposing line says "· transposes", with a tooltip naming why it can be no
+  route.
+- **A unique end** is a position the chapter's active lines end in without transposing, counted once (two lines ending
+  in the same position where nothing goes on are one end); learned when every line ending there is.
+- **Where it shows**: an opened chapter's first row, "121 lines · 87 unique ends, 30 learned · 34 transpose, 25 pooled as
+  routes"; the same in the tooltip of the chapter's "Learn k/n"; a study's list bar, "640 lines · 450 unique ends · 190
+  transpose" (the chapters' sums: an end two chapters share is counted in each). The count "Learn k/n" itself is unchanged.
+- **Where**: `src/core/train/pools.ts` (`lineEnds`), `src/core/train/browse.ts` (`LineRow.transposes`, `ChapterRows.ends`,
+  `endsLearned`, `transposing`, `routes`), `src/ui/LineList.tsx`, `app.css`. Tests: `test/unit/core/train/pools.test.ts` (a
+  pooled route, a transposing line over the setting, two lines ending in one position), `test/e2e/routePools.spec.ts`
+  (desktop and phone: the chapter's row and the study's bar).
+
+Live: TESTING.md.
