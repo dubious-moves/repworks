@@ -32,10 +32,17 @@ test('the engine’s near-best moves first, then the moves people play, 8 at mos
   assert.deepEqual(autoRows(many, 'w', new Set(), { ...O, maxCandidates: 1 }).slice(0, 1), ['m0']);
 });
 
-test('equal evals go to the more played move; an excluded move lets the next one in', () => {
+test('equal evals go to the more played move; an excluded move lets no other in', () => {
   const rows = [row('a3', 0.02, 0), row('d4', 0.5, 0), row('e4', 0.4, 0), row('Nf3', 0.05, 0)];
   assert.deepEqual(autoRows(rows, 'w', new Set(), { ...O, maxCandidates: 2 }), ['d4', 'e4', 'Nf3', 'a3']);
   assert.deepEqual(autoRows(rows, 'w', new Set(['d4']), { ...O, maxCandidates: 2 }), ['e4', 'Nf3', 'a3']);
+  // Down to two to compare: the excluded ones' places stay empty, nothing else comes in.
+  const more = [...rows, row('c4', 0.01, -5), row('g3', 0.01, -8), row('b3', 0.01, -9)];
+  assert.deepEqual(autoRows(more, 'w', new Set(), { ...O, maxCandidates: 3 }), ['d4', 'e4', 'Nf3', 'a3']);
+  assert.deepEqual(autoRows(more, 'w', new Set(['d4', 'Nf3']), { ...O, maxCandidates: 3 }), ['e4', 'a3']);
+  // The engine's best excluded: the margin is still measured from it, so a move far behind stays out.
+  const far = [row('e4', 0.6, 40), row('d4', 0.3, 35), row('h4', 0.001, -60)];
+  assert.deepEqual(autoRows(far, 'w', new Set(['e4']), O), ['d4']);
 });
 
 test('green: the best as displayed among rows at one depth, complete ones always in, two at least', () => {

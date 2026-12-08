@@ -21,14 +21,14 @@ export interface RowPicking {
  * Rows computed without a click: the moves the engine rates near its best, then the ones people
  * play. Popularity alone would skip a strong move that is rarely played - exactly the kind of move
  * worth comparing - and the engine alone would skip the moves you are most likely to meet. Excluded
- * rows are left out, so excluding the engine's best lets the next one in.
+ * rows keep their place in the choice and are then left out, so excluding a move never brings
+ * another one in: excluding all but two leaves those two to compare (the owner, 2026-12-08, §5.268).
  */
 export function autoRows(rows: readonly TableRow[], turn: 'w' | 'b', excluded: ReadonlySet<string>, o: RowPicking): string[] {
-  const ok = (san: string) => !excluded.has(san);
   const shares = new Map(rows.filter((r) => !r.novelty).map((r) => [r.san, r.share] as const));
   // The eval as win% for the side to move (the table's evals are from White's side).
   const byEval: [string, number][] = [];
-  for (const r of rows) if (r.eval && ok(r.san)) byEval.push([r.san, winFromCp(turn === 'w' ? r.eval.cp : -r.eval.cp)]);
+  for (const r of rows) if (r.eval) byEval.push([r.san, winFromCp(turn === 'w' ? r.eval.cp : -r.eval.cp)]);
   // Evals are rounded to the centipawn, and a quiet position has a dozen moves at 0.00: among
   // equals, the more played one goes first.
   byEval.sort((a, b) => b[1] - a[1] || (shares.get(b[0]) ?? 0) - (shares.get(a[0]) ?? 0));
@@ -37,10 +37,10 @@ export function autoRows(rows: readonly TableRow[], turn: 'w' | 'b', excluded: R
     .slice(0, Math.max(1, o.maxCandidates))
     .map((x) => x[0]);
   const byGames: [string, number][] = [];
-  for (const [san, share] of shares) if (share >= o.minShare && share > 0 && ok(san)) byGames.push([san, share]);
+  for (const [san, share] of shares) if (share >= o.minShare && share > 0) byGames.push([san, share]);
   byGames.sort((a, b) => b[1] - a[1]);
   for (const [san] of byGames) if (!list.includes(san)) list.push(san);
-  return list.slice(0, PE_MAX_AUTO);
+  return list.slice(0, PE_MAX_AUTO).filter((san) => !excluded.has(san));
 }
 
 /*

@@ -3455,7 +3455,8 @@ counts and bars equal for the same filter); the phone's layout and scrolling; th
   (`peAutoRows`, in `core/explorer/rows.ts`: up to 3 moves within 5 win% of ChessDB's best, then
   moves played in 2% of games or more, 8 at most), a click on an empty cell computing that row,
   and a right-click (long-press on the phone) leaving a move out at that position for the
-  session, as q_extension does (its search stops, its share of the budget goes to the others).
+  session, as q_extension does (its search stops, its share of the budget goes to the others);
+  since §5.268 a move left out lets no other in.
 - **Cells** as q_extension's: `54%`, a small `d3` while deepening, green on the best among rows at
   one depth (`peBestOf`), `–` with too few games or no eval, `?` on an error (click to retry),
   `×` when left out. The details (q_extension's tooltip: the value, mean and engine, the games
@@ -3508,7 +3509,7 @@ with the same filter and token (the outline's check); the request rate seen over
   analysis (`peRecheck`): analysis is off by default (D9), and with it on a revisit after the
   session's values are dropped asks again anyway.
 - Tests: `rows.test.ts` (the eval margin and candidates, the share floor, Black to move, the cap
-  of 8, ties to the more played move, an exclusion letting the next in; green at one depth with
+  of 8, ties to the more played move, an exclusion letting no other in (§5.268); green at one depth with
   complete rows always in), `details.test.ts`, and in `explorer.spec.ts` (desktop and phone) the
   column after 1. e4 in the Black chapter: nothing on White's move, c5 and e5 valued and one
   green, b6 (not picked) computed by a click without playing it, a value's details on a tap, e5
@@ -16575,5 +16576,20 @@ review/learn session is complete, you should be able to get back to the checklis
   position by two move orders and not the other side's; a plan learning every line past the limit; due moves reviewed
   and another line's left out; the progress), `test/unit/core/app/fsm.test.ts`, `test/e2e/checklistTrain.spec.ts`
   (desktop and phone: the Alapin added, 0/1 to learn, the session, back on the checklist at 1/1).
+
+#### 5.268 A move left out of Practical lets no other in (the owner, 2026-12-08, built)
+
+The owner, 2026-12-08: "Sometimes I want to focus in on comparing only two moves, I start by excluding the other moves
+that are being analyzed. The problem is that it keeps looking for more candidates as I exclude, so I basically have to
+exclude all legal moves. This rule needs to be adjusted so that excluding a move doesn't automatically make a new one
+included."
+
+- **The rows computed without a click** (`autoRows`, `src/core/explorer/rows.ts`) are chosen as if nothing were left out
+  (the eval margin measured from the engine's best, the 3 candidates, the 2% floor, the cap of 8), and only then are the
+  excluded moves taken away. Leaving a move out empties its place; nothing comes in for it. Bringing it back fills it
+  again. A row computed by a click is unchanged: it stays computed until left out.
+- This reverses q_extension's rule kept since §5.24 ("excluding the engine's best lets the next one in"). The audit's
+  scripts never exclude, so their rows are as before.
+- Tests: `rows.test.ts` (two of four left out leave the other two; the margin still measured from an excluded best).
 
 Live: TESTING.md.

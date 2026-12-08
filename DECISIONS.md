@@ -3203,3 +3203,10 @@ The technical calls, each with its reason:
   position with the same FEN key, the same settings key (depth, Maia, the settings, the explorer source) and the same
   moves asked, at most 14 days old (`audit.json`'s `screen.reuseDays`); anything else is run again. What else may be
   skipped is a measurement session's to decide.
+
+## Revision of 2026-12-08 (Practical's exclusions: PLAN.md §5.268)
+
+- **A move left out of the Practical column lets no other move in** (the owner, 2026-12-08: "excluding a move doesn't
+  automatically make a new one included"). The rows computed without a click are chosen with the excluded moves still
+  in place, then those are removed; before, they were removed first, so each exclusion pulled in the next candidate and
+  narrowing to two moves meant excluding nearly every legal move. Replaces q_extension's rule as §5.24 ported it.
