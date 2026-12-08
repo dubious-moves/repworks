@@ -16538,4 +16538,11 @@ check, so the rule does not rest on a brief. With two faults the re-checks found
   after, a move added after named again).
 - **Checked on the real study**: `screened --since 2150c91` (the morning's base) on the data repo as it stands: 9 moves
   of ours added since and screened by no run (3 in the tree, his 9. f4 line by his device's commits 36494cf to 35942cd, named
-  as his; 6 in comment lines), exit 1. The rest below.
+  as his; 6 in comment lines), exit 1. The reuse, on "1...f5 / 1...b6 / 1...a6" below 1. Nc3 a6 (7 moves of ours, Lichess's
+  explorer, the study's Maia flags): the first run took 35 min 11 s and took none from recheck-a's six kept reports (the
+  owner's local index: never read for Lichess's); its d3 report kept in `batches/tools-2026-12-08b/screen/8IYPxHLE/`, a
+  second run in a new folder took all 7 from it and ran none, 3 s, the same table. `--since` and `screened` on a scratch
+  clone (`audit.ts scratch`) with one tree move (4... d6 5. Nf3) and one comment line (5... d6 6. O-O in the comment at 5.
+  Nf3) added by hand: `screened` named both and exited 1; `moves --since HEAD` screened those 2 and nothing else (14 min
+  15 s; 6. O-O flagged by FLAG, SIBLING, PRACTICAL, CDB, RATE and WEAK, CHANGE? with 6. e5 11.4 ahead at d7, shown as the
+  comment's); `screened` then exited 0.
