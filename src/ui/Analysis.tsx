@@ -37,6 +37,7 @@ export function backTo(m: BackMode): string {
       return 'Back to the storm';
     case 'train':
     case 'learn':
+    case 'checklistTrain':
     case 'show':
     case 'difficult':
     case 'practice':

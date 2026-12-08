@@ -39,6 +39,8 @@
 //                                       a checklist line's drill at a difficulty (§5.62), the line by
 //                                       its moves (§5.130); the old #/checklist/<sid>/<n> opens the list;
 //                                       &retry=<g> a failed line's Exact retry (§5.208)
+//   #/checklist/<sid>/train?side=black&line=e2e4,c7c5
+//                                       a checklist line's repertoire lines learned and reviewed (§5.267)
 //   #/endgames                          the theoretical endgames, each played for its goal (§5.145)
 //   #/endgames/<id>                     one endgame, played for its goal (a repertoire one: r-<hash>, §5.149)
 //   #/migrate                           the migration from mistake-lab (§5.64)
@@ -106,6 +108,8 @@ export type Mode =
   | { name: 'checklists'; sid?: string; side?: 'white' | 'black' }
   /** A checklist line of a study's side, by its moves from the start (UCI), drilled at a preset (§5.62, §5.130). */
   | { name: 'checklist'; sid: string; side: 'white' | 'black'; line: string[]; preset: 'easy' | 'medium' | 'hard'; retry?: string }
+  /** A checklist line's repertoire lines learned and reviewed (§5.267): every line of the study's side through its end. */
+  | { name: 'checklistTrain'; sid: string; side: 'white' | 'black'; line: string[] }
   /** The theoretical endgames (§5.145); with `id`, one played for its goal. */
   | { name: 'endgames'; id?: string }
   /** Search across the studies (§5.166): names, comments, a position by its moves or FEN. */
@@ -248,6 +252,8 @@ export function parseHash(hash: string): Mode {
     // A drill's old address named the line by its place in a list kept on the device: the list now.
     if (parts.length === 3 && isId(parts[1]) && /^\d{1,3}$/.test(parts[2]!)) return { name: 'checklists', sid: parts[1] };
     const line = /(?:^|&)line=([a-h1-8qrbn,]+)(?:&|$)/.exec(query)?.[1]?.split(',');
+    const lineOk = !!line?.length && line.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m));
+    if (parts.length === 3 && parts[2] === 'train' && isId(parts[1]) && side && lineOk) return { name: 'checklistTrain', sid: parts[1], side, line: line! };
     if (parts.length === 2 && isId(parts[1]) && side && line?.length && line.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m))) {
       const preset = /(?:^|&)preset=(easy|medium|hard)(?:&|$)/.exec(query)?.[1] as 'easy' | 'medium' | 'hard' | undefined;
       const retry = /(?:^|&)retry=([A-Za-z0-9_]{1,80})(?:&|$)/.exec(query)?.[1];
@@ -374,6 +380,8 @@ export function modeHash(mode: Mode): string {
       return mode.sid ? `#/checklist?sid=${mode.sid}${mode.side ? `&side=${mode.side}` : ''}` : '#/checklist';
     case 'checklist':
       return `#/checklist/${mode.sid}?side=${mode.side}&line=${mode.line.join(',')}&preset=${mode.preset}${mode.retry ? `&retry=${mode.retry}` : ''}`;
+    case 'checklistTrain':
+      return `#/checklist/${mode.sid}/train?side=${mode.side}&line=${mode.line.join(',')}`;
     case 'storm':
       return `#/storm${mode.sid ? `/${mode.sid}${mode.cid ? `/${mode.cid}${atQuery(mode.at)}` : ''}` : ''}`;
     case 'analysis': {

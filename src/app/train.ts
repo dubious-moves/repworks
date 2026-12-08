@@ -25,7 +25,9 @@ import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
 import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
-import { difficultPlan, findLine, learnPlan, pickedPlan } from '../core/train/browse.ts';
+import { branchPlan, branchProgress, difficultPlan, findLine, learnPlan, linesThrough, pickedPlan, type BranchProgress } from '../core/train/browse.ts';
+import { Chess } from 'chessops/chess';
+import { parseUciMove } from '../core/chess/uci.ts';
 import { interactivePlan, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
 import { ShowGrade, type Press, type ShowGradeEffect } from '../core/train/showGrade.ts';
 import { todaysQueue, type DailyQueue, type Day } from '../core/train/queue.ts';
@@ -215,6 +217,8 @@ export type SessionKind =
   | { kind: 'line'; sid: string; cid: string; at: string[] }
   /** A chapter's lines with new moves, learned past the daily limit (§5.16). */
   | { kind: 'learn'; sid: string; cid: string }
+  /** A checklist line's lines (§5.267): every line of the study's side through its end, due moves reviewed and new lines learned. */
+  | { kind: 'branch'; sid: string; side: 'white' | 'black'; line: string[] }
   /** Difficult lines (§5.124): the lines through difficult moves, asked due or not; only due moves graded. */
   | { kind: 'difficult' }
   /** The Interactive view (§5.10): a chapter's line through a move, every own move asked, nothing recorded. */
@@ -300,6 +304,29 @@ let answered = new Set<string>();
 /** The cards pinned in this session: retry and drill don't offer them again (their lines come back). */
 let pinnedNow = new Set<string>();
 
+/**
+ * A checklist line's repertoire lines (§5.267): the study's lines of that side through the
+ * position its moves (UCI, from the start) reach; none when a move is illegal.
+ */
+export function branchLines(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): Line[] {
+  const pos = Chess.default();
+  for (const uci of of.line) {
+    const move = parseUciMove(pos, uci);
+    if (!move) return [];
+    pos.play(move);
+  }
+  const inSide = (cid: string) => {
+    const c = data.chapters.get(`${of.sid}/${cid}`);
+    return (c && header(c, 'Orientation') === 'black' ? 'black' : 'white') === of.side;
+  };
+  return linesThrough(data.index, of.sid, positionKeyOf(pos), inSide);
+}
+
+/** How far a checklist line's lines are learned, now (§5.267). */
+export function branchProgressOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): BranchProgress {
+  return branchProgress(data.index, data.states, data.settings, dayOf(decidingNow()), branchLines(data, of), of.sid);
+}
+
 /** Starts a session: today's queue, the day's mistakes, or the pins. */
 export async function startSession(store: IdbStore, record: (event: Parameters<IdbStore['record']>[0]) => Promise<void>, of: SessionKind): Promise<void> {
   away = undefined;
@@ -350,6 +377,14 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     // A paused line is practised (§5.70): nothing graded or taught on record.
     if (line.paused) pausedPick = true;
   } else if (of.kind === 'learn') plan = learnPlan(data.index, data.states, of.sid, of.cid);
+  else if (of.kind === 'branch') {
+    const lines = branchLines(data, of);
+    if (!lines.length) {
+      sessionProblem.value = 'The study doesn’t reach the end of that checklist line any more.';
+      return;
+    }
+    plan = branchPlan(data.index, data.states, data.settings, dayOf(now), lines, of.sid, trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined);
+  }
   else if (of.kind === 'difficult') plan = difficultOf(data, now);
   else if (of.kind === 'retry') plan = { lines: retryLines(mistakesOf(data, Date.now())) };
   else if (of.kind === 'drill') plan = { lines: drillLines(mistakesOf(data, Date.now())) };
@@ -382,13 +417,13 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     pauses: pausesOf(),
     alternatives: data.alternatives,
     // In review, the lines from the comments along the line (§5.98): the queue's and a line picked.
-    ...(of.kind === 'queue' || of.kind === 'line' || of.kind === 'difficult' ? { commentLines: commentLinesOf(data) } : {}),
+    ...(of.kind === 'queue' || of.kind === 'line' || of.kind === 'difficult' || of.kind === 'branch' ? { commentLines: commentLinesOf(data) } : {}),
     ...optionsFor(of, trainPrefs.peek()),
   });
   trainer = t;
   shower = of.kind === 'show' ? new ShowGrade(t, speech.peek() ? { speech: true } : {}) : undefined;
   const view: SessionView = { of, selfGrade: of.kind === 'show', data, plan, side: 'white', path: [], phase: 'ready', number: 0, total: plan.lines.length, dueLeft: 0, newLeft: 0, answers: 0, right: 0, tick: 0 };
-  const listed = scope ?? (of.kind === 'line' || of.kind === 'learn' ? of.sid : undefined);
+  const listed = scope ?? (of.kind === 'line' || of.kind === 'learn' || of.kind === 'branch' ? of.sid : undefined);
   if (listed !== undefined) view.scope = listed;
   session.value = view;
   send({ type: 'start', now });
@@ -449,6 +484,9 @@ export function optionsFor(of: SessionKind, prefs: TrainPrefs): TrainerOptions {
       return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayLearn, lineStart: prefs.startLearn, comments: prefs.comments };
     case 'learn':
       return { ...common, plyLimit: prefs.plyLimit, autoPlay: prefs.autoPlayLearn, lineStart: prefs.startLearn, holdLineEnd: prefs.lineEnd === 'wait', lineEndPaces: 4 };
+    // Its reviews walk as the queue's, its new lines as Learn's (§5.267).
+    case 'branch':
+      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait', comments: prefs.comments };
     default:
       return {};
   }
@@ -463,7 +501,7 @@ export function configureSession(): void {
 
 /** Sessions whose answers are graded and recorded: the queue's, lines picked from the list, and difficult lines' due moves. */
 export function isGraded(of: SessionKind): boolean {
-  return of.kind === 'queue' || of.kind === 'show' || of.kind === 'line' || of.kind === 'learn' || of.kind === 'difficult';
+  return of.kind === 'queue' || of.kind === 'show' || of.kind === 'line' || of.kind === 'learn' || of.kind === 'difficult' || of.kind === 'branch';
 }
 
 /**
@@ -943,6 +981,8 @@ export function sessionMode(of: SessionKind): Mode {
       return { name: 'train', sid: of.sid, cid: of.cid, at: of.at };
     case 'learn':
       return { name: 'learn', sid: of.sid, cid: of.cid };
+    case 'branch':
+      return { name: 'checklistTrain', sid: of.sid, side: of.side, line: of.line };
     case 'difficult':
       return { name: 'difficult' };
   }

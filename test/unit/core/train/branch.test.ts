@@ -1,0 +1,121 @@
+// A checklist line's repertoire lines (PLAN.md §5.267): the study side's lines through the
+// position the checklist line ends in, by any move order; their plan (due moves reviewed, new
+// lines learned past the daily limit, nothing from other lines); and their progress.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Chess } from 'chessops/chess';
+import { parseSan } from 'chessops/san';
+import type { NormalMove } from 'chessops/types';
+import { positionKeyOf } from '../../../../src/core/chess/positionKey.ts';
+import { standardUci } from '../../../../src/core/chess/uci.ts';
+import { repertoireCard, type CardId } from '../../../../src/core/progress/cards.ts';
+import { newCard, State } from '../../../../src/core/progress/fsrs.ts';
+import type { CardState } from '../../../../src/core/progress/replay.ts';
+import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
+import { indexStudies } from '../../../../src/core/repertoire/index.ts';
+import { branchPlan, branchProgress, linesThrough } from '../../../../src/core/train/browse.ts';
+import type { Day } from '../../../../src/core/train/queue.ts';
+import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
+import type { Chapter } from '../../../../src/core/study/model.ts';
+import { DAY } from '../../../support/reviewHistory.ts';
+
+const HOUR = 3_600_000;
+const start = Date.UTC(2026, 11, 8, 23);
+const day: Day = { start, end: start + DAY, now: start + 9 * HOUR };
+
+function chapter(cid: string, side: 'white' | 'black', moves: string): Chapter {
+  const parsed = parseChapterFile(`[Orientation "${side}"]\n[ChapterName "${cid}"]\n\n${moves} *\n`, cid);
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return parsed.chapter;
+}
+
+function after(sans: string) {
+  const pos = Chess.default();
+  for (const san of sans.split(' ')) pos.play(parseSan(pos, san)!);
+  return positionKeyOf(pos);
+}
+
+function card(sans: string): CardId {
+  const pos = Chess.default();
+  const moves = sans.split(' ');
+  for (const san of moves.slice(0, -1)) pos.play(parseSan(pos, san)!);
+  return repertoireCard(positionKeyOf(pos), standardUci(pos, parseSan(pos, moves.at(-1)!) as NormalMove));
+}
+
+const reviewed = (due: number): CardState => ({
+  card: { ...newCard(), state: State.review, stability: 3, difficulty: 5, reps: 1, lastReview: due - 3 * DAY, due },
+  suspended: false,
+  reviews: 1,
+});
+const notDue = reviewed(start + 5 * DAY);
+const dueNow = reviewed(start - DAY);
+
+const SIDES: Record<string, 'white' | 'black'> = { Open: 'white', ByNf3: 'white', Black: 'black' };
+const ix = indexStudies([
+  {
+    sid: 'Study001',
+    kind: 'repertoire',
+    chapters: [
+      chapter('Open', 'white', '1. e4 e5 (1... c5 2. Nf3 d6 3. d4) 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5 4. c3) 3... a6 4. Ba4'),
+      // The same position by another order: its line goes through it too.
+      chapter('ByNf3', 'white', '1. Nf3 e5 2. e4 Nc6 3. d4'),
+      chapter('Black', 'black', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6'),
+    ],
+  },
+]);
+const inWhite = (cid: string) => SIDES[cid] === 'white';
+const key = after('e4 e5 Nf3 Nc6');
+const lines = linesThrough(ix, 'Study001', key, inWhite);
+
+test('the lines through a checklist line’s end: every white line reaching it, by any order, none of the other side or elsewhere', () => {
+  assert.deepEqual(
+    lines.map((l) => `${l.cid}: ${l.path.join(' ')}`),
+    ['Open: e4 e5 Nf3 Nc6 Bb5 a6 Ba4', 'Open: e4 e5 Nf3 Nc6 Bc4 Bc5 c3', 'ByNf3: Nf3 e5 e4 Nc6 d4'],
+  );
+  assert.deepEqual(linesThrough(ix, 'Study001', after('d4'), inWhite), []);
+  assert.deepEqual(linesThrough(ix, 'Study002', key, inWhite), []);
+});
+
+test('nothing answered yet: every line through it is learned, past the daily limit', () => {
+  const plan = branchPlan(ix, new Map(), { ...DEFAULT_TRAIN, newPerDay: 1 }, day, lines, 'Study001');
+  assert.deepEqual(
+    plan.lines.map((l) => [l.kind, l.line.cid, l.line.path.at(-1)]),
+    [
+      ['new', 'Open', 'Ba4'],
+      ['new', 'Open', 'c3'],
+      ['new', 'ByNf3', 'd4'],
+    ],
+  );
+  const p = branchProgress(ix, new Map(), DEFAULT_TRAIN, day, lines, 'Study001');
+  assert.deepEqual([p.lines, p.toLearn, p.due, p.learned], [3, 3, 0, 0]);
+  assert.deepEqual(
+    p.chapters.map((c) => [c.cid, c.lines, c.toLearn]),
+    [
+      ['Open', 2, 2],
+      ['ByNf3', 1, 1],
+    ],
+  );
+});
+
+test('due moves reviewed on the lines through it, a due move of another line left out, a new line still learned', () => {
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  // Shared with the 1...c5 line, walked here on a line through the checklist line's end.
+  states.set(card('e4'), dueNow);
+  states.set(card('e4 c5 Nf3'), dueNow);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5'), dueNow);
+  states.delete(card('Nf3 e5 e4 Nc6 d4'));
+  const plan = branchPlan(ix, states, DEFAULT_TRAIN, day, lines, 'Study001');
+  assert.deepEqual(
+    plan.lines.map((l) => [l.kind, l.line.path.at(-1), l.ask.length, l.teach.length]),
+    [
+      ['review', 'Ba4', 2, 0],
+      ['new', 'd4', 0, 1],
+    ],
+  );
+  assert.ok(!plan.lines.some((l) => l.ask.includes(card('e4 c5 Nf3'))));
+  const p = branchProgress(ix, states, DEFAULT_TRAIN, day, lines, 'Study001');
+  assert.deepEqual([p.lines, p.toLearn, p.due, p.learned], [3, 1, 2, 2]);
+  // Everything answered and nothing due: nothing to do.
+  const done = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  assert.deepEqual(branchPlan(ix, done, DEFAULT_TRAIN, day, lines, 'Study001').lines, []);
+});

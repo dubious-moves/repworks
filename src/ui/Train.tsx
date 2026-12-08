@@ -212,7 +212,7 @@ export function TrainScreen(props: { of: SessionKind }) {
 
   if (sessionProblem.value) {
     const p = props.of;
-    return <Stuck parent={p.kind === 'play' ? { name: 'chapter', sid: p.sid, cid: p.cid, at: p.at } : { name: 'list' }}>{sessionProblem.value}</Stuck>;
+    return <Stuck parent={p.kind === 'play' ? { name: 'chapter', sid: p.sid, cid: p.cid, at: p.at } : p.kind === 'branch' ? { name: 'checklists', sid: p.sid, side: p.side } : { name: 'list' }}>{sessionProblem.value}</Stuck>;
   }
   if (!s) return <p class="muted">Reading the repertoire…</p>;
   const of = s.of;
@@ -227,13 +227,16 @@ export function TrainScreen(props: { of: SessionKind }) {
         ? `Line · ${chapterName(of.sid, of.cid)}`
         : of.kind === 'learn'
           ? `Learn · ${chapterName(of.sid, of.cid)}`
+      : of.kind === 'branch'
+        ? `Checklist lines · ${s.data.studyNames.get(of.sid) ?? of.sid}`
       : of.kind === 'play'
         ? `Play · ${s.chapter ? (header(s.chapter, 'ChapterName') ?? of.cid) : of.cid}`
         : of.kind === 'pinned' && of.all
           ? 'Drill all pins'
           : TITLES[of.kind];
   // Opened from a link: the Interactive view goes up to its chapter, at the move on the board.
-  const parent: Mode = of.kind === 'play' ? { name: 'chapter', sid: of.sid, cid: of.cid, at: s.path.length ? s.path : of.at } : { name: 'list' };
+  // A checklist line's lines go back to the checklist, its study unfolded (§5.267).
+  const parent: Mode = of.kind === 'play' ? { name: 'chapter', sid: of.sid, cid: of.cid, at: s.path.length ? s.path : of.at } : of.kind === 'branch' ? { name: 'checklists', sid: of.sid, side: of.side } : { name: 'list' };
   // Qchess's switch: the line on the board, in its study, editable; "Train" there takes this up again.
   // With no line on the board, the study the screen is about (§5.16).
   const toStudy = () => {
@@ -312,6 +315,20 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
       </section>
     );
   }
+  if (of.kind === 'branch' && plan.lines.length === 0) {
+    return (
+      <section class={cls} aria-label="Session done" data-testid="branch-nothing">
+        <h2>Nothing to learn or review</h2>
+        <p>Every line through this checklist line is learned, and none is due today.</p>
+        <div class="actions">
+          <BackToChecklist of={of} />
+          <button type="button" class="secondary" onClick={() => open({ name: 'list' })}>
+            Home
+          </button>
+        </div>
+      </section>
+    );
+  }
   if (!practice && plan.lines.length === 0) return <NothingToTrain s={props.s} />;
   const after = of.kind === 'line' ? nextLine(trainData.value ?? props.s.data, props.s.scope, { sid: of.sid, cid: of.cid, path: of.at }) : undefined;
   // "Again" (§5.199): the last line once more, nothing graded; the session started afresh is then
@@ -345,8 +362,9 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
       {after && trainPrefs.value.lineEnd === 'go' && <GoingOn line={after.line} number={after.number} data={trainData.value ?? props.s.data} from={props.s.line} />}
       <div class="actions">
         {after && !props.nextNear && <NextLineButton line={after.line} />}
+        {of.kind === 'branch' && <BackToChecklist of={of} />}
         {lineAgain && <AgainButton />}
-        <button type="button" class={after || lineAgain ? 'secondary' : undefined} onClick={() => void beginTraining(of)}>
+        <button type="button" class={after || lineAgain || of.kind === 'branch' ? 'secondary' : undefined} onClick={() => void beginTraining(of)}>
           {!lineAgain && (practice || of.kind === 'line' || of.kind === 'difficult') ? 'Again' : 'Train again'}
         </button>
         {props.inline && props.s.line && (
@@ -379,6 +397,16 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
         </button>
       </div>
     </section>
+  );
+}
+
+/** Back to the checklist a checklist line's lines were opened from, its study unfolded (§5.267). */
+function BackToChecklist(props: { of: Extract<SessionKind, { kind: 'branch' }> }) {
+  const { sid, side } = props.of;
+  return (
+    <button type="button" data-testid="back-to-checklist" onClick={() => open({ name: 'checklists', sid, side })}>
+      Back to the checklist
+    </button>
   );
 }
 
@@ -549,7 +577,7 @@ function Session(props: { s: SessionView }) {
   // Stopped at the ply limit (§5.194): "Continue" goes on past it, beside "Next line"; the
   // session's last line always waits there, for "Continue" or "Finish".
   const limit = !s.done && s.phase === 'lineDone' ? s.limit : undefined;
-  const holding = (!s.done && s.phase === 'lineDone' && s.upcoming !== undefined && (s.of.kind === 'learn' || s.of.kind === 'queue' || s.of.kind === 'show' || s.of.kind === 'difficult')) || endQuiz > 0 || !!limit;
+  const holding = (!s.done && s.phase === 'lineDone' && s.upcoming !== undefined && (s.of.kind === 'learn' || s.of.kind === 'queue' || s.of.kind === 'show' || s.of.kind === 'difficult' || s.of.kind === 'branch')) || endQuiz > 0 || !!limit;
   const waits = holding && (trainPrefs.value.lineEnd === 'wait' || endQuiz > 0 || (!!limit && !s.upcoming));
   const nextLabel = s.upcoming ? 'Next line' : 'Finish';
   const continueButton = limit && (
@@ -807,7 +835,7 @@ function Session(props: { s: SessionView }) {
 
 /** The sessions a ply limit stops (§5.194): the queue's, show and grade, difficult lines, a line picked, Learn. */
 function usesLimit(of: SessionKind): boolean {
-  return of.kind === 'queue' || of.kind === 'show' || of.kind === 'difficult' || of.kind === 'line' || of.kind === 'learn';
+  return of.kind === 'queue' || of.kind === 'show' || of.kind === 'difficult' || of.kind === 'line' || of.kind === 'learn' || of.kind === 'branch';
 }
 
 /** The ply limit set (§5.194): a chip in the counters' row, opening the settings; ✕ takes it off, from the next line. */

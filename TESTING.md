@@ -1322,6 +1322,14 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 
 ## 7. Practice and the checklist
 
+### A checklist line's repertoire lines (§5.267, 2026-12-08)
+- On the checklist page, unfold **Repertoire lines** under a line: does "k/n" and "N to learn" match
+  the study's lines below that line's end (the line list's lines through it, by any move order)?
+- **Learn and review**: are its due moves asked first, then only its new lines taught, nothing of
+  other lines? Does the end's **Back to the checklist** (and ←) open the checklist on that study,
+  the count updated?
+- **Checked**: unit tests; Playwright (desktop and emulated phone); not on a device.
+
 ### Failed lines (§5.208, 2026-11-20)
 - Lose a checklist drill in the middlegame (or stop it when clearly worse). Does the review say
   "Kept as a failed line (lost at …)", naming the move you'd call the losing one? Under the line on

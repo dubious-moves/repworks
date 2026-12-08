@@ -5729,6 +5729,18 @@ a.button.disabled {
 .checklist-lines li.gone {
   opacity: 0.7;
 }
+/* A checklist line's repertoire lines (§5.267): folded, its progress in the summary. */
+.checklist-branch {
+  margin-top: 4px;
+  font-size: 0.9rem;
+}
+.checklist-branch > summary {
+  cursor: pointer;
+}
+.checklist-branch-chapters {
+  margin: 4px 0;
+  padding-left: 1.2em;
+}
 /* A line added by hand (§5.142): kept when the list is made again. */
 .checklist-added {
   font-size: 0.75rem;

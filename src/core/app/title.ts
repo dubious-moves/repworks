@@ -73,6 +73,8 @@ export function screenTitle(mode: Mode, names: TitleNames): string {
       return 'Variation checklist';
     case 'checklist':
       return join('Checklist', names.study(mode.sid));
+    case 'checklistTrain':
+      return join('Checklist lines', names.study(mode.sid));
     case 'endgames':
       return mode.id ? join('Endgame', names.endgame(mode.id)) : 'Endgames';
     case 'search':

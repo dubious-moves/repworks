@@ -27,7 +27,8 @@ import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
 import { homeLine, lineEnds, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
-import { dueAt, knownCardsOf, statusOf, type DailyQueue, type Day } from './queue.ts';
+import { dueAt, knownCardsOf, statusOf, todaysQueue, type DailyQueue, type Day } from './queue.ts';
+import type { RankOf } from '../repertoire/priorityFile.ts';
 import type { TrainSettings } from './settings.ts';
 import { isDifficult } from './trainer.ts';
 
@@ -272,4 +273,60 @@ export function difficultPlan(index: RepertoireIndex, states: States, settings: 
     lines.push({ kind: 'review', line, end, ask, teach: [] });
   }
   return { lines, gradeOnly: due };
+}
+
+/**
+ * A checklist line's lines (§5.267): the active and paused lines of one study's side that pass
+ * through `key`, by any move order the study reaches it in (its lead-up as the study plays it, and
+ * every line below), in the index's order. `inSide` says whether a chapter is of that side.
+ */
+export function linesThrough(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean): Line[] {
+  const at = (index.reached.get(key) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
+  if (!at.length) return [];
+  return index.lines.filter((l) => l.sid === sid && at.some((o) => o.cid === l.cid && o.path.length <= l.path.length && o.path.every((san, i) => l.path[i] === san)));
+}
+
+/**
+ * Learning and reviewing a checklist line's lines (§5.267): their due moves reviewed as the queue
+ * would (graded, by recall), then every line still holding a move never answered taught whole,
+ * past the daily limit as Learn is; a known chapter's moves never reviewed asked. Paused lines
+ * are left out. The planner sees only these lines, so a due move they share with other lines is
+ * walked on one of them.
+ */
+export function branchPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string, rankOf?: RankOf): SessionPlan {
+  const set = new Set(lines);
+  const cards = new Set(lines.flatMap((l) => l.cards));
+  const queue = todaysQueue(index, states, settings, day, { scope });
+  const due = queue.due.filter((d) => cards.has(d.card) || index.pools?.pools.get(d.card)?.routes.some((r) => set.has(r.line)) === true);
+  const known = knownCardsOf(index);
+  const newLines = lines.filter((l) => !l.known && !l.paused && l.cards.some((c) => !known.has(c) && fresh(states.get(c))));
+  const knownLines = lines.filter((l) => l.known && !l.paused && l.cards.some((c) => fresh(states.get(c))));
+  return planSession({ ...index, lines: [...lines] }, { ...queue, due, later: [], newLines, newCards: [], knownLines, knownCards: [] }, states, rankOf);
+}
+
+/** How far a checklist line's lines are learned (§5.267): active lines, those still to learn, those due today, and paused. */
+export interface BranchProgress {
+  lines: number;
+  toLearn: number;
+  due: number;
+  learned: number;
+  paused: number;
+  /** By chapter, in the index's order. */
+  chapters: { sid: string; cid: string; lines: number; toLearn: number; due: number }[];
+}
+
+export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string): BranchProgress {
+  const out: BranchProgress = { lines: 0, toLearn: 0, due: 0, learned: 0, paused: 0, chapters: [] };
+  for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope)) {
+    const active = c.lines.filter((r) => r.state !== 'paused');
+    const toLearn = active.filter((r) => r.state === 'new').length;
+    const due = active.filter((r) => r.state !== 'new' && r.due > 0).length;
+    out.lines += active.length;
+    out.toLearn += toLearn;
+    out.due += due;
+    out.learned += active.length - toLearn;
+    out.paused += c.paused;
+    if (active.length) out.chapters.push({ sid: c.sid, cid: c.cid, lines: active.length, toLearn, due });
+  }
+  return out;
 }

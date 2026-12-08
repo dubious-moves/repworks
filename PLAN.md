@@ -16546,3 +16546,34 @@ check, so the rule does not rest on a brief. With two faults the re-checks found
   Nf3) added by hand: `screened` named both and exited 1; `moves --since HEAD` screened those 2 and nothing else (14 min
   15 s; 6. O-O flagged by FLAG, SIBLING, PRACTICAL, CDB, RATE and WEAK, CHANGE? with 6. e5 11.4 ahead at d7, shown as the
   comment's); `screened` then exited 0.
+
+#### 5.267 A checklist line's repertoire lines, learned and reviewed from the checklist (the owner, 2026-12-08, built)
+
+The owner, 2026-12-08: "Inside the checklist page, implement a way to learn/review all lines connected to a specific
+checklist item. This could be an expandable menu where you can see progress (how many lines left to learn). When the
+review/learn session is complete, you should be able to get back to the checklist page."
+
+- **A checklist line's lines** are the study side's lines (active and paused) through the position the checklist line
+  ends in, by any move order the study reaches it in (`linesThrough`, from the index's `reached`): its lead-up as the
+  study plays it, and every line below. A line of the other side's chapters, or of another study, is not one of them.
+- **On the checklist page**, under each line the study still plays, "Repertoire lines", folded: a bar of the lines learned
+  (no move never answered), "k/n", and "N to learn" (or "all learned") with "· M due" (learned lines with a move due today).
+  Unfolded: the same by chapter when the lines are in more than one, the paused lines left out, and the button, named by
+  what there is: Learn and review, Learn, Review, or Review (nothing due).
+- **The session** (`#/checklist/<sid>/train?side=…&line=<uci,…>`, a session kind `branch`): the queue's planner over those
+  lines alone (`branchPlan`): their due moves reviewed and graded first, by recall (or the priority order when set), as
+  the queue walks them (a review stops short of a new move); then every line still holding a move never answered taught
+  whole, past the daily limit, as Learn does; a known chapter's moves never reviewed asked. A due move shared with lines
+  outside (the lead-up's) is walked on one of these. Its walks take the queue's settings (auto-play, start, the line's
+  end, comments' lines). Nothing to do: "Nothing to learn or review" with Back to the checklist.
+- **Back**: the screen's ← and the session's end ("Back to the checklist", first among its buttons) open the checklist
+  with that study's side unfolded, where the line's count now stands as the session left it. A drill of the line
+  (Easy, Medium, Hard) is unchanged.
+- **Where**: `src/core/train/browse.ts` (`linesThrough`, `branchPlan`, `branchProgress`), `src/app/train.ts` (the
+  `branch` kind, `branchLines`, `branchProgressOf`), `src/core/app/fsm.ts` (`checklistTrain`), `src/ui/Checklist.tsx`
+  (`BranchLines`), `src/ui/Train.tsx`, `app.css`. Tests: `test/unit/core/train/branch.test.ts` (the lines through a
+  position by two move orders and not the other side's; a plan learning every line past the limit; due moves reviewed
+  and another line's left out; the progress), `test/unit/core/app/fsm.test.ts`, `test/e2e/checklistTrain.spec.ts`
+  (desktop and phone: the Alapin added, 0/1 to learn, the session, back on the checklist at 1/1).
+
+Live: TESTING.md.

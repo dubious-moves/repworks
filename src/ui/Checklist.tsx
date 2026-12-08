@@ -21,7 +21,7 @@ import { openingNameOf } from '../app/games.ts';
 import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
-import { trainData } from '../app/train.ts';
+import { branchProgressOf, trainData } from '../app/train.ts';
 import { completedPresets, linesOf, PRESET_ORDER, PRESETS, presetOpen, presetStats, RANK_SPEEDS, type ChecklistGap, type Preset, type ShownLine } from '../core/games/checklist.ts';
 import type { Color } from '../core/games/record.ts';
 import { parseUciMove } from '../core/chess/uci.ts';
@@ -373,10 +373,78 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
             ✕
           </button>
         </div>
+        <BranchLines view={view} line={props.line} />
         <FailedLines view={view} line={props.line} />
         </>
       )}
     </li>
+  );
+}
+
+/**
+ * A checklist line's repertoire lines (§5.267), folded: how many of the study's lines through its
+ * end are still to learn and due, by chapter when unfolded, and a session that learns and reviews
+ * them (its end comes back here).
+ */
+function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
+  const data = trainData.value;
+  const view = props.view;
+  const lineUci = props.line.v.lineUci;
+  const p = useMemo(() => (data ? branchProgressOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, view.sid, view.color, lineUci.join(' ')]);
+  if (!p || p.lines === 0) return null;
+  const pct = Math.round((p.learned / p.lines) * 100);
+  const work = p.toLearn + p.due;
+  const chapterName = (sid: string, cid: string) => data?.chapters.get(`${sid}/${cid}`)?.headers.find(([h]) => h === 'ChapterName')?.[1] ?? cid;
+  return (
+    <details class="checklist-branch" data-testid="checklist-branch">
+      <summary>
+        <span>Repertoire lines</span>{' '}
+        <span class="checklist-progress" title={`${p.learned} of ${p.lines} lines through this line’s end learned`}>
+          <span class="checklist-bar">
+            <span style={{ width: `${pct}%`, background: winRateColor(pct / 100) }} />
+          </span>
+          <span data-testid="checklist-branch-count">
+            {p.learned}/{p.lines}
+          </span>
+        </span>{' '}
+        <span class="muted" data-testid="checklist-branch-left">
+          {p.toLearn ? `${p.toLearn} to learn` : 'all learned'}
+          {p.due ? ` · ${p.due} due` : ''}
+        </span>
+      </summary>
+      {p.chapters.length > 1 && (
+        <ul class="checklist-branch-chapters">
+          {p.chapters.map((c) => (
+            <li key={c.cid}>
+              {chapterName(c.sid, c.cid)}{' '}
+              <span class="muted">
+                {c.lines - c.toLearn}/{c.lines} learned{c.toLearn ? ` · ${c.toLearn} to learn` : ''}
+                {c.due ? ` · ${c.due} due` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {p.paused > 0 && (
+        <p class="muted">
+          {p.paused} paused line{p.paused === 1 ? '' : 's'} left out.
+        </p>
+      )}
+      <div class="actions">
+        <button
+          type="button"
+          class={work ? undefined : 'secondary'}
+          data-testid="checklist-branch-train"
+          title="Every line of the study through this line’s end: the due moves reviewed, the new lines learned; its end comes back here"
+          onClick={() => {
+            touch(view.sid, view.color);
+            open({ name: 'checklistTrain', sid: view.sid, side: view.color, line: [...lineUci] });
+          }}
+        >
+          {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}
+        </button>
+      </div>
+    </details>
   );
 }
 
