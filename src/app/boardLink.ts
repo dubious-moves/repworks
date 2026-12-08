@@ -7,7 +7,7 @@ import { signal, type ReadonlySignal } from '@preact/signals';
 import { boardFenOf, LIGHT, type Battery, type Light, type PieceState, type Squares } from '../core/board/chessnut.ts';
 import { differences, missingPieces, onlyLifted, rookMovedFirst, squaresOfFen, turned } from '../core/board/read.ts';
 import { lightsFor, type Marks } from '../core/board/lights.ts';
-import { initialLink, step, type Action, type Event, type LinkState, type Phase, type Want } from '../core/board/link.ts';
+import { initialLink, same, step, type Action, type Event, type LinkState, type Phase, type Want } from '../core/board/link.ts';
 import type { PhysicalBoard } from '../core/board/port.ts';
 import { bluetooth, pickBoard } from '../platform/chessnut.ts';
 import { boardPrefs, type BoardPrefs } from './boardPrefs.ts';
@@ -190,7 +190,9 @@ export function createBoardLink(deps: BoardLinkDeps): BoardLink {
     const now = deps.now();
     const held = link.seenAt === undefined ? 0 : now - link.seenAt;
     const stuck = link.phase === 'stuck';
-    const differing = link.phase === 'synced' && !link.handed && held >= deps.prefs().settleMs && !onlyLifted(link.target, link.seen);
+    // A position acted on (a move or a take-back handed to the site) is the site's to answer, not wrong: lit red, it would
+    // flash on a held card's take-back by hand until the page's next position reached the link.
+    const differing = link.phase === 'synced' && !link.handed && !same(link.seen, link.actedOn) && held >= deps.prefs().settleMs && !onlyLifted(link.target, link.seen);
     if (!stuck && !differing) return [];
     const turn = link.want.turned;
     return differences(turn ? turned(link.target) : link.target, turn ? turned(link.seen) : link.seen).map((d) => d.square);

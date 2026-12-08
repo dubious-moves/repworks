@@ -64,7 +64,8 @@ export type Event =
   /** The link came back, or Send again: drive to the position wanted if the board differs. */
   | { t: 'resend'; now: number };
 
-const same = (a: Squares | undefined, b: Squares | undefined): boolean => !!a && !!b && a.every((c, s) => c === b[s]);
+/** Two positions as the board reports them, square by square; either missing is not the same. */
+export const same = (a: Squares | undefined, b: Squares | undefined): boolean => !!a && !!b && a.every((c, s) => c === b[s]);
 const physical = (fen: string, turn: boolean): Squares | undefined => {
   const s = squaresOfFen(fen);
   return s && (turn ? turned(s) : s);

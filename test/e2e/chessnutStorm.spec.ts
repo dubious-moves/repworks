@@ -306,7 +306,9 @@ test('a held card on the board: taken back by the robot and tried again; taken b
   await expect(stormCard(page)).toHaveAttribute('data-phase', 'solving', { timeout: 2000 });
   // The link has the card's position once the held move's lights are off: a move made before that
   // (a moment after the screen says "solving") is a wrong position to it, driven back, not read.
-  await expect.poll(() => litOn(page, worst)).not.toEqual([LIGHT.orange, LIGHT.orange]);
+  // Neither orange nor red: the take-back itself lit nothing red (a position acted on is not wrong), so lights gone off
+  // mean the page's next position reached the link (a flaky run of 2026-12-08: read on red, the move came too early).
+  await expect.poll(async () => (await litOn(page, worst)).some((l) => l === LIGHT.orange || l === LIGHT.red)).toBe(false);
 
   // A third time: no attempts left, so no take-back by itself. Show the move: the move driven back,
   // the best lit green, the move's own lights gone.

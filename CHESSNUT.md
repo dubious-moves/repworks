@@ -259,7 +259,8 @@ From what the screen's board draws (`src/core/board/lights.ts`):
   practice the classification, when "Move feedback" is on);
 - each arrow drawn, in its brush's colour (the best move green when shown; a hint blue, its piece
   first); with more than three arrows (show and grade's twelve) only the top move's;
-- squares to put right **red** (a stuck drive, or the board differing).
+- squares to put right **red** (a stuck drive, or the board differing; not a position handed to the site as a move or a
+  take-back, which is the site's to answer: since 2026-12-08, when that flashed red on a held storm card's take-back).
 
 Codes 4–7 aren't in Chessnut's README. They're used unless the spike shows they don't light; then
 "Basic colours" (a setting) maps them to the README's three, as Chessnut's own move-quality lights
