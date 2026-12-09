@@ -79,7 +79,10 @@ never, tokens never.
     option he keeps: `inventory`, `difficulty`, `judge`, `ends`, `storms`, `siblings` and `moves` read the study without
     it (no gap, no reply to judge, no reach through it, nothing screened) and name it in their head
     (`ALTERNATIVES`); the one a `--line` lies in is read as drilled for that run. Never cut or edited for
-    the audit's sake; a finding there is a question to him (PLAN.md §5.255).
+    the audit's sake; a finding there is a question to him (PLAN.md §5.255). A move of ours a batch writes
+    into one is screened all the same: `moves --since` and `screened` take each alternative's added or
+    changed moves in, read as drilled for its line; `check` lists the alternatives apart, not as a second
+    move (PLAN.md §5.269).
 11. **A step log and a lean folder.** Every command and every stretch of judgement is logged
     (below); the folder keeps what a later session needs to see why a line is as it is, the rest
     stays in a work folder outside the repos.

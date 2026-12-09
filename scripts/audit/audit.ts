@@ -9,7 +9,9 @@
 //   check        every check against the study's targets (audit.json); exit 1 on a miss
 //                  [--deck --cache DIR [--offline]]: the idea-deck check too (the vendored Stockfish 18 lite on one
 //                  thread, each search from a cleared hash: the same grades on every run; minutes); audit.json's
-//                  deck.chapters reads it against those chapters alone, the move orders they only note counted
+//                  deck.chapters reads it against those chapters alone, the move orders they only note counted.
+//                  One move a position: his alternatives left out of the count and listed (§5.269); audit.json's
+//                  targets.twoMoves (absent: 0)
 //   ledger       write the generated parts of notes/<sid>/ledger.md  [--check: exit 1 when stale; a part that
 //                  is only behind what others wrote since (his edits and answers, an exploration's report) is said, exit 0]
 //   base         the commit the next merge starts from: the session's last one to the study
@@ -104,9 +106,11 @@
 //                  moves.json lists every move it screened (`screened`) for the push check.
 //                  --since REV (no --chapter): the same screen on the moves of ours the working tree adds or changes against REV,
 //                  in every chapter they are in, comment lines' moves included; DIR/<chapter id>/ each chapter's files, DIR/moves.txt,
-//                  moves.md, moves.json and moves-parts.txt all of them, one DIR/moves-steps.log and DIR/practical/
+//                  moves.md, moves.json and moves-parts.txt all of them, one DIR/moves-steps.log and DIR/practical/;
+//                  his alternatives' moves too (§5.269), each alternative read as drilled for its own line, from the
+//                  position before its first move, in DIR/<chapter id>/alternative-N/ (no TWO at its first move)
 //   screened     --since REV --dir <batch folder> [--json]: the push check (§5.266): every move of ours the working tree adds
-//                  or changes since REV (trees and comment lines; his alternatives out) that no moves.json under the folder
+//                  or changes since REV (trees and comment lines; his alternatives' too since §5.269) that no moves.json under the folder
 //                  screened with Practical's d3 answer, its line from move 1 (his named as his: reported, not changed);
 //                  exit 1 when any is missing, 0 when none is
 //   steps      <batch folder>: where the time went, from its steps.log (lines "<ISO time> begin|end <step>")
@@ -299,7 +303,7 @@ import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindTex
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, REUSE_DAYS, reuseWords, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type PracticalSummary, type SiblingMove } from './moves.ts';
-import { changedMoves, coverage, moveId, screenedText, type OurMove, type ScreenedMove } from './since.ts';
+import { alternativesTakenText, changedMovesAll, coverage, moveId, screenedText, type ChangedMoves, type OurMove, type ScreenedMove } from './since.ts';
 import { parseSteps, stepsReport } from './steps.ts';
 import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintPriorities, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, planText, type Lookups } from './lookups.ts';
@@ -318,7 +322,7 @@ import { pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, summaryText, type EndRow, type EndsRule } from './ends.ts';
 import { practicalBook, readReports, type PracticalBook } from './practicalread.ts';
 import { untouchedAt, untouchedPaths } from './untouched.ts';
-import { alternativesText, dropAlternatives, type Alternatives } from './alternatives.ts';
+import { alternativesText, dropAlternatives, type AlternativeLine, type Alternatives } from './alternatives.ts';
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
@@ -509,10 +513,12 @@ function prefixOf(chapter: Chapter): string[] {
  * "[ALTERNATIVE]" at a line's first move) taken out, but the one `prefix` lies in (asked for by name). `chapter` as found in
  * the whole study; back: the study and the chapter without them, and the head line to say (empty when there are none).
  */
-function drilledOnly(o: Opened, chapter: Chapter, prefix: readonly string[]): { o: Opened; chapter: Chapter; alt: Alternatives; words: string } {
-  const alt = dropAlternatives(o.study.chapters, { cid: chapter.id, prefix });
+function drilledOnly(o: Opened, chapter: Chapter, prefix: readonly string[], keep: readonly string[] = prefix): { o: Opened; chapter: Chapter; alt: Alternatives; words: string } {
+  // `keep`: the line whose alternative is read as drilled, when not the line asked about (moves --since runs an
+  // alternative from its first move's position, so that move is screened too, §5.269).
+  const alt = dropAlternatives(o.study.chapters, { cid: chapter.id, prefix: keep });
   const pruned = alt.chapters.find((c) => c.id === chapter.id) ?? chapter;
-  return { o: alt.left.length ? { ...o, study: { ...o.study, chapters: alt.chapters } } : o, chapter: pruned, alt, words: alternativesText(alt, chapter, prefix) };
+  return { o: alt.left.length ? { ...o, study: { ...o.study, chapters: alt.chapters } } : o, chapter: pruned, alt, words: alternativesText(alt, chapter, keep) };
 }
 
 /** audit.json's "explorer", read without failing: a command that has no study, or can't read it, has none. */
@@ -684,13 +690,25 @@ function ownedInventory(o: Opened, state: AuditState | undefined, chapter: Chapt
   return { inv: out, words };
 }
 
+/** One alternative in a line of check's output (§5.269): the position (the moves before it) and the move, its chapter. */
+function alternativeWhere(a: AlternativeLine, chapters: readonly Chapter[]): string {
+  const c = chapters.find((x) => x.id === a.cid)!;
+  return `after ${lineOf(c, a.path.slice(0, -1)) || 'the start'} (${a.chapter}): ${a.path.at(-1)}${a.ours ? '' : " (the opponent's move)"}`;
+}
+
 function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapter[]): Result[] {
   const results: Result[] = [];
   const add = (name: string, ok: boolean, text: string, details: string[] = []) => results.push({ name, ok, text, ...(ok || !details.length ? {} : { details }) });
   for (const c of chapters) if (!state.chapters[c.id]) add('chapters', false, `${chapterName(c)} (${c.id}) is not in audit.json's chapters`);
 
-  const two = twoMoves(chapters);
-  add('one move a position', two.two.length === 0, `${two.positions} positions with a move of ours, ${two.two.length} with two`, two.two.map((t) => `after ${t.line || 'the start'} (${t.chapter}): ${t.moves.join(' / ')}`));
+  // His alternatives (§5.255) are other moves at a position by definition: left out of the count, as moves and judge read
+  // the study, and named one a line so they are not forgotten (§5.269). Before, every alternative was a MISS until he chose,
+  // and the count was held to 0 whatever audit.json said: targets.twoMoves was read nowhere.
+  const alts = dropAlternatives(chapters);
+  const two = twoMoves(alts.chapters);
+  const twoTarget = state.targets.twoMoves ?? 0;
+  add('one move a position', two.two.length <= twoTarget, `${two.positions} positions with a move of ours, ${two.two.length} with two (target at most ${twoTarget})${alts.left.length ? `; his ${alts.left.length} alternative line(s) left out of the count (PLAN.md §5.255), listed below` : ''}`, two.two.map((t) => `after ${t.line || 'the start'} (${t.chapter}): ${t.moves.join(' / ')}`));
+  if (alts.left.length) results.push({ name: 'his alternatives', ok: true, text: `${alts.left.length} line(s) of his marked "[ALTERNATIVE]" at their first move: not drilled, not counted as a second move (PLAN.md §5.255, §5.269); each stays until he chooses`, details: alts.left.map((a) => alternativeWhere(a, chapters)) });
 
   const reading = readingNotes(chapters, o.study.notes);
   add('legal moves', reading.illegal.length === 0, `${reading.illegal.length} illegal`, reading.illegal);
@@ -1281,12 +1299,14 @@ interface MovesScope {
   ids: Set<string>;
   steps: string;
   practical: string;
+  /** His alternative this run reads as drilled (§5.269): its first move's path (the run's line is the position before it). */
+  keep?: string[];
 }
 
 /** A chapter's `moves` run: the table, its files in `dir`, and what it screened (moves.json's `screened`, §5.266). */
 async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: string, scope?: MovesScope): Promise<{ code: number; text: string; md: string; timing: string; screened: ScreenedMove[]; rows: number }> {
   // His alternatives are not drilled (§5.255): not screened, no trigger reads them (TWO would flag every one), named in the head.
-  const { o, chapter: drilled, words: altWords } = drilledOnly(o0, chapter0, prefix);
+  const { o, chapter: drilled, alt, words: altWords } = drilledOnly(o0, chapter0, prefix, scope?.keep ?? prefix);
   // --since (§5.266): the comment lines put in as moves, so a move of ours added in one is screened as the tree's are.
   const g = scope ? graftComments(drilled, prefix) : undefined;
   const chapter = g?.chapter ?? drilled;
@@ -1537,7 +1557,11 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
       movesAt.set(k, list);
     }
   }
+  // The first move of the alternative read as drilled is another move of ours at its position by definition (§5.255): no TWO
+  // there (§5.269); a position inside it met with another move elsewhere is flagged as any.
+  const keptFirst = alt.kept?.ours && alt.kept.cid === chapter.id ? alt.kept.path.join(' ') : undefined;
   for (const v of jobs) {
+    if (v.path.join(' ') === keptFirst) continue;
     const elsewhere = (movesAt.get(positionKeyOf(v.before)) ?? []).filter((x) => bareSan(x.san) !== bareSan(v.node.san));
     if (elsewhere.length) flagAt(v.path, 'TWO', `the same position is met with ${elsewhere.map((x) => `${x.san} in ${x.line}`).join('; ')}`, elsewhere.map((x) => x.san));
   }
@@ -1723,10 +1747,11 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
 }
 
 /**
- * The moves of ours the checkout as it stands adds or changes against `rev` (§5.266, since.ts), the study read as drilled
- * (his alternatives out, §5.255) on both sides; a study new since `rev` has every move new.
+ * The moves of ours the checkout as it stands adds or changes against `rev` (§5.266, since.ts): the drilled study's (his
+ * alternatives out on both sides, §5.255) and, since §5.269, each alternative's, read as drilled for its own line; a study
+ * new since `rev` has every move new.
  */
-function sinceMoves(o: Opened, rev: string): { changed: OurMove[]; alt: string } {
+function sinceMoves(o: Opened, rev: string): { changed: OurMove[]; all: ChangedMoves; alt: string } {
   if (o.side.rev) fail('--since compares the checkout as it stands with <rev>: give the checkout, not <checkout>@<rev>');
   if (revParse(o.side.dir, rev) === undefined) fail(`no commit ${rev} in ${o.side.dir} (a shallow clone holds only its latest commits: git fetch --depth=500 origin main)`);
   let then: Chapter[] = [];
@@ -1735,9 +1760,8 @@ function sinceMoves(o: Opened, rev: string): { changed: OurMove[]; alt: string }
   } catch (e) {
     if (!/no study/.test(e instanceof Error ? e.message : '')) fail(e instanceof Error ? e.message : String(e));
   }
-  const now = dropAlternatives(o.study.chapters);
-  const changed = changedMoves(now.chapters, dropAlternatives(then).chapters);
-  return { changed, alt: now.left.length ? `ALTERNATIVES (PLAN.md §5.255): ${now.left.length} line(s) of his marked "[ALTERNATIVE]" left out (not drilled, so not screened).` : '' };
+  const all = changedMovesAll(o.study.chapters, then);
+  return { changed: all.moves, all, alt: alternativesTakenText(all) };
 }
 
 /**
@@ -1750,10 +1774,10 @@ async function movesSince(): Promise<number> {
   const o = open();
   const since = need('since');
   const dir = need('dir');
-  const { changed, alt } = sinceMoves(o, since);
+  const { changed, all, alt } = sinceMoves(o, since);
   mkdirSync(dir, { recursive: true });
   const cids = o.study.chapters.map((c) => c.id).filter((cid) => changed.some((m) => m.cid === cid));
-  const counts = `${changed.length} move(s) of ours added or changed since ${since}: ${changed.filter((m) => m.where === 'tree').length} in the trees, ${changed.filter((m) => m.where === 'comment').length} in comment lines${cids.length ? `, in ${cids.length} chapter(s): ${cids.map((cid) => `${chapterName(o.study.chapters.find((c) => c.id === cid)!)} (${cid})`).join(', ')}` : ''}`;
+  const counts = `${changed.length} move(s) of ours added or changed since ${since}: ${changed.filter((m) => m.where === 'tree').length} in the trees, ${changed.filter((m) => m.where === 'comment').length} in comment lines${changed.some((m) => m.alternative) ? ` (${changed.filter((m) => m.alternative).length} of them in his alternatives)` : ''}${cids.length ? `, in ${cids.length} chapter(s): ${cids.map((cid) => `${chapterName(o.study.chapters.find((c) => c.id === cid)!)} (${cid})`).join(', ')}` : ''}`;
   note(`moves --since: ${counts}`);
   if (alt) note(alt);
   const steps = join(dir, 'moves-steps.log');
@@ -1761,15 +1785,21 @@ async function movesSince(): Promise<number> {
   const results: { cid: string; name: string; code: number; text: string; md: string; timing: string; screened: ScreenedMove[] }[] = [];
   for (const cid of cids) {
     const chapter = o.study.chapters.find((c) => c.id === cid)!;
-    const ids = new Set(changed.filter((m) => m.cid === cid).map((m) => moveId(m.key, m.san)));
-    const r = await movesOn(o, chapter, [], join(dir, cid), { since, ids, steps, practical });
-    results.push({ cid, name: chapterName(chapter), ...r });
+    const ids = new Set(changed.filter((m) => m.cid === cid && !m.alternative).map((m) => moveId(m.key, m.san)));
+    if (ids.size) results.push({ cid, name: chapterName(chapter), ...(await movesOn(o, chapter, [], join(dir, cid), { since, ids, steps, practical })) });
+    // His alternatives (§5.269): each with a move added or changed run on its own, read as drilled for its line as `moves
+    // --line` reads it, from the position before its first move so that move is screened too; in DIR/<chapter id>/alternative-N/.
+    const alts = all.alternatives.filter((a) => a.alt.cid === cid && a.moves.length);
+    for (const [i, a] of alts.entries()) {
+      const r = await movesOn(o, chapter, a.alt.path.slice(0, -1), join(dir, cid, `alternative-${i + 1}`), { since, ids: new Set(a.moves.map((m) => moveId(m.key, m.san))), steps, practical, keep: a.alt.path });
+      results.push({ cid, name: `${chapterName(chapter)}, his alternative ${a.alt.line}`, ...r });
+    }
   }
   const head = `The moves of ours added or changed since ${since} (PLAN.md §5.266, ${o.study.meta.name}, ${o.side.where}): ${counts}.${alt ? `\n${alt}` : ''}`;
   writeFileSync(join(dir, 'moves.txt'), `${[head, ...results.map((r) => r.text)].join('\n\n')}\n`);
   writeFileSync(join(dir, 'moves.md'), `${[`# ${head}`, ...results.map((r) => r.md)].join('\n\n')}\n`);
   writeFileSync(join(dir, 'moves-parts.txt'), `${results.map((r) => `${r.name} (${r.cid})\n${r.timing}`).join('\n\n')}\n`);
-  writeFileSync(join(dir, 'moves.json'), `${JSON.stringify({ since, at: o.side.where, moves: changed.map((m) => ({ cid: m.cid, line: m.line, where: m.where, ...(m.comment ? { comment: m.comment } : {}) })), chapters: results.map((r) => r.cid), screened: results.flatMap((r) => r.screened) }, null, 1)}\n`);
+  writeFileSync(join(dir, 'moves.json'), `${JSON.stringify({ since, at: o.side.where, moves: changed.map((m) => ({ cid: m.cid, line: m.line, where: m.where, ...(m.comment ? { comment: m.comment } : {}), ...(m.alternative ? { alternative: m.alternative } : {}) })), chapters: [...new Set(results.map((r) => r.cid))], screened: results.flatMap((r) => r.screened) }, null, 1)}\n`);
   say(`\n${head}\nwrote ${join(dir, 'moves.txt')}, moves.md, moves.json and moves-parts.txt (each chapter's own in ${join(dir, '<chapter id>')}/)`);
   return Math.max(0, ...results.map((r) => r.code));
 }
@@ -1829,7 +1859,7 @@ function screenedCommand(): number {
     return his ? { ...m, his } : m;
   });
   const text = screenedText({ since, dir, reports: read.files, older: read.older, moves: changed, missing: named, alternatives: alt });
-  if (flags.has('json')) process.stdout.write(`${JSON.stringify({ since, moves: changed.length, reports: read.files, missing: named.map((m) => ({ cid: m.cid, line: m.line, where: m.where, ...(m.comment ? { comment: m.comment } : {}), why: m.why, ...('his' in m && m.his ? { his: m.his } : {}) })) }, null, 1)}\n`);
+  if (flags.has('json')) process.stdout.write(`${JSON.stringify({ since, moves: changed.length, reports: read.files, missing: named.map((m) => ({ cid: m.cid, line: m.line, where: m.where, ...(m.comment ? { comment: m.comment } : {}), ...(m.alternative ? { alternative: m.alternative } : {}), why: m.why, ...('his' in m && m.his ? { his: m.his } : {}) })) }, null, 1)}\n`);
   else say(text);
   return missing.length ? 1 : 0;
 }

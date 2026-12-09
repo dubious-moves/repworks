@@ -16593,3 +16593,41 @@ included."
 - Tests: `rows.test.ts` (two of four left out leave the other two; the margin still measured from an excluded best).
 
 Live: TESTING.md.
+
+#### 5.269 His alternatives in the push check and in `check` (the audit's coordinator, 2026-12-09, built)
+
+The batch e4-qf3-2026-12-09 built the owner's 3. e4 as an `[ALTERNATIVE]` (§5.255) beside the drilled 3. Bf4 at 1. Nc3 d5
+2. d4 c5 (study JX3v8kXM, chapter XAB9LmOI) and found two faults; the coordinator started a tools session for them.
+
+1. **`moves --since` and `screened` left an alternative's moves out** (§5.266 read the study as the other commands do, his
+   alternatives out on both sides). So a batch that builds or changes an alternative could push its moves unscreened while
+   `screened` exited 0; the batch screened it by hand with `moves --line`, under which the alternative reads as drilled.
+   Now (`changedMovesAll` in `since.ts`): the drilled study's changed moves as before (an alternative's move brought into the
+   drilled study is new there), and each alternative read as drilled for its own line, as `--line` reads the one it lies in:
+   its moves of ours at or below its first move, tree and comment lines, that the study at `<rev>` had nowhere, alternatives
+   included (a drilled line marked an alternative is not new: it was screened as drilled). Each such move carries its
+   alternative's line. `moves --since` runs the drilled moves of a chapter as before (`DIR/<chapter id>/`) and each
+   alternative with a changed move as a run of its own (`DIR/<chapter id>/alternative-N/`): from the position before its
+   first move, so that move is screened too (a `--line` run screens only below its line), with that alternative kept
+   (`drilledOnly`'s new `keep`, the head's `ALTERNATIVE READ AS DRILLED`) and the run narrowed to its changed moves. Its
+   first move is not flagged `TWO` (another move of ours at that position by definition, §5.255; also under `moves --line`
+   inside it); a position inside it met elsewhere with another move is, as any. `screened` names an alternative's move no
+   `moves.json` covers (exit 1), `in his alternative <line>`, with what screens it; a `moves --line` report inside the
+   alternative covers the tree's moves below its first move (coverage is by position and move, whichever run screened it),
+   not its first move nor a comment line's (screened only by `--since`, §5.266). Both heads say which alternatives' moves
+   they took in (`ALTERNATIVES (PLAN.md §5.255, §5.269): … Taken in: <line> (<chapter>): N move(s)`, the rest counted),
+   and the counts say how many of the moves are in alternatives.
+2. **`check`'s "one move a position" counted an alternative's first move as a second move of ours**, and held the count to 0
+   whatever audit.json said: `targets.twoMoves` was read nowhere (it was not even in audit.json's type). So `check` (and
+   `check --deck`) had one MISS until he chose. Now the count reads the study without his alternatives (as `moves` and
+   `judge` do), against `targets.twoMoves` (absent: 0, as the other targets), and a check line `his alternatives` (always
+   ok) lists each, one line: the position (the moves before it), its chapter and the move, so none is forgotten.
+
+Tests: `test/unit/scripts/auditAlternativesScreen.test.ts`, on a fixture of the batch's shape (3. Bf4 drilled, 3. e4 an
+alternative with a comment line of its own): `changedMovesAll` (the alternative's moves with the drilled change, an
+extension's alone, a drilled line marked an alternative not new, an alternative unmarked new as drilled) and its words;
+`screened` before (6 named, 5 in the alternative), after a `moves --line` inside it (3 left: the drilled change, the first
+move, the comment line's), and after `moves --since` (exit 0), the alternative's run asked at d3 from 1. Nc3 d5 2. d4 c5,
+its head and no TWO at 3. e4; `check` with the alternative alone (ok, listed), with a real second move in another chapter
+(MISS at target 0) and with `targets.twoMoves: 1` (ok). Each seen to fail with its fix undone. The real study was not run
+(a data repo checkout was not needed for the faults; the next batch's `screened` is the live check).
