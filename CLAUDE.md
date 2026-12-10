@@ -82,6 +82,12 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   `notes/<study id>/coordination.md`. A session never creates, changes or fires a scheduled task
   (the dispatcher is not in use). PLAN.md §5.219 to §5.246.
 
+- Idea links (PLAN.md §5.276, the skill `.claude/skills/idea-links`): the checklist's "Idea cards" under a line
+  finds an enrolled idea card by its own position on the line's lines; a card whose position is on none is
+  found only when a session linked it, in the data repo's `idea-links/<repertoire study id>.json`.
+  `node scripts/ideas/links.ts scan|add|check <data repo> --study <id>` (`--help` is the file's head): `scan` lists
+  the unplaced cards with what to judge them by, `add` checks and writes the links, `check` names stale ones.
+
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
   `REPWORKS_TESTING_PAT` (never in this repo). The Claude GitHub App has access to it (since

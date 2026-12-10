@@ -16831,4 +16831,39 @@ review all even if nothing is due.
   `test/e2e/{checklistTrain,checklistIdeas,checklist}.spec.ts` (desktop and phone: with everything learned and nothing due, the
   first button gone, Review all asks the moves, cards or mistake).
 
+#### 5.276 Idea links: a session connects the cards a position can't (the owner, 2026-12-10, built)
+
+The owner, 2026-12-10, on §5.271: he can't say which cards are missing (he hasn't learnt them yet); "a claude session could
+just scan the positions in the already connected lines and look for matches in cards? Make it possible."
+
+- **Decided**: the cards a position finds are §5.271's; the ones it can't find (a rule whose positions are on no line of
+  the part it speaks to) are found by a session, which reads the cards and the repertoire and **links** each to the
+  position that opens the part it belongs to. The link is stored, so the checklist needs no session to show it.
+- **The file** (`idea-links/<repertoire study id>.json`, `src/core/ideas/links.ts`, kind `idea-links` in `layout.ts`):
+  `{ "format": 1, "links": [{ "deck": "<deck study id>", "cid": "<chapter id>", "at": "1. e4 c5 2. c3", "why": "one
+  sentence" }] }`. `at` is the moves from the start (written readably, read by playing them); the card belongs to every
+  checklist line whose lines pass through that position, as if it stood there. Written only by a session
+  (`links.ts add`), never by a device, so sync takes theirs on a clash (as the review lists, §5.216); read with the
+  training data (`loadTraining`, `data.ideaLinks`); `validate-data.ts` warns of a file or entry the app can't read (an
+  entry left out and named, a file never rewritten). A card is on a line by a position of its own first, else by a link.
+- **The positions of a line** are now every position the study side's moves reach (`index.reached`) on its lead-up and
+  below its end, the start, and the end itself, so a link at a leaf counts for the lines above it (§5.271 looked at the
+  positions moves are played from, which left a leaf out).
+- **On the checklist** the unfolded "Idea cards" lists its cards by name, a linked one with "· linked: <why>". The session
+  (§5.271) asks linked cards too; a rule linked here is asked at its own drawn position if none of its pool is on the line.
+- **The session's tools** (`scripts/ideas/links.ts`, `links-lib.ts`; the skill `.claude/skills/idea-links`): `scan <data
+  repo> --study <id> [--side] [--deck] [--json]` reads every idea deck of the repo (enrolled or not): cards on the lines by a
+  position of their own, linked, and unplaced, each unplaced card with the repertoire positions its explanation's lines reach
+  and where the other cards of its `IdeaRuleNo` sit; `add --file links.json [--dry-run]` checks each entry (the card exists,
+  the moves play, the position is on the study's lines, a reason) and writes the file in one stable form, adding what is
+  not there; `check` names stale links (a card gone, a position off the lines), exit 1. The judging (which part a card
+  belongs to) is the session's reading, not a rule in code.
+- **Not decided for the owner**: nothing was linked on his real decks (no access from the cloud); the first run is a
+  session he asks for ("link my idea cards for the 1.Nc3 study").
+- Tests: `test/unit/core/ideas/links.test.ts` (the file read, its entries left out, the moves, the stable form, the path;
+  a card linked to a position on a line and a leaf), `branch.test.ts`, `test/unit/scripts/ideaLinks.test.ts` (the tool
+  on a data repo: scan, add with each refusal, dry run, a second add, check, stale), `validate.test.ts`,
+  `test/e2e/checklistIdeas.spec.ts` (a linked card on the Alapin line, listed with its reason, an unreadable entry left out).
+  Checked live: headless Chromium against the fake data repo only; the tool not run on his data.
+
 Live: TESTING.md.

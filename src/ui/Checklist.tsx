@@ -512,7 +512,20 @@ function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
           {p.due ? ` · ${p.due} due` : ''}
         </span>
       </summary>
-      <p class="muted">The idea cards of your decks with a position on this line’s lines, its lead-up included.</p>
+      <p class="muted">The idea cards of your decks with a position on this line’s lines, its lead-up included, and those a session linked to one of them.</p>
+      <ul class="checklist-branch-chapters" data-testid="checklist-ideas-list">
+        {p.onLine.map(({ idea, via, why }) => (
+          <li key={idea.card} data-via={via}>
+            {idea.name}
+            {via === 'link' && (
+              <span class="muted" title={why ?? 'Linked to this part of the repertoire by a session'}>
+                {' '}
+                · linked{why ? `: ${why}` : ''}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
       <ReviewButtons
         id="checklist-ideas"
         toLearn={p.toLearn}

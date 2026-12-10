@@ -71,9 +71,14 @@ test('other problems: unknown format, unlisted chapter, missing device, a clashi
   // A study's review order (§5.251): read, and one that can't be read is named.
   files.set('priority/Rep0Najd.json', '{ "format": 1, "sides": {} }\n');
   files.set('priority/Rep0Othr.json', '{ "format": 1, "sides": { "red": {} } }\n');
+  // A repertoire study's idea links (§5.276): an entry the app can't read is named, a file that can't be read too.
+  files.set('idea-links/Rep0Najd.json', JSON.stringify({ format: 1, links: [{ deck: 'IdeasFra', cid: 'Chapter1', at: '1. e4 c5', why: 'ok' }, { deck: 'IdeasFra', cid: 'Chapter2', at: '1. e4 e4', why: 'bad' }] }));
+  files.set('idea-links/Rep0Othr.json', '{ "format": 3 }');
   const report = validateDataRepo(files);
   assert.deepEqual(messages(report.errors), ['repworks.json: format 2: this code reads format 1']);
   assert.deepEqual(messages(report.warnings), [
+    'idea-links/Rep0Najd.json: links[1]: at "1. e4 e4" has an illegal move or none: the app leaves the entry out',
+    "idea-links/Rep0Othr.json: this version can't read it as idea links (format must be 1, found 3): no card is linked, and the file is never rewritten",
     'notes.txt: not part of format 1: the app ignores it',
     'notes/readme.md: not part of format 1: the app ignores it',
     "priority/Rep0Othr.json: this version can't read it as a review order (sides.red: a side is white or black): reviews go by recall, and the file is never rewritten",

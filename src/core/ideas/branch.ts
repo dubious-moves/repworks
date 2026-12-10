@@ -1,41 +1,33 @@
 // A checklist line's idea cards (PLAN.md §5.271): the enrolled idea cards whose position lies on the
 // study side's lines through the position the checklist line ends in (§5.267's lines: its lead-up as
 // the study plays it, and everything below), by any move order. A rule's pool matches by any of its
-// positions, and its review there asks the position that matches. Nothing is curated: a card
-// elsewhere in the study (a rule whose positions are not on these lines) is not one of them. Pure.
-import { positionKey, type PositionKey } from '../chess/positionKey.ts';
+// positions, and its review there asks the position that matches. A card whose positions are not on
+// these lines is one of them only when a session linked it to a position that is (§5.276). Pure.
+import { Chess } from 'chessops/chess';
+import { positionKey, positionKeyOf, type PositionKey } from '../chess/positionKey.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Occurrence, RepertoireIndex } from '../repertoire/index.ts';
 import { drawOrder, ideaQueue, type Idea } from './cards.ts';
+import type { IdeaLink } from './links.ts';
 import type { QueueDay } from '../games/deck.ts';
 
 /**
- * The positions a checklist line covers: those the study side's moves are played from on its lead-up
- * and below its end, and the end itself (a leaf has no move from it). `inSide` says whether a chapter
- * is of the checklist's side.
+ * The positions a checklist line covers: every position the study side's moves reach on its lead-up
+ * and below its end (the end itself, and a leaf's), and the start. `inSide` says whether a chapter is
+ * of the checklist's side.
  */
 export function branchPositions(index: RepertoireIndex, sid: string, end: PositionKey, inSide: (cid: string) => boolean): Set<PositionKey> {
   const out = new Set<PositionKey>();
   const at = (index.reached.get(end) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
   if (!at.length) return out;
-  out.add(end);
+  out.add(positionKeyOf(Chess.default()));
   const byChapter = new Map<string, Occurrence[]>();
   for (const o of at) byChapter.set(o.cid, [...(byChapter.get(o.cid) ?? []), o]);
   const startsWith = (path: readonly string[], prefix: readonly string[]) => prefix.every((san, i) => path[i] === san);
-  for (const [key, moves] of index.positions) {
+  for (const [key, reachedBy] of index.reached) {
     if (out.has(key)) continue;
-    // `o.path` is the way to the node of the move played from `key`.
-    const played = [...moves.own.values(), ...moves.opponent.values()].flat();
-    for (const o of played) {
-      if (o.sid !== sid) continue;
-      const ends = byChapter.get(o.cid);
-      if (!ends) continue;
-      // Below the end (the move is played from it or from a position under it), or on the way into it.
-      if (ends.some((a) => (o.path.length > a.path.length && startsWith(o.path, a.path)) || (o.path.length <= a.path.length && startsWith(a.path, o.path)))) {
-        out.add(key);
-        break;
-      }
-    }
+    // `o.path` is the way to the node of the move that reaches `key`: on the way into the end, or at or below it.
+    if (reachedBy.some((o) => o.sid === sid && byChapter.get(o.cid)?.some((a) => (o.path.length >= a.path.length ? startsWith(o.path, a.path) : startsWith(a.path, o.path))))) out.add(key);
   }
   return out;
 }
@@ -46,6 +38,32 @@ const keysOf = (idea: Idea) => (idea.pool ?? [idea]).map((i) => positionKey(i.fe
 export function ideasOn(deck: readonly Idea[], positions: ReadonlySet<PositionKey>): Idea[] {
   if (!positions.size) return [];
   return deck.filter((idea) => keysOf(idea).some((k) => positions.has(k)));
+}
+
+/** A card on a checklist line, and how: by a position of its own, or linked to one by a session (§5.276). */
+export interface OnLine {
+  idea: Idea;
+  via: 'position' | 'link';
+  /** The link's reason. */
+  why?: string;
+}
+
+/**
+ * The deck's cards on a line: those with a position among `positions`, and those a session linked
+ * to one (`links`, a repertoire study's), in the deck's order.
+ */
+export function ideasOnLine(deck: readonly Idea[], positions: ReadonlySet<PositionKey>, links: readonly IdeaLink[] = []): OnLine[] {
+  if (!positions.size) return [];
+  const out: OnLine[] = [];
+  for (const idea of deck) {
+    if (keysOf(idea).some((k) => positions.has(k))) {
+      out.push({ idea, via: 'position' });
+      continue;
+    }
+    const link = links.find((l) => l.deck === idea.sid && l.cid === idea.cid && positions.has(l.key));
+    if (link) out.push({ idea, via: 'link', ...(link.why ? { why: link.why } : {}) });
+  }
+  return out;
 }
 
 /**

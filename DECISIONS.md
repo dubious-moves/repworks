@@ -3249,3 +3249,10 @@ The technical calls, each with its reason:
   (a share per line would be a second place for the same choice). Keeping the puzzles to places past the line's end (rather than
   its chapters) makes them the line's, as its positions are; it narrows the older "From here" storm's puzzles the same way. No data
   format changes.
+## Revision of 2026-12-10 (idea links: PLAN.md §5.276)
+- **A card a position can't find is linked to the part of the repertoire it belongs to by a session, in the data repo's
+  `idea-links/<repertoire study id>.json`, read by the app.** Why: the owner can't say which cards are missing before he has
+  learnt the lines, and said a session could scan the lines' positions against the cards ("Make it possible"). The scan is a
+  tool, the judging the session's reading; the result is stored so the checklist needs no session. The format
+  (`deck`, `cid`, `at` as moves from the start, `why`) is written only by a session, and a link means "every line through
+  this position". Nothing is linked on his real decks yet.

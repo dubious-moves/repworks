@@ -39,7 +39,7 @@ const ix = indexStudies([
     sid: REP,
     kind: 'repertoire',
     chapters: [
-      chapter('Black', 'black', '1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 (5. dxc5 Bxc5) 5... Qb6 6. Bd3 cxd4 7. cxd4 Bd7 (3. Nc3 Bb4)'),
+      chapter('Black', 'black', '1. e4 e6 2. d4 d5 3. e5 (3. Nc3 Bb4) 3... c5 4. c3 Nc6 5. Nf3 (5. dxc5 Bxc5) 5... Qb6 6. Bd3 cxd4 7. cxd4 Bd7'),
       // The other side's chapter holds the same positions, and some of its own.
       chapter('White', 'white', '1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Bd7 (5... a6 6. Bd3) (5... Qb6 6. Bd3 cxd4 7. cxd4 Bd7)'),
     ],

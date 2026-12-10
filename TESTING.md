@@ -1393,6 +1393,14 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
   checklist** show the count moved? The same card answered in the day's game cards counts here too.
 - **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake explorer and engine: drill lost, saved, fold, session,
   back, the event synced; not on a device, not with your real saved mistakes (which have no link, so none shows until you save new ones).
+### Idea links (§5.276, 2026-12-10)
+- Ask a session to link your idea cards for a repertoire study ("link my idea cards for <study>", the skill `idea-links`).
+  It commits `idea-links/<study id>.json` to the data repo. After a sync, unfold **Idea cards** under a checklist line: the
+  list names each card, a linked one "· linked: <the session's reason>". Are the cards it linked the ones you'd want met
+  with that part of the repertoire, and is anything still missing or out of place?
+- Ask it again after a new deck or a changed repertoire: it should name stale links rather than keep them silently.
+- **Checked**: unit tests; the tool on a test data repo; Playwright with a linked card (desktop and emulated phone); not on
+  a device, not on your data.
 
 ### Failed lines (§5.208, 2026-11-20)
 - Lose a checklist drill in the middlegame (or stop it when clearly worse). Does the review say

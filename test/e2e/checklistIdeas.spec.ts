@@ -3,7 +3,8 @@
 // a card at 1.e4 (the Alapin line's lead-up), one at 2.c3 (its end) and one at 2.Nf3 (another line).
 // The Alapin added to the checklist; its "Idea cards" folded on the line show 0/2 and 2 to learn
 // (the third card is on another line); the session asks the two, and its end goes back to the
-// checklist, now 2/2, all learned.
+// checklist, now 2/2, all learned. And a card linked by a session (§5.276, `idea-links/<study>.json`): the
+// third card, at 2.Nf3, linked to the Alapin's 2.c3 with a reason, is on the line too, listed as linked.
 import { test, expect, type Page } from '@playwright/test';
 import { buildImport, readImport } from '../../src/core/import/plan.ts';
 import { FakeGit } from '../support/fakeGit.ts';
@@ -30,16 +31,17 @@ const DECK = [
   card('3. Develop against the Open', 'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', 'structure', 'White has played Nf3. What supports the centre?', '2... d6'),
 ].join('\n');
 
-function deckWorld() {
+function deckWorld(links?: (deck: string, cids: string[]) => unknown) {
   let seed = 7;
   const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   const built = buildImport(readImport(DECK), { name: 'Sicilian ideas', kind: 'reference', source: { kind: 'file', name: 'sicilian.pgn' }, sides: new Map() }, { random, taken: new Set(['Rep0Najd']), now: '2026-10-20T08:00:00.000Z' });
   if (!built.ok) throw new Error(built.error);
   const files = fixtureFiles();
   for (const [path, text] of built.files) files.set(path, text);
+  const meta = built.studies[0]!.meta;
+  if (links) files.set('idea-links/Rep0Najd.json', JSON.stringify(links(meta.id, meta.chapters)));
   const git = new FakeGit(files);
   const github = new FakeGithub(git, { repo: REPO, branch: 'main', token: TOKEN });
-  const meta = built.studies[0]!.meta;
   return { github, sid: meta.id, cids: meta.chapters };
 }
 
@@ -125,4 +127,46 @@ test('a checklist line’s idea cards: the enrolled cards on its lines folded on
   await expect(done).toContainText('The ones not due were practice');
   await done.getByTestId('back-to-checklist').click();
   await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+});
+
+test('a card a session linked to a position on the line is on the line, listed as linked with its reason', async ({ page }) => {
+  await walkOnce(page);
+  const reason = 'The same pile-up on the centre against any second move.';
+  const { github, sid, cids } = deckWorld((deck, c) => ({
+    format: 1,
+    links: [
+      { deck, cid: c[2], at: '1. e4 c5 2. c3', why: reason },
+      // An entry the app can't read is left out, the rest still read.
+      { deck, cid: c[1], at: '1. e4 e4', why: 'illegal' },
+    ],
+  }));
+  await serveGithub(page, github);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('.chip')).toHaveText(/^synced/);
+  await page.evaluate(() => (location.hash = '#/train/Rep0Najd'));
+  const list = page.getByRole('complementary', { name: 'Lines to train' });
+  await list.getByRole('button', { name: /Show lines/ }).click();
+  await list.getByRole('button', { name: 'Alapin', exact: true }).click();
+  const row = list.locator('.line-list-row').filter({ hasText: 'Nf6' });
+  await row.getByRole('button', { name: 'Line menu' }).click();
+  await row.getByRole('button', { name: 'Add to the checklist' }).click();
+  await expect(page.getByTestId('line-list-said')).toHaveText('Added to the checklist: it stays when the list is made again');
+  await page.evaluate((h) => (location.hash = h), `#/study/${sid}/${cids[0]}`);
+  await expect(page.locator('.cg-wrap')).toBeVisible();
+  await studyMenu(page, 'Make idea cards');
+  await expect(page.getByText('3 idea cards made')).toBeVisible();
+
+  await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+  const ideas = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]').getByTestId('checklist-ideas');
+  // The two by position, and the third by its link.
+  await expect(ideas.getByTestId('checklist-ideas-count')).toHaveText('0/3');
+  await ideas.locator('summary').click();
+  const cards = ideas.getByTestId('checklist-ideas-list').locator('li');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.nth(0)).toHaveAttribute('data-via', 'position');
+  await expect(cards.nth(2)).toHaveAttribute('data-via', 'link');
+  await expect(cards.nth(2)).toContainText(`3. Develop against the Open · linked: ${reason}`);
+  // The session asks all three.
+  await ideas.getByTestId('checklist-ideas-train').click();
+  await expect(page.getByTestId('idea-card').locator('.train-counters')).toContainText('1 of 3');
 });

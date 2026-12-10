@@ -10,6 +10,7 @@ import { parseSharedFile } from '../storm/shared.ts';
 import { gameMonth, parseGamesFile } from '../games/dataFile.ts';
 import { parseReviewList } from '../study/reviewList.ts';
 import { parsePriorityFile } from '../repertoire/priorityFile.ts';
+import { parseIdeaLinks } from '../ideas/links.ts';
 import { classifyPath, DATA_FORMAT, FORMAT_FILE, isNotesPath, utcDay, utcMonth } from './layout.ts';
 
 export interface Issue {
@@ -158,6 +159,12 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
       case 'priority': {
         const read = parsePriorityFile(text);
         if (!read.ok) warn(path, `this version can't read it as a review order (${read.errors.join('; ')}): reviews go by recall, and the file is never rewritten`);
+        break;
+      }
+      case 'idea-links': {
+        const read = parseIdeaLinks(text);
+        if (!read.ok) warn(path, `this version can't read it as idea links (${read.errors.join('; ')}): no card is linked, and the file is never rewritten`);
+        else for (const problem of read.value.problems) warn(path, `${problem}: the app leaves the entry out`);
         break;
       }
       case 'other':

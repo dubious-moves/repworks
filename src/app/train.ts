@@ -21,6 +21,7 @@ import { lineThrough, startPosition } from '../core/study/tree.ts';
 import { outerStart, ucisFromStart, type PlayedLine } from '../core/repertoire/lines.ts';
 import { positionKeyOf, type PositionKey } from '../core/chess/positionKey.ts';
 import { branchPositions } from '../core/ideas/branch.ts';
+import { parseIdeaLinks, type IdeaLink } from '../core/ideas/links.ts';
 import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
@@ -77,25 +78,32 @@ export interface TrainData {
   rankOf: RankOf;
   /** The studies with a review order that can be read. */
   ranked: Set<string>;
+  /** Idea cards a session linked to positions of each repertoire study (§5.276), from `idea-links/<sid>.json`. */
+  ideaLinks: Map<string, IdeaLink[]>;
 }
 
 /** Each chapter file's parse and index part, kept while its text is the same (§5.1). */
 const parts = new Map<string, { text: string; chapter?: Chapter; part: ChapterIndexing }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
-  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p === SETTINGS_FILE);
+  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p === SETTINGS_FILE);
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
   const began = performance.now();
   const metas: { sid: string; name: string; kind: string; archived: boolean; cids: string[] }[] = [];
   const present = new Map<string, string[]>();
   const priorities = new Map<string, PriorityFile>();
+  const ideaLinks = new Map<string, IdeaLink[]>();
   for (const [path, text] of files) {
     const where = classifyPath(path);
     if (where.kind === 'priority') {
       // One that can't be read leaves its study's reviews by recall (§5.251).
       const read = parsePriorityFile(text);
       if (read.ok) priorities.set(where.sid, read.value);
+    } else if (where.kind === 'idea-links') {
+      // One that can't be read links no card (§5.276).
+      const read = parseIdeaLinks(text);
+      if (read.ok) ideaLinks.set(where.sid, read.value.links);
     } else if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
       if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, cids: meta.value.chapters });
@@ -143,7 +151,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const pooled = withPools(marked.index, settings.routePoolMoves);
   const index = wayWeights ? wayWeights.kept(pooled) : pooled;
   const states = withPoolStates(replay.states, index.pools, eventsOf, params);
-  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()) };
+  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */

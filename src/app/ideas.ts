@@ -8,7 +8,7 @@ import { computed, effect, signal } from '@preact/signals';
 import type { Position } from 'chessops/chess';
 import type { NormalMove } from 'chessops/types';
 import { standardUci } from '../core/chess/uci.ts';
-import { drawOn, ideaProgress, ideasOn, type IdeaProgress } from '../core/ideas/branch.ts';
+import { drawOn, ideaProgress, ideasOnLine, type IdeaProgress, type OnLine } from '../core/ideas/branch.ts';
 import { drawIdea, enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
 import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../core/progress/cards.ts';
@@ -193,19 +193,22 @@ export interface IdeaBranch {
 /** The session's scope for a checklist line's idea cards. */
 export const branchScope = (of: IdeaBranch, all = false) => `branch:${of.sid}:${of.side}:${of.line.join(',')}${all ? ':all' : ''}`;
 
-/** The enrolled idea cards with a position on a checklist line's lines, and those positions. */
-export function branchIdeas(of: IdeaBranch, known?: ReturnType<typeof branchPositionsOf>): { ideas: Idea[]; positions: ReturnType<typeof branchPositionsOf> } {
+/** The enrolled idea cards on a checklist line's lines (by a position of their own or a link), how each is, and those lines' positions. */
+export function branchIdeas(of: IdeaBranch, known?: ReturnType<typeof branchPositionsOf>): { ideas: Idea[]; onLine: OnLine[]; positions: ReturnType<typeof branchPositionsOf> } {
   const data = trainData.value;
-  if (!data) return { ideas: [], positions: new Set() };
+  if (!data) return { ideas: [], onLine: [], positions: new Set() };
   const positions = known ?? branchPositionsOf(data, of);
-  return { ideas: ideasOn(ideasDeck.value, positions), positions };
+  // The cards with a position on the line, and those a session linked to one (§5.276).
+  const onLine = ideasOnLine(ideasDeck.value, positions, data.ideaLinks.get(of.sid));
+  return { ideas: onLine.map((o) => o.idea), onLine, positions };
 }
 
 /** How far a checklist line's idea cards are learned, now; undefined while the cards are being read. */
-export function ideaProgressOf(of: IdeaBranch, positions: ReturnType<typeof branchPositionsOf>): IdeaProgress | undefined {
+export function ideaProgressOf(of: IdeaBranch, positions: ReturnType<typeof branchPositionsOf>): (IdeaProgress & { onLine: OnLine[] }) | undefined {
   const data = trainData.value;
   if (!data || !ideasReady.value) return undefined;
-  return ideaProgress(branchIdeas(of, positions).ideas, data.states, dayOf(decidingNow()));
+  const { ideas, onLine } = branchIdeas(of, positions);
+  return { ...ideaProgress(ideas, data.states, dayOf(decidingNow())), onLine };
 }
 
 /**

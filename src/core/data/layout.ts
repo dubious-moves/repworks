@@ -16,6 +16,8 @@
 //                                      by the session (scripts/chapter-diff.ts), never by a device
 //   priority/<sid>.json                a study's review order (§5.251): its lines ranked by
 //                                      Prioritize, per side, written by a device on Apply
+//   idea-links/<sid>.json              idea cards linked to positions of a repertoire study (§5.276): written
+//                                      only by a session (scripts/ideas/links.ts), read by the app, never merged
 //   notes/<sid>/…                      a reviewing session's own notes on a study (§5.219: its
 //                                      rules, ledger, audit state and each batch's evidence), in
 //                                      any form and depth: never read or written by the app, which
@@ -33,6 +35,8 @@ export const progressMonthPath = (dev: string, month: string) => `progress/${dev
 export const devicePath = (dev: string) => `devices/${dev}.json`;
 export const stormFilePath = (dev: string, day: string, k: number) => `storm/${dev}/${day}.${k}.jsonl`;
 export const gamesPath = (month: string) => `games/${month}.jsonl`;
+/** A repertoire study's idea links (§5.276). */
+export const ideaLinksPath = (sid: string) => `idea-links/${sid}.json`;
 export const reviewListPath = (sid: string, name: string) => `review/${sid}/${name}.json`;
 /** Where a study's review lists are. */
 export const reviewDir = (sid: string) => `review/${sid}/`;
@@ -59,6 +63,7 @@ export type DataPath =
   | { kind: 'games'; month: string }
   | { kind: 'review'; sid: string; name: string }
   | { kind: 'priority'; sid: string }
+  | { kind: 'idea-links'; sid: string }
   | { kind: 'other' };
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -100,6 +105,10 @@ export function classifyPath(path: string): DataPath {
   if (parts.length === 2 && top === 'priority' && a !== undefined) {
     const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
     if (m) return { kind: 'priority', sid: m[1]! };
+  }
+  if (parts.length === 2 && top === 'idea-links' && a !== undefined) {
+    const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
+    if (m) return { kind: 'idea-links', sid: m[1]! };
   }
   return { kind: 'other' };
 }
