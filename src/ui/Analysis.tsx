@@ -34,6 +34,7 @@ const back = () => goBack(parent());
 export function backTo(m: BackMode): string {
   switch (m.name) {
     case 'storm':
+    case 'checklistStorm':
       return 'Back to the storm';
     case 'train':
     case 'learn':

@@ -4587,7 +4587,8 @@ a.button.primary {
 /* The storm (PLAN.md §5.43, §5.46): one five-step ramp for the bands (green, dim green, neutral,
    amber, red), carried as --band-color by a band-* class, so a row, a mark and a bar read it alike. */
 
-.storm {
+.storm,
+.checklist-storm {
   --band-great: #5fbf55; /* fixed */
   --band-best: #62cf8e; /* fixed */
   --band-good: #8fae6a; /* fixed */
@@ -4597,23 +4598,28 @@ a.button.primary {
   --storm-cell: rgb(var(--ink) / 4%);
 }
 
-.storm .band-great {
+.storm .band-great,
+.checklist-storm .band-great {
   --band-color: var(--band-great);
 }
 
-.storm .band-good {
+.storm .band-good,
+.checklist-storm .band-good {
   --band-color: var(--band-good);
 }
 
-.storm .band-ok {
+.storm .band-ok,
+.checklist-storm .band-ok {
   --band-color: var(--band-ok);
 }
 
-.storm .band-bad {
+.storm .band-bad,
+.checklist-storm .band-bad {
   --band-color: var(--band-bad);
 }
 
-.storm .band-blunder {
+.storm .band-blunder,
+.checklist-storm .band-blunder {
   --band-color: var(--band-blunder);
 }
 
@@ -5740,6 +5746,35 @@ a.button.disabled {
 .checklist-branch-chapters {
   margin: 4px 0;
   padding-left: 1.2em;
+}
+/* A checklist line's storm (§5.272): its counts, the buttons and the progress folded in it. */
+.checklist-storm > summary {
+  cursor: pointer;
+}
+.checklist-storm .actions {
+  margin: 6px 0;
+}
+.checklist-storm .storm-progress {
+  margin: 6px 0;
+}
+.storm-line-progress p {
+  margin: 4px 0;
+}
+.storm-line-bands {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.storm-line-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--band-color);
 }
 /* A line added by hand (§5.142): kept when the list is made again. */
 .checklist-added {

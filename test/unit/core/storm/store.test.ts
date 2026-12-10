@@ -17,7 +17,7 @@ import { stormCard, puzzleCard } from '../../../../src/core/progress/cards.ts';
 import type { PositionKey } from '../../../../src/core/chess/positionKey.ts';
 import { STORM as C } from '../../../../src/core/storm/config.ts';
 import { drawOrder, noteRecent, reachBucket, stormAnswer, stormHistories, stormHistory, takeSpread } from '../../../../src/core/storm/store.ts';
-import { averageWp, foundShare, recordOver, stormRecord } from '../../../../src/core/storm/record.ts';
+import { averageWp, foundShare, recordOver, scopeProgress, stormRecord } from '../../../../src/core/storm/record.ts';
 
 const DAY = 86_400_000;
 const KEY = 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq -' as PositionKey;
@@ -176,4 +176,26 @@ test('the record of a study or a chapter (the storm page’s scope): its chapter
   // An answer naming no chapter is the whole record's only.
   assert.equal(r.positions.answered, 5);
   assert.equal(recordOver(r, () => true).positions.answered, 4);
+});
+
+test('a set of positions\u2019 progress (a checklist line\u2019s storm, §5.272): asked, done, missed, and the last week apart', () => {
+  const t = Date.UTC(2026, 11, 10);
+  const events = [
+    ev('d', 's|a', 'ok', t - 20 * DAY, ',"wp":80,"c":"S1/c1"'),
+    ev('d', 's|a', 'great', t - 2 * DAY, ',"wp":0,"c":"S1/c1"'),
+    ev('d', 's|b', 'blunder', t - DAY, ',"wp":300,"c":"S1/c1"'),
+    ev('d', 's|c', 'good', t - 30 * DAY, ',"wp":20,"c":"S1/c2"'),
+    ev('d', 's|d', 'great', t - DAY, ',"wp":0,"c":"S1/c3"'),
+    ev('d', 'z|P1', 'great', t - DAY, ',"c":"S1/c1"'),
+  ];
+  const by = (card: string) => events.filter((e) => 'card' in (e.event as object) && (e.event as { card: string }).card === card);
+  // Positions a, b, c, e of the line; d is another line's, a puzzle never counts.
+  const p = scopeProgress(['s|a', 's|b', 's|c', 's|e'], by, t, C, 7 * DAY);
+  assert.deepEqual([p.positions, p.asked, p.done, p.missed], [4, 3, 2, 1]);
+  assert.deepEqual([p.all.answered, p.all.found, p.all.graded], [4, 2, 4]);
+  assert.deepEqual([p.recent.answered, p.recent.found], [2, 1]);
+  assert.equal(p.last, t - DAY);
+  // Nothing answered: no last time, empty rows.
+  const none = scopeProgress(['s|x'], () => [], t, C, 7 * DAY);
+  assert.deepEqual([none.asked, none.done, none.missed, none.all.answered, none.last], [0, 0, 0, 0, undefined]);
 });

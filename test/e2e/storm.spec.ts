@@ -22,6 +22,7 @@ import { commands, fakeEngine } from './engine.ts';
 import { fakeExplorer, lichessLogin, serveExplorer } from './explorer.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
+import { walkOnce } from './prefs.ts';
 
 let site: SiteServer;
 test.beforeAll(async () => {
@@ -1372,4 +1373,81 @@ test('Maia: got from the storm’s page, the kept positions rated, and an unintu
   // Maia's move is on the board: the position two plies on from the card's.
   const now = await cardFen(page);
   expect(ranked(after(dealt, ranked(dealt)[0]!)).some((u) => after(dealt, ranked(dealt)[0]!, u) === now)).toBe(true);
+});
+
+test('a checklist line’s storm (§5.272): folded on the line, gathered and started from it, the answers in its progress, back to the checklist', async ({ page }) => {
+  await walkOnce(page);
+  const w = await setUp(page);
+  // The Alapin (1. e4 c5 2. c3 Nf6) added to the checklist from the line list's ⋯.
+  await page.evaluate(() => (location.hash = '#/train/Rep0Najd'));
+  const list = page.getByRole('complementary', { name: 'Lines to train' });
+  await list.getByRole('button', { name: /Show lines/ }).click();
+  await list.getByRole('button', { name: 'Alapin', exact: true }).click();
+  const row = list.locator('.line-list-row').filter({ hasText: 'Nf6' });
+  await row.getByRole('button', { name: 'Line menu' }).click();
+  await row.getByRole('button', { name: 'Add to the checklist' }).click();
+  await expect(page.getByTestId('line-list-said')).toHaveText('Added to the checklist: it stays when the list is made again');
+
+  await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+  const section = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]');
+  await expect(section.getByTestId('checklist-line')).toHaveCount(1);
+  // Folded: nothing of it is read or shown until opened, and its progress is a fold of its own.
+  const storm = section.getByTestId('checklist-storm');
+  await expect(storm).toBeVisible();
+  await expect(storm.getByTestId('checklist-storm-start')).toHaveCount(0);
+  await storm.locator(':scope > summary').click();
+  await expect(storm.getByTestId('checklist-storm-count')).toContainText('0 positions ready');
+  await expect(storm.getByTestId('checklist-storm-start')).toBeDisabled();
+  await expect(storm.getByTestId('checklist-storm-empty')).toHaveText('Gather positions first.');
+  const progress = storm.getByTestId('checklist-storm-progress');
+  await expect(progress.getByTestId('checklist-storm-progress-left')).toHaveText('no answers yet');
+  await expect(progress.getByTestId('storm-line-empty')).toBeHidden();
+
+  // Gathered from the line: the one line end past the Alapin, a game named there.
+  await storm.getByTestId('checklist-storm-gather').click();
+  await expect(storm.getByTestId('checklist-storm-gather-note')).toContainText('Every line end and reply walked', { timeout: 30_000 });
+  expect(w.requests.filter((r) => r.startsWith('export')).length).toBeGreaterThan(0);
+  const ready = Number((await storm.getByTestId('checklist-storm-count').locator('strong').textContent()) ?? '0');
+  expect(ready).toBeGreaterThan(0);
+  await expect(storm.getByTestId('checklist-storm-start')).toBeEnabled();
+  await expect(storm.getByTestId('checklist-storm-empty')).toHaveCount(0);
+
+  // Start storm: the storm's page for the line, a session at once, positions of this line only.
+  await storm.getByTestId('checklist-storm-start').click();
+  await expect(page).toHaveURL(/#\/checklist\/Rep0Najd\/storm\?side=black&line=e2e4,c7c5,c2c3,g8f6&go=storm$/);
+  await expect(page.locator('.storm-card')).toBeVisible();
+  await expect(page.locator('.study-title')).toContainText('Storm · From 1. e4 c5 2. c3 Nf6');
+  const first = await cardFen(page);
+  const best = ranked(first)[0]!;
+  await play(page, best);
+  await expect(page.getByTestId('storm-verdict')).toContainText('Best move!');
+  // Analyse and back (the board's back is the line's own storm page, not a fresh session).
+  await page.getByRole('button', { name: /^Analyse/ }).click();
+  await expect(page).toHaveURL(/#\/analysis\?.*back=%23%2Fchecklist%2FRep0Najd%2Fstorm/);
+  await page.getByRole('button', { name: '← Back to the storm' }).click();
+  // ← goes back through the history to the entry the session was started on (its `go` and all): the same card, not a new session.
+  await expect(page).toHaveURL(/#\/checklist\/Rep0Najd\/storm\?side=black&line=e2e4,c7c5,c2c3,g8f6&go=storm$/);
+  await expect(page.locator('.storm-card')).toBeVisible();
+  expect(await cardFen(page)).toBe(first);
+  await expect(page.getByTestId('storm-verdict')).toContainText('Best move!');
+  await page.getByRole('button', { name: /^End/ }).click();
+  await expect(page.getByTestId('storm-summary')).toContainText('answered');
+  await page.getByTestId('storm-back-to-checklist').click();
+
+  // Back on the checklist, the line's study unfolded; the progress counts the one answer.
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  await storm.locator(':scope > summary').click();
+  await expect(storm.getByTestId('checklist-storm-progress-left')).toHaveText('100% found · 1 answer');
+  await progress.locator(':scope > summary').click();
+  await expect(progress.getByTestId('storm-line-accuracy')).toContainText('100% found · 1 answer');
+  await expect(progress.getByTestId('storm-line-positions')).toContainText('1 of');
+  await expect(progress.getByTestId('storm-line-positions')).toContainText('1 done for now');
+  await expect(progress.getByTestId('storm-line-recent')).toContainText('Last 7 days: 1 answer · 100% found');
+
+  // The storm's page for the line shows the same progress, and ← goes back to the checklist.
+  await storm.getByTestId('checklist-storm-page').click();
+  await expect(page.getByTestId('storm-branch')).toContainText('A checklist line’s storm');
+  await expect(page.getByTestId('storm-line-record').getByTestId('storm-line-accuracy')).toContainText('100% found · 1 answer');
+  await page.locator('.chapter-head .back').click();
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
 });

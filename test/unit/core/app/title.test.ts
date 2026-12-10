@@ -69,6 +69,7 @@ test('every screen is named in its head’s words', () => {
     ['#/progress', 'Progress'],
     ['#/checklist', 'Variation checklist'],
     ['#/checklist/Rep0Najd?side=black&line=e2e4,c7c5', 'Checklist · Najdorf'],
+    ['#/checklist/Rep0Najd/storm?side=black&line=e2e4,c7c5', 'Checklist storm · Najdorf'],
     ['#/endgames', 'Endgames'],
     ['#/endgames/lucena', 'Endgame · Lucena: build a bridge'],
     ['#/search', 'Search'],

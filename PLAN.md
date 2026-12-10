@@ -16695,3 +16695,48 @@ are not built: they wait until he has seen what the automatic part misses on his
   (desktop and phone: a three-card deck, two of its cards on the Alapin line, 0/2, the session, back at 2/2).
 
 Live: TESTING.md.
+
+#### 5.272 A checklist line's storm: gathered, started and its progress seen from the checklist (the owner, 2026-12-10, built)
+
+The owner, 2026-12-10: for the checklist items, beside the lines (§5.267) and the ideas (§5.271), a section for the storm
+connected to the item: gather and start a storm from the checklist position, and a progress section with the accuracy and
+more; all of it collapsed by default.
+
+- **The storm of a line** is the storm's own "from here" over the checklist line's end: `StormScope`'s position kind gained an
+  optional `sid` and `side` (`lineInScope`), so the lines are the study's chapters of the line's side through the position
+  by any move order (the other side's chapters and other studies are not counted, as in §5.271), and the frontiers and
+  decision points are those at or past it (the lead-up's are not: the storm asks about where games leave your lines).
+  Paused lines are left out, as everywhere in the storm. It is `scopeData(data, { sid, branch: { side, line } })` (the line
+  as UCI from the start); the part of `scopeData` that does not depend on the scope (the lines, frontiers and decision points
+  of the whole repertoire) is kept per `TrainData`, so a checklist of many lines does not recompute it for each.
+- **On the checklist page**, under a line's Repertoire lines and Idea cards, a third fold, "Storm" (`BranchStorm`,
+  `src/ui/ChecklistStorm.tsx`), folded; nothing is read until it is opened (the counts are the storm page's `homeOf`, over
+  the positions kept, which a page of many lines should not compute at once). Hidden when no chapter line of the study's side
+  goes through the line's end. Unfolded: the positions ready (done for now, kept, scored by Stockfish), **Start storm**,
+  **Set of 6**, **Show and grade (n)** and **Gather positions** (Stop while it runs, its progress bar and counts under the
+  line; one gather at a time on the device, the others' button off; it stops when the page is left), the link "The storm's
+  page for this line" (the focus, colour, Stockfish scoring, Maia and clearing, as on the storm's page), and a **Progress**
+  fold of its own, folded.
+- **Progress** (`LineProgress`, `scopeProgress` in `src/core/storm/record.ts`): over the line's kept positions, the share of
+  answers that found a great or good move ("accuracy", as the storm's record), the answers, the win% given up on average,
+  the answers by band (a bar and a legend), how many of the positions are answered, done for now and still to find (missed
+  since the last clean answer), the last 7 days against all, and the date of the last answer. Answers are tied to a line by
+  the position they were given on: a position cleared from the device (Clear positions) or pushed out of the store takes
+  its answers out of the line's progress; the storm's own record (by study and chapter) keeps them. Puzzles are not positions
+  of a line and are not counted.
+- **The session** is the storm's screen on its own address (`#/checklist/<sid>/storm?side=…&line=<uci,…>[&go=storm|set|show]`,
+  mode `checklistStorm`): without `go` it is the storm's page for the line (the same Home, with the line's progress in place
+  of the chapters' record, and no puzzles card); with `go` a session of that kind starts on arriving, over the positions of
+  the line, the focus and colour set on the storm's page applying. **Decided without asking**: no puzzles are dealt in a
+  checklist line's storm (`StormScopeData.positionsOnly`): they are by chapter, not by line, so they would not be the line's
+  progress. ← (and the review's **Back to the checklist**, beside Done) open the checklist with that study's side unfolded;
+  Analyse and its "Back to the storm" come back to the same session.
+- **Where**: `src/core/storm/sources.ts` (the scope), `src/core/storm/record.ts` (`scopeProgress`), `src/app/storm.ts`
+  (`scopeData`'s `branch`, `lineStorm`, `leaveGather`, `gatheringKey`), `src/core/app/fsm.ts` (`checklistStorm`),
+  `src/ui/ChecklistStorm.tsx`, `src/ui/Storm.tsx` (`StormScreen`'s `go` and Back), `src/ui/Checklist.tsx`, `app.css`. Tests:
+  `sources.test.ts` (the scope kept to a study and a side), `store.test.ts` (`scopeProgress`), `fsm.test.ts`, `title.test.ts`,
+  `test/e2e/storm.spec.ts` (desktop and phone: the Alapin line added; its Storm folded and nothing read; opened, 0 ready;
+  gathered from the line; Start storm, a best move; Analyse and back to the same card; End and Back to the checklist; the
+  progress 100% found, 1 answer; the line's own storm page showing it).
+
+Live: TESTING.md.

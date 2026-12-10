@@ -82,6 +82,7 @@ export function keysOf(m: Mode): readonly Section[] {
         },
       ];
     case 'storm':
+    case 'checklistStorm':
       return [
         {
           title: 'A position',

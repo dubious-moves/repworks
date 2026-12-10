@@ -42,6 +42,8 @@
 //   #/checklist/<sid>/train?side=black&line=e2e4,c7c5
 //   #/checklist/<sid>/ideas?side=black&line=e2e4,c7c5   the idea cards on that line's lines (§5.271)
 //                                       a checklist line's repertoire lines learned and reviewed (§5.267)
+//   #/checklist/<sid>/storm?side=black&line=e2e4,c7c5[&go=storm|set|show]
+//                                       a checklist line's storm (§5.272); `go` starts a session on arriving
 //   #/endgames                          the theoretical endgames, each played for its goal (§5.145)
 //   #/endgames/<id>                     one endgame, played for its goal (a repertoire one: r-<hash>, §5.149)
 //   #/migrate                           the migration from mistake-lab (§5.64)
@@ -113,6 +115,11 @@ export type Mode =
   | { name: 'checklistTrain'; sid: string; side: 'white' | 'black'; line: string[] }
   /** A checklist line's idea cards (§5.271): the enrolled cards whose position is on those lines. */
   | { name: 'checklistIdeas'; sid: string; side: 'white' | 'black'; line: string[] }
+  /**
+   * A checklist line's storm (§5.272): the storm over the study side's lines through its end, its page
+   * (gather, settings, record) and ← back to the checklist; `go` starts a session on arriving.
+   */
+  | { name: 'checklistStorm'; sid: string; side: 'white' | 'black'; line: string[]; go?: 'storm' | 'set' | 'show' }
   /** The theoretical endgames (§5.145); with `id`, one played for its goal. */
   | { name: 'endgames'; id?: string }
   /** Search across the studies (§5.166): names, comments, a position by its moves or FEN. */
@@ -261,6 +268,10 @@ export function parseHash(hash: string): Mode {
     const lineOk = !!line?.length && line.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m));
     if (parts.length === 3 && parts[2] === 'train' && isId(parts[1]) && side && lineOk) return { name: 'checklistTrain', sid: parts[1], side, line: line! };
     if (parts.length === 3 && parts[2] === 'ideas' && isId(parts[1]) && side && lineOk) return { name: 'checklistIdeas', sid: parts[1], side, line: line! };
+    if (parts.length === 3 && parts[2] === 'storm' && isId(parts[1]) && side && lineOk) {
+      const go = /(?:^|&)go=(storm|set|show)(?:&|$)/.exec(query)?.[1] as 'storm' | 'set' | 'show' | undefined;
+      return { name: 'checklistStorm', sid: parts[1], side, line: line!, ...(go ? { go } : {}) };
+    }
     if (parts.length === 2 && isId(parts[1]) && side && line?.length && line.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m))) {
       const preset = /(?:^|&)preset=(easy|medium|hard)(?:&|$)/.exec(query)?.[1] as 'easy' | 'medium' | 'hard' | undefined;
       const retry = /(?:^|&)retry=([A-Za-z0-9_]{1,80})(?:&|$)/.exec(query)?.[1];
@@ -393,6 +404,8 @@ export function modeHash(mode: Mode): string {
       return `#/checklist/${mode.sid}/train?side=${mode.side}&line=${mode.line.join(',')}`;
     case 'checklistIdeas':
       return `#/checklist/${mode.sid}/ideas?side=${mode.side}&line=${mode.line.join(',')}`;
+    case 'checklistStorm':
+      return `#/checklist/${mode.sid}/storm?side=${mode.side}&line=${mode.line.join(',')}${mode.go ? `&go=${mode.go}` : ''}`;
     case 'storm':
       return `#/storm${mode.sid ? `/${mode.sid}${mode.cid ? `/${mode.cid}${atQuery(mode.at)}` : ''}` : ''}`;
     case 'analysis': {

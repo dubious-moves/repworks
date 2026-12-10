@@ -37,6 +37,7 @@ import { BoardNote } from './BoardLink.tsx';
 import { winRateColor } from './RepertoireCheck.tsx';
 import { isoDay } from './day.ts';
 import { Back, Stuck } from './Back.tsx';
+import { BranchStorm } from './ChecklistStorm.tsx';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -376,6 +377,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
         </div>
         <BranchLines view={view} line={props.line} />
         <BranchIdeas view={view} line={props.line} />
+        <BranchStorm view={view} line={props.line} />
         <FailedLines view={view} line={props.line} />
         </>
       )}

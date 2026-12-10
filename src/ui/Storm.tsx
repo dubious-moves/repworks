@@ -98,7 +98,9 @@ import { useWakeLock } from './wakeLock.ts';
 import { useBoardMirror } from './boardMirror.ts';
 import { BoardNote } from './BoardLink.tsx';
 import { collect, fillBodies, puzzlePrefs, puzzleState, refreshPuzzles, setPuzzlePrefs, SHARD_MB, SHARES, SHARDS_PER_COLLECT, stopPuzzles, WORKING_SET } from '../app/puzzles.ts';
+import { modeHash, type Mode } from '../core/app/fsm.ts';
 import { Back, Stuck } from './Back.tsx';
+import { BAND_WORD, BandBar, LineProgress, useLineStorm } from './ChecklistStorm.tsx';
 import { asSide, SidePicker } from './SidePicker.tsx';
 import { NoteButton } from './CardNote.tsx';
 import { EngineLinePanel } from './EngineLinePanel.tsx';
@@ -106,12 +108,10 @@ import { lineFen, moveAt } from '../core/games/engineLine.ts';
 import type { ShownLine } from '../app/lineView.ts';
 
 const PUZZLE_WORD: Record<string, string> = { great: 'Solved', blunder: 'Not the solution', unanswered: 'Not answered' };
-const BAND_WORD: Record<string, string> = { great: 'Great', good: 'Good', ok: 'Inaccuracy', bad: 'Mistake', blunder: 'Blunder', unknown: 'No verdict', unanswered: 'Not answered' };
 /** The card's title once answered: the band as a move's verdict reads in an annotated game. */
 const TITLE_WORD: Record<string, string> = { great: 'Great move', good: 'Good move', ok: 'Inaccuracy', bad: 'Mistake', blunder: 'Blunder', unknown: 'No verdict', unanswered: 'Not answered' };
 /** A position's answer that is the top move (a puzzle has its own words). */
 const topFound = (v: StormAnswer, puzzle: boolean) => !puzzle && (v.band === 'great' || v.band === 'good') && isTopMove(v);
-const BANDS = ['great', 'good', 'ok', 'bad', 'blunder'] as const;
 
 /** Show and grade's own grade, in a word (§5.152). */
 const SELF_WORD: Record<string, string> = { found: 'Found', missed: 'Missed' };
@@ -197,11 +197,18 @@ function Where(props: { item: StormItem; hush: boolean }) {
   );
 }
 
-export function StormScreen(props: { where: StormWhere }) {
+/**
+ * The storm's screen over `where`. A checklist line's (`where.branch`, §5.272) goes back to the
+ * checklist, and with `go` starts that session when it opens.
+ */
+export function StormScreen(props: { where: StormWhere; go?: 'storm' | 'set' | 'show' }) {
   const data = trainData.value;
   const version = dataVersion.value;
   const key = JSON.stringify(props.where);
   const scope = useMemo(() => (data ? scopeData(data, props.where) : undefined), [data, key]);
+  const branch = props.where.branch && props.where.sid ? { sid: props.where.sid, side: props.where.branch.side } : undefined;
+  // Where ← goes when nothing is under way: the checklist with the line's study unfolded, else the page it came from.
+  const parent: Mode = branch ? { name: 'checklists', sid: branch.sid, side: branch.side } : { name: 'list' };
   useEffect(() => {
     // A session from another scope, or started on another entry (left, then the storm opened anew),
     // isn't this one's; coming back to its entry by ← finds it (the owner's request, 2026-10-08).
@@ -218,19 +225,31 @@ export function StormScreen(props: { where: StormWhere }) {
   useEffect(() => {
     if (scope && typeof scope !== 'string') void refreshHome(scope).then(() => refreshShared(scope));
   }, [scope, version]);
+  // A session asked for by the address (the checklist's Start storm), started once the scope is read; one
+  // already under way for this scope and entry (back from the analysis board) is the one carried on.
+  const [pending, setPending] = useState(!!props.go);
+  const started = useRef<string>();
+  useEffect(() => {
+    if (!props.go || !scope || typeof scope === 'string') return;
+    if (started.current === key + props.go) return;
+    started.current = key + props.go;
+    if (stormSession.peek()) return setPending(false);
+    const p = stormPrefs.peek();
+    void startStorm(scope, props.go, { focus: p.focus, puzzles: p.focusPuzzles, side: p.side }).finally(() => setPending(false));
+  }, [scope, props.go, key]);
   const s = stormSession.value;
   useWakeLock(!!gathering.value?.running || (!!s && s.phase !== 'done'));
   if (!data) return <p class="muted">Reading the repertoire…</p>;
-  if (typeof scope === 'string') return <Stuck parent={{ name: 'list' }}>{scope}</Stuck>;
+  if (typeof scope === 'string') return <Stuck parent={parent}>{scope}</Stuck>;
   if (!scope) return <p class="muted">Reading the repertoire…</p>;
   const live = !!s && s.phase !== 'done';
   return (
     <div class="train storm">
       <div class="chapter-head">
         <Back
-          parent={{ name: 'list' }}
-          title={live ? 'End the session' : s ? 'Back to the storm’s page' : 'Back to where you came from'}
-          onBack={() => (live ? endStorm('stop') : s ? (stormSession.value = undefined) : goBack({ name: 'list' }))}
+          parent={parent}
+          title={live ? 'End the session' : s ? 'Back to the storm’s page' : branch ? 'Back to the checklist' : 'Back to where you came from'}
+          onBack={() => (live ? endStorm('stop') : s ? (stormSession.value = undefined) : goBack(parent))}
         />
         <div class="titles">
           <span class="study-title">
@@ -238,7 +257,7 @@ export function StormScreen(props: { where: StormWhere }) {
           </span>
         </div>
       </div>
-      {!s ? <Home scope={scope} where={props.where} /> : s.phase === 'done' ? <Review s={s} scope={scope} /> : <Card s={s} scope={scope} />}
+      {!s ? pending ? <p class="muted">Opening…</p> : <Home scope={scope} where={props.where} /> : s.phase === 'done' ? <Review s={s} scope={scope} /> : <Card s={s} scope={scope} />}
     </div>
   );
 }
@@ -256,6 +275,9 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
   const record = data ? recordOf(data) : undefined;
   // The record of the scope picked: a study's or a chapter's chapters added up (a position's: its chapter's).
   const shown = record && where.sid ? recordOver(record, (k) => (where.cid ? k === `${where.sid}/${where.cid}` : k.startsWith(`${where.sid}/`))) : record;
+  // A checklist line's (§5.272): the answers on its own positions, not its chapters', and no puzzles.
+  const branch = !!where.branch;
+  const lineProgress = useLineStorm(branch ? scope : undefined, branch)?.progress;
   // Stockfish's standard while the home is open and nothing else runs (§5.45).
   useEffect(() => {
     if (prefs.deepen && home && (home.deep < home.stored || home.likely > 0) && !g?.running && !deepening.value) void deepen(scope);
@@ -277,8 +299,8 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
   const focus = prefs.focus;
   // The colour chosen (§5.195): its positions and the puzzles it solves alone.
   const side = prefs.side;
-  const pz = puzzleState.value;
-  const puzzlesDealt = prefs2.share > 0 && (!focus.length || prefs.focusPuzzles);
+  const pz = scope.positionsOnly ? undefined : puzzleState.value;
+  const puzzlesDealt = !scope.positionsOnly && prefs2.share > 0 && (!focus.length || prefs.focusPuzzles);
   const puzzlesBySide = { white: puzzlesDealt ? (pz?.readyBySide?.white ?? 0) : 0, black: puzzlesDealt ? (pz?.readyBySide?.black ?? 0) : 0 };
   const puzzlesReady = puzzlesDealt ? ((side === 'both' ? pz?.ready : puzzlesBySide[side]) ?? 0) : 0;
   // Each colour's cards: its positions, and its puzzles when they are dealt.
@@ -294,7 +316,12 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
   return (
     <div class="storm-home">
       <section class="card storm-hero">
-        {data && <ScopePicker data={data} where={where} disabled={!!g?.running} />}
+        {data && !branch && <ScopePicker data={data} where={where} disabled={!!g?.running} />}
+        {branch && (
+          <p class="muted storm-scope" data-testid="storm-branch">
+            A checklist line’s storm: the positions past {scope.title.replace(/^From /, '')} in the study’s {where.branch!.side} chapters, by any move order that reaches it.
+          </p>
+        )}
         <div class="storm-ready">
           <p class="storm-count" data-testid="storm-count">
             {home ? (
@@ -490,11 +517,17 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
           </div>
         </details>
       </section>
-      <PuzzlesCard scope={scope} />
-      {shown && <Record r={shown.positions} title={`Positions · ${where.sid ? scope.title : 'whole repertoire'}`} />}
-      {record && data && !where.sid && <Breakdown title="By study" head="Study" rows={byStudy(data, record)} />}
-      {record && data && where.sid && !where.cid && <Breakdown title="By chapter" head="Chapter" rows={byChapter(data, record, where.sid)} />}
-      {shown && shown.puzzles.answered > 0 && <Record r={shown.puzzles} title="Puzzles" />}
+      {!scope.positionsOnly && <PuzzlesCard scope={scope} />}
+      {branch && lineProgress && (
+        <section class="card storm-record" data-testid="storm-line-record">
+          <h2>Progress · {scope.title}</h2>
+          <LineProgress p={lineProgress} />
+        </section>
+      )}
+      {!branch && shown && <Record r={shown.positions} title={`Positions · ${where.sid ? scope.title : 'whole repertoire'}`} />}
+      {!branch && record && data && !where.sid && <Breakdown title="By study" head="Study" rows={byStudy(data, record)} />}
+      {!branch && record && data && where.sid && !where.cid && <Breakdown title="By chapter" head="Chapter" rows={byChapter(data, record, where.sid)} />}
+      {!branch && shown && shown.puzzles.answered > 0 && <Record r={shown.puzzles} title="Puzzles" />}
     </div>
   );
 }
@@ -793,14 +826,6 @@ function byChapter(data: Data, record: ReturnType<typeof recordOf>, sid: string)
     r: record.chapters.get(k)?.positions ?? blankRow(),
     open: () => open({ name: 'storm', sid, cid: k.split('/')[1]! }),
   }));
-}
-
-function BandBar(props: { bands: RecordRow['bands']; label?: string }) {
-  return (
-    <div class="storm-bar" aria-label={props.label}>
-      {BANDS.map((b) => (props.bands[b] ? <span key={b} class={`band-${b}`} style={{ flexGrow: props.bands[b] }} title={`${BAND_WORD[b]}: ${props.bands[b]}`} /> : null))}
-    </div>
-  );
 }
 
 /** The record per study or chapter (§5.46): the answers, the share found, the average given up, the bands. */
@@ -1611,6 +1636,11 @@ function Review(props: { s: StormSession; scope: StormScopeData }) {
           <button type="button" class="secondary" onClick={() => (stormSession.value = undefined)}>
             Done
           </button>
+          {props.scope.route.name === 'checklistStorm' && (
+            <a class="button secondary" data-testid="storm-back-to-checklist" href={modeHash({ name: 'checklists', sid: props.scope.route.sid, side: props.scope.route.side })}>
+              Back to the checklist
+            </a>
+          )}
         </div>
       </section>
       {item && (

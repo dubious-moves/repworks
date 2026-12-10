@@ -57,7 +57,7 @@ import { confirmDeleteStudy, openNewStudy, openStudySettings, StudyDialogs } fro
 
 export function App() {
   return (
-    <div class={`shell${mode.value.name === 'chapter' || mode.value.name === 'analysis' ? ' shell-chapter' : ''}${['train', 'learn', 'checklistTrain', 'checklistIdeas', 'practice', 'show', 'difficult', 'ideas', 'read', 'play', 'storm', 'gamesReview', 'playOn', 'history', 'checklist'].includes(mode.value.name) || (mode.value.name === 'games' && !!mode.value.id) || (mode.value.name === 'endgames' && !!mode.value.id) ? ' shell-train' : ''}`}>
+    <div class={`shell${mode.value.name === 'chapter' || mode.value.name === 'analysis' ? ' shell-chapter' : ''}${['train', 'learn', 'checklistTrain', 'checklistIdeas', 'checklistStorm', 'practice', 'show', 'difficult', 'ideas', 'read', 'play', 'storm', 'gamesReview', 'playOn', 'history', 'checklist'].includes(mode.value.name) || (mode.value.name === 'games' && !!mode.value.id) || (mode.value.name === 'endgames' && !!mode.value.id) ? ' shell-train' : ''}`}>
       <header class="topbar">
         <img class="topbar-icon" src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" width={28} height={28} />
         <h1>Repworks</h1>
@@ -249,6 +249,10 @@ function Screen() {
     case 'checklistIdeas': {
       const m = mode.value;
       return <IdeasScreen key={`${m.sid}/${m.side}/${m.line.join(',')}`} branch={{ sid: m.sid, side: m.side, line: m.line }} />;
+    }
+    case 'checklistStorm': {
+      const m = mode.value;
+      return <StormScreen key={`${m.sid}/${m.side}/${m.line.join(',')}`} where={{ sid: m.sid, branch: { side: m.side, line: m.line } }} {...(m.go ? { go: m.go } : {})} />;
     }
     case 'checklists':
       return <ChecklistScreen {...(mode.value.sid ? { sid: mode.value.sid } : {})} {...(mode.value.side ? { side: mode.value.side } : {})} />;

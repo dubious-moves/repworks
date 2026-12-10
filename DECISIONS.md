@@ -3224,3 +3224,11 @@ The technical calls, each with its reason:
   a checklist item and was fine with a session per checklist; every card sits at a position of the repertoire, so position
   matching needs no setup and no new data format. The curated list (a data format his data would be written in) waits for
   what the automatic part misses on his real decks. His word: "Build the automatic part now".
+
+## Revision of 2026-12-10 (a checklist line's storm: PLAN.md §5.272)
+- **A checklist line's storm is the storm's position scope kept to the study's chapters of the line's side, positions only; its
+  progress is the answers on the positions kept in that scope.** Why: the owner asked for gather, start and a progress section
+  on each checklist item. The storm already has "from here" over a position; the checklist's study and side keep it to what the
+  line is about (as §5.271 does), and puzzles are by chapter so cannot be a line's progress. A progress by answers needs a
+  position-to-line link, which only the kept positions have: clearing a position takes its answers out of the line's progress
+  (the storm's chapter record keeps them). No data format changes.

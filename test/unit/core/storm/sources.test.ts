@@ -15,7 +15,7 @@ import { positionKey } from '../../../../src/core/chess/positionKey.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import type { Chapter } from '../../../../src/core/study/model.ts';
 import { STORM as C } from '../../../../src/core/storm/config.ts';
-import { chapterShare, decisions, drawBalanced, frontiers, inScope, stormLines, uncoveredMoves } from '../../../../src/core/storm/sources.ts';
+import { chapterShare, decisions, drawBalanced, frontiers, inScope, lineInScope, stormLines, uncoveredMoves, type StormScope } from '../../../../src/core/storm/sources.ts';
 import { START_FEN } from '../../../../src/core/storm/walk.ts';
 
 let n = 0;
@@ -149,6 +149,24 @@ test('scopes: a study, a chapter, the lines through a position and what lies pas
   assert.ok(past.some((p) => p.key === afterNf3));
   assert.ok(!past.some((p) => p.key === afterE4));
   assert.deepEqual(inScope(fs, lines, { kind: 'all' }).length, 3);
+});
+
+test('a position scope kept to one study and one side (a checklist line\u2019s, §5.272)', () => {
+  const a = chapter('Ruy', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5');
+  const b = { ...chapter('Italian', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bc4'), sid: 'S2' };
+  const c = chapter('Sicilian', 'black', '1. e4 c5 2. Nf3 d6 3. d4');
+  const lines = stormLines([a, b, c]);
+  const { frontiers: fs } = frontiers(lines, C);
+  const afterE4 = positionKey('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1');
+  const names = (s: StormScope) => inScope(fs, lines, s).map((f) => f.names[0]).sort();
+  // Every study and both sides through 1. e4, as before.
+  assert.deepEqual(names({ kind: 'position', key: afterE4 }), ['Italian', 'Ruy', 'Sicilian']);
+  // One study's chapters of one side.
+  assert.deepEqual(names({ kind: 'position', key: afterE4, sid: 'S1', side: 'white' }), ['Ruy']);
+  assert.deepEqual(names({ kind: 'position', key: afterE4, sid: 'S1', side: 'black' }), ['Sicilian']);
+  assert.deepEqual(names({ kind: 'position', key: afterE4, sid: 'S2', side: 'black' }), []);
+  assert.deepEqual(names({ kind: 'position', key: afterE4, side: 'white' }), ['Italian', 'Ruy']);
+  assert.ok(lines.filter((l) => lineInScope(l, { kind: 'position', key: afterE4, sid: 'S1', side: 'white' })).every((l) => l.sid === 'S1' && l.side === 'white'));
 });
 
 test('the gather draws from the chapter furthest behind its share (§5.116)', () => {

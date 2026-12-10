@@ -3,16 +3,18 @@
 // untimed set over them. Every answer is a `storm` progress event, so what is done and the record
 // follow the owner across devices (§5.41); the positions themselves stay here (D5's cache tier).
 import { signal } from '@preact/signals';
-import type { Mode, StormMode } from '../core/app/fsm.ts';
+import type { BackMode, Mode } from '../core/app/fsm.ts';
 import { positionKeyOf } from '../core/chess/positionKey.ts';
 import type { ToWorker } from '../core/explorer/service.ts';
 import type { DeviceEvent } from '../core/progress/replay.ts';
 import { STORM, withPlyRange, type Band, type StormConfig } from '../core/storm/config.ts';
 import { engineLoss, grade, moveLoss, moverCp, nextStreak, points, settledValue, type ScoredList } from '../core/storm/grade.ts';
 import { afterOf, afterScore, deepenedPosition, engineList, judges, needsDeepening, positionLineKey, storedList, withAfter, type AfterScore, type HarvestIo, type StoredPosition } from '../core/storm/harvest.ts';
-import { stormRecord, type StormRecord } from '../core/storm/record.ts';
+import { scopeProgress, stormRecord, type ScopeProgress, type StormRecord } from '../core/storm/record.ts';
 import { setHeld, setOutcome, type SetOutcome } from '../core/storm/set.ts';
-import { decisions, frontiers, inScope, lineInScope, stormLines, type DecisionPoint, type Frontier, type StormLine, type StormScope } from '../core/storm/sources.ts';
+import { decisions, frontiers, inScope, lineInScope, lineTail, stormLines, type DecisionPoint, type Frontier, type StormLine, type StormScope } from '../core/storm/sources.ts';
+import { Chess } from 'chessops/chess';
+import { makeSanAndPlay } from 'chessops/san';
 import { GATHER_STOPPED, runGather, serviceIo, type Gathering, type Spent, type StormAsk, type StormReply } from '../core/storm/gather.ts';
 import { drawOrder, noteRecent, stormAnswer, stormHistories, takeSpread, type StormHistory } from '../core/storm/store.ts';
 import type { Verdict } from '../core/storm/verdict.ts';
@@ -143,13 +145,15 @@ export interface StormWhere {
   sid?: string;
   cid?: string;
   at?: string[];
+  /** A checklist line's storm (§5.272): with `sid`, the study side's lines through the position `line` (UCI from the start) ends in. */
+  branch?: { side: Color; line: string[] };
 }
 
 export interface StormScopeData {
   /** The address's scope, as a key: a session belongs to the scope it was started in. */
   key: string;
   /** The storm's own address, where the analysis board comes back to. */
-  route: StormMode;
+  route: BackMode;
   scope: StormScope;
   title: string;
   lines: StormLine[];
@@ -158,17 +162,47 @@ export interface StormScopeData {
   cont: ReturnType<typeof frontiers>['cont'];
   /** Some repertoire lines are paused (§5.70): left out of `lines`, and of the stored positions. */
   paused?: true;
+  /** A checklist line's storm (§5.272): positions alone, no puzzles (their chapters are not the line's). */
+  positionsOnly?: true;
+}
+
+/** What `scopeData` computes from the repertoire alone, whatever the scope: kept for the data it read. */
+interface ScopeBase {
+  lines: StormLine[];
+  pausedKeys: Set<string>;
+  frontiers: ReturnType<typeof frontiers>;
+  decisions: ReturnType<typeof decisions>;
+}
+const scopeBases = new WeakMap<TrainData, ScopeBase>();
+function scopeBase(data: TrainData): ScopeBase {
+  let b = scopeBases.get(data);
+  if (!b) {
+    const chapters: { sid: string; chapter: Chapter }[] = [];
+    for (const [k, chapter] of data.chapters) chapters.push({ sid: k.split('/')[0]!, chapter });
+    // Paused lines (§5.70) are not being learned, so the storm leaves them out.
+    const pausedKeys = new Set(data.index.lines.filter((l) => l.paused).map((l) => `${l.sid}/${l.cid}/${l.path.join(' ')}`));
+    const lines = stormLines(chapters).filter((l) => !pausedKeys.has(`${l.sid}/${l.cid}/${l.path.join(' ')}`));
+    scopeBases.set(data, (b = { lines, pausedKeys, frontiers: frontiers(lines, config()), decisions: decisions(lines) }));
+  }
+  return b;
 }
 
 export function scopeData(data: TrainData, where: StormWhere): StormScopeData | string {
-  const chapters: { sid: string; chapter: Chapter }[] = [];
-  for (const [k, chapter] of data.chapters) chapters.push({ sid: k.split('/')[0]!, chapter });
-  // Paused lines (§5.70) are not being learned, so the storm leaves them out.
-  const pausedKeys = new Set(data.index.lines.filter((l) => l.paused).map((l) => `${l.sid}/${l.cid}/${l.path.join(' ')}`));
-  const lines = stormLines(chapters).filter((l) => !pausedKeys.has(`${l.sid}/${l.cid}/${l.path.join(' ')}`));
+  const { lines, pausedKeys, frontiers: f, decisions: d } = scopeBase(data);
   let scope: StormScope = { kind: 'all' };
   let title = 'Whole repertoire';
-  if (where.sid && where.cid && where.at) {
+  if (where.sid && where.branch) {
+    // A checklist line (§5.272): the lines of the study's chapters of that side through the position its moves end in.
+    const pos = Chess.default();
+    const sans: string[] = [];
+    for (const uci of where.branch.line) {
+      const move = parseUciMove(pos, uci);
+      if (!move) return 'That checklist line isn’t playable.';
+      sans.push(makeSanAndPlay(pos, move));
+    }
+    scope = { kind: 'position', key: positionKeyOf(pos), sid: where.sid, side: where.branch.side };
+    title = `From ${sans.length ? lineTail(sans, 6) : 'the start'}`;
+  } else if (where.sid && where.cid && where.at) {
     const ch = data.chapters.get(`${where.sid}/${where.cid}`);
     const pos = ch && positionAt(ch, where.at);
     if (!pos) return 'That move isn’t in a repertoire chapter.';
@@ -182,11 +216,10 @@ export function scopeData(data: TrainData, where: StormWhere): StormScopeData | 
     scope = { kind: 'study', sid: where.sid };
     title = data.studyNames.get(where.sid) ?? where.sid;
   }
-  const f = frontiers(lines, config());
-  const d = decisions(lines);
-  const route: StormMode = { name: 'storm', ...(where.sid ? { sid: where.sid } : {}), ...(where.sid && where.cid ? { cid: where.cid } : {}), ...(where.sid && where.cid && where.at ? { at: where.at } : {}) };
+  const route: BackMode = where.sid && where.branch ? { name: 'checklistStorm', sid: where.sid, side: where.branch.side, line: [...where.branch.line] } : { name: 'storm', ...(where.sid ? { sid: where.sid } : {}), ...(where.sid && where.cid ? { cid: where.cid } : {}), ...(where.sid && where.cid && where.at ? { at: where.at } : {}) };
   const out: StormScopeData = { key: JSON.stringify(where), route, scope, title, lines, frontiers: inScope(f.frontiers, lines, scope), decisions: inScope(d.points, lines, scope), cont: f.cont };
   if (pausedKeys.size > 0) out.paused = true;
+  if (where.branch) out.positionsOnly = true;
   return out;
 }
 
@@ -255,6 +288,37 @@ export async function refreshHome(s: StormScopeData): Promise<void> {
   if (h) stormHome.value = h;
 }
 
+/** A checklist line's storm, counted (§5.272): the home's counts of its scope and how its positions have been answered. */
+export interface LineStorm {
+  home: StormHome;
+  progress: ScopeProgress;
+}
+
+/** The last week, in ms: what a checklist line's progress shows apart from all. */
+export const LINE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** `s`'s counts and progress, from the positions kept now and the log; undefined until the repertoire is read. */
+export async function lineStorm(s: StormScopeData): Promise<LineStorm | undefined> {
+  const data = trainData.value;
+  if (!data) return undefined;
+  const home = await homeOf(s);
+  if (!home) return undefined;
+  const cards = storedInScope(await stormStore().positions(), s).map((p) => p.card);
+  return { home, progress: scopeProgress(cards, data.eventsOf, Date.now(), STORM, LINE_WEEK_MS) };
+}
+
+/**
+ * Leaving a page that gathered or scored on its own (the checklist's storm sections): the gather
+ * stops, the scoring stops, the engine ends, and the positions kept are shared.
+ */
+export function leaveGather(): void {
+  void shareOwn(stormStore());
+  stopGathering();
+  stopDeepening();
+  stopMaiaRating();
+  endStormEngine();
+}
+
 /** The positions Start deals over the whole repertoire, for the home (§5.158); undefined until counted. */
 export const stormReadyAll = signal<number | undefined>(undefined);
 const wholeScope = new WeakMap<TrainData, StormScopeData | string>();
@@ -317,6 +381,8 @@ async function homeOf(s: StormScopeData): Promise<StormHome | undefined> {
 
 export type { Gathering, Overnight } from '../core/storm/gather.ts';
 export const gathering = signal<Gathering | undefined>(undefined);
+/** The scope (`StormScopeData.key`) the gather in `gathering` is for: the checklist shows a gather under its own line only (§5.272). */
+export const gatheringKey = signal<string | undefined>(undefined);
 let stopGather = false;
 let stopNow: (() => void) | undefined;
 
@@ -338,6 +404,7 @@ export async function gather(s: StormScopeData, overnight = false): Promise<void
   if (gathering.value?.running) return;
   stopDeepening();
   stopGather = false;
+  gatheringKey.value = s.key;
   // Stop gives up the request under way: the walk it was part of is left out, nothing waits on it.
   const stopped = new Promise<never>((_, reject) => (stopNow = () => reject(GATHER_STOPPED)));
   stopped.catch(() => undefined);
@@ -979,7 +1046,7 @@ export async function startStorm(s: StormScopeData, mode: SessionMode, o: { focu
   queue = await dealt(s, focus, elo, side);
   // Show and grade: only the positions whose list may judge, so every move can be shown; no puzzles.
   if (mode === 'show') queue = queue.filter((p) => showable(storedList(p), STORM));
-  share = mode === 'show' || (focus.length && !o.puzzles) ? 0 : puzzlePrefs.value.share;
+  share = mode === 'show' || s.positionsOnly || (focus.length && !o.puzzles) ? 0 : puzzlePrefs.value.share;
   const data = trainData.value;
   const ready = share > 0 ? (await readyPuzzles(s)).filter((p) => onSide(side, p.solver)) : [];
   puzzleQueue = data ? drawOrder(ready.map((p) => ({ card: 'z|' + p.id, p })), histories(data), Math.random, STORM.reachTop).map((x) => x.p) : [];
@@ -1545,7 +1612,7 @@ export function suspendStorm(): void {
  * The analysis board for a card (§20's lead-in): from the position before the move that reached
  * it, that move and the one played (a puzzle's solution) as its line, shown at the card.
  */
-export function analysisFor(item: StormItem, back: StormMode): Extract<Mode, { name: 'analysis' }> {
+export function analysisFor(item: StormItem, back: BackMode): Extract<Mode, { name: 'analysis' }> {
   const puzzle = item.puzzle;
   if (puzzle) {
     const before = puzzle.previousFen && positionOf(puzzle.previousFen);
@@ -1563,7 +1630,7 @@ export function analysisFor(item: StormItem, back: StormMode): Extract<Mode, { n
 }
 
 /** Analyses a card, the session kept; a held set card is shown first (it counts as shown, §18.4). */
-export function analyse(item: StormItem, back: StormMode, reviewAt?: number): void {
+export function analyse(item: StormItem, back: BackMode, reviewAt?: number): void {
   const s = stormSession.value;
   if (s?.phase === 'held' && s.item === item) showMove();
   // A practice try left as it is: its answer counted already.

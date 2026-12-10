@@ -258,7 +258,12 @@ export function uncoveredMoves(point: Pick<DecisionPoint, 'fen' | 'covered'>, mo
 }
 
 /** What a session storms: the whole repertoire, a study, a chapter, or the lines through a position (§14.21, §28). */
-export type StormScope = { kind: 'all' } | { kind: 'study'; sid: string } | { kind: 'chapter'; sid: string; cid: string } | { kind: 'position'; key: PositionKey };
+export type StormScope =
+  | { kind: 'all' }
+  | { kind: 'study'; sid: string }
+  | { kind: 'chapter'; sid: string; cid: string }
+  /** The lines through a position; `sid` and `side` keep to one study's chapters of one side (a checklist line's, §5.272). */
+  | { kind: 'position'; key: PositionKey; sid?: string; side?: Color };
 
 /** Whether a line is in the scope; for a position, whether it stands on it (a line's end counts). */
 export function lineInScope(l: StormLine, s: StormScope): boolean {
@@ -270,7 +275,7 @@ export function lineInScope(l: StormLine, s: StormScope): boolean {
     case 'chapter':
       return l.sid === s.sid && l.cid === s.cid;
     case 'position':
-      return l.endKey === s.key || l.plies.some((p) => p.key === s.key);
+      return (s.sid === undefined || l.sid === s.sid) && (s.side === undefined || l.side === s.side) && (l.endKey === s.key || l.plies.some((p) => p.key === s.key));
   }
 }
 

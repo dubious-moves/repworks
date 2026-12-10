@@ -8,6 +8,8 @@
 // - A set's answers (`m: "set"`) are counted, and counted apart, since they had no clock (§21).
 import type { DeviceEvent } from '../progress/replay.ts';
 import type { StormBand } from '../progress/events.ts';
+import type { StormConfig } from './config.ts';
+import { stormHistory } from './store.ts';
 
 export interface RecordRow {
   answered: number;
@@ -89,4 +91,45 @@ export function sumRows(rows: Iterable<RecordRow>): RecordRow {
 export function recordOver(rec: StormRecord, keep: (chapter: string) => boolean): { positions: RecordRow; puzzles: RecordRow } {
   const kept = [...rec.chapters].filter(([k]) => keep(k)).map(([, v]) => v);
   return { positions: sumRows(kept.map((v) => v.positions)), puzzles: sumRows(kept.map((v) => v.puzzles)) };
+}
+
+/** How far a set of storm positions is answered (a checklist line's, §5.272). */
+export interface ScopeProgress {
+  /** The positions asked about. */
+  positions: number;
+  /** Of them, answered at least once. */
+  asked: number;
+  /** Answered well lately (not dealt again for now). */
+  done: number;
+  /** Answered and not well since the last clean answer (still to find). */
+  missed: number;
+  /** Every answer, and those of the last `windowMs` (the answers' own times). */
+  all: RecordRow;
+  recent: RecordRow;
+  /** The latest answer's time, ms. */
+  last?: number;
+}
+
+/**
+ * The record of the storm positions `cards` (`s|<key>`): their answers added up, those of the last
+ * `windowMs` apart, and how many positions are asked, done and missed. Puzzles are not positions of
+ * a line, so they have no part in it.
+ */
+export function scopeProgress(cards: readonly string[], eventsOf: (card: string) => readonly DeviceEvent[], now: number, c: StormConfig, windowMs: number): ScopeProgress {
+  const all: DeviceEvent[] = [];
+  const out = { positions: cards.length, asked: 0, done: 0, missed: 0 } as ScopeProgress;
+  for (const card of cards) {
+    const events = eventsOf(card);
+    const h = stormHistory(events, now, c);
+    if (h.answers > 0) {
+      out.asked++;
+      if (h.done) out.done++;
+      else if (h.misses > 0) out.missed++;
+      if (h.last !== undefined && (out.last === undefined || h.last > out.last)) out.last = h.last;
+    }
+    all.push(...events);
+  }
+  out.all = stormRecord(all).positions;
+  out.recent = stormRecord(all, now - windowMs).positions;
+  return out;
 }

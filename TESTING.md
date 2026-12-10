@@ -1351,6 +1351,17 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 - **Checked**: unit tests; Playwright (desktop and emulated phone) with a three-card test deck; not on a device, not with
   your real decks.
 
+### A checklist line's storm (§5.272, 2026-12-10)
+- On the checklist page, unfold **Storm** under a line (beside Repertoire lines and Idea cards): collapsed until you open it, and
+  its **Progress** collapsed inside it. Does **Gather positions** find positions past that line's end (not other lines')?
+  Is it clear what is gathered, and is it right to stop when you leave the page?
+- **Start storm**, **Set of 6** and **Show and grade** start at once on the line's own storm page with only its positions, no
+  puzzles. When it ends, does **Back to the checklist** (and ←) bring you back to the same study unfolded, the Progress
+  counting the answers: the accuracy, given up, the bands, the last 7 days, positions answered / done / to find?
+- Whether answers should count on a position you cleared from the device (they do not, for the line's Progress) is yours to say.
+- **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake explorer and engine; not on a device, not on your
+  real repertoire.
+
 ### Failed lines (§5.208, 2026-11-20)
 - Lose a checklist drill in the middlegame (or stop it when clearly worse). Does the review say
   "Kept as a failed line (lost at …)", naming the move you'd call the losing one? Under the line on
