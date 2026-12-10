@@ -1399,6 +1399,11 @@ test('a checklist line’s storm (§5.272): folded on the line, gathered and sta
   await expect(storm.getByTestId('checklist-storm-count')).toContainText('0 positions ready');
   await expect(storm.getByTestId('checklist-storm-start')).toBeDisabled();
   await expect(storm.getByTestId('checklist-storm-empty')).toHaveText('Gather positions first.');
+  // The puzzles' share of the cards is set here (the device's, as on the storm's page); they are collected on the line's page.
+  await expect(storm.getByTestId('checklist-storm-puzzles-ready')).toHaveText('0 puzzles ready');
+  await expect(storm.getByTestId('checklist-storm-share')).toHaveValue('25');
+  await storm.getByTestId('checklist-storm-share').selectOption('50');
+  await expect(storm.getByTestId('checklist-storm-share')).toHaveValue('50');
   const progress = storm.getByTestId('checklist-storm-progress');
   await expect(progress.getByTestId('checklist-storm-progress-left')).toHaveText('no answers yet');
   await expect(progress.getByTestId('storm-line-empty')).toBeHidden();

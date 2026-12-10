@@ -36,7 +36,7 @@ import { recordEvent } from './state.ts';
 import { analyseForStorm, cancelStormEngine, endStormEngine, focusedWidth, setStormEngineWidth, stormSearchSoFar, type EngineAnswer } from './stormEngine.ts';
 import { lineView } from './lineView.ts';
 import { trainData, type TrainData } from './train.ts';
-import { puzzlePrefs, readyPuzzles } from './puzzles.ts';
+import { puzzleCardsInScope, puzzlePrefs, readyPuzzles } from './puzzles.ts';
 import { keptPolicy, likelyToSearch, missingRatings, ratingModelOf, type MaiaRating } from '../core/storm/maia.ts';
 import { cleanFocus, cleanLevelUp, easyAt, FOCUSES, LEVEL_DEFAULT, tooEasyAt, matchesFocus, positionTags, withLevelUp, type Focus, type LevelUp } from '../core/storm/kinds.ts';
 import { maiaElo, maiaPolicies, maiaPrefs, maiaStored } from './maia.ts';
@@ -162,8 +162,6 @@ export interface StormScopeData {
   cont: ReturnType<typeof frontiers>['cont'];
   /** Some repertoire lines are paused (§5.70): left out of `lines`, and of the stored positions. */
   paused?: true;
-  /** A checklist line's storm (§5.272): positions alone, no puzzles (their chapters are not the line's). */
-  positionsOnly?: true;
 }
 
 /** What `scopeData` computes from the repertoire alone, whatever the scope: kept for the data it read. */
@@ -219,7 +217,6 @@ export function scopeData(data: TrainData, where: StormWhere): StormScopeData | 
   const route: BackMode = where.sid && where.branch ? { name: 'checklistStorm', sid: where.sid, side: where.branch.side, line: [...where.branch.line] } : { name: 'storm', ...(where.sid ? { sid: where.sid } : {}), ...(where.sid && where.cid ? { cid: where.cid } : {}), ...(where.sid && where.cid && where.at ? { at: where.at } : {}) };
   const out: StormScopeData = { key: JSON.stringify(where), route, scope, title, lines, frontiers: inScope(f.frontiers, lines, scope), decisions: inScope(d.points, lines, scope), cont: f.cont };
   if (pausedKeys.size > 0) out.paused = true;
-  if (where.branch) out.positionsOnly = true;
   return out;
 }
 
@@ -292,6 +289,9 @@ export async function refreshHome(s: StormScopeData): Promise<void> {
 export interface LineStorm {
   home: StormHome;
   progress: ScopeProgress;
+  /** Its puzzles (§5.274): how they have been answered, and how many are ready to deal. */
+  puzzles: ScopeProgress;
+  puzzlesReady: number;
 }
 
 /** The last week, in ms: what a checklist line's progress shows apart from all. */
@@ -304,7 +304,13 @@ export async function lineStorm(s: StormScopeData): Promise<LineStorm | undefine
   const home = await homeOf(s);
   if (!home) return undefined;
   const cards = storedInScope(await stormStore().positions(), s).map((p) => p.card);
-  return { home, progress: scopeProgress(cards, data.eventsOf, Date.now(), STORM, LINE_WEEK_MS) };
+  const now = Date.now();
+  return {
+    home,
+    progress: scopeProgress(cards, data.eventsOf, now, STORM, LINE_WEEK_MS),
+    puzzles: scopeProgress(await puzzleCardsInScope(s), data.eventsOf, now, STORM, LINE_WEEK_MS, 'puzzles'),
+    puzzlesReady: (await readyPuzzles(s)).length,
+  };
 }
 
 /**
@@ -1046,7 +1052,7 @@ export async function startStorm(s: StormScopeData, mode: SessionMode, o: { focu
   queue = await dealt(s, focus, elo, side);
   // Show and grade: only the positions whose list may judge, so every move can be shown; no puzzles.
   if (mode === 'show') queue = queue.filter((p) => showable(storedList(p), STORM));
-  share = mode === 'show' || s.positionsOnly || (focus.length && !o.puzzles) ? 0 : puzzlePrefs.value.share;
+  share = mode === 'show' || (focus.length && !o.puzzles) ? 0 : puzzlePrefs.value.share;
   const data = trainData.value;
   const ready = share > 0 ? (await readyPuzzles(s)).filter((p) => onSide(side, p.solver)) : [];
   puzzleQueue = data ? drawOrder(ready.map((p) => ({ card: 'z|' + p.id, p })), histories(data), Math.random, STORM.reachTop).map((x) => x.p) : [];

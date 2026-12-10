@@ -189,3 +189,62 @@ test('puzzles: the size asked first, collected, dealt with the disguise, solved 
   await page.getByRole('button', { name: 'Start storm' }).click();
   await expect(page.locator('.storm-card')).toHaveAttribute('data-side', 'white');
 });
+
+/** The UCI moves of the chapter's first `plies` plies: a checklist line ending there. */
+function lineUcis(plies: number): string[] {
+  const pos = Chess.default();
+  const out: string[] = [];
+  for (const san of LINE.replace(/\d+\./g, '').split(/\s+/).filter(Boolean).slice(0, plies)) {
+    const m = parseSan(pos, san)!;
+    out.push(makeUci(m));
+    pos.play(m);
+  }
+  return out;
+}
+
+test('a checklist line’s storm (§5.274): its puzzles collected on its page from past the line only, dealt at the share set, their answers in its progress', async ({ page }) => {
+  const w = await setUp(page);
+  // The whole chapter's puzzle places, to compare with the line's.
+  await page.goto(`${site.url}#/storm/Rep1Qgdx`);
+  const chapterCount = (await page.getByRole('region', { name: 'Puzzles' }).getByTestId('puzzle-count').textContent()) ?? '';
+  const chapterPlaces = Number(/of (\d+) positions/.exec(chapterCount)![1]);
+
+  // A checklist line ending at ply 20 (10. Bxe7 Qxe7 11. O-O Nxc3 and so on, to 10...): the storm's page for it has the puzzles card.
+  const line = lineUcis(20).join(',');
+  await page.goto(`${site.url}#/checklist/Rep1Qgdx/storm?side=white&line=${line}`);
+  await expect(page.getByTestId('storm-branch')).toContainText('A checklist line’s storm');
+  const card = page.getByRole('region', { name: 'Puzzles' });
+  const count = card.getByTestId('puzzle-count');
+  await expect(count).toContainText('0 ready · 0 found · 0 of');
+  // Only the positions at or past the line's end are the line's places: fewer than the chapter's.
+  // (the count shown first may still be the chapter's, until the line's is read)
+  const places = () => count.textContent().then((t) => Number(/of (\d+) positions/.exec(t ?? '')?.[1] ?? NaN));
+  await expect.poll(places).toBeLessThan(chapterPlaces);
+  expect(await places()).toBeGreaterThan(0);
+  expect(w.requests).toHaveLength(0);
+  await card.getByRole('button', { name: 'Collect puzzles…' }).click();
+  await card.getByRole('button', { name: /^Collect: about \d+ MB$/ }).click();
+  await expect(count).toContainText('3 ready · 3 found');
+  // The progress card of the line: no puzzle answered yet, three ready.
+  await expect(page.getByTestId('storm-line-puzzles-empty')).toContainText('3 puzzles ready');
+
+  // Puzzles only (the share is the device's, as on the storm's page): a session of the line, one solved.
+  await card.getByLabel('Share of cards').selectOption('100');
+  await page.getByRole('button', { name: 'Start storm' }).click();
+  await expect(page.locator('.storm-card')).toHaveAttribute('data-card', /^z\|/);
+  const first = (await page.locator('.storm-card').getAttribute('data-card'))!.slice(2);
+  await play(page, userMoves(SOLUTIONS[first]!));
+  await expect(page.getByTestId('storm-verdict')).toContainText('Solved');
+  await page.getByRole('button', { name: /^End/ }).click();
+  await expect(page.getByTestId('storm-summary')).toContainText('answered');
+
+  // The line's progress counts the puzzle: solved, 1 answer, 2 still ready (this one is done for now).
+  await page.reload();
+  const prog = page.getByTestId('storm-line-record');
+  await expect(prog.getByTestId('storm-line-puzzles-accuracy')).toContainText('100% solved · 1 answer');
+  await expect(prog.getByTestId('storm-line-puzzles-count')).toContainText('1 of 3 puzzles kept answered');
+  await expect(prog.getByTestId('storm-line-puzzles-count')).toContainText('2 ready');
+  // The chapter's own record is unchanged by being the line's too: its puzzles are answered there as well.
+  await page.goto(`${site.url}#/storm/Rep1Qgdx`);
+  await expect(page.getByRole('region', { name: 'Puzzles' }).getByTestId('puzzle-count')).toContainText('2 ready');
+});

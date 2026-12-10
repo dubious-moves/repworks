@@ -1362,6 +1362,18 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 - **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake explorer and engine; not on a device, not on your
   real repertoire.
 
+### A checklist line's puzzles (§5.274, 2026-12-10)
+- In a line's **Storm** fold: a **Puzzles** share (25% by default; the same setting as the storm's page) and how many puzzles are
+  ready. Open **The storm's page for this line**: its Puzzles card should collect only puzzles from games that went on past the
+  line's end (the count "n of m positions read" is smaller than the chapter's). Do the puzzles dealt in a storm from the checklist
+  look like the line's (the same opening, past where the line ends)?
+- Solve or miss a few: the line's **Progress** shows Puzzles: the share solved, the answers, how many kept puzzles are answered /
+  done for now / ready. Show and grade deals none.
+- Note: the older "From here" storm (a position's own page) now also keeps its puzzles to past that position; say if you'd
+  rather it kept the whole chapter's.
+- **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake puzzle dataset: collect, share, one solved,
+  progress; not on a device, not with the real dataset.
+
 ### A checklist line's saved mistakes (§5.273, 2026-12-10)
 - Drill a checklist line at Easy, Medium or Hard, lose a move or two, and in the review save a mistake ("💾 Save as a mistake"; a
   tactic works the same). On the checklist page, under that line, a **Mistakes** fold appears (collapsed; it is not shown on a line with

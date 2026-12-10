@@ -3,7 +3,7 @@
 // in. Unfolded, how many positions are ready, Gather positions (run here, counted under the line),
 // Start storm, Set of 6 and Show and grade (a session on the storm's page that comes back to the
 // checklist), a link to the storm's page for its settings, and a Progress fold of its own with the
-// accuracy over the line's positions. Everything folded until opened. The progress panel and the
+// accuracy over the line's positions and the puzzles' (§5.274: their share of the cards set here, collected on the line's storm page). Everything folded until opened. The progress panel and the
 // band bar are the storm page's too, for a checklist line's scope.
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { modeHash } from '../core/app/fsm.ts';
@@ -11,6 +11,7 @@ import { open } from '../app/mode.ts';
 import { touch, type ChecklistView } from '../app/checklist.ts';
 import { dataVersion } from '../app/sync.ts';
 import { trainData } from '../app/train.ts';
+import { puzzlePrefs, setPuzzlePrefs, SHARES, puzzleState } from '../app/puzzles.ts';
 import { deepenTarget, gather, gathering, gatheringKey, leaveGather, lineStorm, refreshShared, scopeData, stopGathering, stormPrefs, stormSession, type LineStorm, type StormScopeData } from '../app/storm.ts';
 import { STORM } from '../core/storm/config.ts';
 import { averageWp, foundShare, type RecordRow, type ScopeProgress } from '../core/storm/record.ts';
@@ -81,6 +82,32 @@ export function LineProgress(props: { p: ScopeProgress }) {
 }
 
 /**
+ * How the line's puzzles have been answered (§5.274): the share solved (a puzzle's great), the answers,
+ * how many of the puzzles kept are answered and done for now, and the ones ready to deal.
+ */
+export function PuzzleProgress(props: { p: ScopeProgress; ready: number }) {
+  const { p, ready } = props;
+  if (p.all.answered === 0) {
+    return (
+      <p class="muted" data-testid="storm-line-puzzles-empty">
+        Puzzles: none answered yet{ready ? `, ${plural(ready, 'puzzle')} ready` : ''}.
+      </p>
+    );
+  }
+  return (
+    <div class="storm-line-progress storm-line-puzzles" data-testid="storm-line-puzzles">
+      <p data-testid="storm-line-puzzles-accuracy">
+        Puzzles: <strong>{percent(p.all)}</strong> solved · {plural(p.all.answered, 'answer')}
+      </p>
+      <p class="muted" data-testid="storm-line-puzzles-count">
+        {p.asked} of {plural(p.positions, 'puzzle')} kept answered · {p.done} done for now · {p.missed} to find · {ready} ready
+        {p.recent.answered ? ` · last 7 days: ${plural(p.recent.answered, 'answer')}, ${percent(p.recent)} solved` : ''}
+      </p>
+    </div>
+  );
+}
+
+/**
  * A checklist line's counts and progress (§5.272), read while `on` (a fold open) and again when the
  * log changed, a gather ran or a session ended; undefined until read.
  */
@@ -89,6 +116,7 @@ export function useLineStorm(scope: StormScopeData | undefined, on: boolean): Li
   const version = dataVersion.value;
   const g = gatheringKey.value === scope?.key ? gathering.value : undefined;
   const phase = stormSession.value?.phase;
+  const pz = puzzleState.value;
   useEffect(() => {
     if (!scope || !on) return;
     let live = true;
@@ -98,7 +126,7 @@ export function useLineStorm(scope: StormScopeData | undefined, on: boolean): Li
     return () => {
       live = false;
     };
-  }, [scope, on, version, g?.running, g?.stored, phase]);
+  }, [scope, on, version, g?.running, g?.stored, phase, pz?.ready, pz?.running]);
   return state;
 }
 
@@ -198,6 +226,22 @@ export function BranchStorm(props: { view: ChecklistView; line: ShownLine }) {
               </button>
             )}
           </div>
+          <div class="storm-puzzles-line" data-testid="checklist-storm-puzzles">
+            <label class="storm-share">
+              Puzzles{' '}
+              <select data-testid="checklist-storm-share" value={puzzlePrefs.value.share} onChange={(e) => setPuzzlePrefs({ share: Number(e.currentTarget.value) })}>
+                {SHARES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}%
+                  </option>
+                ))}
+              </select>{' '}
+              of the cards
+            </label>{' '}
+            <span class="muted" data-testid="checklist-storm-puzzles-ready">
+              {ls ? `${plural(ls.puzzlesReady, 'puzzle')} ready${puzzlePrefs.value.share === 0 ? ', none dealt at 0%' : ''}` : '…'}
+            </span>
+          </div>
           {home && !home.matching && !busy && <p class="muted" data-testid="checklist-storm-empty">{home.ready ? 'Nothing ready for the focus and colour set on the storm’s page.' : 'Gather positions first.'}</p>}
           {g && (
             <>
@@ -215,7 +259,7 @@ export function BranchStorm(props: { view: ChecklistView; line: ShownLine }) {
             <a href={modeHash({ name: 'checklistStorm', sid: view.sid, side: view.color, line: [...lineUci] })} data-testid="checklist-storm-page" onClick={() => touch(view.sid, view.color)}>
               The storm’s page for this line
             </a>{' '}
-            has the focus, colour, Stockfish scoring and Maia settings.
+            has the focus, colour, Stockfish scoring and Maia settings, and where this line’s puzzles are collected.
           </p>
           <details class="checklist-branch" data-testid="checklist-storm-progress" onToggle={(e) => setProgressOpen((e.currentTarget as HTMLDetailsElement).open)}>
             <summary>
@@ -225,6 +269,7 @@ export function BranchStorm(props: { view: ChecklistView; line: ShownLine }) {
               </span>
             </summary>
             {progressOpen && p && <LineProgress p={p} />}
+            {progressOpen && ls && <PuzzleProgress p={ls.puzzles} ready={ls.puzzlesReady} />}
           </details>
         </>
       )}

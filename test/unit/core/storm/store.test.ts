@@ -195,6 +195,10 @@ test('a set of positions\u2019 progress (a checklist line\u2019s storm, §5.272)
   assert.deepEqual([p.all.answered, p.all.found, p.all.graded], [4, 2, 4]);
   assert.deepEqual([p.recent.answered, p.recent.found], [2, 1]);
   assert.equal(p.last, t - DAY);
+  // A line's puzzles (§5.274): the `z|` cards' answers are the other half of the record, the positions' not counted in it.
+  const pz = scopeProgress(['z|P1', 'z|P2'], by, t, C, 7 * DAY, 'puzzles');
+  assert.deepEqual([pz.positions, pz.asked, pz.done, pz.all.answered, pz.all.found, pz.recent.answered], [2, 1, 1, 1, 1, 1]);
+  assert.equal(scopeProgress(['s|a'], by, t, C, 7 * DAY, 'puzzles').all.answered, 0);
   // Nothing answered: no last time, empty rows.
   const none = scopeProgress(['s|x'], () => [], t, C, 7 * DAY);
   assert.deepEqual([none.asked, none.done, none.missed, none.all.answered, none.last], [0, 0, 0, 0, undefined]);

@@ -287,17 +287,26 @@ export function lineInScope(l: StormLine, s: StormScope): boolean {
 export function inScope<T extends { lines: LineRef[]; key: PositionKey }>(items: readonly T[], lines: readonly StormLine[], s: StormScope): T[] {
   if (s.kind === 'all') return items.slice();
   const keep = new Set<string>();
+  for (const l of lines) if (lineInScope(l, s)) keep.add(l.sid + '/' + l.cid + '/' + l.path.join(' '));
+  const after = scopeAfter(lines, s);
+  return items.filter((it) => it.lines.some((r) => keep.has(r.sid + '/' + r.cid + '/' + r.path.join(' '))) && (!after || after.has(it.key)));
+}
+
+/**
+ * A position scope's places: the positions of its lines at the scope's position or after it (a
+ * line's end included); undefined for the other scopes, which have no "after". What a position
+ * scope keeps of the frontiers and decision points, and of the puzzles' anchors (§5.274).
+ */
+export function scopeAfter(lines: readonly StormLine[], s: StormScope): Set<PositionKey> | undefined {
+  if (s.kind !== 'position') return undefined;
   const after = new Set<PositionKey>();
   for (const l of lines) {
     if (!lineInScope(l, s)) continue;
-    keep.add(l.sid + '/' + l.cid + '/' + l.path.join(' '));
-    if (s.kind === 'position') {
-      const at = l.plies.findIndex((p) => p.key === s.key);
-      if (at >= 0) for (const p of l.plies.slice(at)) after.add(p.key);
-      after.add(l.endKey);
-    }
+    const at = l.plies.findIndex((p) => p.key === s.key);
+    if (at >= 0) for (const p of l.plies.slice(at)) after.add(p.key);
+    after.add(l.endKey);
   }
-  return items.filter((it) => it.lines.some((r) => keep.has(r.sid + '/' + r.cid + '/' + r.path.join(' '))) && (s.kind !== 'position' || after.has(it.key)));
+  return after;
 }
 
 /**

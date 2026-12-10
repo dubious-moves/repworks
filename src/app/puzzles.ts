@@ -6,7 +6,7 @@ import { signal } from '@preact/signals';
 import { anchors, readyPuzzle, selectEntries, type Anchor, type PuzzleCandidate, type ReadyPuzzle } from '../core/puzzles/puzzles.ts';
 import { bodiesFor, entriesFor, groupByShard, shardOf, type DatasetMeta } from '../core/puzzles/dataset.ts';
 import { STORM } from '../core/storm/config.ts';
-import { lineInScope } from '../core/storm/sources.ts';
+import { lineInScope, scopeAfter } from '../core/storm/sources.ts';
 import { stormHistories } from '../core/storm/store.ts';
 import { DEFAULT_PUZZLE_BASE, normalizeBase, puzzleData, type PuzzleData } from '../platform/puzzleData.ts';
 import { stormStore, type StormScopeData } from './storm.ts';
@@ -80,12 +80,29 @@ export interface PuzzleState {
 }
 export const puzzleState = signal<PuzzleState | undefined>(undefined);
 
+/**
+ * Where a scope's puzzles come from: the chapters of its lines and, for a position's (a checklist
+ * line's, §5.274), only the anchors at or past that position, so a line's puzzles are those from games
+ * that went on from it. A puzzle kept before its anchor was recorded counts by its chapter.
+ */
+interface Places {
+  chapters: Set<string>;
+  after?: Set<string>;
+}
+function placesOf(s: StormScopeData): Places {
+  const lines = s.lines.filter((l) => lineInScope(l, s.scope));
+  const after = scopeAfter(lines, s.scope);
+  return { chapters: new Set(lines.map((l) => `${l.sid}/${l.cid}`)), ...(after ? { after } : {}) };
+}
+const inPlaces = (p: { anchor?: string; chapter: string }, pl: Places): boolean => (pl.after && p.anchor ? pl.after.has(p.anchor) : pl.chapters.has(p.chapter));
+
 function scopeAnchors(s: StormScopeData, meta?: DatasetMeta): Anchor[] {
+  const after = placesOf(s).after;
   return anchors(
     s.lines.filter((l) => lineInScope(l, s.scope)),
     STORM,
     meta?.maxEmissionPly,
-  );
+  ).filter((a) => !after || after.has(a.key));
 }
 
 const doneIds = (): Set<string> => {
@@ -102,19 +119,25 @@ export async function refreshPuzzles(s: StormScopeData, patch: Partial<PuzzleSta
   const as = scopeAnchors(s, sc.maxEmissionPly === undefined ? undefined : { builtAt: sc.builtAt, shardHexLen: 3, maxEmissionPly: sc.maxEmissionPly });
   const seen = new Set(sc.keys);
   const left = new Set(as.filter((a) => !seen.has(a.key)).map((a) => shardOf(a.key)));
-  const chapters = new Set(s.lines.filter((l) => l.sid && lineInScope(l, s.scope)).map((l) => `${l.sid}/${l.cid}`));
-  const cands = (await stormStore().all<PuzzleCandidate>('puzzleCandidates')).filter((c) => chapters.has(c.chapter));
+  const places = placesOf(s);
+  const cands = (await stormStore().all<PuzzleCandidate>('puzzleCandidates')).filter((c) => inPlaces(c, places));
   const done = doneIds();
-  const ready = (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => chapters.has(p.chapter) && !done.has(p.id));
+  const ready = (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => inPlaces(p, places) && !done.has(p.id));
   const prev = puzzleState.value;
   puzzleState.value = { anchors: as.length, scanned: as.length - as.filter((a) => !seen.has(a.key)).length, shardsLeft: left.size, candidates: cands.length, ready: ready.length, readyBySide: countBySide(ready, (p) => p.solver), running: prev?.running ?? false, note: prev?.note ?? '', ...patch };
 }
 
 /** The puzzles ready to deal in the scope, not done (§5.48). */
 export async function readyPuzzles(s: StormScopeData): Promise<ReadyPuzzle[]> {
-  const chapters = new Set(s.lines.filter((l) => lineInScope(l, s.scope)).map((l) => `${l.sid}/${l.cid}`));
+  const places = placesOf(s);
   const done = doneIds();
-  return (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => chapters.has(p.chapter) && !done.has(p.id));
+  return (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => inPlaces(p, places) && !done.has(p.id));
+}
+
+/** Every puzzle kept in the scope, done or not: the cards (`z|<id>`) whose answers are the scope's puzzle progress. */
+export async function puzzleCardsInScope(s: StormScopeData): Promise<string[]> {
+  const places = placesOf(s);
+  return (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => inPlaces(p, places)).map((p) => 'z|' + p.id);
 }
 
 /* ------------------------------------------------------------------ collect (§5.48) */
@@ -182,10 +205,10 @@ export async function collect(s: StormScopeData, all = false): Promise<void> {
 export async function fillBodies(s: StormScopeData, inCollect = false): Promise<void> {
   const ready = await readyPuzzles(s);
   if (ready.length >= WORKING_SET) return;
-  const chapters = new Set(s.lines.filter((l) => lineInScope(l, s.scope)).map((l) => `${l.sid}/${l.cid}`));
+  const places = placesOf(s);
   const have = new Set((await stormStore().all<ReadyPuzzle>('puzzleBodies')).map((p) => p.id));
   const done = doneIds();
-  const want = (await stormStore().all<PuzzleCandidate>('puzzleCandidates')).filter((c) => chapters.has(c.chapter) && !have.has(c.id) && !done.has(c.id));
+  const want = (await stormStore().all<PuzzleCandidate>('puzzleCandidates')).filter((c) => inPlaces(c, places) && !have.has(c.id) && !done.has(c.id));
   // At random, so a fill isn't always the same anchors' puzzles.
   want.sort(() => Math.random() - 0.5);
   const picked = want.slice(0, WORKING_SET - ready.length);

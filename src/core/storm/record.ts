@@ -112,10 +112,10 @@ export interface ScopeProgress {
 
 /**
  * The record of the storm positions `cards` (`s|<key>`): their answers added up, those of the last
- * `windowMs` apart, and how many positions are asked, done and missed. Puzzles are not positions of
- * a line, so they have no part in it.
+ * `windowMs` apart, and how many positions are asked, done and missed. `cards` are `s|` cards, or
+ * `z|` cards for a scope's puzzles (`kind`): the two are recorded apart.
  */
-export function scopeProgress(cards: readonly string[], eventsOf: (card: string) => readonly DeviceEvent[], now: number, c: StormConfig, windowMs: number): ScopeProgress {
+export function scopeProgress(cards: readonly string[], eventsOf: (card: string) => readonly DeviceEvent[], now: number, c: StormConfig, windowMs: number, kind: 'positions' | 'puzzles' = 'positions'): ScopeProgress {
   const all: DeviceEvent[] = [];
   const out = { positions: cards.length, asked: 0, done: 0, missed: 0 } as ScopeProgress;
   for (const card of cards) {
@@ -129,7 +129,7 @@ export function scopeProgress(cards: readonly string[], eventsOf: (card: string)
     }
     all.push(...events);
   }
-  out.all = stormRecord(all).positions;
-  out.recent = stormRecord(all, now - windowMs).positions;
+  out.all = stormRecord(all)[kind];
+  out.recent = stormRecord(all, now - windowMs)[kind];
   return out;
 }

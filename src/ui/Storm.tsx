@@ -100,7 +100,7 @@ import { BoardNote } from './BoardLink.tsx';
 import { collect, fillBodies, puzzlePrefs, puzzleState, refreshPuzzles, setPuzzlePrefs, SHARD_MB, SHARES, SHARDS_PER_COLLECT, stopPuzzles, WORKING_SET } from '../app/puzzles.ts';
 import { modeHash, type Mode } from '../core/app/fsm.ts';
 import { Back, Stuck } from './Back.tsx';
-import { BAND_WORD, BandBar, LineProgress, useLineStorm } from './ChecklistStorm.tsx';
+import { BAND_WORD, BandBar, LineProgress, PuzzleProgress, useLineStorm } from './ChecklistStorm.tsx';
 import { asSide, SidePicker } from './SidePicker.tsx';
 import { NoteButton } from './CardNote.tsx';
 import { EngineLinePanel } from './EngineLinePanel.tsx';
@@ -277,7 +277,8 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
   const shown = record && where.sid ? recordOver(record, (k) => (where.cid ? k === `${where.sid}/${where.cid}` : k.startsWith(`${where.sid}/`))) : record;
   // A checklist line's (§5.272): the answers on its own positions, not its chapters', and no puzzles.
   const branch = !!where.branch;
-  const lineProgress = useLineStorm(branch ? scope : undefined, branch)?.progress;
+  const lineStorm = useLineStorm(branch ? scope : undefined, branch);
+  const lineProgress = lineStorm?.progress;
   // Stockfish's standard while the home is open and nothing else runs (§5.45).
   useEffect(() => {
     if (prefs.deepen && home && (home.deep < home.stored || home.likely > 0) && !g?.running && !deepening.value) void deepen(scope);
@@ -299,8 +300,8 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
   const focus = prefs.focus;
   // The colour chosen (§5.195): its positions and the puzzles it solves alone.
   const side = prefs.side;
-  const pz = scope.positionsOnly ? undefined : puzzleState.value;
-  const puzzlesDealt = !scope.positionsOnly && prefs2.share > 0 && (!focus.length || prefs.focusPuzzles);
+  const pz = puzzleState.value;
+  const puzzlesDealt = prefs2.share > 0 && (!focus.length || prefs.focusPuzzles);
   const puzzlesBySide = { white: puzzlesDealt ? (pz?.readyBySide?.white ?? 0) : 0, black: puzzlesDealt ? (pz?.readyBySide?.black ?? 0) : 0 };
   const puzzlesReady = puzzlesDealt ? ((side === 'both' ? pz?.ready : puzzlesBySide[side]) ?? 0) : 0;
   // Each colour's cards: its positions, and its puzzles when they are dealt.
@@ -517,11 +518,12 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
           </div>
         </details>
       </section>
-      {!scope.positionsOnly && <PuzzlesCard scope={scope} />}
+      <PuzzlesCard scope={scope} />
       {branch && lineProgress && (
         <section class="card storm-record" data-testid="storm-line-record">
           <h2>Progress · {scope.title}</h2>
           <LineProgress p={lineProgress} />
+          {lineStorm && <PuzzleProgress p={lineStorm.puzzles} ready={lineStorm.puzzlesReady} />}
         </section>
       )}
       {!branch && shown && <Record r={shown.positions} title={`Positions · ${where.sid ? scope.title : 'whole repertoire'}`} />}

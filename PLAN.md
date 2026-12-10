@@ -16777,3 +16777,31 @@ review those separately.
   Back to the checklist shows 1/1; the event synced with `checklist` and `preset: easy`).
 
 Live: TESTING.md.
+
+#### 5.274 A checklist line's storm with puzzles: collected on its page, a puzzle share, their answers in its progress (the owner, 2026-12-10, built)
+
+The owner, 2026-12-10, on §5.272: the storm section should also let the user collect puzzles and set a puzzle %; it is fine
+that gathering stays on the storm page connected to the checklist item.
+
+- **Puzzles are dealt in a checklist line's storm** (§5.272's "none" is gone: `StormScopeData.positionsOnly` removed). The
+  share of cards is the device's `puzzlePrefs.share` (the storm page's own, so one setting, not one per line); **Show and
+  grade** still deals none. Collected on the line's storm page (`#/checklist/<sid>/storm?side=…&line=…`), where the Puzzles
+  card is the storm page's own (the size said first, Collect, Collect all, Stop), over the line's places.
+- **A line's places** (`scopeAfter`, `src/core/storm/sources.ts`, also what `inScope` keeps of the frontiers and decision
+  points): the positions of the scope's lines at the scope's position or after it. A position scope's puzzle anchors, index
+  reads, candidates, bodies kept and dealt are kept to them (`placesOf`/`inPlaces`, `src/app/puzzles.ts`): a puzzle belongs to
+  the line when its anchor is past the line's end, not when it is anywhere in a chapter of it; a body kept before anchors were
+  recorded counts by its chapter. This also narrows the older "From here" storm's puzzles, which were the whole chapter's.
+  Chapter, study and whole-repertoire scopes are unchanged.
+- **On the checklist page**, in the Storm fold: the share select ("Puzzles [25%] of the cards", the device's setting) and how
+  many puzzles are ready for the line; the link to the line's storm page says it is where they are collected. The line's
+  **Progress** fold adds the puzzles under the positions' (`PuzzleProgress`): the share solved (a puzzle's great), the answers,
+  how many of the line's kept puzzles are answered, done for now, still to find, ready, and the last 7 days. The line's storm
+  page shows the same under its Progress card. Puzzle answers are tied to the line by the puzzles kept in it (`puzzleCardsInScope`,
+  `scopeProgress(…, 'puzzles')`), so an answer on a puzzle of another line is not counted.
+- **Where**: `src/core/storm/{sources,record}.ts`, `src/app/{puzzles,storm}.ts`, `src/ui/{ChecklistStorm,Storm}.tsx`. Tests:
+  `sources.test.ts` (`scopeAfter`), `store.test.ts` (the puzzles' progress), `test/e2e/puzzles.spec.ts` (desktop and phone: the
+  line's page counts fewer places than the chapter's; collected, 3 ready; Puzzles at 100%, one solved; the line's progress and
+  the chapter's count afterwards), `test/e2e/storm.spec.ts` (the fold's share and puzzles ready).
+
+Live: TESTING.md.

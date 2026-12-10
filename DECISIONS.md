@@ -3242,3 +3242,10 @@ The technical calls, each with its reason:
   reader ignores them and an item without them is a game-card item as before, so nothing is migrated. This extends a format the
   owner's real data is written in, decided without asking because it cannot break any reader; say if he would rather have it
   another way. Sequences made on the analysis board are not linked.
+
+## Revision of 2026-12-10 (a checklist line's puzzles: PLAN.md §5.274)
+- **A checklist line's storm deals puzzles at the device's puzzle share, collected on the line's storm page, and a position scope's puzzles are those whose anchor is at or past the position.** Why: the owner asked for collecting puzzles and a
+  puzzle % in the line's storm section, and was fine with collecting only on the line's page. The share stays the device's one setting
+  (a share per line would be a second place for the same choice). Keeping the puzzles to places past the line's end (rather than
+  its chapters) makes them the line's, as its positions are; it narrows the older "From here" storm's puzzles the same way. No data
+  format changes.

@@ -15,7 +15,7 @@ import { positionKey } from '../../../../src/core/chess/positionKey.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import type { Chapter } from '../../../../src/core/study/model.ts';
 import { STORM as C } from '../../../../src/core/storm/config.ts';
-import { chapterShare, decisions, drawBalanced, frontiers, inScope, lineInScope, stormLines, uncoveredMoves, type StormScope } from '../../../../src/core/storm/sources.ts';
+import { chapterShare, decisions, drawBalanced, frontiers, inScope, lineInScope, scopeAfter, stormLines, uncoveredMoves, type StormScope } from '../../../../src/core/storm/sources.ts';
 import { START_FEN } from '../../../../src/core/storm/walk.ts';
 
 let n = 0;
@@ -167,6 +167,24 @@ test('a position scope kept to one study and one side (a checklist line\u2019s, 
   assert.deepEqual(names({ kind: 'position', key: afterE4, sid: 'S2', side: 'black' }), []);
   assert.deepEqual(names({ kind: 'position', key: afterE4, side: 'white' }), ['Italian', 'Ruy']);
   assert.ok(lines.filter((l) => lineInScope(l, { kind: 'position', key: afterE4, sid: 'S1', side: 'white' })).every((l) => l.sid === 'S1' && l.side === 'white'));
+});
+
+test('a position scope\u2019s places: the positions at or past it on its lines, none for the other scopes (§5.274)', () => {
+  const a = chapter('Ruy', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5');
+  const c = chapter('Sicilian', 'black', '1. e4 c5 2. Nf3 d6 3. d4');
+  const lines = stormLines([a, c]);
+  const afterE4 = positionKey('rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1');
+  const afterNf3 = positionKey('rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2');
+  const startKey = positionKey(START_FEN);
+  const after = scopeAfter(lines, { kind: 'position', key: afterNf3 })!;
+  // The Ruy's positions from 2. Nf3 on, its end included; the Sicilian does not pass through it; the start and 1. e4 are before it.
+  assert.ok(after.has(afterNf3) && after.has(lines[0]!.endKey));
+  assert.ok(!after.has(afterE4) && !after.has(startKey) && !after.has(lines[1]!.endKey));
+  // Kept to a study and a side as the lines are.
+  assert.ok(scopeAfter(lines, { kind: 'position', key: afterE4, sid: 'S1', side: 'black' })!.has(lines[1]!.endKey));
+  assert.ok(!scopeAfter(lines, { kind: 'position', key: afterE4, sid: 'S1', side: 'black' })!.has(lines[0]!.endKey));
+  assert.equal(scopeAfter(lines, { kind: 'all' }), undefined);
+  assert.equal(scopeAfter(lines, { kind: 'study', sid: 'S1' }), undefined);
 });
 
 test('the gather draws from the chapter furthest behind its share (§5.116)', () => {
