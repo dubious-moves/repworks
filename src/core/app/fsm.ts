@@ -113,7 +113,9 @@ export type Mode =
   /** The theoretical endgames (§5.145); with `id`, one played for its goal. */
   | { name: 'endgames'; id?: string }
   /** Search across the studies (§5.166): names, comments, a position by its moves or FEN. */
-  | { name: 'search'; q?: string };
+  | { name: 'search'; q?: string }
+  /** The archived studies: the only list that has them, to open, bring back or delete. */
+  | { name: 'archive' };
 
 /** A page the analysis board was opened from and goes back to: any but the board itself. */
 export type BackMode = Exclude<Mode, { name: 'analysis' }>;
@@ -211,6 +213,7 @@ export function parseHash(hash: string): Mode {
   const parts = rawPath.split('/').filter(Boolean);
   if (parts.length === 1 && parts[0] === 'import') return { name: 'import' };
   if (parts.length === 1 && parts[0] === 'conflicts') return { name: 'conflicts' };
+  if (parts.length === 1 && parts[0] === 'archive') return { name: 'archive' };
   if (parts.length === 1 && parts[0] === 'mistakes') return { name: 'mistakes' };
   // #/train, #/show, and either with a study; #/train with a picked line.
   for (const name of ['train', 'show'] as const) {
@@ -340,6 +343,8 @@ export function modeHash(mode: Mode): string {
       return '#/import';
     case 'conflicts':
       return '#/conflicts';
+    case 'archive':
+      return '#/archive';
     case 'train':
       if (mode.sid && mode.cid && mode.pick) return `#/train/${mode.sid}/${mode.cid}?at=${(mode.at ?? []).map(encodeURIComponent).join(',')}&pick`;
       if (mode.sid && mode.cid && mode.at?.length) return `#/train/${mode.sid}/${mode.cid}${atQuery(mode.at)}`;

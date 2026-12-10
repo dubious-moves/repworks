@@ -39,9 +39,11 @@ export function parseStudyMeta(text: string, expectedId?: string): Parsed<StudyM
       if (s['name'] !== undefined) source.name = s['name'] as string;
     }
   }
+  if (o['archived'] !== undefined && typeof o['archived'] !== 'boolean') errors.push('archived must be true or false');
   if (errors.length) return { ok: false, errors };
   const meta: StudyMeta = { format: 1, id: o['id'] as string, name: o['name'] as string, kind: o['kind'] as StudyKind, chapters: chapters as string[] };
   if (source) meta.source = source;
+  if (o['archived'] === true) meta.archived = true;
   return { ok: true, value: meta };
 }
 
@@ -54,6 +56,7 @@ export function writeStudyMeta(meta: StudyMeta): string {
     s['imported'] = meta.source.imported;
     ordered['source'] = s;
   }
+  if (meta.archived) ordered['archived'] = true;
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 

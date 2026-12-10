@@ -21,7 +21,10 @@ import { dayOf, trainData } from './train.ts';
 /** The idea cards enrolled. */
 export const ideaEnrolled = computed(() => {
   const data = trainData.value;
-  return data ? ideaEnrolments(data.states.keys(), data.eventsOf) : new Set<CardId>();
+  if (!data) return new Set<CardId>();
+  // An archived study's idea cards wait: they are not enrolled while it is on the archive page.
+  const enrolled = ideaEnrolments(data.states.keys(), data.eventsOf);
+  return data.archived.size ? new Set([...enrolled].filter((c) => !data.archived.has(parseIdeaCard(c)!.sid))) : enrolled;
 });
 
 /** The studies holding enrolled cards, as last read, with what they were read for (the data's version and the studies). */

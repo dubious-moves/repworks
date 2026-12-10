@@ -319,3 +319,12 @@ test('commentLineToMoves: a comment’s line becomes moves of the chapter, its b
   assert.match((ops.commentLineToMoves(pass, ['e4'], pe, 1) as { error: string }).error, /Ke3/);
   assert.equal(ops.commentLineToMoves(pass, ['e4'], '(1... e5)', 0).ok, false);
 });
+
+test('setArchived turns the flag on and off, leaving the rest of the study alone', () => {
+  const meta: StudyMeta = { format: 1, id: 'Rep0Najd', name: 'Najdorf', kind: 'reference', chapters: ['Ch1Najdf'] };
+  const on = ops.setArchived(meta, true);
+  assert.deepEqual(on, { ...meta, archived: true });
+  assert.deepEqual(ops.setArchived(on, true), on);
+  assert.deepEqual(ops.setArchived(on, false), meta);
+  assert.equal('archived' in ops.setArchived(on, false), false);
+});

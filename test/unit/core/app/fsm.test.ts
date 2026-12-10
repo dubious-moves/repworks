@@ -13,6 +13,7 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
     ['#/', { name: 'list' }],
     ['#/import', { name: 'import' }],
     ['#/conflicts', { name: 'conflicts' }],
+    ['#/archive', { name: 'archive' }],
     ['#/train', { name: 'train' }],
     ['#/train/Rep0Najd', { name: 'train', sid: 'Rep0Najd' }],
     ['#/train/Rep0Najd/Ch1Najdf?at=e4,c5', { name: 'train', sid: 'Rep0Najd', cid: 'Ch1Najdf', at: ['e4', 'c5'] }],

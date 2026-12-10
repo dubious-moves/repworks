@@ -95,7 +95,7 @@ export function SearchScreen(props: { q: string }) {
         {!chapters ? (
           <p class="muted" role="status">Reading the studies…</p>
         ) : !chapters.length ? (
-          <p class="muted">No studies on this device yet.</p>
+          <p class="muted">No studies to search yet: the archived ones are left out.</p>
         ) : !result ? (
           <p class="muted" data-testid="search-hint">
             Two letters or more. A study’s or a chapter’s name; an opening’s name; words from a comment (all of them, in one move’s comment); moves from the start, in any order that reaches the position (1.e4 c5 2.Nf3, or e4 c5 Nf3); or a FEN.

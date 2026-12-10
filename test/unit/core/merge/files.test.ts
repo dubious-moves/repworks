@@ -71,6 +71,25 @@ test('a study deleted on one side and edited on the other is restored, its chapt
   assert.deepEqual([...mergeAuthoredFiles(base(), base(), t, ctx).files.keys()], ['repworks.json']);
 });
 
+test('archiving on one side and a rename on the other both hold; archived and brought back is plain again', () => {
+  const rename = (m: string) => writeStudyMeta({ ...(parseStudyMeta(m, 'Study001') as { ok: true; value: StudyMeta }).value, name: 'Renamed' });
+  const o = base();
+  o.set(`${S}study.json`, meta(['Chapter1', 'Chapter2'], { archived: true }));
+  const t = base();
+  t.set(`${S}study.json`, rename(meta(['Chapter1', 'Chapter2'])));
+  const r = mergeAuthoredFiles(base(), o, t, ctx);
+  const merged = parseStudyMeta(r.files.get(`${S}study.json`)!, 'Study001');
+  assert.ok(merged.ok);
+  assert.equal(merged.value.archived, true);
+  assert.equal(merged.value.name, 'Renamed');
+  // One side only archived: taken as it is. Archived on one side, brought back on the other since the base: theirs holds.
+  assert.equal(mergeAuthoredFiles(base(), o, base(), ctx).files.get(`${S}study.json`), meta(['Chapter1', 'Chapter2'], { archived: true }));
+  const archivedBase = base();
+  archivedBase.set(`${S}study.json`, meta(['Chapter1', 'Chapter2'], { archived: true }));
+  const back = mergeAuthoredFiles(archivedBase, archivedBase, t, ctx);
+  assert.equal(parseStudyMeta(back.files.get(`${S}study.json`)!, 'Study001').ok && (parseStudyMeta(back.files.get(`${S}study.json`)!, 'Study001') as { ok: true; value: StudyMeta }).value.archived, undefined);
+});
+
 test("a file the app can't read is never rewritten: theirs stays, ours goes beside it", () => {
   const o = base();
   o.set(`${S}Chapter1.pgn`, '[Event "x"]\n[Variant "Atomic"]\n\n1. e4 *\n');

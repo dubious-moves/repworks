@@ -19,6 +19,8 @@ export interface StudyRow {
   name: string;
   kind: StudyKind;
   chapters: number;
+  /** On the archive page, not in the study list. */
+  archived: boolean;
   /** The sides its chapters are for, as Qchess's colour tag: white, black or both. */
   side?: 'white' | 'black' | 'both';
 }
@@ -124,7 +126,7 @@ async function readStudies(s: IdbStore): Promise<StudyRow[]> {
     const meta = parseStudyMeta(text, where.sid);
     if (!meta.ok) continue;
     const chapters = reconcileChapterOrder(meta.value.chapters, chapterFiles.get(where.sid) ?? []).length;
-    const row: StudyRow = { id: meta.value.id, name: meta.value.name, kind: meta.value.kind, chapters };
+    const row: StudyRow = { id: meta.value.id, name: meta.value.name, kind: meta.value.kind, chapters, archived: !!meta.value.archived };
     const both = sides.get(where.sid);
     if (both) row.side = both.size > 1 ? 'both' : (both.values().next().value as 'white' | 'black');
     rows.push(row);

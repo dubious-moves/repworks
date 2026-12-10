@@ -3210,3 +3210,10 @@ The technical calls, each with its reason:
   automatically make a new one included"). The rows computed without a click are chosen with the excluded moves still
   in place, then those are removed; before, they were removed first, so each exclusion pulled in the next candidate and
   narrowing to two moves meant excluding nearly every legal move. Replaces q_extension's rule as §5.24 ported it.
+
+## Revision of 2026-12-10 (archived studies: PLAN.md §5.270)
+
+- **A study can be archived** (the owner, 2026-12-10: once archived it "can only be reached through an archive page and
+  shouldn't be part of any training"), repertoire and reference both. The flag is an optional `"archived": true` in
+  `study.json` (D4's layout is otherwise unchanged); an archived study is in no queue, checklist, storm, idea deck,
+  index or search, and is listed only on the archive page, from where it is opened, brought back or deleted.

@@ -11,18 +11,20 @@ export interface StudyChapters {
   sid: string;
   name: string;
   kind: StudyKind;
+  /** On the archive page: in no training, index or search. */
+  archived: boolean;
   chapters: Chapter[];
 }
 
 export function studiesFromFiles(files: ReadonlyMap<string, string>): { studies: StudyChapters[]; unreadable: { path: string; reason: string }[] } {
-  const metas = new Map<string, { name: string; kind: StudyKind; listed: string[] }>();
+  const metas = new Map<string, { name: string; kind: StudyKind; archived: boolean; listed: string[] }>();
   const present = new Map<string, string[]>();
   const unreadable: { path: string; reason: string }[] = [];
   for (const [path, text] of files) {
     const where = classifyPath(path);
     if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
-      if (meta.ok) metas.set(where.sid, { name: meta.value.name, kind: meta.value.kind, listed: meta.value.chapters });
+      if (meta.ok) metas.set(where.sid, { name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, listed: meta.value.chapters });
       else unreadable.push({ path, reason: meta.errors.join('; ') });
     } else if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
   }
@@ -36,7 +38,7 @@ export function studiesFromFiles(files: ReadonlyMap<string, string>): { studies:
       if (parsed.ok) chapters.push(parsed.chapter);
       else unreadable.push({ path, reason: parsed.reason });
     }
-    studies.push({ sid, name: meta.name, kind: meta.kind, chapters });
+    studies.push({ sid, name: meta.name, kind: meta.kind, archived: meta.archived, chapters });
   }
   studies.sort((a, b) => a.name.localeCompare(b.name) || (a.sid < b.sid ? -1 : a.sid > b.sid ? 1 : 0));
   unreadable.sort((a, b) => (a.path < b.path ? -1 : 1));

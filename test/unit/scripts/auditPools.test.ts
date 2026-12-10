@@ -23,7 +23,7 @@ const chapterOf = (moves: string, id: string, name = id, side = 'white'): Chapte
   if (!p.ok) throw new Error(p.reason);
   return p.chapter;
 };
-const study = (sid: string, name: string, chapters: Chapter[], kind: 'repertoire' | 'reference' = 'repertoire'): StudyChapters => ({ sid, name, kind, chapters });
+const study = (sid: string, name: string, chapters: Chapter[], kind: 'repertoire' | 'reference' = 'repertoire'): StudyChapters => ({ sid, name, kind, archived: false, chapters });
 
 // The home: the Queen's Gambit by 1... d5. The copy: the same position by 1... Nf6 2. c4 e6 3. Nc3 d5, continued twice.
 const QG = '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 Be7 5. Bf4';

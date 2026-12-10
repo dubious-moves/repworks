@@ -62,6 +62,11 @@ export interface StudyMeta {
   kind: StudyKind;
   chapters: string[];
   source?: StudySource;
+  /**
+   * Put away on the archive page: kept as it is, but in no training, index, search or list but the
+   * archive's. Written only when true, so a study never archived keeps its bytes.
+   */
+  archived?: true;
 }
 
 export const emptyNodeData = (): NodeData => ({ comments: [], shapes: [], nags: [], startingComments: [] });

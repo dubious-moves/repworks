@@ -11,7 +11,9 @@ import { byRecency } from '../core/study/recency.ts';
 import { queueOf, studyMovesOf, trainData } from '../app/train.ts';
 import type { StudyMoves } from '../core/train/stats.ts';
 import { dataVersion } from '../app/sync.ts';
+import { archiveStudy } from '../app/studies.ts';
 import { ChapterView } from './ChapterView.tsx';
+import { ArchiveView } from './Archive.tsx';
 import { ConflictsView } from './Conflicts.tsx';
 import { CoverageView } from './Coverage.tsx';
 import { StormScreen } from './Storm.tsx';
@@ -234,6 +236,8 @@ function Screen() {
       return <RepertoireCheckScreen />;
     case 'progress':
       return <ProgressView />;
+    case 'archive':
+      return <ArchiveView />;
     case 'search':
       return <SearchScreen q={mode.value.q ?? ''} />;
     case 'checklist':
@@ -253,6 +257,7 @@ function Screen() {
 
 function Home() {
   const [conflicts, setConflicts] = useState(0);
+  const archivedCount = studies.value.filter((s) => s.archived).length;
   useEffect(() => startIdeaCards(), []);
   const version = dataVersion.value;
   useEffect(() => {
@@ -287,9 +292,16 @@ function Home() {
           <a class="button secondary" href="#/search" title="A study or a chapter by name, a comment by its words, a position by its moves or FEN">
             Search
           </a>
+          {archivedCount > 0 && (
+            <a class="button secondary" href="#/archive" title="Studies put away: in no training or search">
+              Archive<span class="home-tool-count"> · {archivedCount}</span>
+            </a>
+          )}
         </nav>
         {studies.value.length === 0 ? (
           <p class="muted">No studies yet: make one, or import one.</p>
+        ) : studies.value.every((s) => s.archived) ? (
+          <p class="muted">Every study is archived: bring one back from the archive, or make a new one.</p>
         ) : (
           <div class="studies">
             <StudyGroup kind="repertoire" title="Repertoire" empty="No repertoire yet: a repertoire study is one you train." />
@@ -355,7 +367,7 @@ function EndgamesLink() {
 function StudyGroup(props: { kind: StudyRow['kind']; title: string; empty: string }) {
   // The study opened last first, on this device (§5.252); those never opened here after, by name.
   const rows = byRecency(
-    studies.value.filter((s) => s.kind === props.kind),
+    studies.value.filter((s) => s.kind === props.kind && !s.archived),
     studyOpened.value,
   );
   const id = `study-group-${props.kind}`;
@@ -426,6 +438,9 @@ function StudyCard(props: { study: StudyRow }) {
       <div class="study-card-actions">
         <button type="button" class="icon" aria-label={`Settings of ${s.name}`} title="Study settings" onClick={() => openStudySettings(ref)}>
           ⚙
+        </button>
+        <button type="button" class="icon" aria-label={`Archive ${s.name}`} title="Archive study: put it away, out of every training" onClick={() => void archiveStudy(s.id, true)}>
+          🗄
         </button>
         <button type="button" class="icon" aria-label={`Delete ${s.name}`} title="Delete study" onClick={() => void confirmDeleteStudy(ref)}>
           🗑

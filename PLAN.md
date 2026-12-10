@@ -16631,3 +16631,33 @@ move, the comment line's), and after `moves --since` (exit 0), the alternative's
 its head and no TWO at 3. e4; `check` with the alternative alone (ok, listed), with a real second move in another chapter
 (MISS at target 0) and with `targets.twoMoves: 1` (ok). Each seen to fail with its fix undone. The real study was not run
 (a data repo checkout was not needed for the faults; the next batch's `screened` is the live check).
+
+#### 5.270 Archived studies: put away, in no training, reached only from the archive page (the owner, 2026-12-10, built)
+
+The owner asked for an archive for studies, repertoire and reference both: once a study is archived it is reached only
+through an archive page and is part of no training.
+
+- **The flag** is `"archived": true` in the study's `study.json`, written only while it is on (a study never archived keeps
+  its bytes; `false` reads as not archived; anything else is a parse error). It syncs like any study.json field and merges
+  three-way per field with the others (`mergeStudyMeta`: an archive on one device and a rename on another both hold).
+  A tool that rewrites study.json from an older build drops the flag (the app never keeps fields it does not know).
+  `setArchived` in `src/core/study/ops.ts`; `archiveStudy(sid, on)` in `src/app/studies.ts` writes study.json alone.
+- **Out of every list and training**, by one rule where each reader builds its list: `loadTraining` (`src/app/train.ts`)
+  reads an archived study's name but never indexes it, so it has no cards, lines, queue, plan, checklist, storm lines,
+  game-mistake or explorer "covered" marks, and `TrainData.archived` names it; its idea cards (`ideaEnrolled`) are not
+  enrolled while it is archived (the enrolment events stay, so bringing it back restores them); the search leaves it out
+  (`readSearchChapters`); `indexStudies`, `scripts/storm/data.ts`, `scripts/queue-sim.ts` and the audit's `pools` leave it
+  out; the coverage report offers no archived study, but one opened from its own settings. The progress log is untouched:
+  a card of an archived study keeps its state and is due again as it was when the study comes back.
+- **The archive page** (`#/archive`, `src/ui/Archive.tsx`): the archived studies, each opening to read or edit, with
+  **Bring back** and delete. The home has an **Archive · N** link in its page row only while something is archived, and a
+  card's 🗄 button and the study settings' "Archive…" put a study away; archiving from inside a study goes to the home.
+  An archived study opened shows a note (the archive's link, Bring back) and its Train button is off.
+- **Decided without asking**: no direct link is blocked (a `#/study/<sid>` address still opens an archived study, to read
+  it), and archived studies stay out of the search entirely rather than listed under the archive.
+
+Tests: unit (`studyMeta`, `ops`, `merge/files`, `repertoire/files`, `fsm`, `title`); e2e `test/e2e/archive.spec.ts`, desktop
+and emulated phone: a repertoire study archived from its card (gone from the lists, the today card and the search; synced
+as the flag; opened from the archive with Train off; brought back from its note, due moves as before) and a reference study
+archived from its settings, brought back and deleted from the archive page. Checked live: headless Chromium against the fake
+data repo only; not on the owner's devices.

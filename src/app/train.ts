@@ -60,6 +60,8 @@ export interface TrainData {
   /** Repertoire chapters by `sid/cid`. */
   chapters: Map<string, Chapter>;
   studyNames: Map<string, string>;
+  /** Studies on the archive page: read for their names, never indexed, so in no session. */
+  archived: Set<string>;
   /** How long the index took to build, in ms (§5.1's live check reads it in the debug panel). */
   indexMs: number;
   /** Every event of a card, in replay order (mistakes and pins read them, §5.8). */
@@ -84,7 +86,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
   const began = performance.now();
-  const metas: { sid: string; name: string; kind: string; cids: string[] }[] = [];
+  const metas: { sid: string; name: string; kind: string; archived: boolean; cids: string[] }[] = [];
   const present = new Map<string, string[]>();
   const priorities = new Map<string, PriorityFile>();
   for (const [path, text] of files) {
@@ -95,18 +97,20 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
       if (read.ok) priorities.set(where.sid, read.value);
     } else if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
-      if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, cids: meta.value.chapters });
+      if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, cids: meta.value.chapters });
     } else if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
   }
   // Studies by name, chapters in their study's order: the index's order.
   metas.sort((a, b) => a.name.localeCompare(b.name) || (a.sid < b.sid ? -1 : 1));
   const chapters = new Map<string, Chapter>();
   const studyNames = new Map<string, string>();
+  const archived = new Set<string>();
   const indexing: ChapterIndexing[] = [];
   const seen = new Set<string>();
   for (const meta of metas) {
     studyNames.set(meta.sid, meta.name);
-    if (meta.kind !== 'repertoire') continue;
+    if (meta.archived) archived.add(meta.sid);
+    if (meta.kind !== 'repertoire' || meta.archived) continue;
     for (const cid of reconcileChapterOrder(meta.cids, present.get(meta.sid) ?? [])) {
       const path = chapterPath(meta.sid, cid);
       const text = files.get(path)!;
@@ -138,7 +142,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const pooled = withPools(marked.index, settings.routePoolMoves);
   const index = wayWeights ? wayWeights.kept(pooled) : pooled;
   const states = withPoolStates(replay.states, index.pools, eventsOf, params);
-  return { index, states, settings, chapters, studyNames, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()) };
+  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()) };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */

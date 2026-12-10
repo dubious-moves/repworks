@@ -27,6 +27,8 @@ export function screenTitle(mode: Mode, names: TitleNames): string {
       return 'Import';
     case 'conflicts':
       return 'Conflicts';
+    case 'archive':
+      return 'Archive';
     case 'chapter':
       // The chapter first: the tabs of one study are told apart by it.
       return join(mode.cid ? names.chapter(mode.sid, mode.cid) : undefined, names.study(mode.sid)) || 'Study';

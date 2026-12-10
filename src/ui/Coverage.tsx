@@ -43,8 +43,9 @@ export function CoverageView(props: { sid: string }) {
 
 function Report(props: { here: StudyChapters; studies: StudyChapters[] }) {
   const { here, studies } = props;
-  const references = studies.filter((s) => s.kind === 'reference');
-  const repertoires = studies.filter((s) => s.kind === 'repertoire');
+  // An archived study is in no comparison but the one opened from its own settings.
+  const references = studies.filter((s) => s.kind === 'reference' && (!s.archived || s.sid === here.sid));
+  const repertoires = studies.filter((s) => s.kind === 'repertoire' && (!s.archived || s.sid === here.sid));
   // Opened from a reference study: it against the whole repertoire; from a repertoire study: it
   // against the first reference study.
   const [course, setCourse] = useState(here.kind === 'reference' ? here.sid : (references[0]?.sid ?? ''));

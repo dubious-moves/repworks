@@ -37,6 +37,7 @@ test('every screen is named in its head’s words', () => {
   const titles: [string, string][] = [
     ['#/import', 'Import'],
     ['#/conflicts', 'Conflicts'],
+    ['#/archive', 'Archive'],
     ['#/analysis', 'Analysis board'],
     ['#/train', 'Training'],
     ['#/train/Rep0Najd', 'Training · Najdorf'],

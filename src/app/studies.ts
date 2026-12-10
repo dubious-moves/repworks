@@ -7,7 +7,7 @@ import { chapterFileText } from '../core/pgn/write.ts';
 import { freshId } from '../core/study/ids.ts';
 import { createStudy, deleteStudy } from '../core/study/manage.ts';
 import type { Chapter, StudyKind } from '../core/study/model.ts';
-import { renameStudy, setKind } from '../core/study/ops.ts';
+import { renameStudy, setArchived, setKind } from '../core/study/ops.ts';
 import { parseStudyMeta, reconcileChapterOrder, writeStudyMeta } from '../core/study/studyMeta.ts';
 import { cryptoRandom } from '../platform/browser.ts';
 import { afterEdits } from './editor.ts';
@@ -72,6 +72,20 @@ export async function changeStudy(sid: string, to: { name: string; kind: StudyKi
     if (to.kind !== next.kind) next = setKind(next, to.kind);
     if (next !== meta.value) out.set(studyMetaPath(sid), writeStudyMeta(next));
     await saveFiles(out);
+    return { ok: true, value: undefined } as const;
+  });
+}
+
+/** Puts a study on the archive page, or brings it back to the list: study.json alone is written. */
+export async function archiveStudy(sid: string, on: boolean): Promise<Done> {
+  const store = localStore();
+  if (!store) return { ok: false, error: 'the local database is not open' };
+  return afterEdits(async () => {
+    const files = await store.read((p) => p === studyMetaPath(sid));
+    const text = files.get(studyMetaPath(sid));
+    const meta = text === undefined ? undefined : parseStudyMeta(text, sid);
+    if (!meta?.ok) return { ok: false, error: 'this study’s study.json can’t be read' } as const;
+    if (!!meta.value.archived !== on) await saveFiles(new Map([[studyMetaPath(sid), writeStudyMeta(setArchived(meta.value, on))]]));
     return { ok: true, value: undefined } as const;
   });
 }

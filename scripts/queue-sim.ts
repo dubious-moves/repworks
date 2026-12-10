@@ -34,7 +34,7 @@ for (const s of studies) {
   }
 }
 const index = indexStudies(studies);
-const repertoire = studies.filter((s) => s.kind === 'repertoire');
+const repertoire = studies.filter((s) => s.kind === 'repertoire' && !s.archived);
 console.log(
   `${repertoire.length} repertoire studies, ${repertoire.reduce((n, s) => n + s.chapters.length, 0)} chapters; ${index.lines.length} lines, ${index.cards.size} cards` +
     `${unreadable.length ? `; ${unreadable.length} unreadable file(s)` : ''}${index.skipped.length ? `; ${index.skipped.length} chapter(s) without cards` : ''}`,

@@ -179,8 +179,8 @@ export function combineIndex(parts: readonly ChapterIndexing[]): RepertoireIndex
 }
 
 /** The repertoire studies' chapters, in order: reference studies make no cards (D3). */
-export function indexStudies(studies: readonly { sid: string; kind: 'repertoire' | 'reference'; chapters: readonly Chapter[] }[]): RepertoireIndex {
-  return combineIndex(studies.filter((s) => s.kind === 'repertoire').flatMap((s) => s.chapters.map((c) => indexChapter(s.sid, c))));
+export function indexStudies(studies: readonly { sid: string; kind: 'repertoire' | 'reference'; archived?: boolean; chapters: readonly Chapter[] }[]): RepertoireIndex {
+  return combineIndex(studies.filter((s) => s.kind === 'repertoire' && !s.archived).flatMap((s) => s.chapters.map((c) => indexChapter(s.sid, c))));
 }
 
 /** Positions where the repertoire plays more than one own move (D3), with the moves. */

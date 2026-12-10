@@ -447,6 +447,12 @@ export function renameStudy(meta: StudyMeta, chapters: readonly Chapter[], name:
 
 export const setKind = (meta: StudyMeta, kind: StudyKind): StudyMeta => ({ ...meta, kind });
 
+/** Archived, or back in the lists: the flag is written only while it is on. */
+export function setArchived(meta: StudyMeta, on: boolean): StudyMeta {
+  const { archived: _, ...rest } = meta;
+  return on ? { ...rest, archived: true } : rest;
+}
+
 /** Puts the chapters in the given order; the order must name exactly the study's chapters. */
 export function reorderChapters(meta: StudyMeta, order: readonly string[]): Edit<StudyMeta> {
   const same = order.length === meta.chapters.length && new Set(order).size === order.length && order.every((c) => meta.chapters.includes(c));

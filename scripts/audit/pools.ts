@@ -162,7 +162,7 @@ export function poolsReport(input: PoolsIn): PoolsReport {
   const side = asked.chapters.map(sideOfChapter).find((s) => s !== undefined);
   if (!side) throw new Error(`${asked.name} (${asked.sid}) has no chapter with a side (Orientation)`);
   // The side's repertoire, as the app indexes it: repertoire studies in the app's order, their chapters of this side.
-  const read = input.studies.filter((s) => s.kind === 'repertoire').map((s) => ({ s, chapters: s.chapters.filter((c) => sideOfChapter(c) === side) })).filter((x) => x.chapters.length);
+  const read = input.studies.filter((s) => s.kind === 'repertoire' && !s.archived).map((s) => ({ s, chapters: s.chapters.filter((c) => sideOfChapter(c) === side) })).filter((x) => x.chapters.length);
   const chapterAt = new Map<string, Chapter>();
   const names = new Map<string, string>();
   const parts = new Map<string, ChapterIndexing>();

@@ -20,6 +20,7 @@ import type { Move, Role } from 'chessops/types';
 import { afterEdits, at, chapter, conflictsHere, doc, edit, feedback, flipBoard, move, play, problem, redoEdit, resolve, SCRATCH, side, study, undoEdit } from '../app/editor.ts';
 import { AnalysisFen, AnalysisHead, AnalysisOpening } from './Analysis.tsx';
 import { open } from '../app/mode.ts';
+import { archiveStudy } from '../app/studies.ts';
 import { left, trainingFrom } from '../app/train.ts';
 import { endPreview, enterCommentLines, preview, previewOf, previewPosition, stepPreview, switchPreviewLine } from '../app/preview.ts';
 import { deleteWritten, draft, endDraft, playWritten, startDraft, writingLine } from '../app/lineWrite.ts';
@@ -207,14 +208,14 @@ export function ChapterView() {
     setPromotion(undefined);
   };
 
-  const studySettings = () => openStudySettings({ sid: s.sid, name: s.meta.name, kind: s.meta.kind, chapters: s.chapters.length });
+  const studySettings = () => openStudySettings({ sid: s.sid, name: s.meta.name, kind: s.meta.kind, chapters: s.chapters.length, archived: !!s.meta.archived });
   // Qchess's switch: back to the session left for the study, or training from here.
   const train = async () => {
     await afterEdits(async () => undefined);
     open(trainingFrom({ sid: s.sid, cid: s.cid, at: at.peek(), kind: s.meta.kind }));
   };
   const waiting = !!left.value;
-  const trainTitle = waiting ? 'Back to the training session' : s.meta.kind === 'repertoire' ? 'Train the line shown' : 'Play the line from this move';
+  const trainTitle = s.meta.archived ? 'Archived: bring the study back to train it' : waiting ? 'Back to the training session' : s.meta.kind === 'repertoire' ? 'Train the line shown' : 'Play the line from this move';
   // The analysis board (§5.35): the same view over a chapter on this device only.
   const scratch = s.sid === SCRATCH;
   const framed = !!(c && board);
@@ -272,11 +273,19 @@ export function ChapterView() {
             </button>
           </div>
         </div>
-        <ModeSwitch current="study" onTrain={() => void train()} trainTitle={trainTitle} />
+        <ModeSwitch current="study" onTrain={() => void train()} trainTitle={trainTitle} trainOff={!!s.meta.archived} />
       </div>}
       {problem.value && (
         <p class="warn" role="alert">
           {problem.value}
+        </p>
+      )}
+      {s.meta.archived && (
+        <p class="muted archived-note" data-testid="archived-note">
+          Archived: in no training or search. <a href="#/archive">The archive</a>{' '}
+          <button type="button" class="secondary" onClick={() => void archiveStudy(s.sid, false)}>
+            Bring back
+          </button>
         </p>
       )}
       {c && board && (

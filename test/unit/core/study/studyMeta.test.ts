@@ -44,3 +44,18 @@ test('IDs are 8 letters or digits, and fresh ones avoid those taken', () => {
   assert.equal(id, newId(() => 0.5));
   assert.notEqual(id, 'AAAAAAAA');
 });
+
+test('archived is written only when true, and read back; a never-archived study keeps its bytes', () => {
+  const plain = writeStudyMeta(meta);
+  assert.ok(!plain.includes('archived'));
+  const archived = writeStudyMeta({ ...meta, archived: true });
+  assert.ok(archived.includes('"archived": true'));
+  assert.deepEqual(parseStudyMeta(archived, 'Rep0Najd'), { ok: true, value: { ...meta, archived: true } });
+  // `false` is read as not archived, and written as nothing.
+  const off = parseStudyMeta(JSON.stringify({ ...meta, archived: false }));
+  assert.ok(off.ok);
+  assert.equal(off.value.archived, undefined);
+  assert.equal(writeStudyMeta(off.value), plain);
+  const bad = parseStudyMeta(JSON.stringify({ ...meta, archived: 'yes' }));
+  assert.equal(bad.ok, false);
+});

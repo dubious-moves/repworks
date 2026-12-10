@@ -27,12 +27,13 @@ export async function readSearchChapters(): Promise<void> {
   const files = await store.read((p) => p.startsWith('studies/'));
   if (ticket !== reading) return;
   const metas: { sid: string; name: string; kind: 'repertoire' | 'reference'; cids: string[] }[] = [];
+  // The archive page has the archived studies; the search does not.
   const present = new Map<string, string[]>();
   for (const [path, text] of files) {
     const where = classifyPath(path);
     if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
-      if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, cids: meta.value.chapters });
+      if (meta.ok && !meta.value.archived) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, cids: meta.value.chapters });
     } else if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
   }
   metas.sort((a, b) => (a.kind === b.kind ? a.name.localeCompare(b.name) || (a.sid < b.sid ? -1 : 1) : a.kind === 'repertoire' ? -1 : 1));

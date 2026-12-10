@@ -32,6 +32,15 @@ later change replaced are folded into the later item; items already reported wor
 
 ## 1. Home and Today
 
+### Archived studies (§5.270, 2026-12-10)
+
+- Archive a repertoire study from its card (🗄): it leaves the home, today's Repertoire row and the Train card, and a
+  Search for its chapters finds nothing. Do the same for a reference study from its settings ("Archive…").
+- The home's page row then has "Archive · N"; its page lists them, each opening to read, with "Bring back" and delete.
+- Bring one back: its moves are due again as they were (the progress log is untouched), and its idea cards too.
+- On a second device, after a sync: the study is archived there too, and archiving on one device and renaming on the other
+  both hold.
+
 ### The studies by recency (§5.252, 2026-12-04)
 - On the home, each panel's studies: the one you opened last on this device first. Open a study
   lower down (or train it from its card), come back: it is at the top. The phone and the PC

@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { addChapter, chapter, type ChapterStart, deleteOpenChapter, doc, moveOpenChapter, renameOpenChapter, setSide, side, study } from '../app/editor.ts';
 import { chapterRows, joinChapters, removeChapters, turnChapters, type ChapterRow } from '../app/chapters.ts';
 import { mode, open } from '../app/mode.ts';
-import { changeStudy, newStudy, removeStudy } from '../app/studies.ts';
+import { archiveStudy, changeStudy, newStudy, removeStudy } from '../app/studies.ts';
 import { dataVersion } from '../app/sync.ts';
 import { header, type StudyKind } from '../core/study/model.ts';
 
@@ -22,6 +22,7 @@ export interface StudyRef {
   name: string;
   kind: StudyKind;
   chapters: number;
+  archived?: boolean;
 }
 
 type Dialog = { kind: 'newStudy' } | { kind: 'study'; study: StudyRef } | { kind: 'chapter'; cid: string } | { kind: 'newChapter' } | { kind: 'chapters'; sid: string };
@@ -219,7 +220,22 @@ function StudySettings(props: { study: StudyRef }) {
         </button>{' '}
         <span class="muted">delete, turn or merge several at once</span>
       </p>
-      {s.kind === 'repertoire' && (
+      <p>
+        <button
+          type="button"
+          class="secondary"
+          onClick={async () => {
+            const done = await archiveStudy(s.sid, !s.archived);
+            if (!done.ok) return setError(done.error);
+            close();
+            if (!s.archived) open({ name: 'list' });
+          }}
+        >
+          {s.archived ? 'Bring back…' : 'Archive…'}
+        </button>{' '}
+        <span class="muted">{s.archived ? 'into the study list and the training' : 'out of every training and the study list, to the archive page'}</span>
+      </p>
+      {s.kind === 'repertoire' && !s.archived && (
         <p>
           <button type="button" class="secondary" onClick={() => (close(), open({ name: 'storm', sid: s.sid }))}>
             Storm…

@@ -42,20 +42,20 @@ export interface Repertoire {
 /** The repertoire and what is done, as `app/train.ts`'s `loadTraining` reads them. */
 export function readRepertoire(files: ReadonlyMap<string, string>, now: number, c: StormConfig): Repertoire {
   const settings = trainSettings(files.get(SETTINGS_FILE));
-  const metas: { sid: string; name: string; kind: string; cids: string[] }[] = [];
+  const metas: { sid: string; name: string; kind: string; archived: boolean; cids: string[] }[] = [];
   const present = new Map<string, string[]>();
   for (const [path, text] of files) {
     const where = classifyPath(path);
     if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
-      if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, cids: meta.value.chapters });
+      if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, cids: meta.value.chapters });
     } else if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
   }
   metas.sort((a, b) => a.name.localeCompare(b.name) || (a.sid < b.sid ? -1 : 1));
   const chapters: { sid: string; chapter: Chapter }[] = [];
   const indexing: ChapterIndexing[] = [];
   for (const meta of metas) {
-    if (meta.kind !== 'repertoire') continue;
+    if (meta.kind !== 'repertoire' || meta.archived) continue;
     for (const cid of reconcileChapterOrder(meta.cids, present.get(meta.sid) ?? [])) {
       const parsed = parseChapterFile(files.get(chapterPath(meta.sid, cid))!, cid);
       if (!parsed.ok) {
@@ -74,7 +74,7 @@ export function readRepertoire(files: ReadonlyMap<string, string>, now: number, 
   const all = stormLines(chapters);
   const lines = all.filter((l) => !pausedKeys.has(`${l.sid}/${l.cid}/${l.path.join(' ')}`));
   const done = new Set([...stormHistories(replay.states.keys(), eventsOf, now, c)].filter(([, h]) => h.done).map(([card]) => card));
-  const studies = metas.map((m) => ({ sid: m.sid, name: m.name, repertoire: m.kind === 'repertoire' }));
+  const studies = metas.map((m) => ({ sid: m.sid, name: m.name, repertoire: m.kind === 'repertoire' && !m.archived }));
   return { studies, chapters, lines, paused: all.length - lines.length, done };
 }
 

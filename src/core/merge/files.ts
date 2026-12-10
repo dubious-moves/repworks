@@ -187,6 +187,7 @@ export function mergeStudyMeta(b: StudyMeta | undefined, o: StudyMeta | undefine
   const merged: StudyMeta = { format: 1, id: o.id, name: field('name'), kind: field('kind'), chapters: mergeOrder(b?.chapters ?? [], o.chapters, t.chapters) };
   const source = field('source');
   if (source) merged.source = source;
+  if (field('archived')) merged.archived = true;
   return merged;
 }
 
