@@ -16866,4 +16866,14 @@ just scan the positions in the already connected lines and look for matches in c
   `test/e2e/checklistIdeas.spec.ts` (a linked card on the Alapin line, listed with its reason, an unreadable entry left out).
   Checked live: headless Chromium against the fake data repo only; the tool not run on his data.
 
+#### 5.277 A first sync keeps what it downloaded (the owner, 2026-12-10, fixed)
+His phone, with its local data lost, could not sync: the Debug panel showed "Base commit: none yet", 354 requests
+that day (195 GraphQL blob queries, 119 branch reads), none lasting. The first pull downloaded every missing blob and
+stored them only after the last one, so any failure or cut (a weak connection, the page closed, a 30 s timeout on a
+100-blob query) threw all of it away and the next try began again; the retry backoff doubled each time.
+Now `Run.download` (`src/core/sync/step.ts`) asks 100 blobs at a time and stores each chunk before the next, so a failed
+sync resumes with only what is missing; a blob query's timeout is 120 s (`githubGraphql.ts`), the rest 30 s. Tests: `step.test.ts` (a first
+sync cut after the first chunk, then the second asks only for the rest; fails without the change). Checked: tests and
+`test/e2e/sync.spec.ts` only, not on his phone or his data repo (its size is not known here).
+
 Live: TESTING.md.

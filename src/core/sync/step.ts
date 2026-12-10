@@ -113,6 +113,9 @@ function failure(error: unknown): Failure {
   return { kind: 'error', message: `unexpected: ${String(error)}`, cause: error };
 }
 
+/** Blobs asked for, and kept, at a time. */
+const DOWNLOAD_CHUNK = 100;
+
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** One sync's state: the blobs read so far, and the report. */
@@ -141,12 +144,21 @@ class Run {
     if (missing.length) await this.download(missing);
   }
 
+  /**
+   * Downloads blobs a chunk at a time, each chunk kept in the store before the next is asked for: a
+   * first sync of a big repo on a weak connection (the owner's phone, 2026-12-10: 195 GraphQL
+   * requests and still no base) that fails or is cut short keeps what it got, so the next one
+   * resumes where it stopped instead of starting over.
+   */
   private async download(shas: readonly string[]): Promise<void> {
-    const fetched = await this.ports.remote.blobs(shas);
-    const absent = shas.filter((s) => !fetched.has(s));
-    if (absent.length) throw new RemoteError('server', `the remote didn't return ${absent.length} blob(s), e.g. ${absent[0]}`);
-    await this.ports.store.putBlobs(fetched);
-    for (const [sha, t] of fetched) this.cache.set(sha, t);
+    for (let i = 0; i < shas.length; i += DOWNLOAD_CHUNK) {
+      const chunk = shas.slice(i, i + DOWNLOAD_CHUNK);
+      const fetched = await this.ports.remote.blobs(chunk);
+      const absent = chunk.filter((s) => !fetched.has(s));
+      if (absent.length) throw new RemoteError('server', `the remote didn't return ${absent.length} blob(s), e.g. ${absent[0]}`);
+      await this.ports.store.putBlobs(fetched);
+      for (const [sha, t] of fetched) this.cache.set(sha, t);
+    }
   }
 
   private remember(texts: ReadonlyMap<string, string>): void {

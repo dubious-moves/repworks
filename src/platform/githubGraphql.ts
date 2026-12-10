@@ -27,6 +27,9 @@ interface GraphqlError {
 
 const BATCH = 100;
 
+/** A query for 100 blobs can be megabytes: more than the 30 s of a small request on a weak phone connection. */
+const BLOB_QUERY_TIMEOUT_MS = 120_000;
+
 /** GitHub's side failed (not a refusal, a limit or the network): worth the same request through REST. */
 const githubFailed = (error: unknown) => error instanceof RemoteError && error.reason === 'server';
 
@@ -34,8 +37,8 @@ export function graphqlRemote(config: GithubConfig): Remote {
   const rest = restRemote(config);
   const [owner, name] = config.repo.split('/') as [string, string];
 
-  async function graphql(query: string, variables: Record<string, unknown>): Promise<{ data: unknown; errors: GraphqlError[] }> {
-    const answer = await call(config, 'POST', '/graphql', { body: { query, variables } });
+  async function graphql(query: string, variables: Record<string, unknown>, timeoutMs?: number): Promise<{ data: unknown; errors: GraphqlError[] }> {
+    const answer = await call(config, 'POST', '/graphql', timeoutMs === undefined ? { body: { query, variables } } : { body: { query, variables }, timeoutMs });
     const j = answer.json as { data?: unknown; errors?: GraphqlError[] } | undefined;
     if (j === undefined) throw new RemoteError('server', "GitHub's GraphQL answer wasn't JSON");
     return { data: j.data, errors: Array.isArray(j.errors) ? j.errors : [] };
@@ -64,7 +67,7 @@ export function graphqlRemote(config: GithubConfig): Remote {
       const fields = batch.map((sha, k) => `b${k}: object(oid: "${sha}") { ... on Blob { text isTruncated isBinary } }`).join('\n');
       let repository: Record<string, { text?: unknown; isTruncated?: unknown; isBinary?: unknown } | null> | undefined;
       try {
-        const { data, errors } = await graphql(`query ($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${fields}\n} }`, { owner, name });
+        const { data, errors } = await graphql(`query ($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {\n${fields}\n} }`, { owner, name }, BLOB_QUERY_TIMEOUT_MS);
         repository = (data as { repository?: typeof repository | null } | null | undefined)?.repository ?? undefined;
         if (!repository) throw failure(errors);
       } catch (error) {

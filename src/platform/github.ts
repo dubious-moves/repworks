@@ -47,7 +47,7 @@ export async function call(
   config: GithubConfig,
   method: string,
   path: string,
-  options: { body?: unknown; accept?: string; etag?: string; expect?: readonly number[] } = {},
+  options: { body?: unknown; accept?: string; etag?: string; expect?: readonly number[]; timeoutMs?: number } = {},
 ): Promise<Answer> {
   const doFetch = config.fetch ?? fetch;
   const started = Date.now();
@@ -69,7 +69,7 @@ export async function call(
       headers,
       cache: 'no-store',
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
-      signal: AbortSignal.timeout(config.timeoutMs ?? 30_000),
+      signal: AbortSignal.timeout(options.timeoutMs ?? config.timeoutMs ?? 30_000),
     });
     // Decoded by hand to keep a byte-order mark, so a blob's text hashes back to its SHA.
     text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await response.arrayBuffer());

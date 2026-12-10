@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { parseLog } from '../../../../src/core/progress/events.ts';
 import { setComment } from '../../../../src/core/study/ops.ts';
 import { nodeAt } from '../../../../src/core/study/tree.ts';
+import { RemoteError } from '../../../../src/core/sync/ports.ts';
+import { sync } from '../../../../src/core/sync/step.ts';
 import { chapterOf, CH1, CH2, editChapter, expectSynced, KINDS, World, type Dev } from '../../../support/syncWorld.ts';
 
 const NF3 = ['e4', 'c5', 'Nf3'];
@@ -307,3 +309,39 @@ for (const kind of KINDS) {
     assert.ok((JSON.parse(world.git.textsOf().get('studies/Rep0Najd/study.json')!) as { chapters: string[] }).chapters.includes('Ch2Alapn'));
   });
 }
+
+// The owner's phone, 2026-12-10: a first sync of a big repo that failed part-way started over
+// each time and never got a base. What came in before the failure is kept.
+test('a first sync cut short keeps the blobs it downloaded and resumes with the rest', async () => {
+  const files = new Map<string, string>();
+  for (let i = 0; i < 250; i++) files.set(`notes/n${i}.txt`, `note ${i}\n`);
+  const world = new World('direct', files);
+  const dev = world.device('PhoneTest', 'phone');
+  const real = dev.remote;
+  const asked: number[] = [];
+  let failAt = 2;
+  dev.remote = {
+    ...real,
+    head: (etag) => real.head(etag),
+    files: (c) => real.files(c),
+    commit: (r) => real.commit(r),
+    commitsSince: (h, b) => real.commitsSince(h, b),
+    blobs: async (shas) => {
+      asked.push(shas.length);
+      if (asked.length === failAt) throw new RemoteError('network', 'cut off');
+      return real.blobs(shas);
+    },
+  };
+  const first = await sync({ remote: dev.remote, store: dev.store, clock: world.clock, newId: () => 'CopyX', random: () => 0.5 }, { push: false });
+  assert.equal(first.kind, 'offline');
+  const baseCommit = () => dev.store.base?.commit;
+  assert.equal(baseCommit(), undefined);
+  assert.equal(asked.length, 2);
+  failAt = 0;
+  asked.length = 0;
+  const second = await sync({ remote: dev.remote, store: dev.store, clock: world.clock, newId: () => 'CopyX', random: () => 0.5 }, { push: false });
+  assert.equal(second.kind, 'synced');
+  assert.ok(second.pulled);
+  assert.ok(asked.reduce((a, b) => a + b, 0) <= 160, `the second sync asked only for what was missing, not 250: ${asked}`);
+  assert.equal(baseCommit(), world.git.head);
+});
