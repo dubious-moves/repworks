@@ -1339,6 +1339,18 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
   the count updated?
 - **Checked**: unit tests; Playwright (desktop and emulated phone); not on a device.
 
+### A checklist line's idea cards (§5.271, 2026-12-10)
+- Idea cards must be made for the deck's study first (its ☰ menu, Make idea cards). On the checklist page, unfold **Idea
+  cards** under a line (beside Repertoire lines): the cards counted should be the deck's cards whose position is on the
+  line's way in or in the lines below its end. Which cards are missing that you'd call relevant, and which are there that
+  aren't? (A rule whose positions are on no such line is missing by design: say how many, and which, to decide whether
+  curated links are worth building.)
+- **Learn and review**: are the due cards asked first, then the new ones past the day's limit? A rule with a pool: asked at
+  the position that is on this line? The end's **Back to the checklist** (and ←) opens the checklist on that study, the count
+  updated.
+- **Checked**: unit tests; Playwright (desktop and emulated phone) with a three-card test deck; not on a device, not with
+  your real decks.
+
 ### Failed lines (§5.208, 2026-11-20)
 - Lose a checklist drill in the middlegame (or stop it when clearly worse). Does the review say
   "Kept as a failed line (lost at …)", naming the move you'd call the losing one? Under the line on

@@ -16661,3 +16661,37 @@ and emulated phone: a repertoire study archived from its card (gone from the lis
 as the flag; opened from the archive with Train off; brought back from its note, due moves as before) and a reference study
 archived from its settings, brought back and deleted from the archive page. Checked live: headless Chromium against the fake
 data repo only; not on the owner's devices.
+
+#### 5.271 A checklist line's idea cards, learned and reviewed from the checklist (the owner, 2026-12-10, built)
+
+The owner, 2026-12-10, after §5.267: "would it be possible to connect all ideas from an idea deck that are relevant for
+the checklist item? I'm fine if it requires a Claude session to setup for each checklist". Asked first (the shape, and a
+curated link file as a data format his data would be written in); his word: "Build the automatic part now". Curated links
+are not built: they wait until he has seen what the automatic part misses on his real decks.
+
+- **Relevant, decided**: an enrolled idea card is one of a checklist line's when its position (a rule's pool: any of its
+  positions) is a position the study side's lines through the line's end pass through (`branchPositions`, from the
+  index's `positions` and `reached`): where a move is played from on the line's lead-up (the start included), below its
+  end, by any move order the side's chapters reach it in, and the end itself (a leaf has no move from it). The other side's
+  chapters and other studies are not counted. Nothing is curated, and nothing is matched by the card's words or its rule's
+  number: a rule whose positions are on no such line (a general rule about the f8-bishop, say) is not one of them, and a
+  card beyond the repertoire's line ends is not either.
+- **Only enrolled cards** (the study's ☰ menu, Make idea cards) are looked for, as in every idea session; an archived
+  deck's are not.
+- **On the checklist page**, under "Repertoire lines", a second fold, "Idea cards": a bar of the cards learned (reviewed at
+  least once), "k/n", "N to learn" (or "all learned") "· M due". Unfolded: the button, Learn and review, Learn, Review, or
+  Review (nothing due). Not shown when no enrolled card is on the line's lines.
+- **The session** (`#/checklist/<sid>/ideas?side=…&line=<uci,…>`, mode `checklistIdeas`, the Ideas screen with a
+  `branch`): the line's due cards first, then every new one past the daily limit of new idea cards (he picked them, as
+  Learn does lines), in the guess-first or show-first mode set on the device. A rule's pool is asked at the position of its
+  pool that is on the line (`drawOn`: the pool's draw order, the first position on the line), not at another of its
+  positions. Reviews are recorded as any idea card's. Its end offers "Back to the checklist" first (and Train again over
+  the line's cards: the ones not due are practice, nothing recorded); ← goes back to the checklist too, its study unfolded.
+- **Where**: `src/core/ideas/branch.ts` (`branchPositions`, `ideasOn`, `drawOn`, `ideaProgress`), `src/app/train.ts`
+  (`branchPositionsOf`), `src/app/ideas.ts` (`branchIdeas`, `ideaProgressOf`, `beginBranchIdeas`, `practiseBranchIdeas`),
+  `src/core/app/fsm.ts` (`checklistIdeas`), `src/ui/Checklist.tsx` (`BranchIdeas`), `src/ui/Ideas.tsx`. Tests:
+  `test/unit/core/ideas/branch.test.ts` (the positions of a line: lead-up, below, the end, one side, one study; the cards on
+  it; a pool by any position and drawn on the line; the progress), `fsm.test.ts`, `test/e2e/checklistIdeas.spec.ts`
+  (desktop and phone: a three-card deck, two of its cards on the Alapin line, 0/2, the session, back at 2/2).
+
+Live: TESTING.md.

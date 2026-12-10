@@ -1,0 +1,110 @@
+// A checklist line's idea cards (PLAN.md §5.271), on a desktop viewport and an emulated phone, with
+// the fixture repertoire (a Black Sicilian) and a three-card idea deck imported as a reference study:
+// a card at 1.e4 (the Alapin line's lead-up), one at 2.c3 (its end) and one at 2.Nf3 (another line).
+// The Alapin added to the checklist; its "Idea cards" folded on the line show 0/2 and 2 to learn
+// (the third card is on another line); the session asks the two, and its end goes back to the
+// checklist, now 2/2, all learned.
+import { test, expect, type Page } from '@playwright/test';
+import { buildImport, readImport } from '../../src/core/import/plan.ts';
+import { FakeGit } from '../support/fakeGit.ts';
+import { FakeGithub } from '../support/fakeGithub.ts';
+import { fixtureFiles, REPO, TOKEN } from '../support/syncWorld.ts';
+import { clickSquare, studyMenu } from './board.ts';
+import { serveGithub } from './github.ts';
+import { walkOnce } from './prefs.ts';
+import { serveSite, type SiteServer } from './server.ts';
+
+let site: SiteServer;
+test.beforeAll(async () => {
+  site = await serveSite();
+});
+test.afterAll(async () => {
+  await site.close();
+});
+
+const card = (name: string, fen: string, kind: string, question: string, moves: string) =>
+  `[Event "Ideas: Sicilian"]\n[ChapterName "${name}"]\n[Orientation "black"]\n[FEN "${fen}"]\n[SetUp "1"]\n[IdeaKind "${kind}"]\n[IdeaQuestion "${question}"]\n[IdeaSource "test deck"]\n\n{ ${name} } ${moves} *\n`;
+const DECK = [
+  card('1. Fight for the centre', 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 'break', 'White has played e4. How do you contest d4?', '1... c5'),
+  card('2. Develop against the Alapin', 'rnbqkbnr/pp1ppppp/8/2p5/4P3/2P5/PP1P1PPP/RNBQKBNR b KQkq - 0 2', 'placement', 'White has played c3. Which piece develops?', '2... Nf6'),
+  card('3. Develop against the Open', 'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', 'structure', 'White has played Nf3. What supports the centre?', '2... d6'),
+].join('\n');
+
+function deckWorld() {
+  let seed = 7;
+  const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const built = buildImport(readImport(DECK), { name: 'Sicilian ideas', kind: 'reference', source: { kind: 'file', name: 'sicilian.pgn' }, sides: new Map() }, { random, taken: new Set(['Rep0Najd']), now: '2026-10-20T08:00:00.000Z' });
+  if (!built.ok) throw new Error(built.error);
+  const files = fixtureFiles();
+  for (const [path, text] of built.files) files.set(path, text);
+  const git = new FakeGit(files);
+  const github = new FakeGithub(git, { repo: REPO, branch: 'main', token: TOKEN });
+  const meta = built.studies[0]!.meta;
+  return { github, sid: meta.id, cids: meta.chapters };
+}
+
+const play = async (page: Page, from: string, to: string) => {
+  await clickSquare(page, from, 'black');
+  await clickSquare(page, to, 'black');
+};
+
+test('a checklist line’s idea cards: the enrolled cards on its lines folded on it, learned in a session that ends back on the checklist', async ({ page }) => {
+  await walkOnce(page);
+  const { github, sid, cids } = deckWorld();
+  await serveGithub(page, github);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('.chip')).toHaveText(/^synced/);
+
+  // The Alapin added to the checklist from the line list's ⋯.
+  await page.evaluate(() => (location.hash = '#/train/Rep0Najd'));
+  const list = page.getByRole('complementary', { name: 'Lines to train' });
+  await list.getByRole('button', { name: /Show lines/ }).click();
+  await list.getByRole('button', { name: 'Alapin', exact: true }).click();
+  const row = list.locator('.line-list-row').filter({ hasText: 'Nf6' });
+  await row.getByRole('button', { name: 'Line menu' }).click();
+  await row.getByRole('button', { name: 'Add to the checklist' }).click();
+  await expect(page.getByTestId('line-list-said')).toHaveText('Added to the checklist: it stays when the list is made again');
+
+  // Before the deck's cards are made: no idea cards on the line.
+  await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+  const section = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]');
+  await expect(section.getByTestId('checklist-line')).toHaveCount(1);
+  await expect(section.getByTestId('checklist-branch')).toBeVisible();
+  await expect(section.getByTestId('checklist-ideas')).toHaveCount(0);
+
+  await page.evaluate((h) => (location.hash = h), `#/study/${sid}/${cids[0]}`);
+  await expect(page.locator('.cg-wrap')).toBeVisible();
+  await studyMenu(page, 'Make idea cards');
+  await expect(page.getByText('3 idea cards made')).toBeVisible();
+
+  await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+  const ideas = section.getByTestId('checklist-ideas');
+  // Two of the three cards have a position on the Alapin line's lines (1.e4 on its way in, 2.c3 at its end).
+  await expect(ideas.getByTestId('checklist-ideas-count')).toHaveText('0/2');
+  await expect(ideas.getByTestId('checklist-ideas-left')).toHaveText('2 to learn');
+  await expect(ideas.getByTestId('checklist-ideas-train')).toBeHidden();
+  await ideas.locator('summary').click();
+  await expect(ideas.getByTestId('checklist-ideas-train')).toHaveText('Learn');
+  await ideas.getByTestId('checklist-ideas-train').click();
+
+  await expect(page).toHaveURL(/#\/checklist\/Rep0Najd\/ideas\?side=black&line=e2e4,c7c5,c2c3,g8f6$/);
+  await expect(page.locator('.study-title')).toHaveText('Checklist idea cards · Test repertoire');
+  const cardEl = page.getByTestId('idea-card');
+  await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
+  await expect(cardEl.locator('.train-counters')).toContainText('1 of 2');
+  await play(page, 'c7', 'c5');
+  await expect(page.getByTestId('idea-result')).toContainText('c5: right');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
+  await expect(cardEl.locator('.train-counters')).toContainText('2 of 2');
+  await play(page, 'g8', 'f6');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+
+  // Done: the third card was never asked. Back to the checklist, where the line's count stands as the session left it.
+  const done = page.getByTestId('ideas-done');
+  await expect(done).toContainText('2 cards answered');
+  await done.getByTestId('back-to-checklist').click();
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  await expect(ideas.getByTestId('checklist-ideas-count')).toHaveText('2/2');
+  await expect(ideas.getByTestId('checklist-ideas-left')).toHaveText('all learned');
+});

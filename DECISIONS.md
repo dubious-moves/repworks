@@ -3217,3 +3217,10 @@ The technical calls, each with its reason:
   shouldn't be part of any training"), repertoire and reference both. The flag is an optional `"archived": true` in
   `study.json` (D4's layout is otherwise unchanged); an archived study is in no queue, checklist, storm, idea deck,
   index or search, and is listed only on the archive page, from where it is opened, brought back or deleted.
+
+## Revision of 2026-12-10 (a checklist line's idea cards: PLAN.md §5.271)
+- **An idea card belongs to a checklist line when its position (a rule's pool: any position) is on the lines through the
+  line's end, found by the index; curated links are not built.** Why: the owner asked to connect a deck's relevant ideas to
+  a checklist item and was fine with a session per checklist; every card sits at a position of the repertoire, so position
+  matching needs no setup and no new data format. The curated list (a data format his data would be written in) waits for
+  what the automatic part misses on his real decks. His word: "Build the automatic part now".

@@ -141,6 +141,7 @@ export function keysOf(m: Mode): readonly Section[] {
           ]
         : [];
     case 'ideas':
+    case 'checklistIdeas':
       return [
         {
           title: 'Idea cards',

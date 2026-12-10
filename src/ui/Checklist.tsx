@@ -21,7 +21,8 @@ import { openingNameOf } from '../app/games.ts';
 import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
-import { branchProgressOf, trainData } from '../app/train.ts';
+import { ideaProgressOf, startIdeaCards } from '../app/ideas.ts';
+import { branchPositionsOf, branchProgressOf, trainData } from '../app/train.ts';
 import { completedPresets, linesOf, PRESET_ORDER, PRESETS, presetOpen, presetStats, RANK_SPEEDS, type ChecklistGap, type Preset, type ShownLine } from '../core/games/checklist.ts';
 import type { Color } from '../core/games/record.ts';
 import { parseUciMove } from '../core/chess/uci.ts';
@@ -374,6 +375,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
           </button>
         </div>
         <BranchLines view={view} line={props.line} />
+        <BranchIdeas view={view} line={props.line} />
         <FailedLines view={view} line={props.line} />
         </>
       )}
@@ -439,6 +441,58 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
           onClick={() => {
             touch(view.sid, view.color);
             open({ name: 'checklistTrain', sid: view.sid, side: view.color, line: [...lineUci] });
+          }}
+        >
+          {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}
+        </button>
+      </div>
+    </details>
+  );
+}
+
+/**
+ * A checklist line's idea cards (§5.271), folded: the enrolled idea cards with a position on the
+ * lines above, how many are learned, new and due, and a session that learns and reviews them (its
+ * end comes back here). Nothing shown when no enrolled card is on those lines.
+ */
+function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
+  const view = props.view;
+  const lineUci = props.line.v.lineUci;
+  useEffect(() => startIdeaCards(), []);
+  const data = trainData.value;
+  // The line's positions are found once for the data; the cards are matched on each render (the signals read inside).
+  const positions = useMemo(() => (data ? branchPositionsOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, view.sid, view.color, lineUci.join(' ')]);
+  const p = positions && ideaProgressOf({ sid: view.sid, side: view.color, line: lineUci }, positions);
+  if (!p || p.cards === 0) return null;
+  const pct = Math.round((p.learned / p.cards) * 100);
+  const work = p.toLearn + p.due;
+  return (
+    <details class="checklist-branch checklist-ideas" data-testid="checklist-ideas">
+      <summary>
+        <span>Idea cards</span>{' '}
+        <span class="checklist-progress" title={`${p.learned} of ${p.cards} idea cards with a position on this line’s lines learned`}>
+          <span class="checklist-bar">
+            <span style={{ width: `${pct}%`, background: winRateColor(pct / 100) }} />
+          </span>
+          <span data-testid="checklist-ideas-count">
+            {p.learned}/{p.cards}
+          </span>
+        </span>{' '}
+        <span class="muted" data-testid="checklist-ideas-left">
+          {p.toLearn ? `${p.toLearn} to learn` : 'all learned'}
+          {p.due ? ` · ${p.due} due` : ''}
+        </span>
+      </summary>
+      <p class="muted">The idea cards of your decks with a position on this line’s lines, its lead-up included.</p>
+      <div class="actions">
+        <button
+          type="button"
+          class={work ? undefined : 'secondary'}
+          data-testid="checklist-ideas-train"
+          title="The idea cards with a position on these lines: the due ones reviewed, the new ones learned; its end comes back here"
+          onClick={() => {
+            touch(view.sid, view.color);
+            open({ name: 'checklistIdeas', sid: view.sid, side: view.color, line: [...lineUci] });
           }}
         >
           {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}

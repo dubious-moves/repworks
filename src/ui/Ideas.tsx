@@ -15,8 +15,9 @@ import { normalizeMove } from 'chessops/chess';
 import { isNormal, type Role } from 'chessops/types';
 import { parseSquare } from 'chessops/util';
 import type { Key } from '@lichess-org/chessground/types';
-import { allPositionsNow, askIdeaNow, backToCards, beginIdeas, gradeIdeaNow, ideaMode, ideaSession, ideasDeck, ideasReady, nextIdeaNow, playIdeaMove, practiseAllIdeas, removeIdeaCard, setIdeaModeNow, showIdeaNow, startIdeaCards } from '../app/ideas.ts';
+import { allPositionsNow, askIdeaNow, backToCards, beginBranchIdeas, beginIdeas, branchIdeas, branchScope, practiseBranchIdeas, type IdeaBranch, gradeIdeaNow, ideaMode, ideaSession, ideasDeck, ideasReady, nextIdeaNow, playIdeaMove, practiseAllIdeas, removeIdeaCard, setIdeaModeNow, showIdeaNow, startIdeaCards } from '../app/ideas.ts';
 import { analyseFrom } from '../app/mode.ts';
+import { modeHash } from '../core/app/fsm.ts';
 import { commentId, endPreview } from '../app/preview.ts';
 import { studies } from '../app/state.ts';
 import { moveMs, paceSettings } from '../app/pace.ts';
@@ -34,8 +35,11 @@ import { useWakeLock } from './wakeLock.ts';
 
 const GRADE_WORD = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' } as const;
 
-export function IdeasScreen(props: { sid?: string }) {
-  const { sid } = props;
+export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch }) {
+  const { branch } = props;
+  const sid = branch ? branch.sid : props.sid;
+  // A checklist line's idea cards (§5.271) are a session of their own, its end back on the checklist.
+  const scope = branch ? branchScope(branch) : sid;
   const ready = ideasReady.value;
   const s = ideaSession.value;
   useEffect(() => startIdeaCards(), []);
@@ -48,20 +52,20 @@ export function IdeasScreen(props: { sid?: string }) {
     const now = ideaSession.peek();
     if (begun && !(now && !now.run && !now.steps.length)) return;
     setBegun(true);
-    if (!now?.run || now.scope !== sid) beginIdeas(sid);
-  }, [ready, sid]);
+    if (!now?.run || now.scope !== scope) (branch ? beginBranchIdeas(branch) : beginIdeas(sid));
+  }, [ready, scope]);
   useWakeLock(!!s?.run);
   const name = sid ? studies.value.find((x) => x.id === sid)?.name : undefined;
   return (
     <div class="train ideas">
       <div class="chapter-head">
-        <Back parent={sid ? { name: 'chapter', sid } : { name: 'list' }} />
+        <Back parent={branch ? { name: 'checklists', sid: branch.sid, side: branch.side } : sid ? { name: 'chapter', sid } : { name: 'list' }} />
         <div class="titles">
-          <span class="study-title">Ideas{name ? ` · ${name}` : ''}</span>
+          <span class="study-title">{branch ? 'Checklist idea cards' : 'Ideas'}{name ? ` · ${name}` : ''}</span>
         </div>
         <ReadOrTrain />
       </div>
-      {!begun || !s ? <p class="muted">Opening…</p> : s.run ? <Card key={`${s.index}`} s={s} run={s.run} /> : <Done s={s} sid={sid} />}
+      {!begun || !s ? <p class="muted">Opening…</p> : s.run ? <Card key={`${s.index}`} s={s} run={s.run} /> : <Done s={s} sid={sid} {...(branch ? { branch } : {})} />}
     </div>
   );
 }
@@ -109,33 +113,41 @@ function PositionsDone(props: { s: IdeaSession }) {
   );
 }
 
-function Done(props: { s: IdeaSession; sid?: string | undefined }) {
+function Done(props: { s: IdeaSession; sid?: string | undefined; branch?: IdeaBranch }) {
   if (props.s.positionsOf !== undefined) return <PositionsDone s={props.s} />;
   const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
   for (const g of props.s.results.values()) counts[g]++;
   const n = props.s.results.size;
   const sid = props.sid;
-  const all = ideasDeck.value.filter((i) => !sid || i.sid === sid).length;
+  const branch = props.branch;
+  const all = branch ? branchIdeas(branch).ideas.length : ideasDeck.value.filter((i) => !sid || i.sid === sid).length;
   const practised = props.s.steps.some((st) => st.practice);
   return (
     <section class="card" data-testid="ideas-done">
-      <h2>{props.s.steps.length ? 'Done for now' : 'No idea cards for today'}</h2>
+      <h2>{props.s.steps.length ? 'Done for now' : branch ? 'Nothing to learn or review' : 'No idea cards for today'}</h2>
       <p>
         {n} card{n === 1 ? '' : 's'} answered{n ? `: ${counts[4]} easy, ${counts[3]} good, ${counts[2]} hard, ${counts[1]} again` : ''}.
         {practised && ' The ones not due were practice: they keep their schedule.'}
       </p>
-      {!all && <p class="muted">Idea cards are made from an idea deck’s ☰ menu: Make idea cards. New ones come up within the day’s limit (Training settings).</p>}
+      {!all && branch && <p class="muted">No enrolled idea card has a position on this checklist line’s lines.</p>}
+      {!all && !branch && <p class="muted">Idea cards are made from an idea deck’s ☰ menu: Make idea cards. New ones come up within the day’s limit (Training settings).</p>}
       {all > 0 && !props.s.steps.length && (
         <p class="muted">
           None of the {all} is due. Train again goes through them all; the ones not due are practice, nothing recorded.
         </p>
       )}
       <div class="actions">
-        <a class="button" href="#/">
-          Home
-        </a>
+        {branch ? (
+          <a class="button" data-testid="back-to-checklist" href={modeHash({ name: 'checklists', sid: branch.sid, side: branch.side })}>
+            Back to the checklist
+          </a>
+        ) : (
+          <a class="button" href="#/">
+            Home
+          </a>
+        )}
         {all > 0 && (
-          <button type="button" class="secondary" title="Every card, due or not: the ones not due are practice, nothing recorded" onClick={() => practiseAllIdeas(sid)}>
+          <button type="button" class="secondary" title="Every card, due or not: the ones not due are practice, nothing recorded" onClick={() => (branch ? practiseBranchIdeas(branch) : practiseAllIdeas(sid))}>
             Train again
           </button>
         )}

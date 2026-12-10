@@ -51,6 +51,7 @@ export function backTo(m: BackMode): string {
     case 'gamesReview':
       return 'Back to the game cards';
     case 'ideas':
+    case 'checklistIdeas':
       return 'Back to the idea cards';
     case 'playOn':
       return 'Back to the game';

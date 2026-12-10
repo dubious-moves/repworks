@@ -59,6 +59,7 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
     ['#/checklist/Rep0Najd?side=black&line=e2e4,c7c5,g1f3&preset=hard', { name: 'checklist', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5', 'g1f3'], preset: 'hard' }],
     ['#/checklist/Rep0Najd?side=black&line=e2e4,c7c5&preset=medium&retry=fl_1_ab', { name: 'checklist', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'], preset: 'medium', retry: 'fl_1_ab' }],
     ['#/checklist/Rep0Najd/train?side=black&line=e2e4,c7c5', { name: 'checklistTrain', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
+    ['#/checklist/Rep0Najd/ideas?side=black&line=e2e4,c7c5', { name: 'checklistIdeas', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
     ['#/show', { name: 'show' }],
     ['#/show/Rep0Najd', { name: 'show', sid: 'Rep0Najd' }],
     ['#/mistakes', { name: 'mistakes' }],

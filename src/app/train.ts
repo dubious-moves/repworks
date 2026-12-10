@@ -19,7 +19,8 @@ import { header, type Chapter, type StudyKind } from '../core/study/model.ts';
 import { parseStudyMeta, reconcileChapterOrder } from '../core/study/studyMeta.ts';
 import { lineThrough, startPosition } from '../core/study/tree.ts';
 import { outerStart, ucisFromStart, type PlayedLine } from '../core/repertoire/lines.ts';
-import { positionKeyOf } from '../core/chess/positionKey.ts';
+import { positionKeyOf, type PositionKey } from '../core/chess/positionKey.ts';
+import { branchPositions } from '../core/ideas/branch.ts';
 import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
@@ -313,17 +314,29 @@ let pinnedNow = new Set<string>();
  * position its moves (UCI, from the start) reach; none when a move is illegal.
  */
 export function branchLines(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): Line[] {
+  const end = branchEnd(data, of);
+  return end ? linesThrough(data.index, of.sid, end.key, end.inSide) : [];
+}
+
+/** The position a checklist line ends in, and whether a chapter is of its side; none when a move is illegal. */
+function branchEnd(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }) {
   const pos = Chess.default();
   for (const uci of of.line) {
     const move = parseUciMove(pos, uci);
-    if (!move) return [];
+    if (!move) return undefined;
     pos.play(move);
   }
   const inSide = (cid: string) => {
     const c = data.chapters.get(`${of.sid}/${cid}`);
     return (c && header(c, 'Orientation') === 'black' ? 'black' : 'white') === of.side;
   };
-  return linesThrough(data.index, of.sid, positionKeyOf(pos), inSide);
+  return { key: positionKeyOf(pos), inSide };
+}
+
+/** The positions a checklist line's lines pass through (§5.271): where its idea cards are looked for. */
+export function branchPositionsOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }) {
+  const end = branchEnd(data, of);
+  return end ? branchPositions(data.index, of.sid, end.key, end.inSide) : new Set<PositionKey>();
 }
 
 /** How far a checklist line's lines are learned, now (§5.267). */

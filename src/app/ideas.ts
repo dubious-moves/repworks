@@ -8,6 +8,7 @@ import { computed, effect, signal } from '@preact/signals';
 import type { Position } from 'chessops/chess';
 import type { NormalMove } from 'chessops/types';
 import { standardUci } from '../core/chess/uci.ts';
+import { drawOn, ideaProgress, ideasOn, type IdeaProgress } from '../core/ideas/branch.ts';
 import { drawIdea, enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
 import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../core/progress/cards.ts';
@@ -16,7 +17,7 @@ import { studiesFromFiles, type StudyChapters } from '../core/repertoire/files.t
 import { localStore, recordEvent, recordEvents } from './state.ts';
 import { dataVersion } from './sync.ts';
 import { decidingNow } from './time.ts';
-import { dayOf, trainData } from './train.ts';
+import { branchPositionsOf, dayOf, trainData } from './train.ts';
 
 /** The idea cards enrolled. */
 export const ideaEnrolled = computed(() => {
@@ -178,6 +179,53 @@ export function allPositionsNow(): void {
 export function backToCards(): void {
   const paused = ideaSession.peek()?.paused;
   if (paused) ideaSession.value = paused;
+}
+
+/* ------------------------------------------------------------------ a checklist line's idea cards (§5.271) */
+
+/** A checklist line: its study's side and its moves from the start (UCI). */
+export interface IdeaBranch {
+  sid: string;
+  side: 'white' | 'black';
+  line: readonly string[];
+}
+
+/** The session's scope for a checklist line's idea cards. */
+export const branchScope = (of: IdeaBranch) => `branch:${of.sid}:${of.side}:${of.line.join(',')}`;
+
+/** The enrolled idea cards with a position on a checklist line's lines, and those positions. */
+export function branchIdeas(of: IdeaBranch, known?: ReturnType<typeof branchPositionsOf>): { ideas: Idea[]; positions: ReturnType<typeof branchPositionsOf> } {
+  const data = trainData.value;
+  if (!data) return { ideas: [], positions: new Set() };
+  const positions = known ?? branchPositionsOf(data, of);
+  return { ideas: ideasOn(ideasDeck.value, positions), positions };
+}
+
+/** How far a checklist line's idea cards are learned, now; undefined while the cards are being read. */
+export function ideaProgressOf(of: IdeaBranch, positions: ReturnType<typeof branchPositionsOf>): IdeaProgress | undefined {
+  const data = trainData.value;
+  if (!data || !ideasReady.value) return undefined;
+  return ideaProgress(branchIdeas(of, positions).ideas, data.states, dayOf(decidingNow()));
+}
+
+/**
+ * A checklist line's idea cards: the due ones, then every new one past the daily limit (the user
+ * picked them), each rule asked at a position of the line's.
+ */
+export function beginBranchIdeas(of: IdeaBranch): void {
+  const { ideas, positions } = branchIdeas(of);
+  const q = ideaQueue(ideas, trainData.value?.states ?? new Map(), dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
+  const on = (list: readonly Idea[]) => list.map((i) => drawOn(i, reviewsOf(i.card), positions));
+  ideaSession.value = { ...startIdeas({ due: on(q.due), fresh: on(q.fresh) }, Date.now(), ideaMode.peek()), scope: branchScope(of) };
+}
+
+/** Train again on a checklist line's idea cards: every one, due or not; the ones not due are practice. */
+export function practiseBranchIdeas(of: IdeaBranch): void {
+  const { ideas, positions } = branchIdeas(of);
+  const states = trainData.value?.states ?? new Map();
+  const q = ideaQueue(ideas, states, dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
+  const on = (list: readonly Idea[]) => list.map((i) => drawOn(i, reviewsOf(i.card), positions));
+  ideaSession.value = { ...practiseIdeas(on(ideas), { due: on(q.due), fresh: on(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope: branchScope(of) };
 }
 
 export function endIdeas(): void {
