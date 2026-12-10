@@ -28,6 +28,14 @@ export const PRACTICE_MISTAKE_WP = 2;
 
 export type SavedItem = MistakeItem | TacticItem;
 
+/** The checklist line a practice game was drilled for (§5.273): its leaf key and level. */
+export interface ChecklistLink {
+  leaf: string;
+  preset?: string | undefined;
+}
+/** A saved item's fields for the link. */
+export const linkOf = (l: ChecklistLink): { checklist: string; preset?: string } => ({ checklist: l.leaf, ...(l.preset ? { preset: l.preset } : {}) });
+
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
@@ -44,9 +52,13 @@ export function readSavedItem(o: unknown): SavedItem | undefined {
   if (!pid || !gameId || ply === undefined || !fenBefore || (color !== 'white' && color !== 'black')) return undefined;
   const k = keyFen(fenBefore);
   if (!k) return undefined;
-  const extra: { savedAt?: number; from?: string } = {};
+  const extra: { savedAt?: number; from?: string; checklist?: string; preset?: string } = {};
   if (num(o['savedAt']) !== undefined) extra.savedAt = num(o['savedAt'])!;
   if (str(o['from'])) extra.from = str(o['from'])!;
+  if (str(o['checklist'])) {
+    extra.checklist = str(o['checklist'])!;
+    if (str(o['preset'])) extra.preset = str(o['preset'])!;
+  }
   if (o['kind'] === 'mistake') {
     // A storm position saved with no move to beat (§5.74) has neither.
     const san = str(o['san']) ?? '';
@@ -267,7 +279,7 @@ export interface JudgedMove {
 }
 
 /** A practice mistake's item (`savePracticeMistake`): only past 2 points of win%. */
-export function practiceMistakeItem(a: { move: JudgedMove; color: Color; now: number; from?: string }): MistakeItem | undefined {
+export function practiceMistakeItem(a: { move: JudgedMove; color: Color; now: number; from?: string; checklist?: ChecklistLink }): MistakeItem | undefined {
   const m = a.move;
   if (!(m.wpDrop > PRACTICE_MISTAKE_WP)) return undefined;
   const k = keyFen(m.fenBefore);
@@ -292,6 +304,7 @@ export function practiceMistakeItem(a: { move: JudgedMove; color: Color; now: nu
     savedAt: a.now,
   };
   if (a.from) item.from = a.from;
+  if (a.checklist) Object.assign(item, linkOf(a.checklist));
   return item;
 }
 

@@ -167,6 +167,8 @@ export interface PracticeGame {
   source?: string;
   note?: string;
   end?: { reason: EndReason; result: 'win' | 'draw' | 'loss'; grade?: Grade };
+  /** The checklist line a reopened game (the history's) was drilled for (§5.273); a live checklist drill has it in its setup. */
+  checklistLine?: { leaf: string; preset?: string };
   /** The history entry's id, once written. */
   historyId?: string;
   /** Every judge done (the review's words are final). */
@@ -1188,7 +1190,8 @@ async function writeHistory(g: number, reason: EndReason, result: 'win' | 'draw'
   const outcome = reason === 'stopped' ? 'stopped' : OUTCOME[reason] === 'ended' ? 'ended' : result;
   const id = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const forced = p.setup.retry ? forcedPlies(p.setup.retry, p.moves.map((m) => m.uci)) : 0;
-  const entry = historyEntry({ id, ts: Date.now(), baseFen: p.setup.fen, color: p.setup.color, source, outcome, finalCp, title: p.setup.title, moves: p.moves, review: reviewOf(p.moves, repertoireAt(p.setup.fen, p.moves)), ...(forced ? { forced } : {}) });
+  const link = checklistLinkOf(p);
+  const entry = historyEntry({ id, ts: Date.now(), baseFen: p.setup.fen, color: p.setup.color, source, outcome, finalCp, title: p.setup.title, moves: p.moves, review: reviewOf(p.moves, repertoireAt(p.setup.fen, p.moves)), ...(forced ? { forced } : {}), ...(link ? { checklist: link } : {}) });
   if (!entry) return;
   patch(g, () => ({ historyId: id }));
   await recordEvent({ t: new Date().toISOString(), k: 'played', card: historyCard(id), game: { ...entry } });
@@ -1380,6 +1383,12 @@ export function practiceReview(p: PracticeGame): Review {
   return reviewOf(p.moves, repertoireAt(p.setup.fen, p.moves));
 }
 
+/** The checklist line a game was drilled for (§5.273): a checklist drill's, or a reopened one's from its history entry. */
+export function checklistLinkOf(p: PracticeGame): { leaf: string; preset?: string } | undefined {
+  if (p.setup.kind === 'checklist' && p.setup.leaf) return { leaf: p.setup.leaf, ...(p.setup.preset ? { preset: p.setup.preset } : {}) };
+  return p.checklistLine;
+}
+
 /** A history entry as a finished game, for its review (the moves' positions rebuilt from its start). */
 export function gameOfHistory(h: HistoryEntry): PracticeGame | undefined {
   const moves: PracticeMove[] = [];
@@ -1391,7 +1400,7 @@ export function gameOfHistory(h: HistoryEntry): PracticeGame | undefined {
     fen = after.fen;
   }
   const result = h.outcome === 'win' || h.outcome === 'loss' || h.outcome === 'draw' ? h.outcome : resultOf(h.finalCp === null ? null : h.playerColor === 'white' ? h.finalCp : -h.finalCp);
-  return { gen: -1, setup: { kind: 'practice', fen: h.baseFen, color: h.playerColor, silent: true, title: h.openingName, opponent: DEFAULT_OPPONENT }, moves, phase: 'over', track: startTrack(), claim: false, end: { reason: 'stopped', result }, historyId: h.id, judged: true };
+  return { gen: -1, setup: { kind: 'practice', fen: h.baseFen, color: h.playerColor, silent: true, title: h.openingName, opponent: DEFAULT_OPPONENT }, moves, phase: 'over', track: startTrack(), claim: false, end: { reason: 'stopped', result }, historyId: h.id, judged: true, ...(h.checklist ? { checklistLine: h.checklist } : {}) };
 }
 
 /* ------------------------------------------------------------------ tactics detected after the game */

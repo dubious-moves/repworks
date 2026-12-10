@@ -9,6 +9,7 @@ import { readChesscomGame } from '../core/games/chesscom.ts';
 import { deckOf, gameQueue, rankOf, withoutTimeTrouble, type DeckCard } from '../core/games/deck.ts';
 import { extractGame, type GameItem } from '../core/games/extract.ts';
 import { savedItems, type SavedItem } from '../core/games/saved.ts';
+import { linkedCards, lineMistakes, lineQueue, type LineMistakes } from '../core/games/checklistMistakes.ts';
 import { historyOf, type HistoryEntry } from '../core/games/practice.ts';
 import { readGame, readGamesFile, resultFor, type GameRecord } from '../core/games/record.ts';
 import { openingIndex, openingNameAt, type OpeningIndex } from '../core/games/openings.ts';
@@ -284,6 +285,25 @@ export function gameQueueNow(now: number = decidingNow()) {
   const data = trainData.value;
   const d = dayOf(now);
   return gameQueue(gameDeck.value, data?.states ?? new Map(), d, gamesPrefs.value.newPerDay, data ? (card) => rankOf(data.eventsOf(card)) : undefined);
+}
+
+/** The saved cards connected to a checklist line (§5.273), by its leaf key, the dropped left out. */
+export function checklistCards(leaf: string): DeckCard[] {
+  const data = trainData.value;
+  const saved = savedDeck.value.filter((i) => i.checklist === leaf);
+  return linkedCards(deckOf([], saved, data ? data.eventsOf : () => []), leaf);
+}
+
+/** How far a checklist line's saved mistakes are learned, now. */
+export function checklistMistakesNow(leaf: string, now: number = decidingNow()): LineMistakes {
+  return lineMistakes(checklistCards(leaf), trainData.value?.states ?? new Map(), dayOf(now));
+}
+
+/** The session over a checklist line's saved mistakes alone: due first, then every new one. */
+export function checklistQueueNow(leaf: string, now: number = decidingNow()): DeckCard[] {
+  const data = trainData.value;
+  const q = lineQueue(checklistCards(leaf), data?.states ?? new Map(), dayOf(now), data ? (card) => rankOf(data.eventsOf(card)) : undefined);
+  return [...q.due, ...q.fresh];
 }
 
 /** A game or plan card's rank (§5.171): `normal` until one is set. */

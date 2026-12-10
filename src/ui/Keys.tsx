@@ -117,6 +117,7 @@ export function keysOf(m: Mode): readonly Section[] {
         },
       ];
     case 'gamesReview':
+    case 'checklistMistakes':
       return [
         {
           title: 'Game cards',

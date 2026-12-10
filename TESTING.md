@@ -1362,6 +1362,17 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 - **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake explorer and engine; not on a device, not on your
   real repertoire.
 
+### A checklist line's saved mistakes (§5.273, 2026-12-10)
+- Drill a checklist line at Easy, Medium or Hard, lose a move or two, and in the review save a mistake ("💾 Save as a mistake"; a
+  tactic works the same). On the checklist page, under that line, a **Mistakes** fold appears (collapsed; it is not shown on a line with
+  none saved): saved/learned, how many to learn or due, and the levels. Is it the right line, and the right level?
+- A mistake saved from a review you reopened later from the history (the games list, a practice game) should be connected as well.
+  Sequences made with "Make a sequence" are not connected (say if they should be).
+- **Learn / Review**: does it ask only that line's cards, the new ones too however many you have done today, and does **Back to the
+  checklist** show the count moved? The same card answered in the day's game cards counts here too.
+- **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake explorer and engine: drill lost, saved, fold, session,
+  back, the event synced; not on a device, not with your real saved mistakes (which have no link, so none shows until you save new ones).
+
 ### Failed lines (§5.208, 2026-11-20)
 - Lose a checklist drill in the middlegame (or stop it when clearly worse). Does the review say
   "Kept as a failed line (lost at …)", naming the move you'd call the losing one? Under the line on

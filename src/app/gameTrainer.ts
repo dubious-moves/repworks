@@ -21,7 +21,8 @@ import type { Grade } from '../core/progress/events.ts';
 import { positionOf } from '../core/storm/walk.ts';
 import { analyseForStorm, cancelStormEngine, endStormEngine, finishStormBy, type EngineAnswer } from './stormEngine.ts';
 import { recordEvent } from './state.ts';
-import { gameQueueNow } from './games.ts';
+import { checklistQueueNow, gameQueueNow } from './games.ts';
+import { leafKeyOfLine } from '../core/games/checklistMistakes.ts';
 import { leavePractice, loadOpponent, practice, startPractice } from './practice.ts';
 import { trainData } from './train.ts';
 import { smallDevice } from './device.ts';
@@ -82,6 +83,15 @@ export interface GameSession {
   /** Grades recorded this session, by card. */
   results: Map<string, Grade>;
   message?: string;
+  /** A checklist line's saved mistakes alone (§5.273): the session is over them, and goes back to the checklist. */
+  checklist?: ChecklistScope;
+}
+
+/** A checklist line, as the checklist's sessions name it (its study, side and moves from the start, UCI). */
+export interface ChecklistScope {
+  sid: string;
+  side: 'white' | 'black';
+  line: string[];
 }
 
 export const gameSession = signal<GameSession | undefined>(undefined);
@@ -176,9 +186,16 @@ export function sessionCards(): DeckCard[] {
 /** The history entry the session runs on (app/mode.ts). */
 let sessionEntry: string | undefined;
 
-export function startGameSession(entry?: string): void {
+/** The scope the session runs over, as a key (none: today's game cards). */
+let sessionScope: string | undefined;
+const scopeKey = (c: ChecklistScope | undefined) => (c ? JSON.stringify(c) : undefined);
+
+export function startGameSession(entry?: string, checklist?: ChecklistScope): void {
   sessionEntry = entry;
-  gameSession.value = { cards: sessionCards(), index: -1, phase: 'done', results: new Map() };
+  sessionScope = scopeKey(checklist);
+  const leaf = checklist && leafKeyOfLine(checklist.line);
+  const cards = checklist ? (leaf ? checklistQueueNow(leaf) : []) : sessionCards();
+  gameSession.value = { cards, index: -1, phase: 'done', results: new Map(), ...(checklist ? { checklist } : {}) };
   nextCard();
 }
 
@@ -187,11 +204,11 @@ export function startGameSession(entry?: string): void {
  * game) goes on where it was (the owner's request, 2026-10-08); else a new one. A card whose
  * practice game didn't wait for it (another game started meanwhile) starts again.
  */
-export function enterGameSession(entry: string): void {
+export function enterGameSession(entry: string, checklist?: ChecklistScope): void {
   const s = gameSession.peek();
-  if (!s || sessionEntry !== entry) {
+  if (!s || sessionEntry !== entry || sessionScope !== scopeKey(checklist)) {
     if (s) endGameSession();
-    return startGameSession(entry);
+    return startGameSession(entry, checklist);
   }
   const r = s.run;
   if (r && r.card.item.kind === 'advantage' && s.phase === 'asking' && practice.peek()?.setup.card !== r.card.card) {

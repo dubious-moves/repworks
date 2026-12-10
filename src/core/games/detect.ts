@@ -280,7 +280,7 @@ export async function scanCandidate(analyse: Analyse, maia: ((fen: string, befor
 export const covered = (t: DetectedTactic): number[] => t.lines[0]!.map((_, k) => t.cand.moveIdx + k);
 
 /** `savePracticeTactic`'s record as a saved item: a tactic on its own card, `found` whether the user played its first move. */
-export function practiceTacticItem(t: DetectedTactic, a: { now: number; rand: string; from?: string }): TacticItem | undefined {
+export function practiceTacticItem(t: DetectedTactic, a: { now: number; rand: string; from?: string; checklist?: { leaf: string; preset?: string | undefined } }): TacticItem | undefined {
   const main = t.lines[0]!;
   if (main.length < 3 || main.filter((m) => m.isUser).length < TACTIC.minUserMoves) return undefined;
   if (!keyFen(t.cand.preFen)) return undefined;
@@ -291,6 +291,7 @@ export function practiceTacticItem(t: DetectedTactic, a: { now: number; rand: st
   const swing = round1(t.cand.gapWp);
   const item: TacticItem = { kind: 'tactic', pid: `${gameId}_t${before}`, gameId, ply: before + 1, fenBefore: t.cand.preFen, color: t.cand.color, lines: t.lines.map(strip), wpSwing: swing, wpDrop: Math.abs(swing), found: t.found, savedAt: a.now };
   if (a.from) item.from = a.from;
+  if (a.checklist) Object.assign(item, { checklist: a.checklist.leaf, ...(a.checklist.preset ? { preset: a.checklist.preset } : {}) });
   return item;
 }
 

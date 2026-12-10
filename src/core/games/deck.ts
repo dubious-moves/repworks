@@ -95,7 +95,7 @@ export interface QueueDay {
 }
 
 /** Whether a card has been reviewed (or carried over with a state). */
-const isNew = (s: CardState | undefined) => !s || s.card.state === 0;
+export const isNew = (s: CardState | undefined) => !s || s.card.state === 0;
 
 /**
  * The day's queue: due cards by rank, then by when they fell due; new cards by rank, then by the

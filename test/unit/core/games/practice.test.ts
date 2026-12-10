@@ -101,6 +101,13 @@ test('the history: five user moves at least, slim, read back, the latest version
   assert.equal(ml.userMoveCount, 1);
   assert.equal(ml.moves[0]!.classification, 'best');
   assert.equal(readHistoryEntry({ id: 'x', baseFen: 'f', moves: [{ san: 1 }] }), undefined);
+  // A checklist drill's entry names its line and level (§5.273); none for any other game, and a bad one is left out.
+  const linked = historyEntry({ id: 'rev_3', ts: 3000, baseFen: c.baseFen, color: 'white', source: 'todo', outcome: 'win', finalCp: 0, title: 'Alapin', moves: c.moves, review, checklist: { leaf: 'LEAFKEY', preset: 'hard' } })!;
+  assert.deepEqual(linked.checklist, { leaf: 'LEAFKEY', preset: 'hard' });
+  assert.deepEqual(readHistoryEntry(JSON.parse(JSON.stringify(linked)))!.checklist, { leaf: 'LEAFKEY', preset: 'hard' });
+  assert.ok(!('checklist' in h));
+  assert.ok(!('checklist' in readHistoryEntry(JSON.parse(JSON.stringify({ ...h, checklist: { leaf: '' } })))!));
+  assert.deepEqual(readHistoryEntry({ ...JSON.parse(JSON.stringify(h)), checklist: { leaf: 'K' } })!.checklist, { leaf: 'K' });
 
   const events = new Map<string, DeviceEvent[]>([
     ['h|rev_2', [ev({ k: 'played', card: 'h|rev_2', game: { ...h, outcome: 'ended', updatedAt: 1000 } }), ev({ k: 'played', card: 'h|rev_2', game: h })]],

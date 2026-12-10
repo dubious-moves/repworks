@@ -16,7 +16,7 @@ import { recordEvent } from '../app/state.ts';
 import { openingNameOf, practiceHistory, recordSaved, savedDeck } from '../app/games.ts';
 import type { CardRank } from '../core/progress/events.ts';
 import { SaveRankSelect } from './Rank.tsx';
-import { leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canTakeBack, claimVictory, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, judge, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
+import { checklistLinkOf, leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canTakeBack, claimVictory, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, judge, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import { makeFen } from 'chessops/fen';
 import { CLASSIFICATION, moverScore, type Classification } from '../core/games/grade.ts';
@@ -674,18 +674,20 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
     setSavedNote(undefined);
     setRetry({ i });
   };
+  // A game drilled for a checklist line: what is saved from it belongs to that line (§5.273).
+  const link = checklistLinkOf(g);
   const saveMistake = (i: number) => {
     const m = g.moves[i]!;
     if (m.wpDrop === undefined || m.cpLoss === undefined || m.bestCp === undefined) return;
     if (practiceMistakeSaved(savedDeck.value, m.fenBefore, m.san)) return setSavedNote('Already saved.');
-    const item = practiceMistakeItem({ move: { fenBefore: m.fenBefore, san: m.san, uci: m.uci, wpDrop: m.wpDrop, cpLoss: m.cpLoss, bestCp: m.bestCp }, color: s.color, now: Date.now(), ...(g.historyId ? { from: `h|${g.historyId}` } : {}) });
+    const item = practiceMistakeItem({ move: { fenBefore: m.fenBefore, san: m.san, uci: m.uci, wpDrop: m.wpDrop, cpLoss: m.cpLoss, bestCp: m.bestCp }, color: s.color, now: Date.now(), ...(g.historyId ? { from: `h|${g.historyId}` } : {}), ...(link ? { checklist: link } : {}) });
     if (!item) return setSavedNote(`Only a move that gives up more than 2% is saved.`);
     void recordSaved(gameCard(item.pid), { ...item }, saveRank?.at === i ? saveRank.r : 'normal');
     setSavedNote('Saved: it is in your game cards.');
   };
   const saveTactic = (i: number, f: FoundTactic) => {
     if (tacticSaved(savedDeck.value, f.t)) return setFoundState(i, 'saved');
-    const item = practiceTacticItem(f.t, { now: Date.now(), rand: Math.random().toString(36).slice(2, 7), ...(g.historyId ? { from: `h|${g.historyId}` } : {}) });
+    const item = practiceTacticItem(f.t, { now: Date.now(), rand: Math.random().toString(36).slice(2, 7), ...(g.historyId ? { from: `h|${g.historyId}` } : {}), ...(link ? { checklist: link } : {}) });
     if (!item) return;
     void recordSaved(gameCard(item.pid), { ...item }, tacticRanks.get(i) ?? 'normal');
     setFoundState(i, 'saved');

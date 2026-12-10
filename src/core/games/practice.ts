@@ -464,13 +464,15 @@ export interface HistoryEntry {
   moves: PlayedMove[];
   /** The plies from the start that replayed an earlier game (an exact retry, PLAN.md §5.207): no variety credit. */
   forced?: number;
+  /** The checklist line the game was drilled for (§5.273): its leaf key and level; what a mistake saved from the review is connected to. */
+  checklist?: { leaf: string; preset?: string };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
 /** A history entry for a game of at least five user moves (`buildReviewSnapshot`); else undefined. */
-export function historyEntry(a: { id: string; ts: number; baseFen: string; color: Color; source: HistorySource; outcome: HistoryOutcome; finalCp: number | null; title: string; moves: readonly PlayedMove[]; review: Review; forced?: number }): HistoryEntry | undefined {
+export function historyEntry(a: { id: string; ts: number; baseFen: string; color: Color; source: HistorySource; outcome: HistoryOutcome; finalCp: number | null; title: string; moves: readonly PlayedMove[]; review: Review; forced?: number; checklist?: { leaf: string; preset?: string | undefined } }): HistoryEntry | undefined {
   const userMoveCount = a.moves.filter((m) => m.isUser).length;
   if (userMoveCount < PRACTICE.reviewMinMoves) return undefined;
   const moves = a.moves.map((m) => {
@@ -479,7 +481,7 @@ export function historyEntry(a: { id: string; ts: number; baseFen: string; color
     if (m.repTried) o.repTried = { san: m.repTried.san, uci: m.repTried.uci };
     return o;
   });
-  return { id: a.id, ts: a.ts, updatedAt: a.ts, baseFen: a.baseFen, playerColor: a.color, source: a.source, outcome: a.outcome, finalCp: a.finalCp === null ? null : Math.round(a.finalCp), openingName: a.title, accuracy: a.review.judged ? a.review.accuracy : null, keyMoveCount: a.review.keyMoves.length, userMoveCount, moves, ...(a.forced ? { forced: a.forced } : {}) };
+  return { id: a.id, ts: a.ts, updatedAt: a.ts, baseFen: a.baseFen, playerColor: a.color, source: a.source, outcome: a.outcome, finalCp: a.finalCp === null ? null : Math.round(a.finalCp), openingName: a.title, accuracy: a.review.judged ? a.review.accuracy : null, keyMoveCount: a.review.keyMoves.length, userMoveCount, moves, ...(a.forced ? { forced: a.forced } : {}), ...(a.checklist ? { checklist: { leaf: a.checklist.leaf, ...(a.checklist.preset ? { preset: a.checklist.preset } : {}) } } : {}) };
 }
 
 /** A `played` event's game read back (mistake-lab's snapshots too); undefined when it can't be reopened. */
@@ -512,6 +514,7 @@ export function readHistoryEntry(o: unknown): HistoryEntry | undefined {
     userMoveCount: num(o['userMoveCount']) ?? moves.filter((m) => m.isUser).length,
     moves,
     ...(num(o['forced']) ? { forced: num(o['forced'])! } : {}),
+    ...(isObj(o['checklist']) && typeof o['checklist']['leaf'] === 'string' && o['checklist']['leaf'] !== '' ? { checklist: { leaf: o['checklist']['leaf'], ...(typeof o['checklist']['preset'] === 'string' && o['checklist']['preset'] ? { preset: o['checklist']['preset'] } : {}) } } : {}),
   };
 }
 

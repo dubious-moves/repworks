@@ -110,6 +110,21 @@ test('a practice mistake: past 2 points only, deduplicated by position and move'
   assert.equal(practiceMistakeSaved([item], F, 'c3'), false);
 });
 
+test('a mistake saved from a checklist drill carries its line and level (§5.273), read back; none otherwise', () => {
+  const move = { fenBefore: F, san: 'd3', uci: 'd2d3', wpDrop: 6.4, cpLoss: 90, bestCp: 50 };
+  const plain = practiceMistakeItem({ move, color: 'white', now: 5 })!;
+  assert.ok(!('checklist' in plain) && !('preset' in plain));
+  const linked = practiceMistakeItem({ move, color: 'white', now: 5, from: 'h|rev_1', checklist: { leaf: 'LEAF', preset: 'medium' } })!;
+  assert.deepEqual([linked.checklist, linked.preset, linked.from], ['LEAF', 'medium', 'h|rev_1']);
+  const back = (i: object) => readSavedItem(JSON.parse(JSON.stringify(i)));
+  assert.deepEqual(back(linked), linked);
+  assert.deepEqual(back(plain), plain);
+  // A level with no line is nothing; a line with no level is a line.
+  assert.ok(!('preset' in back({ ...plain, preset: 'easy' })!));
+  assert.deepEqual([back({ ...plain, checklist: 'LEAF' })!.checklist, back({ ...plain, checklist: 'LEAF' })!.preset], ['LEAF', undefined]);
+  assert.equal(back({ ...plain, checklist: 5 })!.checklist, undefined);
+});
+
 test('a storm position saved as a mistake: its move past 2 points, otherwise none; read back either way (§5.74)', () => {
   const bad = stormMistakeItem({ fen: F, color: 'white', move: { san: 'd3', uci: 'd2d3', wpDrop: 6.44, cpLoss: 90 }, now: 7, from: 's|k' })!;
   assert.equal(bad.pid, '_storm_7_6');

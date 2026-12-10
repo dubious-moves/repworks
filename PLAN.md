@@ -16740,3 +16740,40 @@ more; all of it collapsed by default.
   progress 100% found, 1 answer; the line's own storm page showing it).
 
 Live: TESTING.md.
+
+#### 5.273 A checklist line's saved mistakes: connected to the line, reviewed apart (the owner, 2026-12-10, built)
+
+The owner, 2026-12-10: another section on the checklist item for the mistakes saved from checklist practice (Easy, Medium,
+Hard): whenever the user saves a mistake from a game played after a checklist item, it is connected to the item, and they can
+review those separately.
+
+- **The link** is two optional fields on the saved item: `checklist` (the line's end position key, the checklist's `leafKey`) and
+  `preset` (`easy`, `medium` or `hard`, only with `checklist`), on `MistakeItem` and `TacticItem` (`ItemBase`,
+  `src/core/games/extract.ts`; read by `readSavedItem`, written by `practiceMistakeItem` and `practiceTacticItem` through
+  `ChecklistLink`/`linkOf`). **A data format extended without asking**: additive and optional, so an older reader ignores them and an
+  item without them is a game-card item as before; no migration. The link is on the item itself rather than found through the
+  game, because a history entry (the practice game) lasts only 150 games and only exists from 5 moves of the user's.
+- **Where the link comes from**: the game's setup (`checklistLinkOf`, `src/app/practice.ts`): a checklist-kind drill's leaf and
+  level, including a failed line's retry. The history entry carries it too (`HistoryEntry.checklist`, written in `writeHistory`,
+  read back by `readHistoryEntry`, set again by `gameOfHistory` as `PracticeGame.checklistLine`), so a mistake saved later from
+  a reopened review (`#/games/history/<id>`) is connected as well; the reopened game stays a plain practice game, so it writes
+  no `practice` events onto the line's chip. **Not linked**: sequences made from a review's "Make a sequence" (analysis board),
+  and mistakes saved from real games or practice from a position.
+- **On the checklist page**, under a line's Repertoire lines, Idea cards and Storm, a fourth fold, "Mistakes" (`BranchMistakes`,
+  `src/ui/Checklist.tsx`), folded. **Hidden until a mistake is connected to the line.** The summary: a bar, learned/saved
+  (`lineMistakes`, `src/core/games/checklistMistakes.ts`: learned means reviewed at least once), "N to learn · M due". Unfolded:
+  the counts by level, the moves saved (each with its level), and **Learn**, **Review** or **Learn and review**.
+- **The session** is the game cards' own review over the line's cards alone, at `#/checklist/<sid>/mistakes?side=…&line=<uci,…>`
+  (mode `checklistMistakes`): due first, then every new card past the daily limit (`lineQueue`, which asks `gameQueue` with no
+  daily limit), so the line is reviewable whenever the user wants. It is built from the saved items (`checklistQueueNow`), not from
+  the games, so it needs no games read. A card is the same card as in the day's game cards (`m|<pid>`): an answer there counts
+  here and the other way round; the line's session only chooses which are asked. Done shows **Back to the checklist**; ← and the
+  analysis board's back go to the checklist.
+- **Where**: `src/core/games/{extract,saved,detect,practice,deck,checklistMistakes}.ts`, `src/app/{practice,games,gameTrainer}.ts`,
+  `src/core/app/{fsm,title}.ts`, `src/ui/{Checklist,Games,Practice,App,Analysis,Keys}.tsx`. Tests: `checklistMistakes.test.ts`
+  (counts, queue), `saved.test.ts` (the link written and read back), `practice.test.ts` (the history entry's link), `fsm.test.ts`,
+  `title.test.ts`, `test/e2e/checklist.spec.ts` (desktop and phone: a drill lost at Easy, the losing move saved from the review;
+  the Alapin line's Mistakes fold 0/1, 1 to learn, no fold on another line; Learn opens the line's session; the card answered;
+  Back to the checklist shows 1/1; the event synced with `checklist` and `preset: easy`).
+
+Live: TESTING.md.

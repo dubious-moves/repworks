@@ -15,7 +15,8 @@ import { explorerAt, historyReaches, openingNameOf, openings, forgetGames, gameB
 import type { HistoryEntry } from '../core/games/practice.ts';
 import { recid } from '../app/repertoireCheck.ts';
 import { badgeOf } from '../core/games/recidivism.ts';
-import { canTryAgain, closeLine, continueSession, dropCard, dropLine, endGameSession, enterGameSession, gameSession, gradePlan, hint, hintMove, lineMove, lineStep, lineToAlt, lineToMain, MAX_TRIES, playMove, revealBest, showLine, showPlan, skipCard, tryAgain, type CardRun, type GameSession } from '../app/gameTrainer.ts';
+import { canTryAgain, closeLine, continueSession, dropCard, dropLine, endGameSession, enterGameSession, gameSession, gradePlan, hint, hintMove, lineMove, lineStep, lineToAlt, lineToMain, MAX_TRIES, playMove, revealBest, showLine, showPlan, skipCard, tryAgain, type CardRun, type ChecklistScope, type GameSession } from '../app/gameTrainer.ts';
+import { modeHash, type Mode } from '../core/app/fsm.ts';
 import { lineFen, moveAt, type EngineLine } from '../core/games/engineLine.ts';
 import { plansInDeck, setPlanCard } from '../app/plans.ts';
 import { cpFor, type GameItem } from '../core/games/extract.ts';
@@ -48,24 +49,26 @@ const sq = (u: string, i: number) => u.slice(i, i + 2) as SquareName;
 const KIND_WORD: Record<GameItem['kind'] | 'plan', string> = { mistake: 'Mistake', tactic: 'Tactic', advantage: 'Advantage', plan: 'Plan' };
 const SPEEDS = ['bullet', 'blitz', 'rapid', 'classical', 'correspondence'];
 
-export function GamesScreen(props: { id?: string; ply?: number; review?: boolean }) {
+export function GamesScreen(props: { id?: string; ply?: number; review?: boolean; checklist?: ChecklistScope }) {
   useEffect(() => startGames(), []);
+  // A checklist line's saved mistakes (§5.273) go back to the checklist, its study unfolded.
+  const parent: Mode = props.checklist ? { name: 'checklists', sid: props.checklist.sid, side: props.checklist.side } : props.id || props.review ? { name: 'games' } : { name: 'list' };
   return (
     <div class="games">
       <div class="chapter-head">
         <Back
-          parent={props.id || props.review ? { name: 'games' } : { name: 'list' }}
+          parent={parent}
           onBack={() => {
             // Leaving by ← ends the cards' session; another page and back keeps it.
             if (props.review) endGameSession();
-            goBack(props.id || props.review ? { name: 'games' } : { name: 'list' });
+            goBack(parent);
           }}
         />
         <div class="titles">
-          <span class="study-title">{props.review ? 'Game cards' : props.id ? 'Game' : 'Games'}</span>
+          <span class="study-title">{props.checklist ? 'Checklist mistakes' : props.review ? 'Game cards' : props.id ? 'Game' : 'Games'}</span>
         </div>
       </div>
-      {props.review ? <Review /> : props.id ? <GameView id={props.id} ply={props.ply} /> : <Home />}
+      {props.review ? <Review {...(props.checklist ? { checklist: props.checklist } : {})} /> : props.id ? <GameView id={props.id} ply={props.ply} /> : <Home />}
     </div>
   );
 }
@@ -582,14 +585,14 @@ function PlayBoard(props: { run: CardRun; asking: boolean; arrows: { orig: strin
 
 const GRADE_WORD = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' } as const;
 
-function Review() {
+function Review(props: { checklist?: ChecklistScope }) {
   const s = gameSession.value;
   // Opened straight after a start (a reload, the home's Today card), the cards are dealt once the
-  // games and the log are read: before that the deck is empty.
-  const loaded = gameRows.value !== undefined && !!trainData.value;
+  // games and the log are read: before that the deck is empty. A checklist line's saved cards are in the log alone.
+  const loaded = (props.checklist !== undefined || gameRows.value !== undefined) && !!trainData.value;
   useEffect(() => {
     // Left for another page and come back to by ←, the session goes on; ← here ends it.
-    if (loaded) enterGameSession(entryKey());
+    if (loaded) enterGameSession(entryKey(), props.checklist);
   }, [loaded]);
   useWakeLock(!!s && s.phase !== 'done');
   useEffect(() => {
@@ -628,9 +631,15 @@ function Done(props: { s: GameSession }) {
         {props.s.results.size ? `: ${counts[4]} easy, ${counts[3]} good, ${counts[2]} hard, ${counts[1]} again` : ''}.
       </p>
       {props.s.message && <p class="muted">{props.s.message}</p>}
-      <a class="button" href="#/games">
-        Back to the games
-      </a>
+      {props.s.checklist ? (
+        <a class="button" data-testid="back-to-checklist" href={modeHash({ name: 'checklists', sid: props.s.checklist.sid, side: props.s.checklist.side })}>
+          Back to the checklist
+        </a>
+      ) : (
+        <a class="button" href="#/games">
+          Back to the games
+        </a>
+      )}
     </section>
   );
 }

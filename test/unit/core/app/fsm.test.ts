@@ -60,6 +60,7 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
     ['#/checklist/Rep0Najd?side=black&line=e2e4,c7c5&preset=medium&retry=fl_1_ab', { name: 'checklist', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'], preset: 'medium', retry: 'fl_1_ab' }],
     ['#/checklist/Rep0Najd/train?side=black&line=e2e4,c7c5', { name: 'checklistTrain', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
     ['#/checklist/Rep0Najd/ideas?side=black&line=e2e4,c7c5', { name: 'checklistIdeas', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
+    ['#/checklist/Rep0Najd/mistakes?side=black&line=e2e4,c7c5', { name: 'checklistMistakes', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
     ['#/checklist/Rep0Najd/storm?side=black&line=e2e4,c7c5', { name: 'checklistStorm', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
     ['#/checklist/Rep0Najd/storm?side=black&line=e2e4,c7c5&go=set', { name: 'checklistStorm', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'], go: 'set' }],
     ['#/show', { name: 'show' }],

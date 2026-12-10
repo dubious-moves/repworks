@@ -28,6 +28,12 @@ interface ItemBase {
   /** A saved item's (§5.56): when it was saved, and the card it came from. */
   savedAt?: number;
   from?: string;
+  /**
+   * The checklist line a game it was saved from was drilled for (§5.273): the line's leaf key, and the level
+   * (`easy`, `medium`, `hard`). The checklist reviews these cards apart.
+   */
+  checklist?: string;
+  preset?: string;
 }
 export interface MistakeItem extends ItemBase {
   kind: 'mistake';

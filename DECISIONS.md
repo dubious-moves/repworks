@@ -3232,3 +3232,13 @@ The technical calls, each with its reason:
   line is about (as §5.271 does), and puzzles are by chapter so cannot be a line's progress. A progress by answers needs a
   position-to-line link, which only the kept positions have: clearing a position takes its answers out of the line's progress
   (the storm's chapter record keeps them). No data format changes.
+
+## Revision of 2026-12-10 (a checklist line's saved mistakes: PLAN.md §5.273)
+- **A mistake or tactic saved from a checklist drill's review carries the line's end position key (`checklist`) and the level
+  (`preset`) as two optional fields on the saved item, and on the practice history entry; the line's Mistakes fold and its own
+  review session read them.** Why: the owner asked that a mistake saved from a game after a checklist item be connected to it
+  and reviewed separately. The link has to live on the item (history entries last 150 games and only exist from 5 moves), and
+  the history entry carries it too so a review reopened later still connects what it saves. Both fields are additive: an older
+  reader ignores them and an item without them is a game-card item as before, so nothing is migrated. This extends a format the
+  owner's real data is written in, decided without asking because it cannot break any reader; say if he would rather have it
+  another way. Sequences made on the analysis board are not linked.

@@ -38,6 +38,8 @@ import { winRateColor } from './RepertoireCheck.tsx';
 import { isoDay } from './day.ts';
 import { Back, Stuck } from './Back.tsx';
 import { BranchStorm } from './ChecklistStorm.tsx';
+import { checklistCards, checklistMistakesNow } from '../app/games.ts';
+import { leafKeyOfLine } from '../core/games/checklistMistakes.ts';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -378,6 +380,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
         <BranchLines view={view} line={props.line} />
         <BranchIdeas view={view} line={props.line} />
         <BranchStorm view={view} line={props.line} />
+        <BranchMistakes view={view} line={props.line} />
         <FailedLines view={view} line={props.line} />
         </>
       )}
@@ -495,6 +498,77 @@ function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
           onClick={() => {
             touch(view.sid, view.color);
             open({ name: 'checklistIdeas', sid: view.sid, side: view.color, line: [...lineUci] });
+          }}
+        >
+          {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}
+        </button>
+      </div>
+    </details>
+  );
+}
+
+/** A saved item's move as the list names it: "4… Na5" (a tactic: where it starts). */
+function savedMove(item: { fenBefore: string; kind: string; san?: string }): string {
+  const [, turn, , , , full] = item.fenBefore.split(' ');
+  const n = parseInt(full ?? '1', 10) || 1;
+  const at = `${n}${turn === 'b' ? '…' : '.'}`;
+  return item.kind === 'mistake' && item.san ? `${at} ${item.san}` : item.kind === 'mistake' ? `from ${at}` : `tactic from ${at}`;
+}
+
+const LEVELS = ['easy', 'medium', 'hard'] as const;
+
+/**
+ * A checklist line's saved mistakes (§5.273), folded: the game cards saved from games drilled for it
+ * (Easy, Medium or Hard), how many are learned and due, what they are, and a session over them alone
+ * (its end comes back here). Nothing shown until one is saved.
+ */
+function BranchMistakes(props: { view: ChecklistView; line: ShownLine }) {
+  const view = props.view;
+  const lineUci = props.line.v.lineUci;
+  const leaf = props.line.v.leafKey;
+  // The cards are matched on each render: the signals read inside change as a mistake is saved or reviewed.
+  const cards = checklistCards(leaf);
+  if (cards.length === 0) return null;
+  const p = checklistMistakesNow(leaf);
+  const pct = Math.round((p.learned / p.cards) * 100);
+  const work = p.toLearn + p.due;
+  return (
+    <details class="checklist-branch checklist-mistakes" data-testid="checklist-mistakes">
+      <summary>
+        <span>Saved mistakes</span>{' '}
+        <span class="checklist-progress" title={`${p.learned} of ${p.cards} saved cards from this line’s drills learned`}>
+          <span class="checklist-bar">
+            <span style={{ width: `${pct}%`, background: winRateColor(pct / 100) }} />
+          </span>
+          <span data-testid="checklist-mistakes-count">
+            {p.learned}/{p.cards}
+          </span>
+        </span>{' '}
+        <span class="muted" data-testid="checklist-mistakes-left">
+          {p.toLearn ? `${p.toLearn} to learn` : 'all learned'}
+          {p.due ? ` · ${p.due} due` : ''}
+        </span>
+      </summary>
+      <p class="muted" data-testid="checklist-mistakes-levels">
+        Saved from a review of this line’s drills:{' '}
+        {LEVELS.filter((l) => p.byPreset[l]).map((l) => `${PRESETS[l].label} ${p.byPreset[l]}`).concat(p.byPreset['other'] ? [`other ${p.byPreset['other']}`] : []).join(' · ')}.
+      </p>
+      <ul class="checklist-branch-chapters" data-testid="checklist-mistakes-list">
+        {cards.map((c) => (
+          <li key={c.card}>
+            {savedMove(c.item)} <span class="muted">{'preset' in c.item && c.item.preset ? (PRESETS[c.item.preset as Preset]?.label ?? c.item.preset) : ''}</span>
+          </li>
+        ))}
+      </ul>
+      <div class="actions">
+        <button
+          type="button"
+          class={work ? undefined : 'secondary'}
+          data-testid="checklist-mistakes-train"
+          title="The mistakes saved from this line’s drills, apart from your other game cards: the due ones, then the new; its end comes back here"
+          onClick={() => {
+            touch(view.sid, view.color);
+            if (leafKeyOfLine(lineUci)) open({ name: 'checklistMistakes', sid: view.sid, side: view.color, line: [...lineUci] });
           }}
         >
           {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}
