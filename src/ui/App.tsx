@@ -244,15 +244,15 @@ function Screen() {
       return <ChecklistDrill key={`${mode.value.sid}/${mode.value.side}/${mode.value.line.join(',')}/${mode.value.preset}/${mode.value.retry ?? ''}`} sid={mode.value.sid} side={mode.value.side} line={mode.value.line} preset={mode.value.preset} {...(mode.value.retry ? { retry: mode.value.retry } : {})} />;
     case 'checklistTrain': {
       const m = mode.value;
-      return <TrainScreen of={{ kind: 'branch', sid: m.sid, side: m.side, line: m.line }} />;
+      return <TrainScreen of={{ kind: 'branch', sid: m.sid, side: m.side, line: m.line, ...(m.all ? { all: true as const } : {}) }} />;
     }
     case 'checklistIdeas': {
       const m = mode.value;
-      return <IdeasScreen key={`${m.sid}/${m.side}/${m.line.join(',')}`} branch={{ sid: m.sid, side: m.side, line: m.line }} />;
+      return <IdeasScreen key={`${m.sid}/${m.side}/${m.line.join(',')}${m.all ? '/all' : ''}`} branch={{ sid: m.sid, side: m.side, line: m.line }} {...(m.all ? { all: true } : {})} />;
     }
     case 'checklistMistakes': {
       const m = mode.value;
-      return <GamesScreen review checklist={{ sid: m.sid, side: m.side, line: m.line }} />;
+      return <GamesScreen review checklist={{ sid: m.sid, side: m.side, line: m.line, ...(m.all ? { all: true as const } : {}) }} />;
     }
     case 'checklistStorm': {
       const m = mode.value;

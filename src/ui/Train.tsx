@@ -228,7 +228,7 @@ export function TrainScreen(props: { of: SessionKind }) {
         : of.kind === 'learn'
           ? `Learn · ${chapterName(of.sid, of.cid)}`
       : of.kind === 'branch'
-        ? `Checklist lines · ${s.data.studyNames.get(of.sid) ?? of.sid}`
+        ? `Checklist lines${of.all ? ' (all)' : ''} · ${s.data.studyNames.get(of.sid) ?? of.sid}`
       : of.kind === 'play'
         ? `Play · ${s.chapter ? (header(s.chapter, 'ChapterName') ?? of.cid) : of.cid}`
         : of.kind === 'pinned' && of.all
@@ -319,7 +319,7 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
     return (
       <section class={cls} aria-label="Session done" data-testid="branch-nothing">
         <h2>Nothing to learn or review</h2>
-        <p>Every line through this checklist line is learned, and none is due today.</p>
+        <p>{of.all ? 'No line through this checklist line has a move to ask yet.' : 'Every line through this checklist line is learned, and none is due today.'}</p>
         <div class="actions">
           <BackToChecklist of={of} />
           <button type="button" class="secondary" onClick={() => open({ name: 'list' })}>

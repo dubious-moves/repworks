@@ -389,6 +389,35 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
 }
 
 /**
+ * The review buttons of a checklist fold (§5.275): Learn, Review or Learn and review for what is new or due
+ * (none with nothing to do), and **Review all**, everything the fold holds that has been learned, due or not.
+ */
+function ReviewButtons(props: { id: string; toLearn: number; due: number; learned: number; title: string; go: (all: boolean) => void }) {
+  const { toLearn, due } = props;
+  const work = toLearn + due;
+  return (
+    <div class="actions">
+      {work > 0 && (
+        <button type="button" data-testid={`${props.id}-train`} title={props.title} onClick={() => props.go(false)}>
+          {toLearn && due ? 'Learn and review' : toLearn ? 'Learn' : 'Review'}
+        </button>
+      )}
+      <button
+        type="button"
+        class="secondary"
+        data-testid={`${props.id}-all`}
+        disabled={props.learned === 0}
+        title={props.learned === 0 ? 'Nothing is learned yet: Learn comes first' : 'Everything learned here, due or not (what is not due is an early review); its end comes back here'}
+        onClick={() => props.go(true)}
+      >
+        Review all
+      </button>
+      {work === 0 && <span class="muted">Nothing due.</span>}
+    </div>
+  );
+}
+
+/**
  * A checklist line's repertoire lines (§5.267), folded: how many of the study's lines through its
  * end are still to learn and due, by chapter when unfolded, and a session that learns and reviews
  * them (its end comes back here).
@@ -400,7 +429,6 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
   const p = useMemo(() => (data ? branchProgressOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, view.sid, view.color, lineUci.join(' ')]);
   if (!p || p.lines === 0) return null;
   const pct = Math.round((p.learned / p.lines) * 100);
-  const work = p.toLearn + p.due;
   const chapterName = (sid: string, cid: string) => data?.chapters.get(`${sid}/${cid}`)?.headers.find(([h]) => h === 'ChapterName')?.[1] ?? cid;
   return (
     <details class="checklist-branch" data-testid="checklist-branch">
@@ -437,20 +465,17 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
           {p.paused} paused line{p.paused === 1 ? '' : 's'} left out.
         </p>
       )}
-      <div class="actions">
-        <button
-          type="button"
-          class={work ? undefined : 'secondary'}
-          data-testid="checklist-branch-train"
-          title="Every line of the study through this line’s end: the due moves reviewed, the new lines learned; its end comes back here"
-          onClick={() => {
-            touch(view.sid, view.color);
-            open({ name: 'checklistTrain', sid: view.sid, side: view.color, line: [...lineUci] });
-          }}
-        >
-          {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}
-        </button>
-      </div>
+      <ReviewButtons
+        id="checklist-branch"
+        toLearn={p.toLearn}
+        due={p.due}
+        learned={p.learned}
+        title="Every line of the study through this line’s end: the due moves reviewed, the new lines learned; its end comes back here"
+        go={(all) => {
+          touch(view.sid, view.color);
+          open({ name: 'checklistTrain', sid: view.sid, side: view.color, line: [...lineUci], ...(all ? { all: true as const } : {}) });
+        }}
+      />
     </details>
   );
 }
@@ -470,7 +495,6 @@ function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
   const p = positions && ideaProgressOf({ sid: view.sid, side: view.color, line: lineUci }, positions);
   if (!p || p.cards === 0) return null;
   const pct = Math.round((p.learned / p.cards) * 100);
-  const work = p.toLearn + p.due;
   return (
     <details class="checklist-branch checklist-ideas" data-testid="checklist-ideas">
       <summary>
@@ -489,20 +513,17 @@ function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
         </span>
       </summary>
       <p class="muted">The idea cards of your decks with a position on this line’s lines, its lead-up included.</p>
-      <div class="actions">
-        <button
-          type="button"
-          class={work ? undefined : 'secondary'}
-          data-testid="checklist-ideas-train"
-          title="The idea cards with a position on these lines: the due ones reviewed, the new ones learned; its end comes back here"
-          onClick={() => {
-            touch(view.sid, view.color);
-            open({ name: 'checklistIdeas', sid: view.sid, side: view.color, line: [...lineUci] });
-          }}
-        >
-          {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}
-        </button>
-      </div>
+      <ReviewButtons
+        id="checklist-ideas"
+        toLearn={p.toLearn}
+        due={p.due}
+        learned={p.learned}
+        title="The idea cards with a position on these lines: the due ones reviewed, the new ones learned; its end comes back here"
+        go={(all) => {
+          touch(view.sid, view.color);
+          open({ name: 'checklistIdeas', sid: view.sid, side: view.color, line: [...lineUci], ...(all ? { all: true as const } : {}) });
+        }}
+      />
     </details>
   );
 }
@@ -531,7 +552,6 @@ function BranchMistakes(props: { view: ChecklistView; line: ShownLine }) {
   if (cards.length === 0) return null;
   const p = checklistMistakesNow(leaf);
   const pct = Math.round((p.learned / p.cards) * 100);
-  const work = p.toLearn + p.due;
   return (
     <details class="checklist-branch checklist-mistakes" data-testid="checklist-mistakes">
       <summary>
@@ -560,20 +580,17 @@ function BranchMistakes(props: { view: ChecklistView; line: ShownLine }) {
           </li>
         ))}
       </ul>
-      <div class="actions">
-        <button
-          type="button"
-          class={work ? undefined : 'secondary'}
-          data-testid="checklist-mistakes-train"
-          title="The mistakes saved from this line’s drills, apart from your other game cards: the due ones, then the new; its end comes back here"
-          onClick={() => {
-            touch(view.sid, view.color);
-            if (leafKeyOfLine(lineUci)) open({ name: 'checklistMistakes', sid: view.sid, side: view.color, line: [...lineUci] });
-          }}
-        >
-          {p.toLearn && p.due ? 'Learn and review' : p.toLearn ? 'Learn' : p.due ? 'Review' : 'Review (nothing due)'}
-        </button>
-      </div>
+      <ReviewButtons
+        id="checklist-mistakes"
+        toLearn={p.toLearn}
+        due={p.due}
+        learned={p.learned}
+        title="The mistakes saved from this line’s drills, apart from your other game cards: the due ones, then the new; its end comes back here"
+        go={(all) => {
+          touch(view.sid, view.color);
+          if (leafKeyOfLine(lineUci)) open({ name: 'checklistMistakes', sid: view.sid, side: view.color, line: [...lineUci], ...(all ? { all: true as const } : {}) });
+        }}
+      />
     </details>
   );
 }

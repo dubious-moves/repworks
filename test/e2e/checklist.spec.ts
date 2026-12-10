@@ -618,6 +618,17 @@ test('a mistake saved from a checklist drill’s review is kept under its line: 
     section = await block(page);
     // Learned (reviewed once): 1/1, nothing left to learn.
     await expect(alapin().getByTestId('checklist-mistakes-count')).toHaveText('1/1');
+    // Answered Again, it is due again soon, not now: with nothing due, Review all asks it all the same (§5.275).
+    const again = alapin().getByTestId('checklist-mistakes');
+    await again.locator('summary').click();
+    await expect(again.getByTestId('checklist-mistakes-train')).toHaveCount(0);
+    await again.getByTestId('checklist-mistakes-all').click();
+    await expect(page).toHaveURL(/#\/checklist\/Rep0Najd\/mistakes\?side=black&line=e2e4,c7c5,c2c3,g8f6&all=1/);
+    await expect(page.locator('.game-card')).toHaveAttribute('data-phase', 'asking');
+    await expect(page.locator('.game-card')).toContainText('Find a better move than Na5');
+    await page.locator('.chapter-head .back').click();
+    await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black/);
+    section = await block(page);
     // The same card is a game card of the day only through the games' own list: the review it came
     // from is the one thing that changed, the answer synced as a game-card review.
     await sync(page);

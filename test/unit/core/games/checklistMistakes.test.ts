@@ -3,7 +3,7 @@
 // limit, ranks first).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { leafKeyOfLine, lineMistakes, lineQueue, linkedCards } from '../../../../src/core/games/checklistMistakes.ts';
+import { leafKeyOfLine, lineMistakes, lineQueue, lineQueueAll, linkedCards } from '../../../../src/core/games/checklistMistakes.ts';
 import { positionKey } from '../../../../src/core/chess/positionKey.ts';
 import { deckOf } from '../../../../src/core/games/deck.ts';
 import { practiceMistakeItem } from '../../../../src/core/games/saved.ts';
@@ -58,4 +58,24 @@ test('the session: due first, then every new card past the daily limit, high ran
   // The one due; the new ones: the high one, then by the drop (5, 4), the low one last. None waits behind a limit.
   assert.deepEqual(q.due.map((c) => c.card), [id(0)]);
   assert.deepEqual(q.fresh.map((c) => c.card), [id(2), id(4), id(3), id(1)]);
+});
+
+test('Review all (§5.275): the session\u2019s cards, then the learned ones not due, the soonest due first; a suspended one left out', () => {
+  const items = [1, 2, 3, 4].map((n) => item(n, { leaf: 'A' }, 10 + n));
+  const cards = deckOf([], items, () => []);
+  const id = (i: number) => `m|${items[i]!.pid}` as CardId;
+  const states = new Map<string, CardState>([
+    [id(0), state(day.start)], // due today
+    [id(1), state(day.end + 5 * DAY)], // learned, not due, later
+    [id(2), state(day.end + DAY)], // learned, not due, sooner
+    // the fourth never reviewed
+  ]);
+  assert.deepEqual(lineQueueAll(cards, states, day).map((c) => c.card), [id(0), id(3), id(2), id(1)]);
+  // Nothing due and nothing new: all of them, soonest first.
+  states.set(id(3), state(day.end + 9 * DAY));
+  states.set(id(0), state(day.end + 2 * DAY));
+  assert.deepEqual(lineQueueAll(cards, states, day).map((c) => c.card), [id(2), id(0), id(1), id(3)]);
+  // A suspended card is not asked.
+  states.set(id(1), { ...states.get(id(1))!, suspended: true });
+  assert.ok(!lineQueueAll(cards, states, day).some((c) => c.card === id(1)));
 });

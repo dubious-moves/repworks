@@ -13,7 +13,7 @@ import { newCard, State } from '../../../../src/core/progress/fsrs.ts';
 import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { indexStudies } from '../../../../src/core/repertoire/index.ts';
-import { branchPlan, branchProgress, linesThrough } from '../../../../src/core/train/browse.ts';
+import { branchAllPlan, branchPlan, branchProgress, linesThrough } from '../../../../src/core/train/browse.ts';
 import type { Day } from '../../../../src/core/train/queue.ts';
 import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
 import type { Chapter } from '../../../../src/core/study/model.ts';
@@ -118,4 +118,39 @@ test('due moves reviewed on the lines through it, a due move of another line lef
   // Everything answered and nothing due: nothing to do.
   const done = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
   assert.deepEqual(branchPlan(ix, done, DEFAULT_TRAIN, day, lines, 'Study001').lines, []);
+});
+
+test('Review all (§5.275): with nothing due, every learned move asked once, each line walked; the due and the new first as before', () => {
+  // Everything learned and nothing due: the plain plan is empty, the all-plan asks every move of every line once.
+  const done = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  assert.deepEqual(branchPlan(ix, done, DEFAULT_TRAIN, day, lines, 'Study001').lines, []);
+  const all = branchAllPlan(ix, done, DEFAULT_TRAIN, day, lines, 'Study001');
+  assert.deepEqual(
+    all.lines.map((l) => [l.kind, l.line.cid, l.line.path.at(-1), l.ask.length, l.teach.length]),
+    [
+      ['review', 'Open', 'Ba4', 4, 0],
+      ['review', 'Open', 'c3', 2, 0],
+      ['review', 'ByNf3', 'd4', 3, 0],
+    ],
+  );
+  // A move in two lines is asked once, on the first that holds it.
+  const asked = all.lines.flatMap((l) => l.ask);
+  assert.equal(new Set(asked).size, asked.length);
+  // The whole branch's own moves are there, a move of another line (1...c5 2. Nf3) left out.
+  assert.ok(asked.includes(card('e4 e5 Nf3 Nc6 Bb5')) && !asked.includes(card('e4 c5 Nf3')));
+  // With due and new moves: what the plain plan does comes first, and the rest after it, nothing asked twice.
+  const mixed = new Map(done);
+  mixed.set(card('e4 e5 Nf3 Nc6 Bb5'), dueNow);
+  mixed.delete(card('Nf3 e5 e4 Nc6 d4'));
+  const plain = branchPlan(ix, mixed, DEFAULT_TRAIN, day, lines, 'Study001');
+  const more = branchAllPlan(ix, mixed, DEFAULT_TRAIN, day, lines, 'Study001');
+  assert.deepEqual(more.lines.slice(0, plain.lines.length), plain.lines);
+  assert.ok(more.lines.length > plain.lines.length);
+  const every = more.lines.flatMap((l) => [...l.ask, ...l.teach]);
+  assert.equal(new Set(every).size, every.length);
+  // A suspended move is left alone; nothing learned at all: no more than the plain plan.
+  const held = new Map(done);
+  held.set(card('e4'), { ...notDue, suspended: true });
+  assert.ok(!branchAllPlan(ix, held, DEFAULT_TRAIN, day, lines, 'Study001').lines.some((l) => l.ask.includes(card('e4'))));
+  assert.deepEqual(branchAllPlan(ix, new Map(), DEFAULT_TRAIN, day, lines, 'Study001').lines, branchPlan(ix, new Map(), DEFAULT_TRAIN, day, lines, 'Study001').lines);
 });

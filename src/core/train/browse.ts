@@ -304,6 +304,41 @@ export function branchPlan(index: RepertoireIndex, states: States, settings: Tra
   return planSession({ ...index, lines: [...lines] }, { ...queue, due, later: [], newLines, newCards: [], knownLines, knownCards: [] }, states, rankOf);
 }
 
+/**
+ * "Review all" on a checklist line's lines (§5.275): what `branchPlan` does (due moves, new lines),
+ * then every other move already learned asked too, due or not, in the lines that hold it (each
+ * walked to its end, or to the move never answered). A move asked early is recorded as any reviewed
+ * move asked is (§5.106); pooled and suspended moves are left to their own reviews.
+ */
+export function branchAllPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string, rankOf?: RankOf): SessionPlan {
+  const base = branchPlan(index, states, settings, day, lines, scope, rankOf);
+  const handled = new Set<CardId>();
+  for (const l of base.lines) {
+    for (const c of l.ask) handled.add(c);
+    for (const c of l.teach) handled.add(c);
+    for (const w of l.ways ?? []) for (const c of w.cards) handled.add(c);
+  }
+  const extra: PlannedLine[] = [];
+  for (const line of lines) {
+    if (line.paused) continue;
+    let end = line.path.length;
+    line.cards.forEach((card, i) => {
+      if (fresh(states.get(card))) end = Math.min(end, line.plies[i]!);
+    });
+    const ask: CardId[] = [];
+    line.cards.forEach((card, i) => {
+      if (line.plies[i]! >= end || handled.has(card) || ask.includes(card) || index.pools?.pooled.has(card)) return;
+      const state = states.get(card);
+      if (!state || state.suspended) return;
+      ask.push(card);
+    });
+    if (!ask.length) continue;
+    for (const c of ask) handled.add(c);
+    extra.push({ kind: 'review', line, end, ask, teach: [] });
+  }
+  return { ...base, lines: [...base.lines, ...extra] };
+}
+
 /** How far a checklist line's lines are learned (§5.267): active lines, those still to learn, those due today, and paused. */
 export interface BranchProgress {
   lines: number;

@@ -26,7 +26,7 @@ import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
 import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
-import { branchPlan, branchProgress, difficultPlan, findLine, learnPlan, linesThrough, pickedPlan, type BranchProgress } from '../core/train/browse.ts';
+import { branchAllPlan, branchPlan, branchProgress, difficultPlan, findLine, learnPlan, linesThrough, pickedPlan, type BranchProgress } from '../core/train/browse.ts';
 import { Chess } from 'chessops/chess';
 import { parseUciMove } from '../core/chess/uci.ts';
 import { interactivePlan, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
@@ -223,7 +223,7 @@ export type SessionKind =
   /** A chapter's lines with new moves, learned past the daily limit (§5.16). */
   | { kind: 'learn'; sid: string; cid: string }
   /** A checklist line's lines (§5.267): every line of the study's side through its end, due moves reviewed and new lines learned. */
-  | { kind: 'branch'; sid: string; side: 'white' | 'black'; line: string[] }
+  | { kind: 'branch'; sid: string; side: 'white' | 'black'; line: string[]; all?: true }
   /** Difficult lines (§5.124): the lines through difficult moves, asked due or not; only due moves graded. */
   | { kind: 'difficult' }
   /** The Interactive view (§5.10): a chapter's line through a move, every own move asked, nothing recorded. */
@@ -400,7 +400,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
       sessionProblem.value = 'The study doesn’t reach the end of that checklist line any more.';
       return;
     }
-    plan = branchPlan(data.index, data.states, data.settings, dayOf(now), lines, of.sid, trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined);
+    plan = (of.all ? branchAllPlan : branchPlan)(data.index, data.states, data.settings, dayOf(now), lines, of.sid, trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined);
   }
   else if (of.kind === 'difficult') plan = difficultOf(data, now);
   else if (of.kind === 'retry') plan = { lines: retryLines(mistakesOf(data, Date.now())) };
@@ -999,7 +999,7 @@ export function sessionMode(of: SessionKind): Mode {
     case 'learn':
       return { name: 'learn', sid: of.sid, cid: of.cid };
     case 'branch':
-      return { name: 'checklistTrain', sid: of.sid, side: of.side, line: of.line };
+      return { name: 'checklistTrain', sid: of.sid, side: of.side, line: of.line, ...(of.all ? { all: true as const } : {}) };
     case 'difficult':
       return { name: 'difficult' };
   }

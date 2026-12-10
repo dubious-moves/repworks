@@ -56,3 +56,15 @@ export function lineQueue(cards: readonly DeckCard[], states: ReadonlyMap<string
   const q = gameQueue(cards, states, day, Infinity, rank);
   return { due: q.due, fresh: q.fresh };
 }
+
+/**
+ * "Review all" (§5.275): `lineQueue`'s cards, then every other card already learned, the one due
+ * soonest first; suspended cards stay out. Reviewed early, a card is recorded as any early review is.
+ */
+export function lineQueueAll(cards: readonly DeckCard[], states: ReadonlyMap<string, CardState>, day: QueueDay, rank?: (card: CardId) => CardRank): DeckCard[] {
+  const q = lineQueue(cards, states, day, rank);
+  const asked = new Set([...q.due, ...q.fresh].map((c) => c.card));
+  const rest = cards.filter((c) => !asked.has(c.card) && !isNew(states.get(c.card)) && !states.get(c.card)!.suspended);
+  rest.sort((a, b) => (states.get(a.card)!.card.due ?? 0) - (states.get(b.card)!.card.due ?? 0));
+  return [...q.due, ...q.fresh, ...rest];
+}

@@ -1362,6 +1362,15 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 - **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake explorer and engine; not on a device, not on your
   real repertoire.
 
+### Review all on a checklist line (§5.275, 2026-12-10)
+- Unfold **Repertoire lines**, **Idea cards** and **Saved mistakes** under a line that is learned with nothing due: Learn/Review is
+  gone, "Nothing due." shows, and **Review all** opens a session. Lines: does it ask every learned move of the lines through the
+  line's end (each move once), and do the answers count as early reviews (a miss on a move not due is recorded, as in the
+  queue)? Idea cards: practice, nothing recorded for the ones not due. Saved mistakes: the soonest due first.
+- With something due or new, Review all follows the same work (due and new first) and then the rest.
+- **Checked**: unit tests; Playwright (desktop and emulated phone) on the fixture repertoire, a three-card idea deck and one
+  saved mistake; not on a device, not on your real lines.
+
 ### A checklist line's puzzles (§5.274, 2026-12-10)
 - In a line's **Storm** fold: a **Puzzles** share (25% by default; the same setting as the storm's page) and how many puzzles are
   ready. Open **The storm's page for this line**: its Puzzles card should collect only puzzles from games that went on past the

@@ -92,6 +92,8 @@ export interface ChecklistScope {
   sid: string;
   side: 'white' | 'black';
   line: string[];
+  /** "Review all" (§5.275): the cards not due too. */
+  all?: true;
 }
 
 export const gameSession = signal<GameSession | undefined>(undefined);
@@ -194,7 +196,7 @@ export function startGameSession(entry?: string, checklist?: ChecklistScope): vo
   sessionEntry = entry;
   sessionScope = scopeKey(checklist);
   const leaf = checklist && leafKeyOfLine(checklist.line);
-  const cards = checklist ? (leaf ? checklistQueueNow(leaf) : []) : sessionCards();
+  const cards = checklist ? (leaf ? checklistQueueNow(leaf, undefined, checklist.all === true) : []) : sessionCards();
   gameSession.value = { cards, index: -1, phase: 'done', results: new Map(), ...(checklist ? { checklist } : {}) };
   nextCard();
 }

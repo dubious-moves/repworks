@@ -35,11 +35,12 @@ import { useWakeLock } from './wakeLock.ts';
 
 const GRADE_WORD = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' } as const;
 
-export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch }) {
+export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch; all?: boolean }) {
   const { branch } = props;
   const sid = branch ? branch.sid : props.sid;
   // A checklist line's idea cards (§5.271) are a session of their own, its end back on the checklist.
-  const scope = branch ? branchScope(branch) : sid;
+  // "Review all" (§5.275) is the same practice as Train again, from the start; its session is its own.
+  const scope = branch ? branchScope(branch, props.all) : sid;
   const ready = ideasReady.value;
   const s = ideaSession.value;
   useEffect(() => startIdeaCards(), []);
@@ -52,7 +53,7 @@ export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch }) {
     const now = ideaSession.peek();
     if (begun && !(now && !now.run && !now.steps.length)) return;
     setBegun(true);
-    if (!now?.run || now.scope !== scope) (branch ? beginBranchIdeas(branch) : beginIdeas(sid));
+    if (!now?.run || now.scope !== scope) (branch ? (props.all ? practiseBranchIdeas(branch, scope) : beginBranchIdeas(branch)) : beginIdeas(sid));
   }, [ready, scope]);
   useWakeLock(!!s?.run);
   const name = sid ? studies.value.find((x) => x.id === sid)?.name : undefined;
@@ -147,7 +148,7 @@ function Done(props: { s: IdeaSession; sid?: string | undefined; branch?: IdeaBr
           </a>
         )}
         {all > 0 && (
-          <button type="button" class="secondary" title="Every card, due or not: the ones not due are practice, nothing recorded" onClick={() => (branch ? practiseBranchIdeas(branch) : practiseAllIdeas(sid))}>
+          <button type="button" class="secondary" title="Every card, due or not: the ones not due are practice, nothing recorded" onClick={() => (branch ? practiseBranchIdeas(branch, ideaSession.peek()?.scope) : practiseAllIdeas(sid))}>
             Train again
           </button>
         )}

@@ -9,7 +9,7 @@ import { readChesscomGame } from '../core/games/chesscom.ts';
 import { deckOf, gameQueue, rankOf, withoutTimeTrouble, type DeckCard } from '../core/games/deck.ts';
 import { extractGame, type GameItem } from '../core/games/extract.ts';
 import { savedItems, type SavedItem } from '../core/games/saved.ts';
-import { linkedCards, lineMistakes, lineQueue, type LineMistakes } from '../core/games/checklistMistakes.ts';
+import { linkedCards, lineMistakes, lineQueue, lineQueueAll, type LineMistakes } from '../core/games/checklistMistakes.ts';
 import { historyOf, type HistoryEntry } from '../core/games/practice.ts';
 import { readGame, readGamesFile, resultFor, type GameRecord } from '../core/games/record.ts';
 import { openingIndex, openingNameAt, type OpeningIndex } from '../core/games/openings.ts';
@@ -299,10 +299,12 @@ export function checklistMistakesNow(leaf: string, now: number = decidingNow()):
   return lineMistakes(checklistCards(leaf), trainData.value?.states ?? new Map(), dayOf(now));
 }
 
-/** The session over a checklist line's saved mistakes alone: due first, then every new one. */
-export function checklistQueueNow(leaf: string, now: number = decidingNow()): DeckCard[] {
+/** The session over a checklist line's saved mistakes alone: due first, then every new one; `all` (§5.275) goes on to the rest. */
+export function checklistQueueNow(leaf: string, now: number = decidingNow(), all = false): DeckCard[] {
   const data = trainData.value;
-  const q = lineQueue(checklistCards(leaf), data?.states ?? new Map(), dayOf(now), data ? (card) => rankOf(data.eventsOf(card)) : undefined);
+  const rank = data ? (card: string) => rankOf(data.eventsOf(card)) : undefined;
+  if (all) return lineQueueAll(checklistCards(leaf), data?.states ?? new Map(), dayOf(now), rank);
+  const q = lineQueue(checklistCards(leaf), data?.states ?? new Map(), dayOf(now), rank);
   return [...q.due, ...q.fresh];
 }
 

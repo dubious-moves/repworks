@@ -107,4 +107,22 @@ test('a checklist line’s idea cards: the enrolled cards on its lines folded on
   await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
   await expect(ideas.getByTestId('checklist-ideas-count')).toHaveText('2/2');
   await expect(ideas.getByTestId('checklist-ideas-left')).toHaveText('all learned');
+
+  // Nothing due: no Learn or Review, but Review all asks every card (§5.275), the ones not due as practice.
+  await ideas.locator('summary').click();
+  await expect(ideas.getByTestId('checklist-ideas-train')).toHaveCount(0);
+  await expect(ideas).toContainText('Nothing due.');
+  await ideas.getByTestId('checklist-ideas-all').click();
+  await expect(page).toHaveURL(/#\/checklist\/Rep0Najd\/ideas\?side=black&line=e2e4,c7c5,c2c3,g8f6&all=1$/);
+  await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
+  await expect(cardEl.locator('.train-counters')).toContainText('1 of 2');
+  await play(page, 'c7', 'c5');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
+  await play(page, 'g8', 'f6');
+  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(done).toContainText('2 cards answered');
+  await expect(done).toContainText('The ones not due were practice');
+  await done.getByTestId('back-to-checklist').click();
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
 });

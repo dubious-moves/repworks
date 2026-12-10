@@ -16805,3 +16805,30 @@ that gathering stays on the storm page connected to the checklist item.
   the chapter's count afterwards), `test/e2e/storm.spec.ts` (the fold's share and puzzles ready).
 
 Live: TESTING.md.
+
+#### 5.275 Review all on a checklist line's lines, idea cards and saved mistakes (the owner, 2026-12-10, built)
+
+The owner, 2026-12-10: for the review of the repertoire lines and idea cards connected to a checklist item, let the user
+review all even if nothing is due.
+
+- **A second button in each fold**, **Review all**, beside Learn / Review / Learn and review (`ReviewButtons`,
+  `src/ui/Checklist.tsx`). With nothing new or due the first button is gone, "Nothing due." is said, and Review all is the one
+  to press; it is disabled only when nothing is learned yet (Learn comes first). Done for the saved mistakes' fold too, which
+  had the same dead end ("Review (nothing due)" opened an empty session); **decided without asking**.
+- **The route** carries it: `&all=1` on `#/checklist/<sid>/train|ideas|mistakes?side=…&line=…` (the modes' optional
+  `all: true`), so a reload, the analysis board's back and "Train again" keep it.
+- **Lines** (`branchAllPlan`, `src/core/train/browse.ts`): what `branchPlan` does (due moves, new lines learned), then every
+  other learned move of the lines through the line's end asked, each line walked to its end or to a move never answered; a
+  move in two lines is asked once; pooled and suspended moves are left to their own reviews. A move asked early is recorded as
+  any reviewed move asked is (§5.106: FSRS weighs an early answer by the time since the last one), not as practice: the
+  owner's rule for the queue, applied as it stands.
+- **Idea cards**: the practice session "Train again" already made (every card, due or not; the ones not due are practice and
+  keep their schedule), started from the checklist (`practiseBranchIdeas`, its session's scope `…:all`, so it is not mistaken
+  for a half-done ordinary one).
+- **Saved mistakes** (`lineQueueAll`): the session's cards (due, then every new one), then the other learned cards, the one due
+  soonest first; suspended cards are left out; answers are recorded as any early review of a game card is.
+- Tests: `branch.test.ts` (`branchAllPlan`), `checklistMistakes.test.ts` (`lineQueueAll`), `fsm.test.ts` (`&all=1`),
+  `test/e2e/{checklistTrain,checklistIdeas,checklist}.spec.ts` (desktop and phone: with everything learned and nothing due, the
+  first button gone, Review all asks the moves, cards or mistake).
+
+Live: TESTING.md.

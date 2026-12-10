@@ -113,11 +113,11 @@ export type Mode =
   /** A checklist line of a study's side, by its moves from the start (UCI), drilled at a preset (§5.62, §5.130). */
   | { name: 'checklist'; sid: string; side: 'white' | 'black'; line: string[]; preset: 'easy' | 'medium' | 'hard'; retry?: string }
   /** A checklist line's repertoire lines learned and reviewed (§5.267): every line of the study's side through its end. */
-  | { name: 'checklistTrain'; sid: string; side: 'white' | 'black'; line: string[] }
+  | { name: 'checklistTrain'; sid: string; side: 'white' | 'black'; line: string[]; all?: true }
   /** A checklist line's idea cards (§5.271): the enrolled cards whose position is on those lines. */
-  | { name: 'checklistIdeas'; sid: string; side: 'white' | 'black'; line: string[] }
+  | { name: 'checklistIdeas'; sid: string; side: 'white' | 'black'; line: string[]; all?: true }
   /** A checklist line's saved mistakes (§5.273): the game cards saved from games drilled for it, reviewed apart. */
-  | { name: 'checklistMistakes'; sid: string; side: 'white' | 'black'; line: string[] }
+  | { name: 'checklistMistakes'; sid: string; side: 'white' | 'black'; line: string[]; all?: true }
   /**
    * A checklist line's storm (§5.272): the storm over the study side's lines through its end, its page
    * (gather, settings, record) and ← back to the checklist; `go` starts a session on arriving.
@@ -269,9 +269,11 @@ export function parseHash(hash: string): Mode {
     if (parts.length === 3 && isId(parts[1]) && /^\d{1,3}$/.test(parts[2]!)) return { name: 'checklists', sid: parts[1] };
     const line = /(?:^|&)line=([a-h1-8qrbn,]+)(?:&|$)/.exec(query)?.[1]?.split(',');
     const lineOk = !!line?.length && line.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m));
-    if (parts.length === 3 && parts[2] === 'train' && isId(parts[1]) && side && lineOk) return { name: 'checklistTrain', sid: parts[1], side, line: line! };
-    if (parts.length === 3 && parts[2] === 'ideas' && isId(parts[1]) && side && lineOk) return { name: 'checklistIdeas', sid: parts[1], side, line: line! };
-    if (parts.length === 3 && parts[2] === 'mistakes' && isId(parts[1]) && side && lineOk) return { name: 'checklistMistakes', sid: parts[1], side, line: line! };
+    // `&all=1`: the review of everything, due or not (§5.275).
+    const all = /(?:^|&)all=1(?:&|$)/.test(query) ? ({ all: true } as const) : {};
+    if (parts.length === 3 && parts[2] === 'train' && isId(parts[1]) && side && lineOk) return { name: 'checklistTrain', sid: parts[1], side, line: line!, ...all };
+    if (parts.length === 3 && parts[2] === 'ideas' && isId(parts[1]) && side && lineOk) return { name: 'checklistIdeas', sid: parts[1], side, line: line!, ...all };
+    if (parts.length === 3 && parts[2] === 'mistakes' && isId(parts[1]) && side && lineOk) return { name: 'checklistMistakes', sid: parts[1], side, line: line!, ...all };
     if (parts.length === 3 && parts[2] === 'storm' && isId(parts[1]) && side && lineOk) {
       const go = /(?:^|&)go=(storm|set|show)(?:&|$)/.exec(query)?.[1] as 'storm' | 'set' | 'show' | undefined;
       return { name: 'checklistStorm', sid: parts[1], side, line: line!, ...(go ? { go } : {}) };
@@ -405,11 +407,11 @@ export function modeHash(mode: Mode): string {
     case 'checklist':
       return `#/checklist/${mode.sid}?side=${mode.side}&line=${mode.line.join(',')}&preset=${mode.preset}${mode.retry ? `&retry=${mode.retry}` : ''}`;
     case 'checklistTrain':
-      return `#/checklist/${mode.sid}/train?side=${mode.side}&line=${mode.line.join(',')}`;
+      return `#/checklist/${mode.sid}/train?side=${mode.side}&line=${mode.line.join(',')}${mode.all ? '&all=1' : ''}`;
     case 'checklistIdeas':
-      return `#/checklist/${mode.sid}/ideas?side=${mode.side}&line=${mode.line.join(',')}`;
+      return `#/checklist/${mode.sid}/ideas?side=${mode.side}&line=${mode.line.join(',')}${mode.all ? '&all=1' : ''}`;
     case 'checklistMistakes':
-      return `#/checklist/${mode.sid}/mistakes?side=${mode.side}&line=${mode.line.join(',')}`;
+      return `#/checklist/${mode.sid}/mistakes?side=${mode.side}&line=${mode.line.join(',')}${mode.all ? '&all=1' : ''}`;
     case 'checklistStorm':
       return `#/checklist/${mode.sid}/storm?side=${mode.side}&line=${mode.line.join(',')}${mode.go ? `&go=${mode.go}` : ''}`;
     case 'storm':

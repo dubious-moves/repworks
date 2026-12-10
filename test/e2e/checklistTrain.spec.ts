@@ -73,4 +73,22 @@ test('a checklist line’s repertoire lines: their progress folded on the line, 
   await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
   await expect(branch.getByTestId('checklist-branch-count')).toHaveText('1/1');
   await expect(branch.getByTestId('checklist-branch-left')).toHaveText('all learned');
+
+  // Nothing due and nothing new: no Learn or Review, but Review all asks every learned move (§5.275).
+  await branch.locator('summary').click();
+  await expect(branch.getByTestId('checklist-branch-train')).toHaveCount(0);
+  await expect(branch).toContainText('Nothing due.');
+  await expect(branch.getByTestId('checklist-branch-all')).toBeEnabled();
+  await branch.getByTestId('checklist-branch-all').click();
+  await expect(page).toHaveURL(/#\/checklist\/Rep0Najd\/train\?side=black&line=e2e4,c7c5,c2c3,g8f6&all=1$/);
+  await expect(page.locator('.study-title')).toHaveText('Checklist lines (all) · Test repertoire');
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'ask');
+  await play(page, 'c7', 'c5');
+  // 2. c3 played in reply, then 2... Nf6 asked.
+  await expect(page.locator('main')).toContainText('1. e4 c5 2. c3');
+  await play(page, 'g8', 'f6');
+  const again = page.getByRole('region', { name: 'Session done' });
+  await expect(again).toContainText('2 moves reviewed, 2 right first time');
+  await again.getByTestId('back-to-checklist').click();
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
 });

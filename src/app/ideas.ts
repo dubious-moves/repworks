@@ -191,7 +191,7 @@ export interface IdeaBranch {
 }
 
 /** The session's scope for a checklist line's idea cards. */
-export const branchScope = (of: IdeaBranch) => `branch:${of.sid}:${of.side}:${of.line.join(',')}`;
+export const branchScope = (of: IdeaBranch, all = false) => `branch:${of.sid}:${of.side}:${of.line.join(',')}${all ? ':all' : ''}`;
 
 /** The enrolled idea cards with a position on a checklist line's lines, and those positions. */
 export function branchIdeas(of: IdeaBranch, known?: ReturnType<typeof branchPositionsOf>): { ideas: Idea[]; positions: ReturnType<typeof branchPositionsOf> } {
@@ -219,13 +219,16 @@ export function beginBranchIdeas(of: IdeaBranch): void {
   ideaSession.value = { ...startIdeas({ due: on(q.due), fresh: on(q.fresh) }, Date.now(), ideaMode.peek()), scope: branchScope(of) };
 }
 
-/** Train again on a checklist line's idea cards: every one, due or not; the ones not due are practice. */
-export function practiseBranchIdeas(of: IdeaBranch): void {
+/**
+ * Train again on a checklist line's idea cards: every one, due or not; the ones not due are practice.
+ * `scope` is the session's own (the screen's, to tell it from another on the same line).
+ */
+export function practiseBranchIdeas(of: IdeaBranch, scope = branchScope(of)): void {
   const { ideas, positions } = branchIdeas(of);
   const states = trainData.value?.states ?? new Map();
   const q = ideaQueue(ideas, states, dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
   const on = (list: readonly Idea[]) => list.map((i) => drawOn(i, reviewsOf(i.card), positions));
-  ideaSession.value = { ...practiseIdeas(on(ideas), { due: on(q.due), fresh: on(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope: branchScope(of) };
+  ideaSession.value = { ...practiseIdeas(on(ideas), { due: on(q.due), fresh: on(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope };
 }
 
 export function endIdeas(): void {
