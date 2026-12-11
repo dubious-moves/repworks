@@ -9,6 +9,7 @@
 //   node scripts/checklist-pick.ts <data repo> --study <id> --add "1. Nc3 d5 2. Bf4" [--add …]
 //   node scripts/checklist-pick.ts <data repo> --study <id> --file lines.txt   (one line a row; # comments)
 //   node scripts/checklist-pick.ts <data repo> --study <id> --list
+//   node scripts/checklist-pick.ts <data repo> --study <id> --remove --add "<moves>" | --file F   (take out, as ✕ does)
 //
 //   --color white|black   the checklist's side (default: the study's, when its chapters have one)
 //   --dry-run             say what would be written, write nothing
@@ -33,6 +34,7 @@ function main(argv: string[]): number {
   let color: Color | undefined;
   let list = false;
   let dry = false;
+  let remove = false;
   const texts: string[] = [];
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
@@ -50,6 +52,7 @@ function main(argv: string[]): number {
     else if (a === '--file') texts.push(...readFileSync(val(), 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean));
     else if (a === '--list') list = true;
     else if (a === '--dry-run') dry = true;
+    else if (a === '--remove') remove = true;
     else throw new Error(`unknown argument ${a}`);
   }
   if (!sid) throw new Error('--study <id> is needed');
@@ -68,9 +71,9 @@ function main(argv: string[]): number {
   }
   const lines = texts.map((t) => lineToUci(t));
   const device = cloudDevice(files, Math.random, new Date().toISOString());
-  const plan = planPicks(files, study, color, device.id, lines, new Date().toISOString());
+  const plan = planPicks(files, study, color, device.id, lines, new Date().toISOString(), !remove);
   for (const r of plan.refused) console.log(`refused: ${sanLine(r.line.split(' '))}: ${r.reason}`);
-  for (const m of plan.added) console.log(`${dry ? 'would add' : 'added'}: ${sanLine(m.split(' '))}`);
+  for (const m of plan.added) console.log(`${dry ? 'would ' : ''}${remove ? (dry ? 'take out' : 'taken out') : dry ? 'add' : 'added'}: ${sanLine(m.split(' '))}`);
   const writes: [string, string][] = [];
   if (plan.file) {
     writes.push(plan.file);

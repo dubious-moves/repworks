@@ -119,7 +119,7 @@ export function nextN(files: ReadonlyMap<string, string>, dev: string): number {
 }
 
 export interface PickPlan {
-  /** Accepted lines, UCI spaced, in order. */
+  /** Accepted lines (added, or taken out with `on` false), UCI spaced, in order. */
   added: string[];
   /** Refused lines with the reason. */
   refused: { line: string; reason: string }[];
@@ -130,15 +130,23 @@ export interface PickPlan {
 /**
  * The pick events for `lines` (UCI arrays), by device `dev` at `nowIso`: a line the study does not
  * play (core's `studyHasLine`, the app's refusal) or one picked already (or twice here) is refused.
+ * With `on` false, the lines are taken out (`on: false`, as ✕ writes it); one not picked now is refused.
  */
-export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, color: Color, dev: string, lines: readonly string[][], nowIso: string): PickPlan {
+export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, color: Color, dev: string, lines: readonly string[][], nowIso: string, on = true): PickPlan {
   const picked = new Set(currentPicks(files, study.sid, color));
   const moves = study.moves(color);
   const added: string[] = [];
   const refused: { line: string; reason: string }[] = [];
   for (const uci of lines) {
     const m = uci.join(' ');
-    if (!studyHasLine(moves, color, uci)) refused.push({ line: m, reason: `${study.name} does not play this line for ${color}` });
+    if (!on) {
+      // Taken out as ✕ does: only a line picked now.
+      if (!picked.has(m)) refused.push({ line: m, reason: 'not in the checklist as a picked line' });
+      else {
+        picked.delete(m);
+        added.push(m);
+      }
+    } else if (!studyHasLine(moves, color, uci)) refused.push({ line: m, reason: `${study.name} does not play this line for ${color}` });
     else if (picked.has(m)) refused.push({ line: m, reason: 'already in the checklist (picked)' });
     else {
       picked.add(m);
@@ -147,7 +155,7 @@ export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, 
   }
   if (!added.length) return { added, refused };
   let n = nextN(files, dev);
-  const raw = added.map((m) => formatEvent({ v: 1, n: n++, t: nowIso, k: 'pick', card: checklistListCard(study.sid), color, m, on: true }));
+  const raw = added.map((m) => formatEvent({ v: 1, n: n++, t: nowIso, k: 'pick', card: checklistListCard(study.sid), color, m, on }));
   const path = progressDayPath(dev, utcDay(nowIso));
   const before = files.get(path);
   const text = unionLogs([...(before !== undefined ? [before] : []), `${raw.join('\n')}\n`]).text;

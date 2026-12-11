@@ -16892,13 +16892,18 @@ stay through Make, and ✕ takes one out.
   first dry run refused a line ending 9. O-O-O, written as chessops' e1a1). The side is the study's chapters' (`--color` where both).
 - **Refused**: a line the study does not play (core's `studyHasLine`, the app's own refusal) and a line already
   picked (the replay and `picksOf`, as the checklist reads them), each named; exit 1 when any was. `--dry-run`
-  writes nothing; `--list` prints the picks a study side has now.
+  writes nothing; `--list` prints the picks a study side has now; `--remove` takes the lines given out (`on: false`,
+  as ✕ writes it), refusing one not picked.
+- **Where a line ends** (his word the same day, through the coordinator: "My current at spot nr 1 (ends with 5...
+  Bxf4) is a good ply because it teaches all the continuations with the queen on f4"): at the root of a plan's
+  subtree, where its continuations branch out, at whatever ply (on Black's move too), the subtrees not overlapping.
+  The first ten, ended deeper in drilled lines, were taken out with `--remove` and replaced.
 - It writes the file only: commit and push by hand (`git pull --rebase`, then push).
 
 **As built** (2026-12-11): `scripts/checklist-pick-lib.ts` (`readPickStudy`, `lineToUci`, `sanLine`, `currentPicks`,
 `nextN`, `planPicks`), `scripts/checklist-pick.ts`. Tests: `test/unit/scripts/checklistPick.test.ts` (the written
 events read back by the app's replay and `picksOf`, a line ending on a reply; formatEvent's text, n from 1; a line
 the study does not play and a line picked already refused, one taken out on another device picked again; n after
-the device's last event in the same day file; castling as e1g1 from SAN or e1h1; four controls, each failing its test). The first use: ten Jobava
+the device's last event in the same day file; castling as e1g1 from SAN or e1h1; `--remove`; four controls, each failing its test). The first use: ten Jobava
 lines in study JX3v8kXM's checklist, chosen and explained in the data repo's `notes/JX3v8kXM/checklist-jobava.md`.
 Live: whether they show on his devices after a sync is his to see (TESTING.md).

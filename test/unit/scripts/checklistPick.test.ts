@@ -83,6 +83,18 @@ test('a line the study does not play is refused, and so is a line picked already
   assert.deepEqual(planPicks(taken, study, 'black', 'Cloud001', [lineToUci('1. e4 c5 2. c3 Nf6')], '2026-12-11T12:00:00.000Z').added, ['e2e4 c7c5 c2c3 g8f6']);
 });
 
+test('--remove takes a picked line out as ✕ does (on: false), and refuses one not picked', () => {
+  const files = readTree(FIXTURE);
+  const study = readPickStudy(files, SID);
+  const line = lineToUci('1. e4 c5 2. c3 Nf6');
+  const added = withFile(files, planPicks(files, study, 'black', 'Cloud001', [line], NOW).file);
+  const out = planPicks(added, study, 'black', 'Cloud001', [line, lineToUci('1. e4 c5 2. Nf3 d6')], NOW, false);
+  assert.deepEqual(out.added, [line.join(' ')]);
+  assert.match(out.refused[0]!.reason, /not in the checklist/);
+  assert.deepEqual(appPicks(withFile(added, out.file)), []);
+  assert.match(parseLog(out.file![1]).lines[1]!.raw, /"on":false/);
+});
+
 test('numbered after the device’s last event, in its day file with the earlier lines kept', () => {
   const files = readTree(FIXTURE);
   const study = readPickStudy(files, SID);

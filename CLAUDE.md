@@ -197,7 +197,7 @@ device synced and you pulled, by position:
 
 Lines added to a study's checklist by hand from a cloud session, as the device `cloud` (PLAN.md §5.278): `node
 scripts/checklist-pick.ts ../repworks-data --study <id> --add "1. Nc3 d5 2. d4" [--add …] [--file F] [--dry-run]`
-(`--list` the picks a study has now); commit and push the progress file by hand.
+(`--list` the picks a study has now, `--remove` takes lines out); commit and push the progress file by hand.
 
 The storm's "Gather positions" from a cloud session, as a device named `cloud` (PLAN.md §5.155),
 with the data repo checked out on `main`:
