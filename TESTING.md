@@ -1331,6 +1331,12 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 
 ## 7. Practice and the checklist
 
+### Ten Jobava lines added to the 1. Nc3 checklist from a cloud session (§5.278, 2026-12-11)
+- After a sync, open the 1. Nc3 study's checklist: are the ten lines of `notes/JX3v8kXM/checklist-jobava.md` there,
+  marked "added", in that order? Does Make (and Make again) keep them, and ✕ take one out (synced to other devices)?
+- Are they the lines you would have chosen? Swap any with ✕ and the ☰ menu's "Add to the checklist".
+- **Checked**: unit tests (the events read back by the app's replay); not on a device.
+
 ### A checklist line's repertoire lines (§5.267, 2026-12-08)
 - On the checklist page, unfold **Repertoire lines** under a line: does "k/n" and "N to learn" match
   the study's lines below that line's end (the line list's lines through it, by any move order)?

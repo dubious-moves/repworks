@@ -16877,3 +16877,27 @@ sync cut after the first chunk, then the second asks only for the rest; fails wi
 `test/e2e/sync.spec.ts` only, not on his phone or his data repo (its size is not known here).
 
 Live: TESTING.md.
+
+#### 5.278 Lines added to a checklist from a cloud session (the owner, 2026-12-11, built)
+"I want to have my 1. Nc3 Checklist filled with the 10 most important branches of the Jobava (to start)." A session
+chooses the lines and adds them as the ☰ menu's "Add to the checklist" does (§5.142), so they show marked "added",
+stay through Make, and ✕ takes one out.
+
+- **`scripts/checklist-pick.ts <data repo> --study <id> --add "<moves>" … | --file F | --list`** writes `pick` events
+  (`{"k":"pick","card":"t|<sid>","color":…,"m":"<uci from the start>","on":true}`) as the device named `cloud`
+  (the storm gather's, found or made by `cloudDevice`, §5.155), in its progress file of the UTC day, each numbered
+  after the highest `n` in the device's files, the earlier lines of the day kept. The owner's devices read them at
+  their next sync, as any device's events.
+- Moves as SAN with or without numbers, or UCI. The side is the study's chapters' (`--color` where both).
+- **Refused**: a line the study does not play (core's `studyHasLine`, the app's own refusal) and a line already
+  picked (the replay and `picksOf`, as the checklist reads them), each named; exit 1 when any was. `--dry-run`
+  writes nothing; `--list` prints the picks a study side has now.
+- It writes the file only: commit and push by hand (`git pull --rebase`, then push).
+
+**As built** (2026-12-11): `scripts/checklist-pick-lib.ts` (`readPickStudy`, `lineToUci`, `sanLine`, `currentPicks`,
+`nextN`, `planPicks`), `scripts/checklist-pick.ts`. Tests: `test/unit/scripts/checklistPick.test.ts` (the written
+events read back by the app's replay and `picksOf`, a line ending on a reply; formatEvent's text, n from 1; a line
+the study does not play and a line picked already refused, one taken out on another device picked again; n after
+the device's last event in the same day file; three controls, each failing its test). The first use: ten Jobava
+lines in study JX3v8kXM's checklist, chosen and explained in the data repo's `notes/JX3v8kXM/checklist-jobava.md`.
+Live: whether they show on his devices after a sync is his to see (TESTING.md).
