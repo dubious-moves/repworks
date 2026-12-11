@@ -525,14 +525,17 @@ export function configureSession(): void {
 }
 
 /**
- * Auto-next variation, the toggle on the training page: a line's end goes on to the next line by
- * itself, or waits for "Next line" (the training settings' "At a line's end"). Turned on while a
- * line's end waits for that alone, it goes on now.
+ * Auto-next variation, the toggle on the training page (§5.281): a line's end goes on to the next
+ * line by itself, its lines from the comments quizzed by themselves first; or it waits for "Next
+ * line" (the training settings' "At a line's end"). Turned on while a line's end waits, it goes on
+ * now (`now`: the lines from the comments to quiz, or the next line).
  */
-export function setAutoNext(on: boolean, heldNow: boolean): void {
+export function setAutoNext(on: boolean, now: 'quiz' | 'next' | undefined): void {
   saveTrainPrefs({ ...trainPrefs.peek(), lineEnd: on ? 'go' : 'wait' });
   configureSession();
-  if (on && heldNow) command('next');
+  if (!on || !now) return;
+  if (now === 'quiz') quizComments();
+  else command('next');
 }
 
 /** Sessions whose answers are graded and recorded: the queue's, lines picked from the list, and difficult lines' due moves. */

@@ -312,7 +312,11 @@ export interface TrainerSetup {
   sequence?: number;
   /** Where a line starts (§5.17). Unset: where the board already is when the line shares its moves, else at its start. */
   lineStart?: LineStart;
-  /** At a line's end, wait for `next` rather than going on (§5.17). */
+  /**
+   * At a line's end, wait for `next` rather than going on (§5.17). Unset: it goes on, but waits for
+   * `next` or "Quiz lines" when lines from the comments are to quiz; false (auto-next, §5.281): those
+   * lines are quizzed by themselves after the pause, then it goes on.
+   */
   holdLineEnd?: boolean;
   /** The pause at a line's end before the next, in paces (default 2). */
   lineEndPaces?: number;
@@ -958,6 +962,11 @@ export class Trainer {
     return ['ask', 'wrong', 'shown', 'opponent', 'auto', 'lineDone'].includes(this.phase);
   }
 
+  /** Auto-next (§5.281): at a line's end, its lines from the comments quizzed by themselves, after the pause. */
+  private autoQuiz(): boolean {
+    return this.options.holdLineEnd === false && this.phase === 'lineDone' && this.quizNow() && this.endQuiz().length > 0;
+  }
+
   /** Whether a line from the comments is in the end quiz: the user's pick, else the setting's. */
   private quizzes(q: QuizLine): boolean {
     const picked = this.picks.get(q.key);
@@ -1021,7 +1030,7 @@ export class Trainer {
     // Stopped at the ply limit (§5.194): the session's last line waits for "Continue" or "Finish".
     const limited = this.end < this.fullEnd;
     if (replayed?.fromDone || (!this.upcoming && !quiz && !limited)) return this.finish(out);
-    if (!this.options.holdLineEnd && !quiz && this.upcoming) this.wait(this.pauses.lineEndMs ?? this.pace * (this.options.lineEndPaces ?? 2), out);
+    if ((!this.options.holdLineEnd && !quiz && this.upcoming) || this.autoQuiz()) this.wait(this.pauses.lineEndMs ?? this.pace * (this.options.lineEndPaces ?? 2), out);
   }
 
   /** Stopped at the ply limit: the line goes on past it to its end, this line only (§5.194). */
@@ -1311,8 +1320,12 @@ export class Trainer {
   }
 
   private tick(now: number, out: TrainerEffect[]) {
-    // Held since the pause began (auto-next turned off at the line's end): it waits for "Next line".
-    if (this.phase === 'lineDone') return this.options.holdLineEnd ? undefined : this.nextLine(now, out);
+    if (this.phase === 'lineDone') {
+      // Held since the pause began (auto-next turned off at the line's end): it waits for "Next line".
+      if (this.options.holdLineEnd) return;
+      if (this.autoQuiz()) return this.quizComments(undefined, now, out);
+      return this.nextLine(now, out);
+    }
     if (this.phase === 'again') return this.afterPause === 'retry' ? this.nextRetry(now, out) : this.afterPause === 'pass' ? this.nextPass(now, out) : this.nextAside(now, out);
     if (this.phase === 'opponent' && this.inAside) {
       const a = this.aside!;

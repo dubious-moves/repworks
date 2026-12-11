@@ -5,7 +5,7 @@
 // alone (1... c5 reviewed, then the line again with 2... Nf6 taught), whose end goes back to the checklist, now 1 of 1.
 import { test, expect, type Page } from '@playwright/test';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare } from './board.ts';
+import { clickSquare, comment } from './board.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
 import { walkOnce } from './prefs.ts';
@@ -91,4 +91,41 @@ test('a checklist line’s repertoire lines: their progress folded on the line, 
   await expect(again).toContainText('2 moves reviewed, 2 right first time');
   await again.getByTestId('back-to-checklist').click();
   await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+});
+
+test('Auto-next variation in a checklist line’s session (§5.281): the line’s end does not wait for its lines from the comments; they are quizzed by themselves, then the next line', async ({ page }) => {
+  await walkOnce(page);
+  await page.addInitScript(() => localStorage.setItem('repworks.trainPrefs', JSON.stringify({ lineEnd: 'go' })));
+  const { github } = world();
+  await page.clock.install({ time: DAY });
+  await serveGithub(page, github);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('.chip')).toHaveText(/^synced/);
+  // A line from the comments at 1... c5, starting with White's move.
+  await page.goto(`${site.url}#/study/Rep0Najd/Ch2Alapn?at=e4,c5`);
+  await expect(page.locator('.move.current')).toHaveAttribute('data-path', 'e4 c5');
+  await comment(page, 'Also (2. Nc3 Nc6)');
+
+  await page.evaluate(() => (location.hash = '#/train/Rep0Najd'));
+  const list = page.getByRole('complementary', { name: 'Lines to train' });
+  await list.getByRole('button', { name: /Show lines/ }).click();
+  await list.getByRole('button', { name: 'Alapin', exact: true }).click();
+  const row = list.locator('.line-list-row').filter({ hasText: 'Nf6' });
+  await row.getByRole('button', { name: 'Line menu' }).click();
+  await row.getByRole('button', { name: 'Add to the checklist' }).click();
+  await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+  const branch = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]').getByTestId('checklist-branch');
+  await branch.locator('summary').click();
+  await branch.getByTestId('checklist-branch-train').click();
+
+  await expect(page.getByRole('checkbox', { name: 'Auto-next variation' })).toBeChecked();
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'ask');
+  await play(page, 'c7', 'c5');
+  // No "Next line" or "Quiz lines" to press: after the pause, 2. Nc3 is played and 2... Nc6 asked.
+  await expect(page.getByRole('button', { name: /^Quiz lines/ })).toHaveCount(0);
+  await expect(page.locator('.train-line')).toContainText('(2. Nc3', { timeout: 10_000 });
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'ask');
+  await play(page, 'b8', 'c6');
+  // Then the next line by itself.
+  await expect(page.locator('.train-feedback')).toHaveText('New move: play Nf6', { timeout: 10_000 });
 });

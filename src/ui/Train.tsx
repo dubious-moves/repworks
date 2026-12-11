@@ -578,7 +578,9 @@ function Session(props: { s: SessionView }) {
   // session's last line always waits there, for "Continue" or "Finish".
   const limit = !s.done && s.phase === 'lineDone' ? s.limit : undefined;
   const holding = (!s.done && s.phase === 'lineDone' && s.upcoming !== undefined && (s.of.kind === 'learn' || s.of.kind === 'queue' || s.of.kind === 'show' || s.of.kind === 'difficult' || s.of.kind === 'branch')) || endQuiz > 0 || !!limit;
-  const waits = holding && (trainPrefs.value.lineEnd === 'wait' || endQuiz > 0 || (!!limit && !s.upcoming));
+  // Auto-next (§5.281): the lines from the comments are quizzed by themselves after the pause, so nothing waits for them.
+  const autoNext = trainPrefs.value.lineEnd === 'go' && autoNextFor(s.of);
+  const waits = holding && (trainPrefs.value.lineEnd === 'wait' || (endQuiz > 0 && !(autoNext && s.canQuiz)) || (!!limit && !s.upcoming));
   const nextLabel = s.upcoming ? 'Next line' : 'Finish';
   const continueButton = limit && (
     <button type="button" class="secondary train-continue" onClick={() => command('continue')} title={`On past the ply limit: this line's last ${limit.past === 1 ? 'move' : `${limit.past} moves`}`}>
@@ -815,7 +817,7 @@ function Session(props: { s: SessionView }) {
         {/* Auto-next variation (the settings' "At a line's end"), on the page: there for the whole session, so nothing moves. */}
         {!s.done && autoNextFor(s.of) && (
           <label class="train-auto-next" title="At a line's end, go on to the next line by itself; off: wait for “Next line”. Also in the training settings, “At a line's end”.">
-            <input type="checkbox" name="auto-next" checked={trainPrefs.value.lineEnd === 'go'} onChange={(e) => setAutoNext(e.currentTarget.checked, holding && endQuiz === 0 && !limit)} /> Auto-next variation
+            <input type="checkbox" name="auto-next" checked={trainPrefs.value.lineEnd === 'go'} onChange={(e) => setAutoNext(e.currentTarget.checked, holding && !limit ? (endQuiz > 0 ? (s.canQuiz ? 'quiz' : undefined) : 'next') : undefined)} /> Auto-next variation
           </label>
         )}
         <BoardNote />

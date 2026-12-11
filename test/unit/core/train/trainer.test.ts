@@ -1195,13 +1195,25 @@ test('comment lines: quizzed once a session; Skip moves on from the one on the b
 test('comment lines: "Next line" at the line\'s end leaves them, and the end waits for it even at the session\'s last line', () => {
   const w = world(chapter('Chapter1', 'black', SICILIAN));
   const states = due(w);
-  // The line's end goes on by itself (`holdLineEnd` off): not with lines to quiz.
-  const t = quizzing(w, planOf(w, states), states, { holdLineEnd: false });
+  // The line's end goes on by itself (`holdLineEnd` unset): not with lines to quiz.
+  const t = quizzing(w, planOf(w, states), states);
   const ends: TrainerView[] = [];
   const { effects } = run(t, either, day.now, [], (view) => void ends.push(view));
   assert.deepEqual(ends.map((v) => [v.phase, v.endQuiz, v.upcoming]), [['lineDone', 1, undefined]]);
   assert.ok(!plays(effects).includes('opponent:c3'));
   assert.equal(t.view.asides, undefined);
+});
+
+test('comment lines with auto-next (`holdLineEnd` false, §5.281): quizzed by themselves after the line\'s pause, then on, nothing pressed', () => {
+  const w = world(chapter('Chapter1', 'black', SICILIAN));
+  const states = due(w);
+  const t = quizzing(w, planOf(w, states), states, { holdLineEnd: false });
+  const ends: TrainerView[] = [];
+  const { effects } = run(t, either, day.now, [], (view) => (ends.push(view), { type: 'stop', now: 0 }));
+  // Never held for "Next line" or "Quiz lines": the run's atEnd was never asked.
+  assert.deepEqual(ends, []);
+  assert.deepEqual(plays(effects).slice(-4), ['opponent:c3', 'user:Nf6', 'opponent:e5', 'user:Nd5']);
+  assert.deepEqual(t.view.asides, { lines: 1, moves: 2, right: 2 });
 });
 
 test('comment lines: show and grade turned on at the line\'s end leaves them', () => {

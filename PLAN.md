@@ -16954,3 +16954,12 @@ takes effect at once (`setAutoNext` in `src/app/train.ts`): turned on while a li
 lines to quiz, no ply limit), it goes on now; turned off during the pause before the next line, the trainer's tick finds
 `holdLineEnd` set and holds the line's end for "Next line". Tests: `trainer.test.ts` (the tick held after `configure`),
 `train.spec.ts` (off by default, on at a line's end goes on and the next end goes on by itself, off again waits).
+
+Fixed the same day (the owner: "The auto-next doesn't work when reviewing lines through the new Checklist review"): a
+line's end with lines from the comments to quiz always waited for "Quiz lines" or "Next line", auto-next or not, and his
+repertoire's lines nearly all have them (the fixture's checklist line had none, so the first tests went on). With auto-next
+on (`holdLineEnd: false`; unset keeps the old wait, for a line picked), those lines are quizzed by themselves after the
+line's pause, then the next line comes by itself; not in show and grade, where the pause goes straight on. Turned on at a
+line's end waiting for them, they start at once. Tests: `trainer.test.ts` (quizzed and on with nothing pressed),
+`checklistTrain.spec.ts` (a checklist line's session with a comment line at 1... c5: quizzed, then the new line, nothing
+pressed; it failed before the fix).
