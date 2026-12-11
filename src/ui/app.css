@@ -3159,7 +3159,8 @@ button.comment-offer-chip.important {
   opacity: 0.75;
 }
 
-.train-speech {
+.train-speech,
+.train-auto-next {
   display: block;
   color: var(--muted);
   margin-top: 8px;

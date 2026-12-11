@@ -45,7 +45,7 @@ import { boardPrefs } from './boardPrefs.ts';
 import { verdictSound } from './sound.ts';
 import { moveMs, pausesOf, paceSettings, savePaceSettings, type Pace } from './pace.ts';
 import { decidingNow } from './time.ts';
-import { trainPrefs, type TrainPrefs } from './trainPrefs.ts';
+import { saveTrainPrefs, trainPrefs, type TrainPrefs } from './trainPrefs.ts';
 
 /** The device's day: from its last local midnight to the next. */
 export function dayOf(now: number): Day {
@@ -522,6 +522,17 @@ export function configureSession(): void {
   const s = session.peek();
   if (trainer && s) trainer.configure(optionsFor(s.of, trainPrefs.peek()));
   applyPace();
+}
+
+/**
+ * Auto-next variation, the toggle on the training page: a line's end goes on to the next line by
+ * itself, or waits for "Next line" (the training settings' "At a line's end"). Turned on while a
+ * line's end waits for that alone, it goes on now.
+ */
+export function setAutoNext(on: boolean, heldNow: boolean): void {
+  saveTrainPrefs({ ...trainPrefs.peek(), lineEnd: on ? 'go' : 'wait' });
+  configureSession();
+  if (on && heldNow) command('next');
 }
 
 /** Sessions whose answers are graded and recorded: the queue's, lines picked from the list, and difficult lines' due moves. */

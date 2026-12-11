@@ -759,6 +759,26 @@ test('a line\'s end held: no timer, the next line named, and `next` goes on; the
   assert.deepEqual(t.view.path, ['e4', 'e5', 'Nc3']);
 });
 
+test('auto-next turned off during the pause at a line\'s end: its tick holds the line\'s end for `next`', () => {
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Nc3) *'));
+  const plan = planOf(w, new Map(), 20);
+  const t = trainer(w, plan, new Map(), { holdLineEnd: false });
+  let out = t.send({ type: 'start', now: 0 });
+  for (let guard = 0; guard < 20 && t.view.phase !== 'lineDone'; guard++) {
+    const wait = out.find((e) => e.type === 'wait');
+    if (t.view.phase === 'teach') out = t.send({ type: 'move', uci: expected(t.view), now: 1 });
+    else if (wait?.type === 'wait') out = t.send({ type: 'tick', id: wait.id, now: 1 });
+  }
+  assert.equal(t.view.phase, 'lineDone');
+  const pause = out.find((e) => e.type === 'wait');
+  assert.ok(pause?.type === 'wait');
+  t.configure({ holdLineEnd: true });
+  assert.deepEqual(t.send({ type: 'tick', id: pause.id, now: 2 }), []);
+  assert.equal(t.view.phase, 'lineDone');
+  out = t.send({ type: 'next', now: 3 });
+  assert.equal(out[0]!.type, 'line');
+});
+
 test('a line\'s end goes on after the paces asked', () => {
   const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Nc3) *'));
   const { effects } = run(trainer(w, planOf(w, new Map(), 20), new Map(), { lineEndPaces: 4 }), right);

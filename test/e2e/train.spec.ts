@@ -170,6 +170,30 @@ test('train: the counts, a due move asked, a wrong move taken back, new lines ta
   await expect(feedback(page)).toHaveText('');
 });
 
+test('Auto-next variation, on the training page: off by default; turned on at a line’s end it goes on, and the next line’s end goes on by itself; off again, it waits', async ({ page }) => {
+  await walkOnce(page);
+  await setUp(page);
+  await page.locator('.train-card').getByRole('link', { name: 'Train' }).click();
+  const toggle = page.getByRole('checkbox', { name: 'Auto-next variation' });
+  await expect(toggle).not.toBeChecked();
+  await asked(page);
+  await play(page, 'c7', 'c5');
+  await expect(feedback(page)).toHaveText(/^Line done · Next: /);
+  // Turned on while the line's end waits: on to the next line now, and kept for the device.
+  await toggle.check();
+  await expect(feedback(page)).toHaveText('New move: play cxd4');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('repworks.trainPrefs') ?? '{}').lineEnd)).toBe('go');
+  await play(page, 'c5', 'd4');
+  // The line's end goes on by itself, no "Next line" pressed.
+  await expect(feedback(page)).toHaveText('New move: play Nc6', { timeout: 10_000 });
+  await toggle.uncheck();
+  await play(page, 'b8', 'c6');
+  await expect(feedback(page)).toHaveText(/^Line done · Next: /);
+  await page.waitForTimeout(2000);
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'lineDone');
+  await expect(page.getByRole('button', { name: 'Next line' })).toBeVisible();
+});
+
 test('sounds (§5.159): off until turned on in Settings; then a wrong move buzzes and a move sounds', async ({ page }) => {
   // Count the notes started and the vibrations asked for: headless Chromium plays nothing.
   await page.addInitScript(() => {

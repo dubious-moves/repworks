@@ -1311,7 +1311,8 @@ export class Trainer {
   }
 
   private tick(now: number, out: TrainerEffect[]) {
-    if (this.phase === 'lineDone') return this.nextLine(now, out);
+    // Held since the pause began (auto-next turned off at the line's end): it waits for "Next line".
+    if (this.phase === 'lineDone') return this.options.holdLineEnd ? undefined : this.nextLine(now, out);
     if (this.phase === 'again') return this.afterPause === 'retry' ? this.nextRetry(now, out) : this.afterPause === 'pass' ? this.nextPass(now, out) : this.nextAside(now, out);
     if (this.phase === 'opponent' && this.inAside) {
       const a = this.aside!;

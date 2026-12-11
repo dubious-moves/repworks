@@ -17,7 +17,7 @@ import { beginTraining } from '../app/state.ts';
 import { dataVersion } from '../app/sync.ts';
 import { decidingNow, timeOffset } from '../app/time.ts';
 import { goOnMs, moveMs, PACE_NAMES, paceSettings } from '../app/pace.ts';
-import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, playMove, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setSelfGrade, setSpeech, speech, trainData, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
+import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, playMove, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setAutoNext, setSelfGrade, setSpeech, speech, trainData, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
 import { browsedComment, browseStep, canBrowse, endBrowse, pressKey } from '../app/trainLines.ts';
 import { plyLimitMove, saveTrainPrefs, trainPrefs } from '../app/trainPrefs.ts';
 import type { Line, RepertoireIndex } from '../core/repertoire/index.ts';
@@ -812,6 +812,12 @@ function Session(props: { s: SessionView }) {
           )}
         </div>
         )}
+        {/* Auto-next variation (the settings' "At a line's end"), on the page: there for the whole session, so nothing moves. */}
+        {!s.done && autoNextFor(s.of) && (
+          <label class="train-auto-next" title="At a line's end, go on to the next line by itself; off: wait for “Next line”. Also in the training settings, “At a line's end”.">
+            <input type="checkbox" name="auto-next" checked={trainPrefs.value.lineEnd === 'go'} onChange={(e) => setAutoNext(e.currentTarget.checked, holding && endQuiz === 0 && !limit)} /> Auto-next variation
+          </label>
+        )}
         <BoardNote />
         {comments.length > 0 && (
           <div class="train-comments">
@@ -832,6 +838,11 @@ function Session(props: { s: SessionView }) {
   );
 }
 
+
+/** The sessions whose line's end goes on by itself or waits (§5.17): the toggle "Auto-next variation" is theirs. */
+function autoNextFor(of: SessionKind): boolean {
+  return of.kind === 'learn' || of.kind === 'queue' || of.kind === 'show' || of.kind === 'difficult' || of.kind === 'branch';
+}
 
 /** The sessions a ply limit stops (§5.194): the queue's, show and grade, difficult lines, a line picked, Learn. */
 function usesLimit(of: SessionKind): boolean {

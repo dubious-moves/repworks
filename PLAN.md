@@ -16940,3 +16940,14 @@ history (and a ledger read from it) shows why the gate was not waited for; `--st
 as a `note:` line (without it, the line to write is printed). Tests: `auditEvening.test.ts` (after his last edit opens,
 the same minute or before refuses with both times, empty and `--at` alone refused, `gate` and `status` read it, the
 lock's commit and steps.log carry it, a control without the word stays closed).
+
+#### 5.281 Auto-next variation on the training page (the owner, 2026-12-11, built)
+
+"In the review train page, add a toggle for 'auto-next variation' (not hidden in settings)." A checkbox, "Auto-next
+variation", under the training panel's buttons in the sessions whose line's end waits or goes on (§5.17: the day's queue,
+show and grade, difficult lines, a checklist line, Learn), there for the whole session so nothing moves. It is the
+training settings' "At a line's end" (`trainPrefs.lineEnd`, per device), so the two always agree; changed from the page it
+takes effect at once (`setAutoNext` in `src/app/train.ts`): turned on while a line's end waits for "Next line" alone (no
+lines to quiz, no ply limit), it goes on now; turned off during the pause before the next line, the trainer's tick finds
+`holdLineEnd` set and holds the line's end for "Next line". Tests: `trainer.test.ts` (the tick held after `configure`),
+`train.spec.ts` (off by default, on at a line's end goes on and the next end goes on by itself, off again waits).
