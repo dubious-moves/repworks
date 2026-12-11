@@ -21,7 +21,8 @@
 //   notes/<sid>/…                      a reviewing session's own notes on a study (§5.219: its
 //                                      rules, ledger, audit state and each batch's evidence), in
 //                                      any form and depth: never read or written by the app, which
-//                                      treats them as any path it doesn't know (`other`)
+//                                      treats them as any path it doesn't know (`other`); a sync
+//                                      keeps their paths and SHAs but never downloads them (§5.279)
 import { isId } from '../study/ids.ts';
 
 export const FORMAT_FILE = 'repworks.json';
@@ -40,6 +41,20 @@ export const ideaLinksPath = (sid: string) => `idea-links/${sid}.json`;
 export const reviewListPath = (sid: string, name: string) => `review/${sid}/${name}.json`;
 /** Where a study's review lists are. */
 export const reviewDir = (sid: string) => `review/${sid}/`;
+/** The folder of every session's notes: never downloaded by a sync (§5.279). */
+export const NOTES_TOP = 'notes/';
+/**
+ * The blobs of a tree a pull downloads: every file but a reviewing session's notes (`notes/…`, §5.219),
+ * which the app never reads or writes. They stay in the base by path and SHA, so a commit keeps them,
+ * but their contents aren't fetched: on the owner's data repo, 2026-12-11, they were 5,414 of 6,128
+ * files and most of its 143 MB, and a first sync on his tablet never finished (PLAN.md §5.279).
+ */
+export function appShas(files: ReadonlyMap<string, string>): string[] {
+  const out = new Set<string>();
+  for (const [path, sha] of files) if (!path.startsWith(NOTES_TOP)) out.add(sha);
+  return [...out];
+}
+
 /** Where a reviewing session's notes on a study are (§5.219). */
 export const notesDir = (sid: string) => `notes/${sid}/`;
 /** A file of a session's notes on a study: not the app's, and not a stray file either. */

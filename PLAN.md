@@ -16907,3 +16907,17 @@ the study does not play and a line picked already refused, one taken out on anot
 the device's last event in the same day file; castling as e1g1 from SAN or e1h1; `--remove`; four controls, each failing its test). The first use: ten Jobava
 lines in study JX3v8kXM's checklist, chosen and explained in the data repo's `notes/JX3v8kXM/checklist-jobava.md`.
 Live: whether they show on his devices after a sync is his to see (TESTING.md).
+
+#### 5.279 A sync never downloads the audit's notes (the owner, 2026-12-11, fixed)
+His tablet, its local data deleted and the app reinstalled, stayed on "Syncing…": the Debug panel showed "Base commit:
+none yet", 41 GraphQL blob queries and 53 single blob reads, none failed. The data repo's tree had grown to 6,128 files,
+143 MB, and a first sync downloads every blob of it; 5,414 of the files were the repertoire audit's `notes/` (batch
+evidence of 1 to 8 MB each, a .tgz among them), which the app never reads or writes (§5.219). §5.277's chunks kept
+what came in, but the whole was still about 62 queries of up to 2 minutes each on a tablet.
+Now a pull downloads only `appShas` of a tree (`src/core/data/layout.ts`): every file but those under `notes/`, 714 files
+and 12 MB on that day. The notes stay in the base by path and SHA, so a commit (a diff on the base) keeps them, and
+nothing reads their text: the app never writes them, so a merge takes theirs and a rebase has nothing to read there.
+A device that held them from before gives their space back at its next sync (the store's sweep keeps only `appShas`).
+`isNotesPath`'s stricter form (an id after `notes/`) stays the validator's; the sync skips anything under `notes/`.
+Tests: `step.test.ts` (each remote kind: a first sync asks for no notes blob, a push afterwards keeps them all, a
+session's later change to one is not fetched; fails without the change). Live: TESTING.md.

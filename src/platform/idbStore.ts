@@ -9,6 +9,7 @@
 // - log: n → { n, t, raw }, the device's own events not yet uploaded.
 //
 // Every method is one transaction, so another tab's edit lands either before or after it.
+import { appShas } from '../core/data/layout.ts';
 import { formatEvent, type KnownEvent } from '../core/progress/events.ts';
 import type { Device, Finish, LocalEvent, LocalState, LocalStore, Overlay, OverlayEntry, PendingCommit, Snapshot, SyncBase } from '../core/sync/ports.ts';
 
@@ -364,7 +365,8 @@ export class IdbStore implements LocalStore {
 
   /** Deletes the blobs neither the base nor a pending commit refers to. */
   private static async sweep(blobs: IDBObjectStore, base: SyncBase | undefined, pending: readonly PendingCommit[]): Promise<void> {
-    const keep = new Set<string>([...(base?.files.values() ?? []), ...pending.flatMap((p) => [...p.files.values()])]);
+    // A session's notes are never downloaded (§5.279): any a device holds from before go too.
+    const keep = new Set<string>([...appShas(base?.files ?? new Map()), ...pending.flatMap((p) => appShas(p.files))]);
     for (const sha of (await request(blobs.getAllKeys())) as string[]) if (!keep.has(sha)) blobs.delete(sha);
   }
 }

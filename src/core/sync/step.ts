@@ -18,7 +18,7 @@
 // Edits made while a sync runs aren't lost: the step finishes by rebasing the working copies
 // (rebase in trees.ts), and the store writes the result only if nothing was edited since it
 // was computed; otherwise it is computed again.
-import { DATA_FORMAT, FORMAT_FILE, utcDay, utcMonth } from '../data/layout.ts';
+import { DATA_FORMAT, FORMAT_FILE, appShas, utcDay, utcMonth } from '../data/layout.ts';
 import type { FileConflict, FileMergeContext } from '../merge/files.ts';
 import { authors, commitMessage, syncId } from './message.ts';
 import { outcomeUnknown, RemoteError, type Clock, type CommitResult, type Finish, type LocalState, type LocalStore, type PendingCommit, type Remote, type RemoteCommit } from './ports.ts';
@@ -226,7 +226,7 @@ class Run {
     }
 
     const theirs = await remote.files(head.commit);
-    const missing = await store.missing(theirs.files.values());
+    const missing = await store.missing(appShas(theirs.files));
     if (missing.length) await this.download(missing);
     await this.checkFormat(theirs.files);
     const base = state.base?.files ?? new Map<string, string>();
@@ -263,7 +263,7 @@ class Run {
   /** Makes a commit whose answer was lost the base, as if the answer had come. */
   private async adopt(state: LocalState, pending: PendingCommit, sha: string): Promise<void> {
     const tree = await this.ports.remote.files(sha);
-    const missing = await this.ports.store.missing(tree.files.values());
+    const missing = await this.ports.store.missing(appShas(tree.files));
     if (missing.length) await this.download(missing);
     const ctx = this.context(state, state.device.name);
     await this.finish({ snapshot: pending.snapshot, before: state.base!.files, result: tree.files, next: tree.files }, ctx, {

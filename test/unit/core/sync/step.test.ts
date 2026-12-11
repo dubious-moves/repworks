@@ -8,7 +8,8 @@ import { setComment } from '../../../../src/core/study/ops.ts';
 import { nodeAt } from '../../../../src/core/study/tree.ts';
 import { RemoteError } from '../../../../src/core/sync/ports.ts';
 import { sync } from '../../../../src/core/sync/step.ts';
-import { chapterOf, CH1, CH2, editChapter, expectSynced, KINDS, World, type Dev } from '../../../support/syncWorld.ts';
+import { gitBlobSha } from '../../../../src/core/sync/gitHash.ts';
+import { chapterOf, CH1, CH2, editChapter, expectSynced, fixtureFiles, KINDS, World, type Dev } from '../../../support/syncWorld.ts';
 
 const NF3 = ['e4', 'c5', 'Nf3'];
 const commentAt = (text: string, path: string[]) => nodeAt(chapterOf(text, CH1), path)!.comments;
@@ -314,7 +315,7 @@ for (const kind of KINDS) {
 // each time and never got a base. What came in before the failure is kept.
 test('a first sync cut short keeps the blobs it downloaded and resumes with the rest', async () => {
   const files = new Map<string, string>();
-  for (let i = 0; i < 250; i++) files.set(`notes/n${i}.txt`, `note ${i}\n`);
+  for (let i = 0; i < 250; i++) files.set(`extra/n${i}.txt`, `note ${i}\n`);
   const world = new World('direct', files);
   const dev = world.device('PhoneTest', 'phone');
   const real = dev.remote;
@@ -345,3 +346,37 @@ test('a first sync cut short keeps the blobs it downloaded and resumes with the 
   assert.ok(asked.reduce((a, b) => a + b, 0) <= 160, `the second sync asked only for what was missing, not 250: ${asked}`);
   assert.equal(baseCommit(), world.git.head);
 });
+
+// The owner's tablet, 2026-12-11: a first sync of his data repo (6,128 files, 143 MB, 5,414 of them a
+// reviewing session's notes) never finished. The notes are never downloaded, and stay on the branch.
+for (const kind of KINDS) {
+  test(`${kind}: a sync never downloads a session's notes, and its commits keep them`, async () => {
+    const files = fixtureFiles();
+    for (let i = 0; i < 30; i++) files.set(`notes/Rep0Najd/batches/b${i}/out.json`, `{ "n": ${i} }\n`);
+    const world = new World(kind, files);
+    const a = world.device('TabletTs', 'tablet');
+    const real = a.remote;
+    const asked = new Set<string>();
+    const remote = { head: (e?: string) => real.head(e), files: (c: string) => real.files(c), commit: (r: Parameters<typeof real.commit>[0]) => real.commit(r), commitsSince: (h: string, b: string) => real.commitsSince(h, b), blobs: async (shas: readonly string[]) => (shas.forEach((s) => asked.add(s)), real.blobs(shas)) };
+    const run = () => sync({ remote, store: a.store, clock: world.clock, newId: () => 'CopyX', random: () => 0.5 }, { push: true });
+    expectSynced(await run());
+    assert.equal(a.store.base?.commit, world.git.head);
+    const notes = [...world.git.textsOf()].filter(([p]) => p.startsWith('notes/'));
+    assert.equal(notes.length, 30);
+    for (const [path, text] of notes) {
+      assert.ok(a.store.base!.files.has(path), `${path} is in the base`);
+      assert.ok(!asked.has(gitBlobSha(text)), `${path} wasn't downloaded`);
+    }
+    assert.ok(asked.size > 0);
+    // Someone else adds to the notes; the device edits a chapter and pushes: the notes stay as they are.
+    world.write('a session', new Map([['notes/Rep0Najd/batches/b0/out.json', '{ "n": "changed" }\n']]));
+    editChapter(a, CH1, (c) => setComment(c, NF3, 'after a session'));
+    const out = expectSynced(await run());
+    assert.ok(out.pushed);
+    const after = world.git.textsOf();
+    assert.equal(after.get('notes/Rep0Najd/batches/b0/out.json'), '{ "n": "changed" }\n');
+    assert.equal([...after.keys()].filter((p) => p.startsWith('notes/')).length, 30);
+    assert.ok(!asked.has(gitBlobSha('{ "n": "changed" }\n')));
+    assert.ok(commentAt(after.get(CH1)!, NF3).some((c) => c.includes('after a session')));
+  });
+}

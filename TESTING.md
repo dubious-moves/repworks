@@ -1946,6 +1946,17 @@ Export PGN and Copy branch are under 2, Studies.)
 
 ## 12. Settings and sync
 
+### A first sync skips the audit's notes (§5.279 with §5.277, 2026-12-11)
+- On the tablet (or any device with no local data): reload the app so it updates, then Sync now. Does it get a
+  base ("Base commit" in Debug no longer "none yet") in about a minute, with roughly 8 GraphQL requests and a few
+  blob reads in the request list, not ~60+? Before, it had to download all 6,128 files (143 MB).
+- After it, open a study, train, and look at the checklist, review lists and idea cards: everything as on your PC?
+- On a device that already synced (the PC, the phone), a sync goes on as before, and the space the old notes took is
+  given back (nothing to see, unless a storage figure in Settings drops).
+- **Checked**: unit tests (all three remote kinds: a first sync asks for none of the notes' blobs, a commit after
+  it keeps them on the branch, a session's later change to them is not downloaded) and the e2e sync spec; the
+  file counts from his data repo's tree on GitHub; not on a device.
+
 ### What a day's new moves will cost (§5.170, 2026-11-12)
 - Training settings (⚙ on the training card): under "New moves a day" a line says the reviews a
   day in two weeks and the day the moves left are learned. Type other numbers: does it change as
