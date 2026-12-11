@@ -133,7 +133,8 @@ interface Shown {
 /**
  * A position the explorer follows instead of the chapter's: a comment's line previewed on the
  * board (the owner's request, 2026-11-26). `positions` from the game's start to it, `san` the move
- * that reached it. The chapter plays nothing there, so no row is covered, and a row plays nothing.
+ * that reached it. The chapter plays nothing there, so a row is covered only where its position is
+ * the chapter's by another order (marked ⇄, 2026-12-11), and a row plays nothing.
  */
 export interface Look {
   positions: Position[];
@@ -201,12 +202,14 @@ export function Explorer(props: { chapter: Chapter; path: Path; look?: Look }) {
     return out;
   }, [moves, data, s?.sid, s?.cid]);
   // The moves the chapter doesn't play here whose position it reaches by another order, by `moveKey`.
+  // On a followed line (a comment's line shown, or one being written) the chapter plays nothing here,
+  // so every move whose position the chapter reaches is one (the owner, 2026-12-11).
   const chapterOrders = useMemo(() => transpositions(props.chapter), [props.chapter]);
   const transposed = useMemo(() => {
     const out = new Map<string, Path[]>();
-    if (!pos || look) return out;
-    const played = nodeAt(props.chapter, props.path)?.children.map((c) => c.san) ?? [];
-    for (const [san, paths] of transposedFrom(chapterOrders, pos, props.path, played)) out.set(moveKey(san), paths);
+    if (!pos) return out;
+    const played = look ? [] : (nodeAt(props.chapter, props.path)?.children.map((c) => c.san) ?? []);
+    for (const [san, paths] of transposedFrom(chapterOrders, pos, look ? [] : props.path, played)) out.set(moveKey(san), paths);
     return out;
   }, [chapterOrders, pos, props.chapter, props.path, look]);
 

@@ -12547,8 +12547,10 @@ and the database follow its move. Decided:
   in `lines.ts`): Stockfish analyses the position previewed, Lc0 and the 23M Maia read the moves
   that led there (the chapter's to where the line starts, then the line's), and the explorer's
   rows are that position's, the engine's arrows on the board with them. There the chapter plays
-  nothing: no row is covered or marked ⇄, and a row's click plays nothing (it would play at the
-  chapter's move). A row's count of other repertoire chapters reaching its position stays. Back (Escape, Back, a click on
+  nothing: a row is covered and marked ⇄ only where the chapter reaches its position by another
+  order (the owner, 2026-12-11: "the explorer panel doesn't seem to pick up moves that transpose";
+  a line being written from "Start a clickable line" is followed the same way), and a row's click
+  plays nothing (it would play at the chapter's move). A row's count of other repertoire chapters reaching its position stays. Back (Escape, Back, a click on
   the board) returns them to the board's move. An engine line previewed still leaves them where
   they were, so its lines don't change under it; one previewed from a comment's position has no
   Add, its start not being the board's move.
@@ -12557,7 +12559,8 @@ Tests: `lines.test.ts` (`lineHistory` after and replacing the move, clamped, sta
 `foldedTo` past a pass, a lead-in, a line of one move), `views.spec.ts`, `editor.spec.ts` and
 `analysis.spec.ts` (lines folded, opened by a click or the keys), `engine.spec.ts` (the engine
 asked about each move of a line, back to the board's, an engine line's Add only from the board's
-position), `explorer.spec.ts` (the rows of 1. Nf3 c5 from a line replacing 1. e4, none covered,
+position), `explorer.spec.ts` (the rows of 1. Nf3 c5 from a line replacing 1. e4, 2. e4 covered and ⇄ by the main line, also on a
+line being written, its mark leading there,
 a click playing nothing, the chapter's rows again after Escape).
 
 

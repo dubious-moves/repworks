@@ -3,7 +3,7 @@
 // Alapin: 1. e4 c5 2. c3 Nf6, both Black's).
 import { test, expect, type Page } from '@playwright/test';
 import { CH1, REPO, TOKEN } from '../support/syncWorld.ts';
-import { studyMenu } from './board.ts';
+import { clickSquare, openMoveMenu, studyMenu } from './board.ts';
 import { fakeExplorer, lichessLogin, serveExplorer, serveLocalExplorer, type FakeExplorer } from './explorer.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
@@ -593,7 +593,7 @@ test('on the analysis board the tab is the repertoire’s: its moves here in eve
   await expect(panel(page).getByRole('list', { name: 'The study’s moves here' }).locator('.ex-san')).toHaveText(['Nf6']);
 });
 
-test('a comment’s line previewed: the explorer follows its moves, plays nothing there, and comes back (the owner, 2026-11-26)', async ({ page }) => {
+test('a comment’s line previewed: the explorer follows its moves, marks its transpositions, plays nothing there, and comes back (the owner, 2026-11-26, 2026-12-11)', async ({ page }) => {
   await setUp(page, { edit: (pgn) => pgn.replace('1. e4 c5', '1. e4 { Or (1. Nf3 c5 2. c4) } 1... c5') });
   await page.goto(`${site.url}#/study/Rep0Najd/Ch1Najdf?at=e4,c5`);
   await expect(rows(page)).toHaveText(['Nf3', 'c3']);
@@ -603,9 +603,13 @@ test('a comment’s line previewed: the explorer follows its moves, plays nothin
   await written.locator('.line-move', { hasText: 'c5' }).click();
   const bar = page.getByRole('group', { name: 'Line from the comment' });
   await expect(bar).toContainText('From the comment: Nf3 c5');
-  // After 1. Nf3 c5: its rows, none the chapter's, and a click plays nothing.
+  // After 1. Nf3 c5: its rows, and a click plays nothing. 2. e4 reaches the chapter's 1. e4 c5 2. Nf3:
+  // covered and marked ⇄, as on the chapter's own moves (the owner, 2026-12-11); c4 is not.
   await expect(rows(page)).toHaveText(['c4', 'e4']);
-  await expect(panel(page).locator('.ex-row.covered')).toHaveCount(0);
+  const e4 = panel(page).locator('.ex-row', { hasText: 'e4' });
+  await expect(e4).toHaveClass(/covered/);
+  await expect(e4).toHaveClass(/transposed/);
+  await expect(panel(page).locator('.ex-row.covered')).toHaveCount(1);
   const moves = await page.locator('.notation .move').count();
   await panel(page).locator('.ex-row', { hasText: 'c4' }).first().click();
   await expect(bar).toContainText('From the comment: Nf3 c5');
@@ -617,6 +621,26 @@ test('a comment’s line previewed: the explorer follows its moves, plays nothin
   await page.keyboard.press('Home');
   await expect(rows(page)).toHaveText(['e4', 'd4', 'Nf3', 'c4']);
   await expect(panel(page).locator('.ex-row', { hasText: 'e4' }).first()).toHaveClass(/covered/);
+});
+
+test('a clickable line being written: a move whose position the chapter reaches is covered and marked ⇄, and its mark leads there (the owner, 2026-12-11)', async ({ page }) => {
+  await setUp(page, { edit: (pgn) => pgn.replace('1. e4 c5', '1. e4 (1. Nf3) 1... c5') });
+  await page.goto(`${site.url}#/study/Rep0Najd/Ch1Najdf?at=Nf3`);
+  await expect(page.locator('.move.current')).toHaveAttribute('data-path', 'Nf3');
+  await openMoveMenu(page, 'Nf3');
+  await page.getByRole('menuitem', { name: 'Start a clickable line' }).click();
+  // The chapter is Black's, seen from Black's side.
+  await clickSquare(page, 'c7', 'black');
+  await clickSquare(page, 'c5', 'black');
+  await expect(page.getByRole('group', { name: 'Line from the comment' })).toContainText('From the comment: c5');
+  await expect(rows(page)).toHaveText(['c4', 'e4']);
+  const e4 = panel(page).locator('.ex-row', { hasText: 'e4' });
+  await expect(e4).toHaveClass(/covered/);
+  await expect(e4).toHaveClass(/transposed/);
+  await expect(panel(page).locator('.ex-row', { hasText: 'c4' })).not.toHaveClass(/covered/);
+  await e4.locator('.ex-tr').click();
+  await page.getByRole('menuitem', { name: '1. e4 c5 2. Nf3' }).click();
+  await expect(page.locator('.move.current')).toHaveAttribute('data-path', 'e4 c5 Nf3');
 });
 
 test('a position shown, then reached again by another order: its kept answer is shown there too (the owner, 2026-11-29)', async ({ page }) => {
