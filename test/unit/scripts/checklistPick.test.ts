@@ -5,7 +5,8 @@
 // Controls (each assertion was seen to fail with the code changed, then the change undone):
 // - `nextN` returning 1 whatever the device wrote: "numbered after the device's last event" fails;
 // - `planPicks` without the `studyHasLine` check: "a line the study does not play" fails;
-// - `planPicks` without the picked set: "a line picked already" fails.
+// - `planPicks` without the picked set: "a line picked already" fails;
+// - `lineToUci` writing chessops' own castling (e1h1): "a line from SAN" fails.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
@@ -36,6 +37,11 @@ const withFile = (files: ReadonlyMap<string, string>, file: [string, string] | u
 test('a line from SAN with move numbers, or UCI, and back', () => {
   assert.deepEqual(lineToUci('1. e4 c5 2. Nf3 d6'), ['e2e4', 'c7c5', 'g1f3', 'd7d6']);
   assert.deepEqual(lineToUci('e2e4 c7c5'), ['e2e4', 'c7c5']);
+  // Castling as the app writes it (the king's two squares), from SAN or either UCI spelling.
+  const castle = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'f8c5', 'e1g1'];
+  assert.deepEqual(lineToUci('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O'), castle);
+  assert.deepEqual(lineToUci('e2e4 e7e5 g1f3 b8c6 f1c4 f8c5 e1h1'), castle);
+  assert.equal(sanLine(castle), '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O');
   assert.equal(sanLine(['e2e4', 'c7c5', 'g1f3']), '1. e4 c5 2. Nf3');
   assert.throws(() => lineToUci('1. e4 e5 2. Bf5'), /not a legal move/);
 });

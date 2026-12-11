@@ -5,9 +5,9 @@
 // (the checklist's reader), the event by `formatEvent`, numbered after the device's last `n`, in
 // its UTC day's progress file.
 import { Chess } from 'chessops/chess';
-import { makeUci, parseUci } from 'chessops/util';
 import { makeSanAndPlay, parseSan } from 'chessops/san';
-import type { Color } from 'chessops/types';
+import { isNormal, type Color } from 'chessops/types';
+import { parseUciMove, standardUci } from '../src/core/chess/uci.ts';
 import { classifyPath, progressDayPath, utcDay } from '../src/core/data/layout.ts';
 import { picksOf, studyHasLine, studyMovesOf, type StudyMoves } from '../src/core/games/checklist.ts';
 import { parseChapterFile } from '../src/core/pgn/parse.ts';
@@ -76,9 +76,11 @@ export function lineToUci(text: string): string[] {
   const pos = Chess.default();
   const out: string[] = [];
   for (const t of tokens) {
-    const move = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(t) ? parseUci(t) : parseSan(pos, t);
-    if (!move || !pos.isLegal(move)) throw new Error(`"${t}" is not a legal move after ${out.length ? sanLine(out) : 'the start'}`);
-    out.push(makeUci(move));
+    const san = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(t) ? undefined : parseSan(pos, t);
+    const move = san ? (isNormal(san) && pos.isLegal(san) ? san : undefined) : parseUciMove(pos, t);
+    if (!move) throw new Error(`"${t}" is not a legal move after ${out.length ? sanLine(out) : 'the start'}`);
+    // Castling as the king's two-square step (e1c1), as the app's events and index have it.
+    out.push(standardUci(pos, move));
     pos.play(move);
   }
   if (!out.length) throw new Error('an empty line');
@@ -90,7 +92,7 @@ export function sanLine(uci: readonly string[]): string {
   const pos = Chess.default();
   const parts: string[] = [];
   uci.forEach((u, i) => {
-    const san = makeSanAndPlay(pos, parseUci(u)!);
+    const san = makeSanAndPlay(pos, parseUciMove(pos, u)!);
     parts.push(i % 2 === 0 ? `${i / 2 + 1}. ${san}` : san);
   });
   return parts.join(' ');

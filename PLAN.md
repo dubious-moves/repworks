@@ -16888,7 +16888,8 @@ stay through Make, and ✕ takes one out.
   (the storm gather's, found or made by `cloudDevice`, §5.155), in its progress file of the UTC day, each numbered
   after the highest `n` in the device's files, the earlier lines of the day kept. The owner's devices read them at
   their next sync, as any device's events.
-- Moves as SAN with or without numbers, or UCI. The side is the study's chapters' (`--color` where both).
+- Moves as SAN with or without numbers, or UCI; castling written as the app writes it (e1c1, core's `standardUci`; the
+  first dry run refused a line ending 9. O-O-O, written as chessops' e1a1). The side is the study's chapters' (`--color` where both).
 - **Refused**: a line the study does not play (core's `studyHasLine`, the app's own refusal) and a line already
   picked (the replay and `picksOf`, as the checklist reads them), each named; exit 1 when any was. `--dry-run`
   writes nothing; `--list` prints the picks a study side has now.
@@ -16898,6 +16899,6 @@ stay through Make, and ✕ takes one out.
 `nextN`, `planPicks`), `scripts/checklist-pick.ts`. Tests: `test/unit/scripts/checklistPick.test.ts` (the written
 events read back by the app's replay and `picksOf`, a line ending on a reply; formatEvent's text, n from 1; a line
 the study does not play and a line picked already refused, one taken out on another device picked again; n after
-the device's last event in the same day file; three controls, each failing its test). The first use: ten Jobava
+the device's last event in the same day file; castling as e1g1 from SAN or e1h1; four controls, each failing its test). The first use: ten Jobava
 lines in study JX3v8kXM's checklist, chosen and explained in the data repo's `notes/JX3v8kXM/checklist-jobava.md`.
 Live: whether they show on his devices after a sync is his to see (TESTING.md).
