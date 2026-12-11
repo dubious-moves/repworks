@@ -3256,3 +3256,11 @@ The technical calls, each with its reason:
   tool, the judging the session's reading; the result is stored so the checklist needs no session. The format
   (`deck`, `cid`, `at` as moves from the start, `why`) is written only by a session, and a link means "every line through
   this position". Nothing is linked on his real decks yet.
+
+## Revision of 2026-12-11 (his word opens the gate: PLAN.md §5.280)
+
+- **The gate (§5.244) opens before its 30 minutes when the owner has said he is finished, after his last edit of the
+  files.** Why: twice he said so ("I have exited the app - the gate can open"; "Is there still no way to "force open"
+  the gate?") and the batch still waited the half hour. Only his words, relayed verbatim with their time
+  (`--his-word`, `--at`), and only when said after his last device commit there; the lock's commit and the batch's
+  steps.log carry them. No `--force`.

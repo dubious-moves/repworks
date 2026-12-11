@@ -184,7 +184,12 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   (`phone: 1 event`) never hold it. Name the chapters the batch writes: `$A gate $D --study $S --chapter
   <cid>` (again for each; exit 0 open, 3 wait, its line says until when), the same `--chapter` to
   `status` and `lock` (`lock` refuses inside the 30 minutes, exit 3: wait for `gate`, then lock again).
-  Without `--chapter` the gate reads every file of the study and its review lists. "Nothing done": tell whoever asked its
+  Without `--chapter` the gate reads every file of the study and its review lists.
+  **His word opens it early** (§5.280): when he tells the coordinator he is finished ("I have exited the app"), the
+  coordinator passes his exact words and their time (UTC) to the batch, which runs `$A lock $D --study $S --chapter
+  <cid> --session <id> --for <batch> --his-word "<his words, verbatim>" --at <their ISO time> --steps $B/steps.log`
+  (the same two flags on `gate` and `status`). Only his words relayed verbatim, never the session's own or a
+  paraphrase; a word older than his last edit opens nothing (exit 3, both times named): wait. No other way round. "Nothing done": tell whoever asked its
   line, and stop. The session's id: `get_session` with no id, or `CLAUDE_CODE_REMOTE_SESSION_ID`.
   `lock` says `REFUSED` when another session holds it (younger than 6 hours): stop, and say so.
 - **The idea deck has its own lock** (§5.245): a session that writes the deck (`audit.json`'s `deck.study`)

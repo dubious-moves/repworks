@@ -16921,3 +16921,22 @@ A device that held them from before gives their space back at its next sync (the
 `isNotesPath`'s stricter form (an id after `notes/`) stays the validator's; the sync skips anything under `notes/`.
 Tests: `step.test.ts` (each remote kind: a first sync asks for no notes blob, a push afterwards keeps them all, a
 session's later change to one is not fetched; fails without the change). Live: TESTING.md.
+
+#### 5.280 His word opens the gate (the owner, 2026-12-11)
+The gate (§5.244) makes a batch wait 30 minutes after his last device commit that touched the chapters it writes. Twice he
+told the coordinator he was finished ("I have exited the app - the gate can open", 2026-12-09; and 2026-12-11: "Is there
+still no way to "force open" the gate?"), and the batch still waited the full half hour: `lock` refused inside it, with
+no way round. Now his word opens it, on conditions the tool checks: his words are given verbatim (`--his-word "<his
+words>"`, never empty) with their time (`--at <ISO time>`, default now, never in the future), and that time is after his
+last device commit that touched the files (the gate's own reading; with a shallow checkout's cut, after the cut). A word
+no later than that commit opens nothing: he edited after saying it, and the refusal (exit 3) names both times. An open
+gate needs no word and records none. Everything else is as before: the lock another session holds refuses, `--chapter`
+and `--deck` as before. No `--force`: his word is the only way round the gate, and only his own words relayed by the
+coordinator; a batch never gives its own.
+As built: `withHisWord` and `hisWordNote` in `scripts/audit/gate.ts`; `gate`, `status` and `lock` take `--his-word`
+and `--at` (`gateHere` in `audit.ts`), and read the gate `OPEN BY HIS WORD`, naming his last edit and the minutes not
+waited. `lock`'s commit message carries his words, their time, his last commit and the minutes not waited, so the
+history (and a ledger read from it) shows why the gate was not waited for; `--steps <batch>/steps.log` appends the same
+as a `note:` line (without it, the line to write is printed). Tests: `auditEvening.test.ts` (after his last edit opens,
+the same minute or before refuses with both times, empty and `--at` alone refused, `gate` and `status` read it, the
+lock's commit and steps.log carry it, a control without the word stays closed).

@@ -38,6 +38,37 @@ export interface Gate {
   until?: string;
   /** The checkout is shallow and its history is cut at this commit, read before any commit of his was found (§5.245). */
   cut?: { hash: string; minutes: number; at: string };
+  /**
+   * His word that he is finished (§5.280): his words verbatim and their time. `opened`: true when it is after his last
+   * edit (the commit `by`, or the cut) and so opened the gate before the half hour (`waived`: the minutes it was not
+   * waited for); false when older, opening nothing.
+   */
+  word?: HisWord & { opened: boolean; waived?: number };
+}
+
+/** The owner's word that he is finished editing, relayed verbatim (§5.280), and its time (ISO). */
+export interface HisWord {
+  text: string;
+  at: string;
+}
+
+/**
+ * The gate with his word (§5.280; the owner, 2026-12-11: "Is there still no way to "force open" the gate?"): a closed
+ * gate opens when he has said he is finished after his last device commit that touched the files. A word no later than
+ * that commit opens nothing (he edited after saying it). An open gate is left as it is: his word was not needed.
+ */
+export function withHisWord(g: Gate, word: HisWord): Gate {
+  if (g.open) return g;
+  const last = g.by?.at ?? g.cut?.at;
+  const opened = last !== undefined && Date.parse(word.at) > Date.parse(last);
+  return opened ? { ...g, open: true, left: 0, word: { ...word, opened, waived: g.left } } : { ...g, word: { ...word, opened } };
+}
+
+/** The words a lock's commit and the batch's steps.log carry when his word opened the gate. */
+export function hisWordNote(g: Gate): string | undefined {
+  if (!g.word?.opened) return undefined;
+  const last = g.by ? `his last device commit ${g.by.hash} at ${g.by.at}` : `the history's cut at ${g.cut!.at}`;
+  return `the gate opened by his word at ${g.word.at}, after ${last}, ${g.word.waived} min before the ${QUIET_MINUTES} min ended (${g.until}): "${g.word.text}"`;
 }
 
 /** The paths a batch would write: the chapters' files, or (none named) the study's and its review lists'. */
@@ -77,6 +108,15 @@ const hhmm = (iso: string) => `${iso.slice(11, 16)} UTC`;
 
 /** One line: open or wait, and by which commit and file. */
 export function gateWords(g: Gate): string {
+  const base = baseWords(g.word?.opened ? { ...g, open: false, left: g.word.waived ?? 0 } : g);
+  if (!g.word) return base;
+  const word = `his word at ${hhmm(g.word.at)} ("${g.word.text}")`;
+  const last = g.by ? `${g.by.hash} at ${hhmm(g.by.at)}` : `the cut at ${hhmm(g.cut!.at)}`;
+  if (g.word.opened) return `OPEN BY HIS WORD: ${word} is after his last edit (${last}), so the gate opens before the ${QUIET_MINUTES} min; ${base}`;
+  return `${base}; ${word} is not after his last edit (${last}): it opens nothing`;
+}
+
+function baseWords(g: Gate): string {
   if (g.cut) {
     const cut = `this checkout is shallow and its history is cut at ${g.cut.hash}, ${g.cut.minutes} min ago (what that commit changed is not known here; it is not read as his); no commit of his after it touched ${g.scope}`;
     return g.open ? `OPEN: ${cut}` : `WAIT ${g.left} min (until ${hhmm(g.until!)}): ${cut}; fetch deeper (git fetch --deepen=200 origin main) and ask again, or wait`;

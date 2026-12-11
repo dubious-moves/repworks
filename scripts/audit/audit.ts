@@ -177,6 +177,11 @@
 //                  status, gate, lock, unlock --deck (§5.245): the idea deck's study (audit.json's deck.study) in place of
 //                  --study's, its own lock (notes/<deck>/lock.json) and gate; --study <deck id> alone does the same. A shallow
 //                  checkout's cut (.git/shallow) is never read as his edit: the gate says the history is cut there.
+//                  status, gate, lock --his-word "<his words>" [--at <ISO time of his word>] [--steps <batch>/steps.log]
+//                  (§5.280): the gate opens before the 30 min when he has said he is finished, his words relayed verbatim
+//                  (never a session's own), said after his last device commit that touched the files (else exit 3, both
+//                  times named); --at defaults to now. lock's commit carries his words and their time, and a note: line
+//                  goes to --steps. No other way round the gate.
 //   tally        --list NAME [--note TEXT] [--dry-run]: a list's answers counted into audit.json's batches, before the list is removed;
 //                a position the chapter moved on from counts as his edit only when the commit that did it was not a session's (§5.227)
 //   explore-pgn  --chapter C [--line "<moves>"] --cache DIR --out x.pgn: the PGN cdbexplore wants
@@ -333,7 +338,7 @@ import { lineMarksOf } from '../../src/core/train/paused.ts';
 import { Replay } from '../../src/core/progress/replay.ts';
 import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
-import { gateOf, gatePaths, gateWords, type Gate, type GateCommit } from './gate.ts';
+import { gateOf, gatePaths, gateWords, hisWordNote, withHisWord, type Gate, type GateCommit, type HisWord } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
@@ -3633,10 +3638,32 @@ function chaptersNamed(o: Opened): Chapter[] {
   });
 }
 
-/** The gate for the chapters named (none: the whole study), read from the checkout's history. */
+/**
+ * The gate for the chapters named (none: the whole study), read from the checkout's history; with --his-word (§5.280),
+ * opened by his word that he is finished when it is after his last edit of those files.
+ */
 function gateHere(o: Opened): Gate {
   const cids = [...new Set(chaptersNamed(o).map((c) => c.id))];
-  return gateOf(gateCommits(o.side.dir, o.sid, cids), o.sid, cids, Date.now(), shallowCuts(o.side.dir));
+  const g = gateOf(gateCommits(o.side.dir, o.sid, cids), o.sid, cids, Date.now(), shallowCuts(o.side.dir));
+  const word = hisWordGiven();
+  return word ? withHisWord(g, word) : g;
+}
+
+/**
+ * --his-word "<his words>" [--at <ISO time>] (§5.280): the owner's words, relayed verbatim, that he is finished, and when
+ * he said them (default now). Never a session's own words: the coordinator passes his to a batch.
+ */
+function hisWordGiven(): HisWord | undefined {
+  if (!flags.has('his-word')) {
+    if (flags.has('at')) fail('--at is the time of his word: it goes with --his-word');
+    return undefined;
+  }
+  const text = flags.get('his-word')!.trim();
+  if (!text || text === 'true') fail('REFUSED: --his-word is empty: give his words verbatim, as he wrote them');
+  const at = flags.has('at') ? Date.parse(flags.get('at')!) : Date.now();
+  if (!Number.isFinite(at)) fail(`--at takes an ISO time (2026-12-11T10:05:00Z), not "${flags.get('at')}"`);
+  if (at > Date.now() + 60000) fail(`REFUSED: --at ${flags.get('at')} is in the future`);
+  return { text, at: new Date(at).toISOString() };
 }
 
 /** Where a shallow checkout's history is cut (§5.245): the hashes in `.git/shallow`, none in a full clone. */
@@ -3822,6 +3849,7 @@ function lockCommand(): number {
   // The gate (§5.244): a lock is not taken while his device has written a file the batch would write (--chapter: those
   // chapters' files; none named: any file of the study or its review lists) in the last 30 minutes. A session that
   // holds the lock already renews it whatever the gate says. Exit 3, as gate's own: wait (audit.ts gate) and lock again.
+  let opened: string | undefined;
   if (!(stand.state === 'held' && stand.lock.session === session)) {
     const g = gateHere(o);
     if (!g.open) {
@@ -3829,12 +3857,14 @@ function lockCommand(): number {
       return 3;
     }
     say(`The gate: ${gateWords(g)}.`);
+    opened = hisWordNote(g);
   }
   if (stand.state === 'stale' && stand.lock.session !== session) say(`A stale lock is taken over: it was ${lockWords(stand)}.`);
   const lock: Lock = { v: 1, session, at: new Date().toISOString(), for: what };
   mkdirSync(join(path, '..'), { recursive: true });
   writeFileSync(path, lockText(lock));
-  const done = commitPush(dir, [lockPath(o.sid)], `session: ${o.study.meta.name}, lock${what ? ` for ${what}` : ''}`, false);
+  // His word in the lock's commit (§5.280), so the ledger shows why the gate was not waited for; and in the batch's steps.log.
+  const done = commitPush(dir, [lockPath(o.sid)], `session: ${o.study.meta.name}, lock${what ? ` for ${what}` : ''}${opened ? `\n\n${opened[0]!.toUpperCase()}${opened.slice(1)}.` : ''}`, false);
   if (push) {
     const sent = tryGit(dir, '-c', 'push.negotiate=true', 'push', '-q', 'origin', `HEAD:${branchOf(dir)}`);
     if (!sent.ok) {
@@ -3848,6 +3878,10 @@ function lockCommand(): number {
     }
   }
   rememberLock(dir, o.sid, lock);
+  if (opened) {
+    if (flags.has('steps')) appendFileSync(flags.get('steps')!, `${new Date().toISOString()} note: ${opened}\n`);
+    else say(`No --steps <the batch's steps.log> given: write this line there yourself: step note: ${opened}`);
+  }
   say(`Locked: ${o.study.meta.name} (${o.sid}) by ${session}${what ? ` for ${what}` : ''}, ${push ? 'pushed' : 'committed, not pushed'}. It holds for ${LOCK_HOURS} hours (lock again to renew); release it at the end with audit.ts unlock${o.deckOf ? ` --study ${o.sid}` : ''}.${o.deckOf ? ` The idea deck's own lock: a batch on ${o.deckOf} is not held by it, nor this by theirs.` : ''}`);
   return 0;
 }

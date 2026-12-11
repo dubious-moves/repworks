@@ -5,14 +5,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
 import { graftComments } from '../../../scripts/audit/commentlines.ts';
-import { gateOf, gateWords, type GateCommit } from '../../../scripts/audit/gate.ts';
+import { gateOf, gateWords, hisWordNote, withHisWord, type GateCommit } from '../../../scripts/audit/gate.ts';
 import { shownVerdict, type JudgeRow } from '../../../scripts/audit/judge.ts';
 import { moveWriter } from '../../../scripts/audit/moves.ts';
 import { parseSteps } from '../../../scripts/audit/steps.ts';
@@ -123,6 +123,69 @@ test('gate, status and lock read the gate by chapter: his edit of one chapter ho
     assert.equal(run('unlock', d.repo, '--study', SID, '--no-push').status, 0);
     const whole = run('lock', d.repo, '--study', SID, '--session', 's2', '--for', 'b', '--no-push');
     assert.equal(whole.status, 3, whole.stdout + whole.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* ---- his word opens the gate (PLAN.md §5.280; the owner, 2026-12-11: "Is there still no way to "force open" the gate?") ---- */
+
+const WORD = 'I have exited the app - the gate can open';
+
+test('his word opens a closed gate when it is after his last edit; an older word opens nothing; an open gate is left alone', () => {
+  const closed = gateOf(HISTORY, SID, [], NOW); // his desktop at 21:05, 25 min ago: closed until 21:35
+  const after = withHisWord(closed, { text: WORD, at: '2026-12-01T21:12:00.000Z' });
+  assert.equal(after.open, true);
+  assert.equal(after.word?.waived, 5);
+  assert.equal(gateWords(after), `OPEN BY HIS WORD: his word at 21:12 UTC ("${WORD}") is after his last edit (ddddddd at 21:05 UTC), so the gate opens before the 30 min; WAIT 5 min (until 21:35 UTC): his last device commit that touched any file under studies/${SID}/ or review/${SID}/ is ddddddd ("desktop: 1 study file", studies/${SID}/chMain01.pgn), 25 min ago; a batch writes there 30 min after his last sync`);
+  assert.equal(hisWordNote(after), `the gate opened by his word at 2026-12-01T21:12:00.000Z, after his last device commit ddddddd at 2026-12-01T21:05:00.000Z, 5 min before the 30 min ended (2026-12-01T21:35:00.000Z): "${WORD}"`);
+  // Control: said before his last edit (he edited after it), it opens nothing, both times named.
+  const before = withHisWord(closed, { text: WORD, at: '2026-12-01T21:00:00.000Z' });
+  assert.equal(before.open, false);
+  assert.match(gateWords(before), /^WAIT 5 min .*; his word at 21:00 UTC \("I have exited the app - the gate can open"\) is not after his last edit \(ddddddd at 21:05 UTC\): it opens nothing$/);
+  assert.equal(hisWordNote(before), undefined);
+  // The same minute as his commit is not after it.
+  assert.equal(withHisWord(closed, { text: WORD, at: '2026-12-01T21:05:00.000Z' }).open, false);
+  // An open gate needs no word: nothing recorded.
+  const open = gateOf(HISTORY, SID, ['chSide01'], NOW);
+  assert.equal(withHisWord(open, { text: WORD, at: '2026-12-01T21:29:00.000Z' }), open);
+});
+
+test('gate, status and lock --his-word: after his last edit it opens and the lock carries it; before, or empty, refused', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-word-'));
+  try {
+    const d = repoWith(dir, { chMain01: '1. Nc3 d5 2. d4 Nf6 3. Bf4' });
+    d.commit('session: the study', 300);
+    d.file(`studies/${SID}/chMain01.pgn`, chapterFileText(chapterOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', 'chMain01', 'chMain01')));
+    d.commit('desktop: 1 study file', 10);
+    const ago = (m: number) => new Date(Date.now() - m * 60000).toISOString();
+    const ch = ['--study', SID, '--chapter', 'chMain01'];
+    // Before his last edit: refused, exit 3, both times named; gate and status read it closed too.
+    const old = run('lock', d.repo, ...ch, '--session', 's1', '--for', 'b', '--no-push', '--his-word', WORD, '--at', ago(15));
+    assert.equal(old.status, 3, old.stdout + old.stderr);
+    assert.match(old.stdout, /^REFUSED: the gate is closed .*; his word at \d\d:\d\d UTC \("I have exited the app - the gate can open"\) is not after his last edit \([0-9a-f]{7} at \d\d:\d\d UTC\): it opens nothing/);
+    assert.equal(run('gate', d.repo, ...ch, '--no-fetch', '--his-word', WORD, '--at', ago(15)).status, 3);
+    // Empty: refused (a usage error, exit 2); --at alone too.
+    const empty = run('lock', d.repo, ...ch, '--session', 's1', '--for', 'b', '--no-push', '--his-word', '  ');
+    assert.equal(empty.status, 2, empty.stdout + empty.stderr);
+    assert.match(empty.stderr, /--his-word is empty/);
+    assert.equal(run('gate', d.repo, ...ch, '--no-fetch', '--at', ago(2)).status, 2);
+    // After his last edit: gate and status read it open.
+    const gate = run('gate', d.repo, ...ch, '--no-fetch', '--his-word', WORD, '--at', ago(2));
+    assert.equal(gate.status, 0, gate.stdout + gate.stderr);
+    assert.match(gate.stdout, /^OPEN BY HIS WORD: his word at/);
+    const st = run('status', d.repo, ...ch, '--no-fetch', '--his-word', WORD, '--at', ago(2));
+    assert.match(st.stdout, /The gate: OPEN BY HIS WORD/);
+    assert.doesNotMatch(st.stdout, /nothing done: the gate/);
+    // Control: without his word, still closed.
+    assert.equal(run('gate', d.repo, ...ch, '--no-fetch').status, 3);
+    // lock: taken; its commit and the batch's steps.log carry his words and their time.
+    const steps = join(dir, 'steps.log');
+    const lock = run('lock', d.repo, ...ch, '--session', 's1', '--for', 'b', '--no-push', '--his-word', WORD, '--at', ago(2), '--steps', steps);
+    assert.equal(lock.status, 0, lock.stdout + lock.stderr);
+    const message = d.git('log', '-1', '--format=%B').stdout;
+    assert.match(message, /^session: Test, lock for b\n\nThe gate opened by his word at \d{4}-\d\d-\d\dT[\d:.]+Z, after his last device commit [0-9a-f]{7} at .*: "I have exited the app - the gate can open"\./);
+    assert.match(readFileSync(steps, 'utf8'), /^\S+Z note: the gate opened by his word at .*"I have exited the app - the gate can open"\n$/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
