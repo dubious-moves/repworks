@@ -3,7 +3,8 @@
 // cxd4, and "Alapin", 1. e4 c5 2. c3 Nf6): from the ☰ menu in the Main line, a line of the other
 // chapter typed without spaces after the numbers, Enter goes to its last move there; "/" opens it
 // again (desktop), a side line typed with spaces, its link followed; a line the study leaves, the
-// place where it leaves; moves that aren't a line; Escape closes it.
+// place where it leaves; moves that aren't a line; Escape closes it. Then moves from inside a line
+// (2026-12-12): a Black move first in a side line, its line in full with the run marked, Enter.
 import { test, expect, type Page } from '@playwright/test';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
 import { studyMenu } from './board.ts';
@@ -86,6 +87,20 @@ test('find a line: typed with or without spaces, the study’s place at its last
   await box(page).press('Escape');
   await expect(dialog(page)).toHaveCount(0);
   await expect(page).toHaveURL(/#\/study\/Rep0Najd\/Ch1Najdf\?at=e4,c5,Nf3,d6,d4$/);
+
+  // Moves from inside a line, Black's first, in the Main line's side line: the line from the start,
+  // the run marked; Enter goes to its last move.
+  await studyMenu(page, 'Find a line');
+  await box(page).fill('2... Nc6 3. d4');
+  const runs = page.getByTestId('find-line-runs');
+  await expect(runs).toContainText('Inside a line: 2... Nc6 3. d4');
+  await expect(runs.getByRole('link')).toHaveText(['Main line']);
+  await expect(runs.locator('.search-hit')).toHaveText('Main line (this chapter)1. e4 c5 2. Nf3 2... Nc6 3. d4');
+  await expect(runs.locator('mark')).toHaveText('2... Nc6 3. d4');
+  await box(page).press('Enter');
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/study\/Rep0Najd\/Ch1Najdf\?at=e4,c5,Nf3,Nc6,d4$/);
+  await expect(page.locator('.notation .move.current')).toHaveText(/d4/);
 });
 
 // A link followed into the installed app while it is open (PLAN.md §5.215): the browser focuses the

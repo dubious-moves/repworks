@@ -4,6 +4,8 @@
 // typed. Enter goes to the first: the line in its own order (the open chapter first), else its
 // position by another order, else as far as the study follows it. The open chapter is read as it
 // stands, edits not yet synced included; the others as the search page reads them (§5.166).
+// Moves are also found as a run anywhere in a line ("7. g4 h6 8. Nf3", "…Qd6 Qh4", the owner's
+// request of 2026-12-12): listed after the line's own places, each line in full, the run marked.
 import { signal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { chapter, study } from '../app/editor.ts';
@@ -11,7 +13,7 @@ import { mode, open } from '../app/mode.ts';
 import { reachOf, readSearchChapters, searchChapters } from '../app/search.ts';
 import { dataVersion } from '../app/sync.ts';
 import { modeHash } from '../core/app/fsm.ts';
-import { findLine, type LineChapter, type LineHit } from '../core/study/findLine.ts';
+import { findLine, type LineChapter, type LineHit, type RunHit } from '../core/study/findLine.ts';
 import { header } from '../core/study/model.ts';
 
 const shown = signal(false);
@@ -48,7 +50,7 @@ function Dialog() {
   }, [all, s, open_]);
   const query = text.trim();
   const found = useMemo(() => (query ? findLine(chapters, query, s.cid, reachOf) : undefined), [chapters, query, s.cid]);
-  const first = found?.hits[0] ?? found?.partial;
+  const first = found?.hits[0] ?? found?.runs[0] ?? found?.partial;
   const href = (h: LineHit) => modeHash({ name: 'chapter', sid: s.sid, cid: h.cid, at: [...h.path] });
   const go = (h: LineHit) => {
     close();
@@ -83,8 +85,8 @@ function Dialog() {
           // Text, not search: Escape closes the dialog at once rather than first clearing the box.
           type="text"
           class="search-box"
-          aria-label="Moves from the start"
-          placeholder="1. Nc3 d5 2. d4 Nf6, or a FEN"
+          aria-label="Moves from the start, moves inside a line, or a FEN"
+          placeholder="1. Nc3 d5 2. d4, 7. g4 h6, or a FEN"
           value={text}
           enterkeyhint="go"
           autocomplete="off"
@@ -95,45 +97,73 @@ function Dialog() {
         />
         <div class="find-line-result" role="status" aria-live="polite" data-testid="find-line-result">
           {!query ? (
-            <p class="muted">Moves from the start, numbered or not, with or without a space after the number; or a FEN. Enter goes to the first place found.</p>
-          ) : !found ? (
-            <p class="muted">These aren’t moves from the start, or one of them isn’t legal there.</p>
-          ) : found.hits.length ? (
-            <>
-              <p class="search-position">
-                <strong>{found.line}</strong>
-              </p>
-              <ul class="search-hits">
-                {found.hits.map((h) => (
-                  <li key={h.cid} class="search-hit">
-                    {link(h)}
-                    {h.cid === s.cid ? <span class="muted"> (this chapter)</span> : ''}
-                    {h.how === 'position' && (
-                      <>
-                        <br />
-                        <span class="muted">by another order: {h.line || 'its start'}</span>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : found.partial ? (
-            <>
-              <p class="search-position">
-                No chapter reaches <strong>{found.line}</strong>. The study follows it as far as <strong>{found.partial.line}</strong>, in:
-              </p>
-              <ul class="search-hits">
-                <li class="search-hit">
-                  {link(found.partial)}
-                  {found.partial.cid === s.cid ? <span class="muted"> (this chapter)</span> : ''}
-                </li>
-              </ul>
-            </>
-          ) : (
-            <p class="search-position">
-              No chapter of this study plays <strong>{found.line}</strong>, nor its first move.
+            <p class="muted">
+              Moves from the start, numbered or not, with or without a space after the number; moves from inside a line (“7. g4 h6 8. Nf3”, “6... Qd6”, “g5 Nh5 e4”); or a FEN. Enter goes to the first place found.
             </p>
+          ) : !found ? (
+            <p class="muted">These aren’t moves, or one of them isn’t legal there.</p>
+          ) : (
+            <>
+              {found.hits.length ? (
+                <>
+                  <p class="search-position">
+                    <strong>{found.line}</strong>
+                  </p>
+                  <ul class="search-hits">
+                    {found.hits.map((h) => (
+                      <li key={h.cid} class="search-hit">
+                        {link(h)}
+                        {h.cid === s.cid ? <span class="muted"> (this chapter)</span> : ''}
+                        {h.how === 'position' && (
+                          <>
+                            <br />
+                            <span class="muted">by another order: {h.line || 'its start'}</span>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : found.runs.length ? null : found.partial ? (
+                <>
+                  <p class="search-position">
+                    No chapter reaches <strong>{found.line}</strong>. The study follows it as far as <strong>{found.partial.line}</strong>, in:
+                  </p>
+                  <ul class="search-hits">
+                    <li class="search-hit">
+                      {link(found.partial)}
+                      {found.partial.cid === s.cid ? <span class="muted"> (this chapter)</span> : ''}
+                    </li>
+                  </ul>
+                </>
+              ) : !found.fromStart ? (
+                <p class="search-position">
+                  These aren’t moves from the start, and no chapter of this study plays <strong>{found.line}</strong> inside a line.
+                </p>
+              ) : (
+                <p class="search-position">
+                  No chapter of this study plays <strong>{found.line}</strong>, nor its first move{found.run ? ', nor these moves inside a line' : ''}.
+                </p>
+              )}
+              {found.runs.length > 0 && (
+                <div class="find-line-runs" data-testid="find-line-runs">
+                  <p class="search-position">
+                    {found.hits.length ? 'Also inside a line' : 'Inside a line'}: <strong>{found.run}</strong>
+                  </p>
+                  <ul class="search-hits">
+                    {found.runs.map((h) => (
+                      <li key={`${h.cid} ${h.path.join(' ')}`} class="search-hit">
+                        {link(h)}
+                        {h.cid === s.cid ? <span class="muted"> (this chapter)</span> : ''}
+                        <br />
+                        {runLine(h)}
+                      </li>
+                    ))}
+                  </ul>
+                  {found.runsMore > 0 && <p class="muted">And {found.runsMore} more places; more moves narrow them.</p>}
+                </div>
+              )}
+            </>
           )}
           {found && !all && <p class="muted">Reading the study’s other chapters…</p>}
         </div>
@@ -148,5 +178,15 @@ function Dialog() {
         </div>
       </form>
     </dialog>
+  );
+}
+
+/** A run's line from the chapter's start, the run marked. */
+function runLine(h: RunHit) {
+  return (
+    <span class="find-line-run">
+      {h.before && <span class="muted">{h.before} </span>}
+      <mark>{h.run}</mark>
+    </span>
   );
 }

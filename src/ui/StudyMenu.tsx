@@ -110,7 +110,7 @@ export function StudyMenu(props: { fen: string; study?: StudyActions }) {
         Copy FEN
       </button>
       {props.study && (
-        <button type="button" role="menuitem" title="Go to a line of this study by its moves (1. e4 c5 2. Nf3) or a FEN" onClick={run(props.study.findLine)}>
+        <button type="button" role="menuitem" title="Go to a line of this study by its moves (1. e4 c5 2. Nf3), moves inside a line (7. g4 h6) or a FEN" onClick={run(props.study.findLine)}>
           <span class="menu-check" aria-hidden="true" />
           Find a line… <kbd>/</kbd>
         </button>

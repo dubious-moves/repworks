@@ -7316,7 +7316,8 @@ button.course-group.on {
   margin-top: 10px;
 }
 
-.search mark {
+.search mark,
+.find-line-run mark {
   padding: 0 1px;
   border-radius: 2px;
   background: var(--select-bg);

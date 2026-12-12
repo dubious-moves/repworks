@@ -12417,6 +12417,46 @@ follows it, a FEN, what isn't a line; three controls in its header);
 Enter, `/` and a side line's link, a line the study leaves, an illegal line and Escape; 10 of 10
 repeats pass); `views.spec.ts`'s menu items. Live: TESTING.md.
 
+**Moves from inside a line** (the owner's request, 2026-12-12: "It's a bit difficult for me to find
+some similar branches (that aren't direct siblings) ... I would be great if "Find a line..." could
+handle moves in the middle/end of a line"), built 2026-12-12:
+
+- **What it reads**: the same box. Text that is SAN moves (`readRun`): numbered or not, "6..." or
+  "…"/"..." for a Black move first, check marks or not, 0-0 for O-O, a trailing ! or ?. A move
+  number, when given, must be that move's own (the numbers of one text must agree, else it isn't
+  read); with none, any move; "…" with no number, a Black move.
+- **Where it looks**: every chapter's tree, the main line and the variations; **not** the moves
+  written in comments (the line search never read them either). A run is consecutive moves, each
+  the child of the one before, so two moves side by side in the movetext across a variation's
+  bracket are no run. Typed moves are compared as the chapters write them (`sameMove`): the check
+  mark and `=` aside, and a piece move's file or rank needless on either side ("Nd2" finds "Nbd2",
+  "Nf6" finds "Nxf6"); a typed move is not made legal first (there is no position to make it in).
+- **From the start keeps priority**: text that is a legal line from move 1 (or a FEN) is found as
+  before; the runs come after those places, under "Also inside a line", the line's own places left
+  out. Text that isn't legal from move 1 is looked for as a run alone ("Inside a line"); with none,
+  "These aren't moves from the start, and no chapter … plays them inside a line". The partial ("the
+  study follows it as far as …") is shown only when there is no run either. Enter goes to the first
+  place: the line's, else the first run's, else the partial.
+- **Each run**: the chapter, the line in full from move 1 to the run's last move, the run marked
+  (`<mark>`); followed, it opens the chapter at the run's last move, as a hit does.
+- **Order**: the open chapter first, then the study's order, within a chapter the tree's (main line
+  before its variations). How often a line is reached was not used: it would need the explorer's
+  shares, not cheap per keystroke.
+- **The cap**: 50 places (`RUN_HITS`), the rest counted ("And N more places; more moves narrow
+  them").
+- **Speed**: no debounce. A synthetic study of 8 chapters and 2,300 positions of ours, every
+  keystroke of a 4-move run typed numbered and not: the slowest keystroke 1.2 ms in Node (the cloud
+  container; a phone a few times slower). With a move number the walk stops below that ply.
+
+**As built** (2026-12-12): `readRun`, `sameMove`, `RunHit`, `FoundLine.runs`/`runsMore`/`run`/
+`fromStart` in `src/core/study/findLine.ts`; the "Inside a line" list in `src/ui/FindLine.tsx`;
+`app.css`'s `.find-line-run mark`. Tests: `test/unit/core/study/findLine.test.ts` (reading a run,
+the same move, numbered and unnumbered runs, the open chapter first, a Black move first, a run in a
+variation, no hit across a variation boundary, check marks and castling, the line before the runs
+and the cap; three controls in its header), `test/perf/findLine.test.ts` (under 10 ms a
+keystroke), `test/e2e/findLine.spec.ts` (a Black move first in a side line, the run marked, Enter).
+Live: TESTING.md.
+
 #### 5.211 The Practical value as a report (a reviewing session's request, 2026-11-24, built)
 
 The owner reviews a 1. Nc3 repertoire chapter by chapter with another Claude session, and what

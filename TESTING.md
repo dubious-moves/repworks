@@ -2441,6 +2441,24 @@ does. Start with the spike: its log decides what the later parts change (CHESSNU
 - **Checked**: unit tests and Playwright (desktop, emulated phone, a fake GitHub and a fake engine);
   **not** on a device.
 
+### Find a line: moves from inside a line (PLAN.md §5.210, 2026-12-12)
+
+- In the 1. Nc3 study, ☰ → "Find a line…" (or `/` on the desktop). Type moves from the middle of a
+  line you know is there, with numbers (`7. g4 h6 8. Nf3`, `6... Qd6 7. Qh4`) and without (`g5 Nh5
+  e4`, `Qxf4 O-O g4`): are the places listed under "Inside a line", each line in full from move 1
+  with the moves you typed highlighted, the open chapter first? Does Enter (or a tap) open the
+  chapter at the run's last move?
+- The similar branches you were looking for (not direct siblings): does a short run (two or three
+  moves, unnumbered) find them all, or are there too many to read? Past 50 the list says how many
+  more; is that cap right?
+- Moves that are also legal from move 1 (`e3 g6`): the line's own places as before, then the runs.
+  Does the order read right?
+- On the phone: does the list keep up as you type (no lag), and does it scroll with 50 places?
+- **Checked**: unit tests (numbered and unnumbered runs, a Black move first, a run in a variation,
+  check marks, no hit across a variation boundary, the cap), a timing test (a synthetic study of
+  2,300 positions of ours: 1.2 ms a keystroke in Node in the cloud container), Playwright (desktop and
+  emulated phone) on the fixture study; **not** on a device or the real studies.
+
 ### Find a line in the study (PLAN.md §5.210, 2026-11-24)
 
 - In a study, ☰ → "Find a line…" (or `/` on the desktop). Type or paste
