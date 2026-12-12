@@ -48,8 +48,16 @@ import { EnginePanel, EvalBar, useEngineArrows } from './Engine.tsx';
 import { analysePosition, setThreat, threat } from '../app/engine.ts';
 import { lc0Position } from '../app/lc0.ts';
 import { Back, Stuck } from './Back.tsx';
+import { NEW_TAB_TITLE, PositionTabs } from './PositionTabs.tsx';
+import { newTab, showTab, tabsHere } from '../app/positionTabs.ts';
 
 const BRUSH_NAMES: Brush[] = ['green', 'red', 'blue', 'yellow'];
+
+/** Position tabs (§5.282): t opens one at the move shown, 1 to 9 show one. */
+const TAB_KEYS: Record<string, () => void> = {
+  t: () => void newTab(),
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), () => showTab(n - 1)])),
+};
 
 /** The stage's width (app.css, from 1150px), where the engine and the explorer sit left of the board. */
 const stageQuery = typeof matchMedia === 'function' ? matchMedia('(min-width: 1150px)') : undefined;
@@ -129,7 +137,7 @@ export function ChapterView() {
         End: () => move('end'),
         w: () => setThreat(!threat.peek()),
         // The analysis board turns round, as on Lichess (§5.134).
-        ...(study.peek()?.sid === SCRATCH ? { f: flipBoard } : { '/': openFindLine }),
+        ...(study.peek()?.sid === SCRATCH ? { f: flipBoard } : { '/': openFindLine, ...TAB_KEYS }),
       };
       if (ctrl && e.key.toLowerCase() === 'z') (e.shiftKey ? redoEdit : undoEdit)();
       else if (ctrl && e.key.toLowerCase() === 'y') redoEdit();
@@ -327,6 +335,7 @@ export function ChapterView() {
               {wide && <CommentPanel />}
             </div>
             <div class="cv-panel">
+              {!scratch && <PositionTabs />}
               {!wide && <EnginePanel board={analysed} tablebase={scratch} />}
               <Notation chapter={c} />
               {!scratch && (
@@ -358,6 +367,11 @@ export function ChapterView() {
                 <button type="button" aria-label="End of the line" onClick={() => move('end')}>
                   ⏭
                 </button>
+                {!scratch && !tabsHere.value && (
+                  <button type="button" aria-label="New tab" title={NEW_TAB_TITLE} onClick={() => void newTab()}>
+                    ⧉
+                  </button>
+                )}
                 <button type="button" aria-pressed={drawMode} aria-label="Draw mode" class={`touch-only${drawMode ? ' on' : ''}`} onClick={() => setDrawMode(!drawMode)}>
                   ✎
                 </button>

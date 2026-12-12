@@ -7759,3 +7759,97 @@ button.course-group.on {
   flex-wrap: wrap;
   gap: 4px;
 }
+
+/* Position tabs (PLAN.md §5.282): a row over the notation (on the phone, under the move buttons),
+   each tab its number, its move and, from another chapter, that chapter's name; the active one in
+   the accent. Tabs that don't fit wrap to a second row: every one stays in sight. */
+.position-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid rgb(var(--ink) / 10%);
+}
+
+.position-tab {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: stretch;
+  border: 1px solid rgb(var(--ink) / 15%);
+  border-radius: var(--radius);
+  background: rgb(var(--ink) / 4%);
+}
+
+.position-tab.on {
+  border-color: var(--accent-border);
+  background: var(--accent);
+}
+
+.position-tab button {
+  min-height: 34px;
+  border: 0;
+  background: none;
+  color: var(--text-soft);
+}
+
+.position-tab.on button {
+  color: var(--accent-text);
+}
+
+.position-tab [role='tab'] {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 16em;
+  padding: 0 2px 0 7px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.position-tab-n {
+  font-size: 0.75em;
+  color: var(--muted);
+}
+
+.position-tab.on .position-tab-n {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.position-tab-chapter {
+  overflow: hidden;
+  max-width: 6em;
+  font-size: 0.8em;
+  text-overflow: ellipsis;
+  opacity: 0.8;
+}
+
+.position-tab .position-tab-close {
+  min-width: 24px;
+  padding: 0 5px 0 1px;
+  color: var(--muted);
+}
+
+.position-tab-new {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-style: dashed;
+  background: none;
+  color: var(--muted);
+}
+
+@media (max-width: 899px) {
+  .cv-panel .position-tabs {
+    order: -1;
+    margin: 0 0 4px;
+    border-bottom: 0;
+  }
+
+  .position-tab button,
+  .position-tab-new {
+    min-height: 40px;
+  }
+}

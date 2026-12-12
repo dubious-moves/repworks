@@ -2441,6 +2441,22 @@ does. Start with the spike: its log decides what the later parts change (CHESSNU
 - **Checked**: unit tests and Playwright (desktop, emulated phone, a fake GitHub and a fake engine);
   **not** on a device.
 
+### Position tabs on the study page (PLAN.md §5.282, 2026-12-12)
+
+- In a study, go to a position and press ⧉ in the move buttons (or `t` on the desktop): a row of
+  two tabs appears over the notation (under the move buttons on the phone). Go on to a position in
+  a far-off branch: does tab 2 follow the moves while tab 1 keeps the first position? Open a third
+  with "+" (or `t`), in another chapter if you like, and compare the three by clicking the tabs or
+  pressing 1, 2, 3: does each come back at its own move, in its own chapter, quickly enough to
+  compare?
+- A tab in another chapter shows that chapter's name; hover a tab for its line in full. Are the
+  labels enough to tell the tabs apart, or would a small board in the tab help?
+- × closes a tab (the active one's neighbour is shown); with one left the row goes. The tabs stay
+  over a reload and are kept per study on each device, not synced: is that what you want? Going
+  home and opening the study from its card comes back at the active tab.
+- **Checked**: unit tests and Playwright (desktop and emulated phone) on the fixture study, and
+  headless screenshots of both; **not** on a device or the real studies.
+
 ### Find a line: moves from inside a line (PLAN.md §5.210, 2026-12-12)
 
 - In the 1. Nc3 study, ☰ → "Find a line…" (or `/` on the desktop). Type moves from the middle of a

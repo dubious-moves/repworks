@@ -315,9 +315,10 @@ test('the ☰ menu: the explorer, undo and redo, Copy FEN, the study’s own; th
   await setUp(page);
   await page.goto(`${site.url}#/study/Rep0Najd/Ch1Najdf?at=e4,c5`);
   await expect(page.locator('.move.current')).toHaveAttribute('data-path', 'e4 c5');
+  // ⧉ opens position tabs (§5.282).
   const bar = page.locator('.cv-panel .controls');
   const shown = await bar.getByRole('button').evaluateAll((bs) => bs.filter((b) => (b as HTMLElement).offsetParent).map((b) => b.getAttribute('aria-label')));
-  expect(shown).toEqual(['More', 'Start', 'Previous move', 'Next move', 'End of the line', ...(isMobile ? ['Draw mode'] : [])]);
+  expect(shown).toEqual(['More', 'Start', 'Previous move', 'Next move', 'End of the line', 'New tab', ...(isMobile ? ['Draw mode'] : [])]);
   await expect(page.getByLabel('FEN of the position shown')).toHaveCount(0);
 
   const more = page.getByRole('button', { name: 'More', exact: true });

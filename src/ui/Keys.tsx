@@ -51,6 +51,13 @@ const STUDY: readonly Section[] = [
       ['Ctrl+Z, Ctrl+Y', 'Undo, redo an edit'],
     ],
   },
+  {
+    title: 'Position tabs',
+    keys: [
+      ['t', 'Keep the position in its tab, go on in a new one'],
+      ['1 … 9', 'Show that tab'],
+    ],
+  },
   LINE_ON_BOARD,
 ];
 

@@ -17003,3 +17003,27 @@ line's pause, then the next line comes by itself; not in show and grade, where t
 line's end waiting for them, they start at once. Tests: `trainer.test.ts` (quizzed and on with nothing pressed),
 `checklistTrain.spec.ts` (a checklist line's session with a comment line at 1... c5: quizzed, then the new line, nothing
 pressed; it failed before the fix).
+
+#### 5.282 Position tabs on the study page (the owner, 2026-12-12, built)
+
+"Let's implement a way to easily go back and forth between different positions in the study page. It could be a tab
+system, where the user start a new tab leaving the old position static and inactive until it's opened again. Or it could
+be something simpler, like saving a shortcut to a position - as long as I can quickly compare 3+ positions in totally
+separate branches." Tabs, as he described first: a tab is a place in the study (a chapter and a move), and the tab shown
+follows the moves while the others stay where they were left, so a branch is explored in a tab without losing the
+positions kept in the others (a bookmark would have to be saved again at each move). ⧉ in the move buttons (or `t`) opens
+the first: two tabs at the move shown, the second active; from then on a row of tabs sits over the notation (on the phone
+under the move buttons), each its number, its move ("12. Nf3", "12... Nf6", "Start"), its chapter's name when that is not
+the chapter open, its line in full on hover, and ×; "+" (or `t`) opens another at the move shown; a click or the keys 1 to
+9 show one, in the open chapter at once, in another by opening that chapter at its move (an entry in the browser's
+history, as picking a chapter is). At most nine (one key each). Closing the active tab shows its neighbour (the one
+before, else after); one left, the row goes. A study opened again with no chapter or move asked for (its card on the
+home page) opens at its active tab, where it was left, not at its first chapter's start, which would take that tab's
+place; a chapter or move asked for (a link, Find a line, training's Study) is shown and the active tab follows it. Kept
+per study on the device (localStorage `repworks.position-tabs`, like
+the home's order, §5.252), not synced: a place to compare positions now, not data. A deleted chapter's tabs drop out. Not
+on the analysis board. The core is `src/core/study/positionTabs.ts`; the active tab follows in an effect of
+`src/app/positionTabs.ts` that reads the tabs without subscribing, so a tab chosen is never written over by the place
+being left (and a place is written only once its chapter is read and the move is in it). Tests: `positionTabs.test.ts`,
+`positionTabs.spec.ts` (desktop and phone: one kept while another follows, a third in the other chapter, each shown again
+by click and key, kept over a reload, opened again from the home at the active tab, closed), `views.spec.ts` (⧉ among the move buttons).
