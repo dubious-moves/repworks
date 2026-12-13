@@ -17065,7 +17065,20 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
   the other branches' due moves in the plan's `held`; and a branch never learned is chosen too: its first move, found by
   the user, is taught (recorded `taught`; "Nbd7: your other branch, new move found"), and its moves below are taught as the walk goes on. Choosing it
   satisfies the choice: learned with nothing due, it is the active branch from then on. The Interactive view keeps its
-  own rule (`follow`). Practice games and the repertoire check accept every move of the repertoire
+  own rule (`follow`).
+- **Not learned as new lines** (the owner, 2026-12-13: "Alternative lines shouldn't be expected to be learnt the same way
+  as the main lines. For example, if I start "Review/Learn all" of a checklist item, I shouldn't have to learn all the
+  alternative lines."; `optionalLines`): a line through a branch of a choice never learned (none of its moves at or below
+  the choice taught or reviewed) is optional where another branch is learned, or, none learned yet, where the branch is
+  not the main move. A branch whose move at the choice is suspended is out of the choice (played for the user, never
+  chosen): never optional, satisfying nothing, and the first branch not suspended is the main one (the fixture's 2... d6
+  is suspended, so its 2... Nc6 is learned as before). So a choice's main move is learned as a new line, its alternatives are learned by choosing them in
+  training, and once any branch is learned the others never come as new material. Optional lines are left out of the
+  day's new lines and the known pool, Learn on a chapter, and a checklist line's Learn and Review all; the line list shows
+  them as "Alternative", out of its "Learn n/m" count, with "N alt" beside the chapter; the checklist's progress leaves
+  them out and says how many ("N alternative lines not chosen yet, left out"). "Train this line" on one teaches it. A move
+  added below a learned branch is new material as before. The queue simulation counts what optional lines hold apart
+  (`optionalLeft`). Practice games and the repertoire check accept every move of the repertoire
   already (`index.positions`' own moves).
 - **The study's notation** (`notation.ts` marks the line, `Notation.tsx` folds it): an alternative variation or branch
   shows its first move, "alternative · N moves" and ▸; ▸ unfolds it (for the page's life), and the board going into it
@@ -17076,10 +17089,12 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
 
 Tests: `test/unit/core/repertoire/choices.test.ts` (what a choice is and is not, the active branch, a shared move, nested
 choices, the queue and the plan, the trainer: the choice asked and not graded, the other branch followed with its held move
-asked, a branch never learned chosen and taught, a new line, a line picked), `notation.test.ts` (the mark), the trainer's random repertoires (a planned ask
+asked, a branch never learned chosen and taught, a new line, a line picked, optional lines in the queue, Learn, the checklist and
+the line list), `notation.test.ts` (the mark), the trainer's random repertoires (a planned ask
 goes ungraded only below a choice where another branch was taken); the older tests whose fixtures branched on our own move
 only to make two lines now branch on the opponent's, and the D3 tests use two chapters. `alternativeLines.spec.ts`
-(desktop and phone: folded, unfolded by ▸ and by going into it, the explorer's mark). The fixture's "Main line" (Black,
+(desktop and phone: folded, unfolded by ▸ and by going into it, the explorer's mark, an alternative never chosen out of
+the counts and "Alternative" in the line list). The fixture's "Main line" (Black,
 2... d6 (2... Nc6 3. d4)) is a choice now, which the e2e specs on it follow.
 
 #### 5.284 The audit and alternatives: every branch drilled, and a scan for where one fits (the owner, 2026-12-13, built)

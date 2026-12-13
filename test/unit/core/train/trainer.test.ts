@@ -232,17 +232,17 @@ test('a card never answered on a review line is taught: one taught event, no rev
 });
 
 test('teaching: a wrong move is taken back with no record; each new card taught once, and played with its arrow after', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4 Nf6) 2... Nc6'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Bc4 Nf6) 2. Nf3 Nc6'));
   const states = new Map<string, CardState>();
   const plan = planOf(w, states, 20);
   assert.deepEqual(plan.lines.map((l) => l.kind), ['new', 'new']);
   const { effects, records } = run(trainer(w, plan, states), (view, n) => (n === 0 ? { type: 'move', uci: 'd2d4', now: 0 } : right(view, n)));
-  assert.deepEqual(records, [{ k: 'taught', card: card('e4') }, { k: 'taught', card: card('e4 e5 Nf3') }, { k: 'taught', card: card('e4 e5 Bc4') }]);
-  // The second line starts where the board already is (after 1. e4 e5, the shared moves): e4
+  assert.deepEqual(records, [{ k: 'taught', card: card('e4') }, { k: 'taught', card: card('e4 e5 Nf3') }, { k: 'taught', card: card('e4 c5 Bc4') }]);
+  // The second line starts where the board already is (after 1. e4, the shared move): e4
   // was taught on the first line and is not shown again.
   const lines = effects.filter((e) => e.type === 'line');
-  assert.deepEqual(lines.map((l) => l.type === 'line' && l.path), [[], ['e4', 'e5']]);
-  assert.deepEqual(plays(effects), ['user:e4', 'opponent:e5', 'user:Nf3', 'opponent:Nc6', 'user:Bc4', 'opponent:Nf6']);
+  assert.deepEqual(lines.map((l) => l.type === 'line' && l.path), [[], ['e4']]);
+  assert.deepEqual(plays(effects), ['user:e4', 'opponent:e5', 'user:Nf3', 'opponent:Nc6', 'opponent:c5', 'user:Bc4', 'opponent:Nf6']);
 });
 
 test('a card in its learning step is played for the user, with no arrow (§5.110)', () => {
@@ -548,7 +548,7 @@ test('auto-play difficult: a move with lapses is asked even when not due; an eas
 
 test('auto-play session: a move taught is asked when met again; one found unaided is played', () => {
   // A new line taught, then a second sharing its start: Nf3 taught with its arrow, e4 found first try.
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4) *'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 (2... d6 3. Bc4) 3. Bb5 *'));
   const plan = planOf(w, new Map(), 20);
   let tries = 0;
   const answerer: Answerer = (view, n) => {
@@ -559,7 +559,7 @@ test('auto-play session: a move taught is asked when met again; one found unaide
   };
   const { effects, records } = run(trainer(w, plan, new Map(), { autoPlay: 'session', tryNew: true }), answerer);
   const after = plays(effects.slice(effects.findIndex((e, i) => i > 0 && e.type === 'line')));
-  assert.deepEqual(after, ['user:Nf3', 'opponent:Nc6', 'user:Bc4']);
+  assert.deepEqual(after, ['user:Nf3', 'opponent:d6', 'user:Bc4']);
   assert.deepEqual(records.map((r) => r.k), ['taught', 'taught', 'taught', 'taught']);
   const taughtNotes = notes(effects).filter((n) => n.kind === 'taught');
   assert.deepEqual(taughtNotes.map((n) => (n.kind === 'taught' ? `${n.san}${n.found ? ' found' : ''}` : '')), ['e4 found', 'Nf3', 'Bb5 found', 'Bc4 found']);
@@ -738,7 +738,7 @@ test('show sequence: a due move ends the sequence before it, so it is not given 
 }
 
 test('a line\'s end held: no timer, the next line named, and `next` goes on; the last line ends the session at once', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Nc3) *'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Nc3) 2. Nf3 *'));
   const plan = planOf(w, new Map(), 20);
   assert.equal(plan.lines.length, 2);
   const t = trainer(w, plan, new Map(), { holdLineEnd: true });
@@ -759,17 +759,22 @@ test('a line\'s end held: no timer, the next line named, and `next` goes on; the
   assert.deepEqual(t.send({ type: 'tick', id: 99, now: 5 }), []);
   out = t.send({ type: 'next', now: 6 });
   assert.equal(out[0]!.type, 'line');
+  // 1... c5 played, then 2. Nc3 taught.
+  for (let guard = 0; guard < 5 && (t.view.phase as string) !== 'teach'; guard++) {
+    const wait = out.find((e) => e.type === 'wait');
+    if (wait?.type === 'wait') out = t.send({ type: 'tick', id: wait.id, now: 6 });
+  }
   assert.equal(t.view.phase, 'teach');
   out = t.send({ type: 'move', uci: 'b1c3', now: 7 });
   assert.deepEqual(out.slice(-2).map((e) => e.type), ['lineDone', 'done']);
   assert.ok(!out.some((e) => e.type === 'wait'));
   assert.equal(t.view.phase, 'sessionDone');
   // The board stays on the last line's end.
-  assert.deepEqual(t.view.path, ['e4', 'e5', 'Nc3']);
+  assert.deepEqual(t.view.path, ['e4', 'c5', 'Nc3']);
 });
 
 test('auto-next turned off during the pause at a line\'s end: its tick holds the line\'s end for `next`', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Nc3) *'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Nc3) 2. Nf3 *'));
   const plan = planOf(w, new Map(), 20);
   const t = trainer(w, plan, new Map(), { holdLineEnd: false });
   let out = t.send({ type: 'start', now: 0 });
@@ -789,7 +794,7 @@ test('auto-next turned off during the pause at a line\'s end: its tick holds the
 });
 
 test('a line\'s end goes on after the paces asked', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Nc3) *'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Nc3) 2. Nf3 *'));
   const { effects } = run(trainer(w, planOf(w, new Map(), 20), new Map(), { lineEndPaces: 4 }), right);
   const i = effects.findIndex((e) => e.type === 'lineDone');
   assert.deepEqual(effects[i + 1], { type: 'wait', ms: 2400, id: (effects[i + 1] as { id: number }).id });
@@ -1005,7 +1010,7 @@ test('show and grade with retryShown: a walk\'s failed moves shown again at its 
 });
 
 test('mistakes retried after a pass of repetitions: missed moves of the second pass are asked again before the next line', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Nc3) *'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Nc3) 2. Nf3 *'));
   const asked: string[] = [];
   let missed = false;
   run(trainer(w, planOf(w, new Map(), 20), new Map(), { repetitions: 2, retryMistakes: 1 }), (view, n) => {

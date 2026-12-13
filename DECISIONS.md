@@ -3278,6 +3278,11 @@ The technical calls, each with its reason:
   chosen (taught as the walk goes on).** Was: both kept D3's rule ("It has another move here too: find it"). Why: the
   owner met that message on his own alternative after "Train this line" above it; with the choice his to make, the
   old rule read as broken.
+- **2026-12-13: an alternative never chosen is not new material.** A line through a branch never learned is optional
+  where another branch of its choice is learned, or none is and the branch is not the main move: left out of the day's
+  new lines, Learn and a checklist line's Learn and Review all, and out of their counts; learned by choosing it in
+  training or by "Train this line". Was: each branch learned once as a new line. Why: the owner's word, "Alternative
+  lines shouldn't be expected to be learnt the same way as the main lines".
 - **2026-12-13: the repertoire audit reads a second move of ours as an alternative, every branch drilled (PLAN.md §5.284).**
   Was: two moves of ours at one position counted against `check`'s "one move a position" (`targets.twoMoves`, 0) and set
   `moves`' `TWO` trigger, so his 8. h4 beside 8. Nf3 read as a MISS. Why: his word of 2026-12-13 ("an alternative line should

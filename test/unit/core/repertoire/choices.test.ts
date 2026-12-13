@@ -11,9 +11,9 @@ import { repertoireCard, type CardId } from '../../../../src/core/progress/cards
 import { newCard, State } from '../../../../src/core/progress/fsrs.ts';
 import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
-import { activeBranches, choiceGroups, isAlternative, isChoiceAt } from '../../../../src/core/repertoire/choices.ts';
+import { activeBranches, choiceGroups, isAlternative, isChoiceAt, optionalLines } from '../../../../src/core/repertoire/choices.ts';
 import { indexStudies, type Line } from '../../../../src/core/repertoire/index.ts';
-import { lineThrough, pickedPlan } from '../../../../src/core/train/browse.ts';
+import { branchPlan, branchProgress, chapterRows, learnPlan, lineThrough, pickedPlan } from '../../../../src/core/train/browse.ts';
 import { planSession } from '../../../../src/core/train/plan.ts';
 import { todaysQueue, type Day } from '../../../../src/core/train/queue.ts';
 import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
@@ -127,10 +127,37 @@ test('the day’s queue leaves the held moves out and counts them; the plan walk
   const q2 = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
   assert.equal(q2.heldByChoice.length, 1);
   assert.deepEqual(show(planSession(ix, q2, states).lines.map((l) => l.line)), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
-  // A new branch is still learned as a new line, whatever the other's state.
+  // An alternative never chosen is not new material once another branch is learned (the owner, 2026-12-13).
   const s3 = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), notDue], [card('e4 e5 Nf3 Nc6 Bb5'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), notDue]]);
   const q3 = todaysQueue(ix, s3, { ...DEFAULT_TRAIN, newPerDay: 20 }, day);
-  assert.deepEqual(show(q3.newLines), ['e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O']);
+  assert.deepEqual(show(q3.newLines), []);
+});
+
+test('optional lines: an alternative never chosen; nothing learned, only the main move is new material', () => {
+  const ix = index(chapter('Ruy', 'white', RUY));
+  const learned = (states: Map<string, CardState>) => (c: CardId) => states.has(c);
+  // Nothing learned: the main move's line is new material, the alternative optional.
+  assert.deepEqual(show([...optionalLines(ix, learned(new Map()))]), ['e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O']);
+  const q = todaysQueue(ix, new Map(), { ...DEFAULT_TRAIN, newPerDay: 20 }, day);
+  assert.deepEqual(show(q.newLines), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
+  // The alternative chosen (its first move learned), the main move never: the main move is optional.
+  const chosen = new Map<string, CardState>([[card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), notDue]]);
+  assert.deepEqual(show([...optionalLines(ix, learned(chosen))]), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
+  // The main move suspended: out of the choice (played for the user, never chosen), so the alternative is learned.
+  const suspendedMain = (c: CardId) => c === card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4');
+  assert.deepEqual([...optionalLines(ix, learned(new Map()), suspendedMain)], []);
+  // Both learned: neither optional, and a move added below either is new material.
+  chosen.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), notDue);
+  assert.deepEqual([...optionalLines(ix, learned(chosen))], []);
+  // The line list says so: "optional", not new; Learn and the checklist's Learn leave it out.
+  const rows = chapterRows(ix, new Map(), DEFAULT_TRAIN, day)[0]!.lines.map((r) => r.state);
+  assert.deepEqual(rows, ['new', 'optional']);
+  assert.deepEqual(show(learnPlan(ix, new Map(), 'Study001', 'Ruy').lines.map((l) => l.line)), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
+  assert.deepEqual(show(branchPlan(ix, new Map(), DEFAULT_TRAIN, day, ix.lines, 'Study001').lines.map((l) => l.line)), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
+  assert.equal(branchProgress(ix, new Map(), DEFAULT_TRAIN, day, ix.lines, 'Study001').toLearn, 1);
+  // Picked by hand ("Train this line"), it is taught.
+  const alt = ix.lines.find((l) => l.path.includes('Bxc6'))!;
+  assert.ok(pickedPlan(ix, new Map(), DEFAULT_TRAIN, day, alt).lines[0]!.teach.includes(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6')));
 });
 
 // ---- The trainer at a choice ----
@@ -250,10 +277,11 @@ test('trainer: a line picked ("Train this line") offers its choices too; the oth
 });
 
 test('trainer: a new line walks its own branch: the choice is not offered there', () => {
-  const states = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), notDue], [card('e4 e5 Nf3 Nc6 Bb5'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), notDue]]);
+  // Nothing learned: the main move's line is the day's new line, taught; the alternative waits for a choice.
+  const states = new Map<string, CardState>();
   const t = trainer(states);
   const { plays } = run(t, answering(states, () => t));
-  assert.deepEqual(plays, ['auto:e4', 'opponent:e5', 'auto:Nf3', 'opponent:Nc6', 'auto:Bb5', 'opponent:a6', 'user:Bxc6', 'opponent:dxc6', 'user:O-O']);
+  assert.deepEqual(plays, ['user:e4', 'opponent:e5', 'user:Nf3', 'opponent:Nc6', 'user:Bb5', 'opponent:a6', 'user:Ba4', 'opponent:Nf6', 'user:O-O']);
 });
 
 test('trainer: started at the first move needed, a line below a choice starts at the choice, for the user to pick', () => {

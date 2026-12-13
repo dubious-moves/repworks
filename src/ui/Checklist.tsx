@@ -465,6 +465,11 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
           {p.paused} paused line{p.paused === 1 ? '' : 's'} left out.
         </p>
       )}
+      {p.optional > 0 && (
+        <p class="muted" data-testid="checklist-branch-optional">
+          {p.optional} alternative line{p.optional === 1 ? '' : 's'} not chosen yet, left out: learned by choosing {p.optional === 1 ? 'it' : 'them'} at the choice in training.
+        </p>
+      )}
       <ReviewButtons
         id="checklist-branch"
         toLearn={p.toLearn}

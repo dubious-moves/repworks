@@ -1,10 +1,15 @@
 // Alternative lines (PLAN.md §5.283), on a desktop viewport and an emulated phone, over the fixture
 // repertoire's "Main line" (Black: 1. e4 c5 2. Nf3 d6 (2... Nc6 3. d4) 3. d4 cxd4), where 2... Nc6
 // is a second move of Black's at the node: folded in the notation until ▸ or the board goes into
-// it, and marked "alt" in the explorer's games tab and in its Study tab.
+// it, and marked "alt" in the explorer's games tab and in its Study tab. With 2... d6 not suspended (the
+// fixture suspends it, which takes it out of the choice), 2... Nc6 is an alternative never chosen: not
+// new material, "Alternative" in the line list (the owner, 2026-12-13).
 import { test, expect, type Page } from '@playwright/test';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
 import { fakeExplorer, lichessLogin, serveExplorer } from './explorer.ts';
+import { FakeGit } from '../support/fakeGit.ts';
+import { FakeGithub } from '../support/fakeGithub.ts';
+import { fixtureFiles } from '../support/syncWorld.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
 
@@ -80,4 +85,30 @@ test('the explorer marks the alternative: in the games tab beside the main move,
   await expect(study.locator('.ex-san')).toHaveText(['d6', 'Nc6']);
   await expect(study.locator('.ex-row').nth(1).locator('.ex-alt')).toHaveText('alt');
   await expect(study.locator('.ex-row').nth(0).locator('.ex-alt')).toHaveCount(0);
+});
+
+test('an alternative never chosen is not new material: out of the counts, "Alternative" in the line list', async ({ page }) => {
+  await lichessLogin(page);
+  // The fixture without its suspend of 2... d6: d6 is the main move, Nc6 its alternative.
+  const files = fixtureFiles();
+  for (const [path, text] of files) if (path.startsWith('progress/')) files.set(path, text.split('\n').filter((l) => !l.includes('"suspend"')).join('\n'));
+  const github = new FakeGithub(new FakeGit(files), { repo: REPO, branch: 'main', token: TOKEN });
+  await serveGithub(page, github);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('.chip')).toHaveText(/^synced/);
+  await page.goto(`${site.url}#/`);
+  // New: 2... d6 and 3... cxd4 on the main line, 2... Nf6 in the Alapin; not 2... Nc6.
+  await expect(page.locator('.train-card h2')).toHaveText('Train: 1 due · 3 new');
+  await page.goto(`${site.url}#/train/Rep0Najd`);
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'ask');
+  const list = page.getByRole('complementary', { name: 'Lines to train' });
+  await expect(list.getByRole('button', { name: /Show lines/ })).toHaveAttribute('aria-expanded', 'false');
+  await list.getByRole('button', { name: /Show lines/ }).click();
+  const main = list.locator('.line-list-chapter').first();
+  await expect(main).toContainText('Main line');
+  await expect(main).toContainText('1 alt');
+  await expect(main).toContainText('Learn 0/1');
+  const rows = list.locator('.line-list-line');
+  await expect(rows.nth(1)).toContainText('2... Nc6 3. d4');
+  await expect(rows.nth(1)).toContainText('Alternative');
 });

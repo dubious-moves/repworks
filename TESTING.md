@@ -721,8 +721,12 @@ led to the one asked about. The first model ignores them, so nothing changes the
   move; play the other branch (one you have learned): "…: your other branch, followed", and the walk goes along it, its due
   moves asked. The next day the branch you played counts: the other's due moves wait until you choose it. Is that how you
   want a choice reviewed?
-- A choice between moves where one branch was never learned: it comes in as a new line once, as before; and if you
-  play it at the choice in a review, it is taught there and then (since 2026-12-13).
+- A choice between moves where one branch was never learned: since 2026-12-13 it never comes in as a new line; play it
+  at the choice in a review and it is taught there and then. Only a choice's main move (or, once you've chosen one, that
+  branch) is learned as a new line.
+- A checklist line over a chapter with alternatives: Learn and Review all skip the alternatives you haven't chosen; the
+  progress counts them out ("N alternative lines not chosen yet, left out"). The line list shows them as "Alternative",
+  with "N alt" beside the chapter, and the chapter's "Learn n/m" leaves them out. Right?
 - "Train this line" started above a choice (your 9. Qa4+ Nfd7!? / 9... Nbd7 case, 2026-12-13): at the choice you are
   asked; play either branch and the walk follows it ("…: your other branch, followed", or taught when never learned),
   never "find it".

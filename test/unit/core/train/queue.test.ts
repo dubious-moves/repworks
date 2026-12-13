@@ -97,7 +97,8 @@ test('cards taught today use the room; cards taught yesterday do not', () => {
 test('a line once taken is taken whole, past the limit; a shared prefix counts once', () => {
   const ix = index({
     sid: 'Study001',
-    chapters: [chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5 4. c3 Nf6 5. d4) 3... a6'), chapter('Chapter2', 'white', '1. d4 d5 2. c4')],
+    // Two chapters, not a choice (§5.283): an alternative never chosen would not be new material.
+    chapters: [chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6'), chapter('Chapter3', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d4'), chapter('Chapter2', 'white', '1. d4 d5 2. c4')],
   });
   // Line 1 brings e4, Nf3, Bb5 (3); line 2 shares e4 and Nf3 and brings Bc4, c3, d4 (3).
   const one = todaysQueue(ix, new Map(), { ...DEFAULT_TRAIN, newPerDay: 4 }, day());
@@ -115,7 +116,7 @@ test('a line once taken is taken whole, past the limit; a shared prefix counts o
 });
 
 test('lines with nothing new are passed over, and the next line with something new is taken', () => {
-  const ix = index({ sid: 'Study001', chapters: [chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4)')] });
+  const ix = index({ sid: 'Study001', chapters: [chapter('Chapter1', 'white', '1. e4 e5 2. Nf3'), chapter('Chapter3', 'white', '1. e4 e5 2. Bc4')] });
   const states = new Map<string, CardState>([
     [card('e4'), reviewed(start + 3 * DAY)],
     [card('e4 e5 Nf3'), reviewed(start + 3 * DAY)],
@@ -146,7 +147,7 @@ test('known chapters go to their own pool: never taught first, never using the l
 });
 
 test('suspended and orphaned cards are left out; orphans are counted', () => {
-  const ix = index({ sid: 'Study001', chapters: [chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4)')] });
+  const ix = index({ sid: 'Study001', chapters: [chapter('Chapter1', 'white', '1. e4 e5 2. Nf3'), chapter('Chapter3', 'white', '1. e4 e5 2. Bc4')] });
   const gone = card('d4');
   const states = new Map<string, CardState>([
     [card('e4'), reviewed(start, { suspended: true })],

@@ -17,7 +17,7 @@
 import type { CardId } from '../progress/cards.ts';
 import { retrievability } from '../progress/fsrs.ts';
 import type { CardState } from '../progress/replay.ts';
-import { activeBranches } from '../repertoire/choices.ts';
+import { activeBranches, optionalLines } from '../repertoire/choices.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { heldCards } from './paused.ts';
 import type { TrainSettings } from './settings.ts';
@@ -156,12 +156,14 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
 
   const known = knownCardsOf(index);
   const lines = index.lines.filter((l) => scope === undefined || l.sid === scope);
+  // An alternative never chosen is not new material: learned when the user chooses it (§5.283).
+  const optional = optionalLines(index, (card) => statusOf(states.get(card)) !== 'fresh', (card) => states.get(card)?.suspended === true);
 
   const newLines: Line[] = [];
   const newCards: CardId[] = [];
   const taken = new Set<CardId>();
   const take = (line: Line): boolean => {
-    if (line.known || line.paused || (scope !== undefined && line.sid !== scope)) return false;
+    if (line.known || line.paused || optional.has(line) || (scope !== undefined && line.sid !== scope)) return false;
     const brings = [...new Set(line.cards)].filter((c) => !known.has(c) && !taken.has(c) && fresh(c));
     if (brings.length === 0) return false;
     newLines.push(line);
@@ -184,7 +186,7 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
   const knownCards: CardId[] = [];
   const pooled = new Set<CardId>();
   for (const line of lines) {
-    if (!line.known || line.paused) continue;
+    if (!line.known || line.paused || optional.has(line)) continue;
     const brings = [...new Set(line.cards)].filter((c) => !pooled.has(c) && fresh(c));
     if (brings.length === 0) continue;
     knownLines.push(line);

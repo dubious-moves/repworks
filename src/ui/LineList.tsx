@@ -48,6 +48,8 @@ function endsSaid(g: ChapterRows): string {
 function label(row: LineRow, today: { start: number; end: number }): { text: string; tone: string } {
   if (row.state === 'paused') return { text: 'Paused', tone: 'paused' };
   if (row.state === 'new') return { text: `New · ${row.fresh}`, tone: 'new' };
+  // An alternative never chosen (§5.283): learned by choosing it at its choice, not as a new line.
+  if (row.state === 'optional') return { text: 'Alternative', tone: 'optional' };
   if (row.due > 0) return { text: 'Due now', tone: 'due' };
   if (row.next === undefined) return { text: '', tone: 'learned' };
   if (row.next < today.end) return { text: `Due ${new Date(row.next).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, tone: row.state };
@@ -161,7 +163,7 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
   const chapter = data.chapters.get(key);
   const name = chapter ? (header(chapter, 'ChapterName') ?? g.cid) : g.cid;
   const start = useMemo(() => (chapter ? startPosition(chapter) : undefined), [chapter]);
-  const total = g.lines.length - g.paused;
+  const total = g.lines.length - g.paused - g.optional;
   const here = active && active.sid === g.sid && active.cid === g.cid;
   const menuOpen = menuFor.value === key;
   return (
@@ -181,6 +183,11 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
         {g.paused > 0 && (
           <span class="line-list-paused" title={`${g.paused} line${g.paused === 1 ? '' : 's'} paused`}>
             {g.paused} paused
+          </span>
+        )}
+        {g.optional > 0 && (
+          <span class="line-list-paused" title={`${g.optional} alternative${g.optional === 1 ? '' : 's'} never chosen: learned by choosing ${g.optional === 1 ? 'it' : 'them'} at the choice in training, not as new lines`}>
+            {g.optional} alt
           </span>
         )}
         {g.learned < total ? (

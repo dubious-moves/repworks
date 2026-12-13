@@ -76,22 +76,22 @@ test('the lines through a checklist line’s end: every white line reaching it, 
   assert.deepEqual(linesThrough(ix, 'Study002', key, inWhite), []);
 });
 
-test('nothing answered yet: every line through it is learned, past the daily limit', () => {
+test('nothing answered yet: every line through it is learned, past the daily limit, but an alternative never chosen', () => {
   const plan = branchPlan(ix, new Map(), { ...DEFAULT_TRAIN, newPerDay: 1 }, day, lines, 'Study001');
+  // 3. Bc4 is the alternative to 3. Bb5 (§5.283): learned by choosing it, not here (the owner, 2026-12-13).
   assert.deepEqual(
     plan.lines.map((l) => [l.kind, l.line.cid, l.line.path.at(-1)]),
     [
       ['new', 'Open', 'Ba4'],
-      ['new', 'Open', 'c3'],
       ['new', 'ByNf3', 'd4'],
     ],
   );
   const p = branchProgress(ix, new Map(), DEFAULT_TRAIN, day, lines, 'Study001');
-  assert.deepEqual([p.lines, p.toLearn, p.due, p.learned], [3, 3, 0, 0]);
+  assert.deepEqual([p.lines, p.toLearn, p.due, p.learned, p.optional], [2, 2, 0, 0, 1]);
   assert.deepEqual(
     p.chapters.map((c) => [c.cid, c.lines, c.toLearn]),
     [
-      ['Open', 2, 2],
+      ['Open', 1, 1],
       ['ByNf3', 1, 1],
     ],
   );

@@ -11,6 +11,7 @@ import { DEFAULT_PARAMS, retrievability } from '../src/core/progress/fsrs.ts';
 import { Replay, type DeviceEvent } from '../src/core/progress/replay.ts';
 import type { CardId } from '../src/core/progress/cards.ts';
 import type { RepertoireIndex } from '../src/core/repertoire/index.ts';
+import { optionalLines } from '../src/core/repertoire/choices.ts';
 import { planSession } from '../src/core/train/plan.ts';
 import { dueAt, knownCardsOf, statusOf, todaysQueue, type Day } from '../src/core/train/queue.ts';
 import { DEFAULT_TRAIN, type TrainSettings } from '../src/core/train/settings.ts';
@@ -62,6 +63,8 @@ export interface SimResult {
   allKnownInDay?: number;
   newLeft: number;
   knownLeft: number;
+  /** Moves never answered that only alternatives never chosen hold (§5.283): learned by choosing them, so left. */
+  optionalLeft: number;
   days: SimDay[];
   /** Consistency: cards introduced (taught, or a known move first answered) more than once. */
   introducedTwice: number;
@@ -95,9 +98,18 @@ export function simulate(index: RepertoireIndex, setting: SimSetting, options: S
   let early = 0;
   const t0 = Date.UTC(2026, 0, 1);
   const out: SimDay[] = [];
-  const isNew = (c: CardId) => !known.has(c) && statusOf(replay.states.get(c)) === 'fresh';
-  const isKnownFresh = (c: CardId) => known.has(c) && statusOf(replay.states.get(c)) === 'fresh';
-  const left = (pick: (c: CardId) => boolean) => [...index.cards.keys()].filter(pick).length;
+  // The moves only alternatives never chosen hold (§5.283) are not new material: the simulation never chooses.
+  const required = () => {
+    const optional = optionalLines(index, (c) => statusOf(replay.states.get(c)) !== 'fresh', (c) => replay.states.get(c)?.suspended === true);
+    return new Set(index.lines.filter((l) => !optional.has(l)).flatMap((l) => l.cards));
+  };
+  const isFresh = (c: CardId) => statusOf(replay.states.get(c)) === 'fresh';
+  const left = (pick: (c: CardId) => boolean) => {
+    const req = required();
+    return [...index.cards.keys()].filter((c) => req.has(c) && isFresh(c) && pick(c)).length;
+  };
+  const isNew = (c: CardId) => !known.has(c);
+  const isKnownFresh = (c: CardId) => known.has(c);
   const [hadNew, hadKnown] = [left(isNew) > 0, left(isKnownFresh) > 0];
   let allNewInDay: number | undefined;
   let allKnownInDay: number | undefined;
@@ -158,6 +170,7 @@ export function simulate(index: RepertoireIndex, setting: SimSetting, options: S
     knownCards: known.size,
     newLeft: left(isNew),
     knownLeft: left(isKnownFresh),
+    optionalLeft: [...index.cards.keys()].filter((c) => isFresh(c) && !required().has(c)).length,
     days: out,
     introducedTwice,
     early,

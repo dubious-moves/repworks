@@ -93,8 +93,8 @@ test('each chapter lists its lines in order, numbered, with their state and wher
   assert.deepEqual(
     rows.map((g) => [g.cid, g.learned, g.dueLines, g.lines.map((r) => [r.number, r.state, r.fresh, r.due, r.fork])]),
     [
-      // Ba4 and Bxc6 are new; Nf3 is due on both lines.
-      ['Chapter1', 0, 2, [[1, 'new', 2, 1, 0], [2, 'new', 2, 1, 6]]],
+      // Ba4 is new; Bxc6, its alternative never chosen, is optional (§5.283); Nf3 is due on both lines.
+      ['Chapter1', 0, 2, [[1, 'new', 2, 1, 0], [2, 'optional', 2, 1, 6]]],
       // A known chapter's moves never answered are reviewed, not learned: due.
       ['Chapter2', 1, 1, [[1, 'due', 0, 2, 0]]],
     ],
@@ -203,10 +203,8 @@ test('learning a chapter takes every line with new moves, past the limit, each n
   const plan = learnPlan(ix, new Map(), 'Study001', 'Chapter1');
   assert.deepEqual(
     plan.lines.map((l) => [l.kind, l.line.path.length, l.teach.length]),
-    [
-      ['new', 9, 5],
-      ['new', 9, 2],
-    ],
+    // 4. Bxc6 is the alternative to 4. Ba4: learned by choosing it (§5.283).
+    [['new', 9, 5]],
   );
   // A known chapter has nothing to learn: its moves are reviewed.
   assert.deepEqual(learnPlan(ix, new Map(), 'Study001', 'Chapter2').lines, []);

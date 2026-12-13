@@ -37,7 +37,8 @@ test('random repertoires: every card introduced once, nothing early, determinist
     assert.deepEqual([r.newLeft, r.knownLeft], [0, 0], `seed ${seed}: ${r.cards} cards`);
     const taught = r.days.reduce((n, d) => n + d.taught, 0);
     const knownFirst = r.days.reduce((n, d) => n + d.knownFirst, 0);
-    assert.equal(taught + knownFirst, r.cards, `seed ${seed}`);
+    // Every move but those only alternatives never chosen hold (§5.283).
+    assert.equal(taught + knownFirst + r.optionalLeft, r.cards, `seed ${seed}`);
     assert.deepEqual(simulate(index, setting, { days: 60, seed }), r);
   }
 });

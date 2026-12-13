@@ -24,7 +24,7 @@
 import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
-import { choiceGroups } from '../repertoire/choices.ts';
+import { choiceGroups, optionalLines } from '../repertoire/choices.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
 import { homeLine, lineEnds, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
@@ -33,7 +33,8 @@ import type { RankOf } from '../repertoire/priorityFile.ts';
 import type { TrainSettings } from './settings.ts';
 import { isDifficult } from './trainer.ts';
 
-export type LineState = 'new' | 'due' | 'learning' | 'learned' | 'paused';
+/** `optional`: an alternative never chosen, with moves never answered (§5.283): learned by choosing it, not as a new line. */
+export type LineState = 'new' | 'optional' | 'due' | 'learning' | 'learned' | 'paused';
 
 export interface LineRow {
   line: Line;
@@ -62,6 +63,8 @@ export interface ChapterRows {
   dueLines: number;
   /** Paused lines (§5.70): outside `learned` and the chapter's count. */
   paused: number;
+  /** Alternatives never chosen (§5.283, `optional`): outside `learned` and the chapter's count too. */
+  optional: number;
   /** Unique ends (§5.264): the positions the active lines end in without transposing, each once; and those whose lines are all learned. */
   ends: number;
   endsLearned: number;
@@ -96,6 +99,7 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
     return homes.get(pool.card);
   };
   const ends = lineEnds(index);
+  const optional = optionalLines(index, (card) => statusOf(states.get(card)) !== 'fresh', (card) => states.get(card)?.suspended === true);
   // Each chapter's unique ends: whether every line ending there is learned (§5.264).
   let endKeys = new Map<PositionKey, boolean>();
   const closeEnds = () => {
@@ -109,7 +113,7 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
     if (scope !== undefined && line.sid !== scope) continue;
     if (!current || current.sid !== line.sid || current.cid !== line.cid) {
       closeEnds();
-      out.push((current = { sid: line.sid, cid: line.cid, lines: [], learned: 0, dueLines: 0, paused: 0, ends: 0, endsLearned: 0, transposing: 0, routes: 0 }));
+      out.push((current = { sid: line.sid, cid: line.cid, lines: [], learned: 0, dueLines: 0, paused: 0, optional: 0, ends: 0, endsLearned: 0, transposing: 0, routes: 0 }));
       previous = [];
       endKeys = new Map();
     }
@@ -168,11 +172,12 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
       current.paused++;
       continue;
     }
-    const state: LineState = freshCount > 0 ? 'new' : due > 0 ? 'due' : learning ? 'learning' : 'learned';
+    const state: LineState = freshCount > 0 ? (optional.has(line) ? 'optional' : 'new') : due > 0 ? 'due' : learning ? 'learning' : 'learned';
     const row: LineRow = { line, number: current.lines.length + 1, state, fresh: freshCount, due, fork, ...routeOf };
     if (next !== undefined) row.next = next;
     current.lines.push(row);
-    if (state !== 'new') current.learned++;
+    if (state === 'optional') current.optional++;
+    else if (state !== 'new') current.learned++;
     if (due > 0) current.dueLines++;
     if (routeOf.transposes) {
       current.transposing++;
@@ -256,7 +261,8 @@ function branchesDue(index: RepertoireIndex, states: States, settings: TrainSett
  */
 export function learnPlan(index: RepertoireIndex, states: States, sid: string, cid: string): SessionPlan {
   const known = knownCardsOf(index);
-  const newLines = index.lines.filter((l) => l.sid === sid && l.cid === cid && !l.known && !l.paused && l.cards.some((c) => !known.has(c) && fresh(states.get(c))));
+  const optional = optionalLines(index, (c) => statusOf(states.get(c)) !== 'fresh', (c) => states.get(c)?.suspended === true);
+  const newLines = index.lines.filter((l) => l.sid === sid && l.cid === cid && !l.known && !l.paused && !optional.has(l) && l.cards.some((c) => !known.has(c) && fresh(states.get(c))));
   const queue: DailyQueue = { due: [], later: [], taughtToday: 0, room: 0, newLines, newCards: [], knownLines: [], knownCards: [], orphaned: [], pausedLines: 0, heldByChoice: [] };
   return planSession(index, queue, states);
 }
@@ -324,8 +330,10 @@ export function branchPlan(index: RepertoireIndex, states: States, settings: Tra
   const queue = todaysQueue(index, states, settings, day, { scope });
   const due = queue.due.filter((d) => cards.has(d.card) || index.pools?.pools.get(d.card)?.routes.some((r) => set.has(r.line)) === true);
   const known = knownCardsOf(index);
-  const newLines = lines.filter((l) => !l.known && !l.paused && l.cards.some((c) => !known.has(c) && fresh(states.get(c))));
-  const knownLines = lines.filter((l) => l.known && !l.paused && l.cards.some((c) => fresh(states.get(c))));
+  // An alternative never chosen is learned by choosing it, not taught here (§5.283).
+  const optional = optionalLines(index, (c) => statusOf(states.get(c)) !== 'fresh', (c) => states.get(c)?.suspended === true);
+  const newLines = lines.filter((l) => !l.known && !l.paused && !optional.has(l) && l.cards.some((c) => !known.has(c) && fresh(states.get(c))));
+  const knownLines = lines.filter((l) => l.known && !l.paused && !optional.has(l) && l.cards.some((c) => fresh(states.get(c))));
   return planSession({ ...index, lines: [...lines] }, { ...queue, due, later: [], newLines, newCards: [], knownLines, knownCards: [] }, states, rankOf);
 }
 
@@ -364,21 +372,22 @@ export function branchAllPlan(index: RepertoireIndex, states: States, settings: 
   return { ...base, lines: [...base.lines, ...extra] };
 }
 
-/** How far a checklist line's lines are learned (§5.267): active lines, those still to learn, those due today, and paused. */
+/** How far a checklist line's lines are learned (§5.267): active lines, those still to learn, those due today, and paused; alternatives never chosen apart (§5.283). */
 export interface BranchProgress {
   lines: number;
   toLearn: number;
   due: number;
   learned: number;
   paused: number;
+  optional: number;
   /** By chapter, in the index's order. */
   chapters: { sid: string; cid: string; lines: number; toLearn: number; due: number }[];
 }
 
 export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string): BranchProgress {
-  const out: BranchProgress = { lines: 0, toLearn: 0, due: 0, learned: 0, paused: 0, chapters: [] };
+  const out: BranchProgress = { lines: 0, toLearn: 0, due: 0, learned: 0, paused: 0, optional: 0, chapters: [] };
   for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope)) {
-    const active = c.lines.filter((r) => r.state !== 'paused');
+    const active = c.lines.filter((r) => r.state !== 'paused' && r.state !== 'optional');
     const toLearn = active.filter((r) => r.state === 'new').length;
     const due = active.filter((r) => r.state !== 'new' && r.due > 0).length;
     out.lines += active.length;
@@ -386,6 +395,7 @@ export function branchProgress(index: RepertoireIndex, states: States, settings:
     out.due += due;
     out.learned += active.length - toLearn;
     out.paused += c.paused;
+    out.optional += c.optional;
     if (active.length) out.chapters.push({ sid: c.sid, cid: c.cid, lines: active.length, toLearn, due });
   }
   return out;
