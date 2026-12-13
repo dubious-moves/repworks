@@ -10,10 +10,14 @@
 //   card is, by the pool's state. A new line that is a route brings its pool's other routes with
 //   new moves along at once, walked one after another: the routes don't take the day's new lines
 //   one by one (their moves are still taught, and counted, as new moves).
+// - Alternative lines (§5.283, ../repertoire/choices.ts): where a chapter's tree branches on a move of
+//   ours, one branch is active and the others' due moves are held, left out of `due` and `later`
+//   (counted in `heldByChoice`) until the user chooses that branch.
 // Core has no clock: the app passes in the day's bounds (the device's local midnights) and now.
 import type { CardId } from '../progress/cards.ts';
 import { retrievability } from '../progress/fsrs.ts';
 import type { CardState } from '../progress/replay.ts';
+import { activeBranches } from '../repertoire/choices.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { heldCards } from './paused.ts';
 import type { TrainSettings } from './settings.ts';
@@ -89,6 +93,8 @@ export interface DailyQueue {
   orphaned: CardId[];
   /** Paused lines in scope (§5.70): their moves, unless on an active line too, are left out. */
   pausedLines: number;
+  /** Due moves held because their choice is reviewed through another branch (§5.283), the earliest first. */
+  heldByChoice: CardId[];
 }
 
 export interface QueueOptions {
@@ -132,6 +138,13 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
     if (learning ? at <= day.now : at < day.end) due.push({ card, due: at, learning, recall: recallAt(state, day.now) });
     else if (learning && at < day.end) later.push({ card, due: at, learning, recall: 0 });
   }
+  // A choice is one review item (§5.283): the moves of its branches not active are held, whenever
+  // due. A move whose learning step ends later today counts as due for which branch is active.
+  const dueBy = new Map<CardId, number>();
+  for (const d of [...due, ...later]) dueBy.set(d.card, d.due);
+  const { held: byChoice } = activeBranches(index, dueBy, (card) => statusOf(states.get(card)) !== 'fresh');
+  const heldByChoice = due.filter((d) => byChoice.has(d.card)).sort((a, b) => a.due - b.due).map((d) => d.card);
+  for (const list of [due, later]) for (let i = list.length - 1; i >= 0; i--) if (byChoice.has(list[i]!.card)) list.splice(i, 1);
   const byDue = (a: DueCard, b: DueCard) => a.due - b.due || (a.card < b.card ? -1 : a.card > b.card ? 1 : 0);
   due.sort(byDue);
   later.sort(byDue);
@@ -187,7 +200,7 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
   orphaned.sort();
 
   const pausedLines = lines.filter((l) => l.paused).length;
-  const queue: DailyQueue = { due, later, taughtToday, room, newLines, newCards, knownLines, knownCards, orphaned, pausedLines };
+  const queue: DailyQueue = { due, later, taughtToday, room, newLines, newCards, knownLines, knownCards, orphaned, pausedLines, heldByChoice };
   if (scope !== undefined) queue.scope = scope;
   return queue;
 }

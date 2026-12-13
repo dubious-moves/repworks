@@ -7853,3 +7853,51 @@ button.course-group.on {
     min-height: 40px;
   }
 }
+
+/* An alternative line (§5.283): a second move of ours and what follows, folded until opened. */
+.notation .alt-toggle {
+  border: 0;
+  background: none;
+  padding: 0 3px;
+  margin-right: 1px;
+  color: var(--variation-text);
+  font: inherit;
+  font-style: normal;
+  cursor: pointer;
+  opacity: 0.75;
+}
+
+.notation .alt-toggle:hover:not(:disabled) {
+  opacity: 1;
+}
+
+.notation .alt-toggle:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+
+.notation .alt-tag {
+  font-size: 0.8rem;
+  font-style: normal;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.notation .alt.folded {
+  font-style: normal;
+}
+
+/* An alternative line of the chapter's (§5.283): the covered band, lighter, with its mark. */
+.ex-row.covered.alternative {
+  background: rgb(var(--ink) / 7%);
+}
+
+.ex-alt {
+  font-size: 0.68rem;
+  font-weight: 500;
+  padding: 0 3px;
+  border-radius: 3px;
+  border: 1px solid rgb(var(--ink) / 30%);
+  opacity: 0.8;
+  line-height: 1.2;
+}

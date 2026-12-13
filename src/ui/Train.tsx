@@ -86,6 +86,8 @@ export function noteText(note: Note | undefined, shownRetry = false): string {
       return note.found ? `New move found: ${note.san}` : `New move learned: ${note.san}`;
     case 'alsoPlays':
       return 'Also in your repertoire. It has another move here too: find it';
+    case 'otherBranch':
+      return note.ok ? `${note.san}: your other branch, followed` : `${note.san}: your other branch, followed; it comes back soon`;
     case 'alternative':
       return `${note.san}: a good alternative, but your repertoire plays something else: try again`;
     case 'altSaved':

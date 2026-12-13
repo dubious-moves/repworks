@@ -103,6 +103,9 @@ test('due moves reviewed on the lines through it, a due move of another line lef
   states.set(card('e4'), dueNow);
   states.set(card('e4 c5 Nf3'), dueNow);
   states.set(card('e4 e5 Nf3 Nc6 Bb5'), dueNow);
+  // 3. Bb5 and 3. Bc4 are a choice (§5.283): both due, the first in tree order is reviewed, and
+  // the other branch's due move is held until it is chosen.
+  states.set(card('e4 e5 Nf3 Nc6 Bc4 Bc5 c3'), dueNow);
   states.delete(card('Nf3 e5 e4 Nc6 d4'));
   const plan = branchPlan(ix, states, DEFAULT_TRAIN, day, lines, 'Study001');
   assert.deepEqual(
@@ -113,6 +116,7 @@ test('due moves reviewed on the lines through it, a due move of another line lef
     ],
   );
   assert.ok(!plan.lines.some((l) => l.ask.includes(card('e4 c5 Nf3'))));
+  assert.ok(!plan.lines.some((l) => l.ask.includes(card('e4 e5 Nf3 Nc6 Bc4 Bc5 c3'))));
   const p = branchProgress(ix, states, DEFAULT_TRAIN, day, lines, 'Study001');
   assert.deepEqual([p.lines, p.toLearn, p.due, p.learned], [3, 1, 2, 2]);
   // Everything answered and nothing due: nothing to do.

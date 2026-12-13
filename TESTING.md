@@ -710,6 +710,23 @@ led to the one asked about. The first model ignores them, so nothing changes the
 
 ## 3. Training
 
+### Alternative lines: two moves of yours at a node are one choice (PLAN.md §5.283, 2026-12-12)
+
+- The study page: a variation that starts with a second move of yours (e.g. 5. O-O (5. d3 …)) is folded to its first
+  move, "alternative · N moves" and ▸. Does ▸ open it, and does stepping into it (→, a click on its move, a link) open it?
+  Is folding every second move of yours right in your real studies, or do some of them read better open?
+- The explorer at such a position: the alternative's row is lighter than the main move's, with "alt"; the Study tab marks it
+  too. Clear enough?
+- Training: the day's queue walks one branch of a choice. At the choice you are asked even when auto-play would play the
+  move; play the other branch (one you have learned): "…: your other branch, followed", and the walk goes along it, its due
+  moves asked. The next day the branch you played counts: the other's due moves wait until you choose it. Is that how you
+  want a choice reviewed?
+- A choice between moves where one branch was never learned: it comes in as a new line once, as before.
+- Two different moves of yours in the same position in two *chapters* (not branches of one) are not a choice: both are
+  accepted and the other then asked, as before. Say if any of yours should be one.
+- **Checked**: unit tests and Playwright (desktop and emulated phone) on the fixture study; **not** on a device or the real
+  studies.
+
 Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 
 ### A ply limit (§5.194, 2026-11-16)

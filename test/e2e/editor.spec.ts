@@ -67,7 +67,8 @@ test('open a chapter, move through it, and edit it: variation, comment, glyph, a
   await clickSquare(page, 'e7', 'black');
   await clickSquare(page, 'e6', 'black');
   await expect(page.locator('.move.current')).toHaveAttribute('data-path', 'e4 c5 Nf3 e6');
-  await expect(page.locator('.notation .variation')).toHaveText(['2... Nc6 3. d4', '2... e6']);
+  // Both are Black's second moves at the node: alternatives (§5.283), 2... Nc6 folded, 2... e6 open with the board in it.
+  await expect(page.locator('.notation .variation')).toHaveText(['▸ 2... Nc6 alternative · 2 moves', '▾2... e6']);
 
   // A comment and a glyph on it, in the dialog the move's menu opens (a right-click).
   await openMoveMenu(page, 'e4 c5 Nf3 e6');
@@ -142,7 +143,7 @@ test('line actions: promote, make main line, delete from here', async ({ page })
   await expect(page.getByRole('menuitem')).toHaveText(['Comment', 'Start a clickable line', 'Promote', 'Make main line', 'Delete from here', 'Copy line as PGN', 'Copy branch as PGN', 'Copy continuation', 'Lc0 vs Maia continuation', 'Quiz from here', 'Always play this for me', 'Add alternative…']);
   await page.getByRole('menuitem', { name: 'Make main line' }).click();
   await expect(page.locator('.notation .pair .move[data-path="e4 c5 Nf3 Nc6"]')).toBeVisible();
-  await expect(page.locator('.notation .variation')).toHaveText(['2... d6 3. d4 cxd4']);
+  await expect(page.locator('.notation .variation')).toHaveText(['▾2... d6 3. d4 cxd4']);
   await expect(page.locator('.notation .pair .move[data-path="e4 c5 Nf3 Nc6 d4"]')).toBeVisible();
   // Now first and on the main line: neither promote nor make main line. The ⋯ button opens the
   // menu of the move shown.

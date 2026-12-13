@@ -123,3 +123,23 @@ test('every move shows once, numbered by its ply, on every fixture and on random
     }
   }
 });
+
+test('alternative lines (§5.283): a variation or branch starting with a second move of the chapter’s side is marked, with its size', () => {
+  const c = chapterOf(
+    '[Event "x"]\n[Orientation "white"]\n\n1. e4 e5 (1... c5 2. Nf3 (2. c3 d5) 2... d6) 2. Nf3 (2. Bc4 Nf6 3. d3 (3. Nc3 Bb4)) 2... Nc6 *',
+  );
+  const marks: string[] = [];
+  const walk = (l: Line) => {
+    const head = l.items.find((t) => t.kind === 'move');
+    marks.push(`${head && head.kind === 'move' ? head.san : '?'}:${l.alternative ? 'alt' : '-'}:${l.moves}`);
+    l.branches.forEach(walk);
+  };
+  for (const r of notation(c)) if (r.kind === 'variation') walk(r.line);
+  // 1... c5 is Black's (the opponent's): not an alternative; 2. c3 beside 2. Nf3 is; 2. Bc4 beside
+  // the main 2. Nf3 is, and 3. Nc3 beside 3. d3 inside it; 3. d3, the branch's first, is not.
+  assert.deepEqual(marks, ['c5:-:5', 'Nf3:-:2', 'c3:alt:2', 'Bc4:alt:5', 'd3:-:1', 'Nc3:alt:2']);
+  // For Black's side, only Black's second moves are.
+  const black = chapterOf('[Event "x"]\n[Orientation "black"]\n\n1. e4 e5 (1... c5) 2. Nf3 (2. Bc4) *');
+  const alts = notation(black).flatMap((r) => (r.kind === 'variation' ? [`${(r.line.items[0] as { san: string }).san}:${r.line.alternative ? 'alt' : '-'}`] : []));
+  assert.deepEqual(alts, ['c5:alt', 'Bc4:-']);
+});

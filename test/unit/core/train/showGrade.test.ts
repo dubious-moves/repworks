@@ -193,7 +193,7 @@ test('moves are spoken as they are read aloud', () => {
 });
 
 test('a line\'s end held for "Next line" (§5.17): the next press goes on', () => {
-  const two = chapter('1. e4 e5 2. Nf3 (2. Nc3) *');
+  const two = chapter('1. e4 e5 (1... c5 2. Nc3) 2. Nf3 *');
   const ix2 = indexStudies([{ sid: 'Study001', kind: 'repertoire', chapters: [two] }]);
   const states = new Map<string, CardState>([...ix2.cards.keys()].map((c) => [c, dueNow]));
   const plan = planSession(ix2, todaysQueue(ix2, states, DEFAULT_TRAIN, day), states);

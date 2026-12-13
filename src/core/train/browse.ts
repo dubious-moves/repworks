@@ -232,7 +232,7 @@ export function pickedPlan(index: RepertoireIndex, states: States, settings: Tra
 export function learnPlan(index: RepertoireIndex, states: States, sid: string, cid: string): SessionPlan {
   const known = knownCardsOf(index);
   const newLines = index.lines.filter((l) => l.sid === sid && l.cid === cid && !l.known && !l.paused && l.cards.some((c) => !known.has(c) && fresh(states.get(c))));
-  const queue: DailyQueue = { due: [], later: [], taughtToday: 0, room: 0, newLines, newCards: [], knownLines: [], knownCards: [], orphaned: [], pausedLines: 0 };
+  const queue: DailyQueue = { due: [], later: [], taughtToday: 0, room: 0, newLines, newCards: [], knownLines: [], knownCards: [], orphaned: [], pausedLines: 0, heldByChoice: [] };
   return planSession(index, queue, states);
 }
 

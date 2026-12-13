@@ -3,8 +3,11 @@
 // their own. A variation runs inline; where it forks, every continuation becomes a branch on its
 // own indented line, the first one first. Moves are numbered as Qchess numbers them: "N." before
 // each White move, "N..." before a Black move only at the start of a line or a branch.
+// A variation or a branch starting with an alternative of the chapter's side (§5.283: not the first
+// of two moves of ours or more at a node) is marked, for the view to fold.
 import { glyphSymbol } from '../pgn/nags.ts';
-import type { Chapter, MoveNode } from './model.ts';
+import { isAlternative } from '../repertoire/choices.ts';
+import { header, type Chapter, type MoveNode } from './model.ts';
 import { startPosition, type Path } from './tree.ts';
 
 export interface Move {
@@ -29,6 +32,10 @@ export interface Line {
   depth: number;
   items: Inline[];
   branches: Line[];
+  /** Starts with an alternative of the chapter's side (§5.283). */
+  alternative?: true;
+  /** The moves in it, its branches' included. */
+  moves: number;
 }
 
 /** A path as one string, for keys and lookups. */
@@ -37,6 +44,7 @@ export const pathKey = (path: Path) => path.join(' ');
 const moveOf = (node: MoveNode, path: Path): Move => ({ path, key: pathKey(path), san: node.san, glyphs: node.nags.map(glyphSymbol).join('') });
 
 export function notation(chapter: Chapter): Row[] {
+  const side = header(chapter, 'Orientation');
   const pos = startPosition(chapter);
   let ply = pos ? (pos.fullmoves - 1) * 2 + (pos.turn === 'white' ? 1 : 2) : 1;
   const rows: Row[] = chapter.root.comments.map((text) => ({ kind: 'comment', path: [], text }));
@@ -67,7 +75,8 @@ export function notation(chapter: Chapter): Row[] {
     }
     if (!white || node.comments.length || siblings.length) close('gap');
     for (const text of node.comments) rows.push({ kind: 'comment', path, text });
-    for (const v of siblings) rows.push({ kind: 'variation', line: line(v, ply, before, 0) });
+    // Siblings are the first move's: an alternative when the chapter's side plays them.
+    for (const v of siblings) rows.push({ kind: 'variation', line: line(v, ply, before, 0, isAlternative(1, 2, mover(ply), side), side) });
     siblings = node.children.slice(1);
     ply++;
   }
@@ -75,7 +84,14 @@ export function notation(chapter: Chapter): Row[] {
   return rows;
 }
 
-function line(start: MoveNode, startPly: number, before: Path, depth: number): Line {
+/** Who plays the move at `ply` (1 is White's first move). */
+const mover = (ply: number) => (ply % 2 === 1 ? 'white' : 'black');
+
+function line(start: MoveNode, startPly: number, before: Path, depth: number, alternative = false, side?: string): Line {
+  const made = (l: Omit<Line, 'moves' | 'alternative'>): Line => {
+    const moves = l.items.filter((t) => t.kind === 'move').length + l.branches.reduce((n, b) => n + b.moves, 0);
+    return alternative ? { ...l, moves, alternative: true } : { ...l, moves };
+  };
   const items: Inline[] = [];
   let node = start;
   let ply = startPly;
@@ -89,10 +105,11 @@ function line(start: MoveNode, startPly: number, before: Path, depth: number): L
     for (const text of node.comments) items.push({ kind: 'comment', path, text });
     if (node.children.length > 1) {
       const at = path;
-      return { depth, items, branches: node.children.map((c) => line(c, ply + 1, at, depth + 1)) };
+      const n = node.children.length;
+      return made({ depth, items, branches: node.children.map((c, i) => line(c, ply + 1, at, depth + 1, isAlternative(i, n, mover(ply + 1), side), side)) });
     }
     const next = node.children[0];
-    if (!next) return { depth, items, branches: [] };
+    if (!next) return made({ depth, items, branches: [] });
     node = next;
     ply++;
   }

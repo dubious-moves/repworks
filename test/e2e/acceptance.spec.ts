@@ -91,6 +91,8 @@ test('two devices edit offline, sync, lose nothing, and agree', async ({ browser
   //    then the app killed and opened again offline, its edits still there.
   await phone.goto(at('e4,c5,Nf3'));
   await comment(phone, 'phone text');
+  // 2... Nc6 is an alternative of 2... d6 (§5.283), folded until opened.
+  await phone.locator('.notation .variation.alt .alt-toggle').click();
   await phone.locator('.move[data-path="e4 c5 Nf3 Nc6 d4"]').click();
   await expect(phone.locator('.move.current')).toHaveAttribute('data-path', 'e4 c5 Nf3 Nc6 d4');
   await clickSquare(phone, 'c5', 'black');
@@ -126,6 +128,8 @@ test('two devices edit offline, sync, lose nothing, and agree', async ({ browser
     await expect(page.locator('.conflict-box')).toContainText('phone text');
     await expect(page.locator('.notation .variation', { hasText: /^3\. Bb5\+$/ })).toHaveCount(1);
     await expect(page.locator('.move[data-path="e4 c5 Nf3 d6 d4 cxd4"]')).toHaveText('cxd4!');
+    const folded = page.locator('.notation .variation.alt .alt-toggle[aria-expanded="false"]');
+    if (await folded.count()) await folded.first().click();
     await expect(page.locator('.move[data-path="e4 c5 Nf3 Nc6 d4 cxd4"]')).toBeVisible();
     await expect(page.getByLabel('Chapter', { exact: true })).toContainText('Phone chapter');
     await page.goto(`${site.url}#/conflicts`);

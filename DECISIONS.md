@@ -3264,3 +3264,13 @@ The technical calls, each with its reason:
   the gate?") and the batch still waited the half hour. Only his words, relayed verbatim with their time
   (`--his-word`, `--at`), and only when said after his last device commit there; the lock's commit and the batch's
   steps.log carry them. No `--force`.
+
+## Revision of 2026-12-12 (alternative lines: PLAN.md §5.283)
+
+- **Two moves of ours or more at a node of a chapter's tree are one choice: the first variation is the main move, the
+  others alternatives, and in training the choice is one review item, any branch satisfying it.** Replaces D3's rule for
+  such a node (both moves accepted, then the other asked, so neither could stay due for ever): the other branches' due
+  moves are now held until the user takes that branch. Why: the owner's request; his alternatives are equally good moves
+  on one plan, knowing one is enough, and a second move of ours with no such meaning is "some forgotten analysis", so no
+  tag. By the chapter's tree, not by position, so separate chapters with different moves in one position (1. d4 and
+  1. e4) are not a choice and keep D3's rule. No data format changes; the audit's `[ALTERNATIVE]` (§5.255) is unchanged.

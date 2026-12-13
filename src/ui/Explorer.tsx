@@ -30,6 +30,7 @@ import { nodeAt, positionAt, positionsTo, type Path } from '../core/study/tree.t
 import { beforeOf } from '../core/maia/history.ts';
 import { movesFrom, transposedFrom, transpositions } from '../core/study/transpositions.ts';
 import { play, SCRATCH, side as chapterSide, study } from '../app/editor.ts';
+import { isAlternative } from '../core/repertoire/choices.ts';
 import { askChildren, childAnswers, childKey, lookAt, lookup, pausedUntil, prefs, retryLookup, setPrefs, type ScoreView } from '../app/explorer.ts';
 import { maiaElo, maiaKey, maiaPrefs, maiaSeen, maiaState, requestPolicy, requestScores } from '../app/maia.ts';
 import { logInWithLichess } from '../app/lichess.ts';
@@ -216,6 +217,8 @@ export function Explorer(props: { chapter: Chapter; path: Path; look?: Look }) {
   if (!p.on || !pos || !fen) return null;
   const node = look ? undefined : nodeAt(props.chapter, props.path);
   const covered = new Set([...(node?.children.map((c) => c.san) ?? []), ...transposed.keys()]);
+  // The chapter's alternatives here (§5.283): its second moves of ours or more, by `moveKey`.
+  const alternatives = new Set((node?.children ?? []).flatMap((c, i, all) => (isAlternative(i, all.length, pos.turn, chapterSide.value) ? [moveKey(c.san)] : [])));
   const l = lookup.value?.fen === fen && lookup.value.tab === p.tab ? lookup.value : undefined;
   const side = chapterSide.value === 'black' ? 'b' : 'w';
   const input: TableInput = {
@@ -592,6 +595,7 @@ export function Explorer(props: { chapter: Chapter; path: Path; look?: Look }) {
                 cols={cols}
                 others={repertoire.get(moveKey(r.san)) ?? []}
                 orders={transposed.get(moveKey(r.san)) ?? []}
+                alternative={alternatives.has(moveKey(r.san))}
                 path={props.path}
                 {...(playHere ? { play: playHere } : {})}
                 {...(prac
@@ -720,13 +724,14 @@ function StudyMoves(props: TabProps & { chapters: readonly StudyChapterMoves[]; 
             return (
               <div key={m.uci} class="study-tab-move" role="listitem">
                 <div
-                  class={`ex-row${here.has(moveKey(m.san)) ? ' covered' : ''}${play ? '' : ' inert'}`}
+                  class={`ex-row${here.has(moveKey(m.san)) ? ' covered' : ''}${m.alternative ? ' alternative' : ''}${play ? '' : ' inert'}`}
                   tabIndex={play ? 0 : -1}
                   onClick={() => play?.(m.san)}
                   onKeyDown={(e) => play && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), play(m.san))}
                 >
                   <span class="ex-move">
                     <span class="ex-san">{m.san}</span>
+                    {m.alternative && <AltTag />}
                   </span>
                   {c.eval && <EvalCell value={r?.eval} missing={props.rows ? '' : '…'} />}
                   {c.share && <span class="ex-share">{r && !r.novelty ? formatShare(r.share) : ''}</span>}
@@ -766,6 +771,15 @@ function StudyMoves(props: TabProps & { chapters: readonly StudyChapterMoves[]; 
         </div>
       )}
     </>
+  );
+}
+
+/** An alternative line's mark (§5.283): another branch of ours at the node, not its main move. */
+function AltTag() {
+  return (
+    <span class="ex-alt" title="An alternative line: another branch of yours here, not the main move" aria-label="alternative">
+      alt
+    </span>
   );
 }
 
@@ -916,7 +930,7 @@ interface MaiaCells {
 }
 
 /** `faded`: the games' own bar shown faded, with this title (no prepared split, or not at equal ratings). */
-function Row(props: { row: TableRow; games: boolean; cols: Cols; others: Occurrence[]; orders: Path[]; path: Path; play?: (san: string) => void; practical?: preact.JSX.Element; bar?: BarView; faded?: string; maia?: MaiaCells }) {
+function Row(props: { row: TableRow; games: boolean; cols: Cols; others: Occurrence[]; orders: Path[]; alternative?: boolean; path: Path; play?: (san: string) => void; practical?: preact.JSX.Element; bar?: BarView; faded?: string; maia?: MaiaCells }) {
   const r = props.row;
   const title = r.novelty ? 'Engine suggested move (novelty)' : r.maiaOnly ? 'Maia suggested move' : r.rating ? `Average rating: ${Math.round(r.rating)}` : undefined;
   const m = props.maia;
@@ -938,15 +952,16 @@ function Row(props: { row: TableRow; games: boolean; cols: Cols; others: Occurre
   );
   return (
     <div
-      class={`ex-row${r.covered ? ' covered' : ''}${props.orders.length ? ' transposed' : ''}${r.novelty ? ' novelty' : ''}${r.maiaOnly ? ' maia-only' : ''}${play ? '' : ' inert'}`}
+      class={`ex-row${r.covered ? ' covered' : ''}${props.alternative ? ' alternative' : ''}${props.orders.length ? ' transposed' : ''}${r.novelty ? ' novelty' : ''}${r.maiaOnly ? ' maia-only' : ''}${play ? '' : ' inert'}`}
       role="listitem"
-      title={title}
+      title={props.alternative ? [title, 'An alternative line of the chapter’s: another branch of yours here'].filter(Boolean).join('\n') : title}
       tabIndex={play ? 0 : -1}
       onClick={() => play?.(r.san)}
       onKeyDown={(e) => play && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), play(r.san))}
     >
       <span class="ex-move">
         <span class="ex-san">{r.san}</span>
+        {props.alternative && <AltTag />}
         {props.orders.length > 0 && (
           <button
             type="button"

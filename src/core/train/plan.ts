@@ -63,6 +63,11 @@ export interface PoolWay {
 
 export interface SessionPlan {
   lines: PlannedLine[];
+  /**
+   * Due moves held by a choice (§5.283): asked when the user takes their branch, as due moves are,
+   * and walked to its end.
+   */
+  held?: CardId[];
   /** Difficult lines (§5.124): only these cards are graded; every other answer is practice, with no event. */
   gradeOnly?: CardId[];
 }
@@ -189,7 +194,7 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
     const end = endAt(line, (c) => known.has(c) && unanswered(c));
     if (end > 0) walk('known', line, end);
   }
-  return { lines: out };
+  return queue.heldByChoice?.length ? { lines: out, held: [...queue.heldByChoice] } : { lines: out };
 }
 
 /**

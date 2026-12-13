@@ -2,8 +2,10 @@
 // on rows of their own, as Qchess's study page shows them. Each move reads its own "current"
 // signal, so stepping through a line redraws the move left and the move reached, not the tree.
 // Right-click (long-press on the phone) opens a move's menu; on a comment, its move's.
+// An alternative line (§5.283: a second move of ours at a node, and what follows it) is folded to
+// its first move and its size, unfolded by its ▸ or by the board going into it.
 import { explanationOrigin } from '../core/ideas/cards.ts';
-import { effect, signal, type Signal } from '@preact/signals';
+import { effect, signal, useComputed, type Signal } from '@preact/signals';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { at, chapter, doc, goTo, study } from '../app/editor.ts';
 import { commentId } from '../app/preview.ts';
@@ -143,21 +145,60 @@ function InlineView(props: { item: Inline; first: boolean; depth: number }) {
   return <Move move={t} number={t.number} class={props.first && props.depth > 0 ? `head depth-${Math.min(props.depth, 4)}` : undefined} />;
 }
 
-function LineView(props: { line: Line; main: boolean }) {
+/** The alternative lines unfolded by hand, by chapter and first move (§5.283); for the page's life. */
+const unfolded = signal<ReadonlySet<string>>(new Set());
+
+function LineView(props: { line: Line; main: boolean; cid: string }) {
   const l = props.line;
   const firstMove = l.items.findIndex((t) => t.kind === 'move');
-  const body = (
+  const head = l.items[firstMove] as Extract<Line['items'][number], { kind: 'move' }> | undefined;
+  const fold = l.alternative && head ? `${props.cid}|${head.key}` : undefined;
+  // The board inside the line unfolds it: stepping into it shows where it is.
+  const inside = useComputed(() => {
+    if (!head) return false;
+    const p = at.value;
+    return p.length >= head.path.length && head.path.every((san, i) => p[i] === san);
+  });
+  const open = !fold || unfolded.value.has(fold) || inside.value;
+  const toggle = fold && (
+    <button
+      type="button"
+      class="alt-toggle"
+      aria-expanded={open}
+      title={open ? 'Fold this alternative line' : 'Show this alternative line'}
+      disabled={inside.value}
+      onClick={(e) => {
+        e.stopPropagation();
+        const next = new Set(unfolded.value);
+        if (next.has(fold)) next.delete(fold);
+        else next.add(fold);
+        unfolded.value = next;
+      }}
+    >
+      {open ? '▾' : '▸'}
+    </button>
+  );
+  const body = open ? (
     <>
+      {toggle}
       {l.items.map((t, i) => [
         i > 0 ? ' ' : null,
         <InlineView key={t.kind === 'move' ? t.key : `c${i}`} item={t} first={i === firstMove} depth={l.depth} />,
       ])}
       {l.branches.map((b, i) => (
-        <LineView key={b.items.find((t) => t.kind === 'move')?.path.join(' ') ?? i} line={b} main={i === 0} />
+        <LineView key={b.items.find((t) => t.kind === 'move')?.path.join(' ') ?? i} line={b} main={i === 0} cid={props.cid} />
       ))}
     </>
+  ) : (
+    <>
+      {toggle} <Move move={head!} number={head!.number} class="head" />{' '}
+      <span class="alt-tag" onClick={() => goTo(head!.path)}>
+        alternative{l.moves > 1 ? ` · ${l.moves} moves` : ''}
+      </span>
+    </>
   );
-  return l.depth === 0 ? <div class="variation">{body}</div> : <div class={`branch${props.main ? ' branch-main' : ''}`}>{body}</div>;
+  const alt = fold ? ` alt${open ? '' : ' folded'}` : '';
+  return l.depth === 0 ? <div class={`variation${alt}`}>{body}</div> : <div class={`branch${props.main ? ' branch-main' : ''}${alt}`}>{body}</div>;
 }
 
 export function Notation(props: { chapter: Chapter }) {
@@ -183,7 +224,7 @@ export function Notation(props: { chapter: Chapter }) {
           ) : r.kind === 'comment' ? (
             <Comment key={`c${i}`} text={r.text} path={r.path} row />
           ) : (
-            <LineView key={`v${i}`} line={r.line} main />
+            <LineView key={`v${i}`} line={r.line} main cid={props.chapter.id} />
           ),
         )}
       </div>

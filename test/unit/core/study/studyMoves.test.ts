@@ -76,3 +76,22 @@ test('the lines: a move ending a line counts one; a chapter from a FEN; a move a
     [['Bb5', 2, [{ cid: 'U', path: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'] }]]],
   );
 });
+
+test('alternatives (§5.283): a second move of the chapter’s side is marked, unless another chapter plays it as its main move', () => {
+  const side = (movetext: string, cid: string) => {
+    const parsed = parseChapterFile(`[Event "Test"]\n[ChapterName "${cid}"]\n[Orientation "white"]\n\n${movetext} *\n`, cid);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    return parsed.chapter;
+  };
+  const a = side('1. e4 e5 2. Nf3 (2. Bc4 Nf6) 2... Nc6 (2... d6)', 'A');
+  const b = side('1. e4 e5 2. Nc3 (2. Bc4)', 'B');
+  const key = keyAt(a, ['e4', 'e5']);
+  const marks = (chapters: Chapter[]) => studyMovesAt(chapters.map((ch) => ({ cid: ch.id, moves: chapterMoves(ch) })), key).map((m) => `${m.san}:${m.alternative ? 'alt' : '-'}`);
+  assert.deepEqual(marks([a]), ['Nf3:-', 'Bc4:alt']);
+  assert.deepEqual(marks([a, b]), ['Bc4:alt', 'Nf3:-', 'Nc3:-']);
+  // The opponent's second move is no alternative.
+  assert.equal(chapterMoves(a).get(keyAt(a, ['e4', 'e5', 'Nf3']))!.find((e) => e.san === 'd6')!.alternative, undefined);
+  // Played as the main move somewhere, it is not marked.
+  const c = side('1. e4 e5 2. Bc4', 'C');
+  assert.deepEqual(marks([a, c]), ['Bc4:-', 'Nf3:-']);
+});

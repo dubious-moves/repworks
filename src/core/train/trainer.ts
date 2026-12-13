@@ -19,12 +19,17 @@
 //   there (the owner's request, 2026-10-16, §5.113).
 // - Difficult lines (§5.124): a plan's `gradeOnly` names the only cards graded (its due ones); every
 //   other answer is practice.
-// - Conflicting moves (D3): every own move of the position is accepted, and the one played is
-//   graded on its own card if it is due. The line's own move is then asked in the same position,
-//   on its own card, so a sibling can't stay due for ever. The trainer only lets the user move
-//   where the line's own move is asked or taught, so the line followed is always the planned one,
-//   except with `follow` (the Interactive view, §5.10): a move that starts another line of the
-//   chapter from the board's moves is right, and the walk goes on along that line.
+// - Alternative lines (§5.283, ../repertoire/choices.ts): a position where the repertoire plays two
+//   moves of its own in a chapter's tree is a choice, one review item. Where a review's walk reaches one with moves after it,
+//   the move is asked even when auto-play would play it (the user picks the branch; not graded
+//   unless the plan needs it; with `lineStart` 'first' the walk starts at the last choice above the
+//   first move needed). Another of the choice's moves, learned before, is right: it is graded
+//   on its own card and the walk goes on along the first line of the chapter that plays it (the
+//   planned branch's moves are left for its own turn). Otherwise (another chapter's move in the same
+//   position, a move never learned, or the move asked is taught), as with conflicting moves (D3):
+//   it is accepted, graded on its own card if due, and the line's own move asked in the same position.
+//   With `follow` (the Interactive view, §5.10): a move that starts another line of the chapter from
+//   the board's moves is right, and the walk goes on along that line.
 // - Alternative moves (§5.18, Chessable's): a move saved as an alternative for the position,
 //   played where an own move is asked, is taken back and doesn't count (not a wrong move: no
 //   Again, no arrow). After a wrong move, `saveAlt` saves the last one as an alternative and
@@ -83,6 +88,7 @@ import { repertoireCard, type CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
+import { isChoiceAt } from '../repertoire/choices.ts';
 import { alternativesAt } from './alternatives.ts';
 import { grade, selfGrade } from './grade.ts';
 import type { QuizLine } from './commentQuiz.ts';
@@ -179,6 +185,8 @@ export type Note =
   | { kind: 'taught'; san: string; found?: boolean }
   /** A conflict move was accepted; the repertoire has another move here, asked now. */
   | { kind: 'alsoPlays' }
+  /** Another branch of a choice was played (§5.283): the walk follows it; `ok` right first time. */
+  | { kind: 'otherBranch'; san: string; ok: boolean }
   /** An alternative saved for the position was played: taken back, for free (§5.18). */
   | { kind: 'alternative'; san: string }
   /** The last wrong move was saved as an alternative (§5.18). */
@@ -360,6 +368,10 @@ interface Pending {
   since: number;
   /** Asked after a conflict move was accepted: the conflict move no longer counts as right. */
   also: boolean;
+  /** A choice's move asked only so the user picks the branch (§5.283): not graded. */
+  choice?: true;
+  /** The walk switched to the branch played (§5.283). */
+  switched?: true;
   /** The last wrong move, while it can be saved as an alternative (§5.18). */
   lastWrong?: { uci: string; san: string };
   /** The move just saved as an alternative, while it can be undone. */
@@ -449,6 +461,8 @@ export class Trainer {
   /** The plan's lines; with `follow`, the line walked is replaced by the one the user chose. */
   private readonly lines: PlannedLine[];
   private readonly toAsk = new Set<CardId>();
+  /** Due moves held by a choice (§5.283): asked once the walk takes their branch. */
+  private readonly heldDue: ReadonlySet<CardId>;
   /** The plan's `gradeOnly` (§5.124): when set, no other card is graded. */
   private readonly gradeOnly: ReadonlySet<CardId> | undefined;
   private readonly toTeach = new Set<CardId>();
@@ -524,6 +538,7 @@ export class Trainer {
       for (const c of l.ask) this.toAsk.add(c);
       for (const c of l.teach) this.toTeach.add(c);
     }
+    this.heldDue = new Set(setup.plan.held ?? []);
     this.known = knownCardsOf(setup.index);
     this.selfGrading = setup.selfGrade ?? false;
     this.alternatives = new Set(setup.alternatives ?? []);
@@ -831,7 +846,13 @@ export class Trainer {
    * none. From the start: of its first own move asked or taught.
    */
   private prefixEnd(plies: readonly Ply[], end: number): number {
-    if (this.options.lineStart === 'first') for (let i = 0; i < end; i++) if (plies[i]!.card && this.needs(plies[i]!.card!)) return i;
+    if (this.options.lineStart === 'first')
+      for (let i = 0; i < end; i++) {
+        if (!plies[i]!.card || !this.needs(plies[i]!.card!)) continue;
+        // Below a choice (§5.283), the walk starts at the last one, for the user to pick the branch.
+        for (let j = i - 1; j >= 0; j--) if (plies[j]!.card && this.choiceAt(j, end)) return j;
+        return i;
+      }
     for (let i = 0; i < end; i++) if (plies[i]!.card && this.kindOf(plies[i]!.card!) !== 'auto') return i;
     return end;
   }
@@ -992,7 +1013,10 @@ export class Trainer {
       this.wait(this.pace, out);
       return;
     }
-    const kind = this.kindOf(p.card, this.ply < this.prefix);
+    let kind = this.kindOf(p.card, this.ply < this.prefix);
+    // A choice with moves after it is the user's to make (§5.283).
+    const choice = kind === 'auto' && this.offersChoice(p);
+    if (choice) kind = 'ask';
     if (kind === 'auto') {
       this.phase = 'auto';
       // No arrow before it, even in its learning step: auto-play shows none (§5.110).
@@ -1005,7 +1029,7 @@ export class Trainer {
     // With `tryNew`, or in a sequence replayed, a new move is asked like a due one, and shown only
     // after a wrong move or Hint.
     const shown = kind === 'teach' && !this.options.tryNew && !this.seq;
-    this.pending = { mode: kind, card: p.card, uci: p.uci, san: p.san, wrong: [], hint: false, shown, since: now, also: false };
+    this.pending = { mode: kind, card: p.card, uci: p.uci, san: p.san, wrong: [], hint: false, shown, since: now, also: false, ...(choice ? { choice: true as const } : {}) };
     this.phase = shown ? 'teach' : 'ask';
     if (shown) {
       out.push({ type: 'arrow', uci: p.uci });
@@ -1375,7 +1399,14 @@ export class Trainer {
     const key = positionKeyOf(before);
     const own = this.setup.index.positions.get(key)?.own;
     if (!p.also && own?.has(played)) {
-      // Another repertoire move here (D3): accepted, graded on its own card if it is asked today.
+      // Another branch of a choice (§5.283), learned before: the walk goes on along it.
+      if (this.switchBranch(before, move)) {
+        const next: Pending = { ...this.pending!, switched: true };
+        // A held due move chosen is a due move: graded, even where the choice was only offered.
+        if (this.toAsk.has(next.card)) delete next.choice;
+        return this.accept(next, now, out);
+      }
+      // Else (D3): accepted, graded on its own card if it is asked today, and the line's move asked.
       const other = repertoireCard(key, played);
       if (this.kindOf(other) === 'ask') this.review(other, p, now, out);
       out.push({ type: 'takeback', path: this.path() });
@@ -1411,9 +1442,8 @@ export class Trainer {
     const current = this.lines[this.at]!;
     const board = current.line.path.slice(0, this.ply);
     const san = makeSan(before, move);
-    const line = this.setup.index.lines.find(
-      (l) => l.sid === current.line.sid && l.cid === current.line.cid && l.path[this.ply] === san && board.every((m, i) => l.path[i] === m),
-    );
+    const plays = (l: Line) => l.sid === current.line.sid && l.cid === current.line.cid && l.path[this.ply] === san && board.every((m, i) => l.path[i] === m);
+    const line = this.setup.index.lines.find((l) => !l.paused && plays(l)) ?? this.setup.index.lines.find(plays);
     if (!line) return false;
     const planned: PlannedLine = { ...current, line, end: line.path.length };
     const built = this.build(planned);
@@ -1422,9 +1452,48 @@ export class Trainer {
     this.lines[this.at] = planned;
     this.plies = built.plies;
     this.positions = built.positions;
-    this.end = built.plies.length;
-    this.fullEnd = this.end;
+    this.fullEnd = built.plies.length;
+    this.end = Math.min(this.fullEnd, this.limit() ?? Infinity);
     this.pending = { ...p, card: ply.card, uci: ply.uci, san: ply.san };
+    return true;
+  }
+
+  /**
+   * Whether the own move the walk reaches is a choice the user makes (§5.283): a node of the chapter
+   * with two moves of ours after it, with moves after it on the walk, on a review's walk (a new line or one
+   * picked from the list walks its own branch).
+   */
+  private offersChoice(p: Ply): boolean {
+    if (!p.card || this.replaying || this.retrying || this.seq || this.inAside || this.suspended(p.card)) return false;
+    return this.choiceAt(this.ply, this.end);
+  }
+
+  /** Whether the planned line's own move at `ply` is a choice offered on this walk (§5.283), with moves after it before `end`. */
+  private choiceAt(ply: number, end: number): boolean {
+    if (this.setup.follow || this.selfGrading || this.setup.askOnly) return false;
+    const planned = this.lines[this.at];
+    if (!planned || planned.kind !== 'review' || planned.ways?.length || planned.line.via || ply >= end - 1) return false;
+    return isChoiceAt(this.setup.index, planned.line.sid, planned.line.cid, planned.line.path.slice(0, ply));
+  }
+
+  /**
+   * Another branch of a choice played where an own move is asked (§5.283): the walk goes on along the
+   * first line of the chapter that plays it after the board's moves (an unpaused one first). Only on
+   * a review's walk, for a move learned before, where the move asked isn't taught.
+   */
+  private switchBranch(before: Position, move: NormalMove): boolean {
+    const p = this.pending!;
+    const planned = this.lines[this.at];
+    if (p.mode !== 'ask' || !planned || planned.kind !== 'review' || planned.ways?.length || planned.line.via || this.replaying || this.retrying || this.seq || this.inAside) return false;
+    if (!isChoiceAt(this.setup.index, planned.line.sid, planned.line.cid, planned.line.path.slice(0, this.ply))) return false;
+    const card = repertoireCard(positionKeyOf(before), standardUci(before, move));
+    if (statusOf(this.state(card)) === 'fresh' || this.suspended(card)) return false;
+    if (!this.followLine(before, move)) return false;
+    // The branch's due moves, held while another branch was active, are asked now.
+    const line = this.lines[this.at]!.line;
+    line.cards.forEach((c, i) => {
+      if (line.plies[i]! >= this.ply && this.heldDue.has(c)) this.toAsk.add(c);
+    });
     return true;
   }
 
@@ -1470,7 +1539,7 @@ export class Trainer {
 
   private review(card: CardId, p: Pending, now: number, out: TrainerEffect[]): Grade {
     const g = grade({ wrong: p.wrong.length, hint: p.hint });
-    const graded = this.graded(card);
+    const graded = !p.choice && this.graded(card);
     this.answer(card, g === 3, out);
     if (graded) {
       const event: TrainerRecord = { k: 'review', card, g, ms: Math.max(0, now - p.since) };
@@ -1531,7 +1600,7 @@ export class Trainer {
     } else {
       const g = this.review(p.card, p, now, out);
       ok = g === 3;
-      out.push({ type: 'note', note: { kind: ok ? 'correct' : 'played' } });
+      out.push({ type: 'note', note: p.switched ? { kind: 'otherBranch', san: p.san, ok } : { kind: ok ? 'correct' : 'played' } });
     }
     this.ply++;
     out.push({ type: 'play', uci: p.uci, san: p.san, path: this.path(), by: 'user' });

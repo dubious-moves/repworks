@@ -17027,3 +17027,52 @@ on the analysis board. The core is `src/core/study/positionTabs.ts`; the active 
 being left (and a place is written only once its chapter is read and the move is in it). Tests: `positionTabs.test.ts`,
 `positionTabs.spec.ts` (desktop and phone: one kept while another follows, a third in the other chapter, each shown again
 by click and key, kept over a reload, opened again from the home at the active tab, closed), `views.spec.ts` (⧉ among the move buttons).
+
+#### 5.283 Alternative lines: two moves of ours at a node are one choice (the owner, 2026-12-12, built)
+
+"True alternative lines - Either we should redefine the existing alternative lines or create some kind of tag for this.
+Alternative lines = multiple branches on the user's turn. I want these alternative lines to be connected as one review
+item - the user can simply choose which branch to enter. These alternative lines could also be collapsed by default in the
+study browser. And they should be differentiated in the explorer from main moves. During practice, the alternative lines
+should be allowed like main lines. The alternative lines are not meant for early important decisions, I'm thinking
+middlegame positions where we have 2+ equally strong moves that all follow the same plan." Asked whether to tag them, he
+answered: "I'm not sure we need a tag. As soon as we have a position with multiple user branches, the top most variation
+could count as main line and the rest alternatives. [...] I don't know any use-case of an "untagged" alternative line,
+it'd probably be some forgotten analysis"; and for the review, "any branch satisfies it".
+
+- **What a choice is** (`src/core/repertoire/choices.ts`): a node of a chapter's tree with two moves of the chapter's side
+  or more after it. No mark in the PGN; the first variation is the main move, the others its alternatives. By the tree, not
+  by position (my call): 1. d4 in one White chapter and 1. e4 in another are separate chapters, and grouping by position
+  would have made them one choice at move 1, so one chapter would stop coming due. Two chapters playing different moves in
+  one position stay as D3 had them (both accepted, the other then asked). The audit's `[ALTERNATIVE]` mark (§5.255) is
+  untouched: it says what the audit drills, and its lines are choices here like any other.
+- **One review item** (`activeBranches`, used by `todaysQueue`): each choice has one active branch, a branch learned with
+  nothing due (the first in tree order), else the one with the earliest due move (a move whose learning step ends later
+  today counts). The other branches' due moves are held: left out of `due` and `later`, listed in the queue's
+  `heldByChoice` and the plan's `held`. A move is held only when every line it lies on reaches it through a held branch,
+  so a move shared with another chapter or a line outside the choice stays due; nested choices are decided deepest first.
+  A branch never learned holds nothing and is new material, learned as a new line like any other, so each branch is
+  learned once.
+- **Training** (`trainer.ts`): on a review's walk, a choice with moves after it is asked even where auto-play would play
+  it (the user picks the branch); asked only to pick, it is not graded. Started "at the first move needed", a line whose
+  first need lies below a choice starts at the last such choice (the opponent's move before it), so the pick is the
+  user's. Another branch's move, learned before, is right:
+  graded on its own card, and the walk goes on along the first line of the chapter that plays it ("Bxc6: your other
+  branch, followed"), its held due moves asked as due moves; the planned branch's moves wait for their turn. A branch never
+  learned, a new line's walk (it walks its own branch) and a line picked from the list keep the old rule: the other move
+  is accepted and the line's own move asked. Practice games and the repertoire check accept every move of the repertoire
+  already (`index.positions`' own moves).
+- **The study's notation** (`notation.ts` marks the line, `Notation.tsx` folds it): an alternative variation or branch
+  shows its first move, "alternative · N moves" and ▸; ▸ unfolds it (for the page's life), and the board going into it
+  unfolds it while it is there.
+- **The explorer**: in the games tab a move that is an alternative at the chapter's node keeps the covered band, lighter,
+  with an "alt" mark; in the Study and Repertoire tabs a move that is an alternative wherever it is played carries the same
+  mark (`studyMovesAt`'s `alternative`).
+
+Tests: `test/unit/core/repertoire/choices.test.ts` (what a choice is and is not, the active branch, a shared move, nested
+choices, the queue and the plan, the trainer: the choice asked and not graded, the other branch followed with its held move
+asked, a branch never learned, a new line), `notation.test.ts` (the mark), the trainer's random repertoires (a planned ask
+goes ungraded only below a choice where another branch was taken); the older tests whose fixtures branched on our own move
+only to make two lines now branch on the opponent's, and the D3 tests use two chapters. `alternativeLines.spec.ts`
+(desktop and phone: folded, unfolded by ▸ and by going into it, the explorer's mark). The fixture's "Main line" (Black,
+2... d6 (2... Nc6 3. d4)) is a choice now, which the e2e specs on it follow.

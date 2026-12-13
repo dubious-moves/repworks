@@ -1,0 +1,242 @@
+// Alternative lines (PLAN.md §5.283): a chapter node with two moves of ours or more after it is a
+// choice, one review item; the user picks the branch.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Chess } from 'chessops/chess';
+import { parseSan } from 'chessops/san';
+import type { NormalMove } from 'chessops/types';
+import { positionKeyOf } from '../../../../src/core/chess/positionKey.ts';
+import { standardUci } from '../../../../src/core/chess/uci.ts';
+import { repertoireCard, type CardId } from '../../../../src/core/progress/cards.ts';
+import { newCard, State } from '../../../../src/core/progress/fsrs.ts';
+import type { CardState } from '../../../../src/core/progress/replay.ts';
+import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
+import { activeBranches, choiceGroups, isAlternative, isChoiceAt } from '../../../../src/core/repertoire/choices.ts';
+import { indexStudies, type Line } from '../../../../src/core/repertoire/index.ts';
+import { planSession } from '../../../../src/core/train/plan.ts';
+import { todaysQueue, type Day } from '../../../../src/core/train/queue.ts';
+import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
+import { Trainer, type TrainerCommand, type TrainerEffect } from '../../../../src/core/train/trainer.ts';
+import type { Chapter } from '../../../../src/core/study/model.ts';
+import { startPosition } from '../../../../src/core/study/tree.ts';
+import { DAY } from '../../../support/reviewHistory.ts';
+
+const HOUR = 3_600_000;
+const start = Date.UTC(2026, 11, 12, 23);
+const day: Day = { start, end: start + DAY, now: start + 9 * HOUR };
+
+function chapter(cid: string, side: string, moves: string): Chapter {
+  const parsed = parseChapterFile(`[Orientation "${side}"]\n\n${moves} *\n`, cid);
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return parsed.chapter;
+}
+
+function card(sans: string): CardId {
+  const pos = Chess.default();
+  const moves = sans.split(' ');
+  for (const san of moves.slice(0, -1)) pos.play(parseSan(pos, san)!);
+  return repertoireCard(positionKeyOf(pos), standardUci(pos, parseSan(pos, moves.at(-1)!) as NormalMove));
+}
+
+const reviewed = (due: number): CardState => ({
+  card: { ...newCard(), state: State.review, stability: 3, difficulty: 5, reps: 1, lastReview: due - 3 * DAY, due },
+  suspended: false,
+  reviews: 1,
+});
+const notDue = reviewed(start + 5 * DAY);
+const dueNow = reviewed(start - DAY);
+const dueEarlier = reviewed(start - 3 * DAY);
+
+const index = (...chapters: Chapter[]) => indexStudies([{ sid: 'Study001', kind: 'repertoire', chapters }]);
+// A middlegame-like choice: 4. Ba4 or 4. Bxc6, each with an opponent's reply and a move of ours after it.
+const RUY = '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 (4. Bxc6 dxc6 5. O-O) 4... Nf6 5. O-O';
+const show = (lines: readonly Line[]) => lines.map((l) => l.path.join(' '));
+
+test('a choice is a node of a chapter with two moves of ours after it; the opponent’s branches and two chapters are not', () => {
+  const ix = index(chapter('Ruy', 'white', RUY), chapter('Other', 'white', '1. e4 e5 2. Bc4 (2... Nf6 3. d3) 2... Bc5'));
+  const groups = [...choiceGroups(ix).values()];
+  assert.deepEqual(groups.map((g) => [g.cid, g.path.join(' '), g.sans]), [['Ruy', 'e4 e5 Nf3 Nc6 Bb5 a6', ['Ba4', 'Bxc6']]]);
+  assert.deepEqual(groups[0]!.crossings.map((c) => [c.san, c.at]), [['Ba4', 3], ['Bxc6', 3]]);
+  assert.ok(isChoiceAt(ix, 'Study001', 'Ruy', ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']));
+  // 2. Nf3 in one chapter and 2. Bc4 in another: separate chapters, not a choice (D3 as before).
+  assert.ok(!isChoiceAt(ix, 'Study001', 'Ruy', ['e4', 'e5']));
+  assert.ok(!isChoiceAt(ix, 'Study001', 'Other', ['e4', 'e5', 'Bc4']));
+  // The first variation is the main move; the others are alternatives, only on the chapter's side.
+  assert.equal(isAlternative(0, 2, 'white', 'white'), false);
+  assert.equal(isAlternative(1, 2, 'white', 'white'), true);
+  assert.equal(isAlternative(1, 2, 'black', 'white'), false);
+});
+
+test('the active branch: one learned with nothing due holds the others’ due moves; both due, the earliest; nothing learned holds nothing', () => {
+  const ix = index(chapter('Ruy', 'white', RUY));
+  const learned = (states: Map<string, CardState>) => (c: CardId) => states.has(c);
+  const dueOf = (states: Map<string, CardState>) => new Map([...states].filter(([, s]) => s.card.due! < day.end).map(([c, s]) => [c as CardId, s.card.due!]));
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  // Ba4's branch learned, nothing due: it is active, and Bxc6's due O-O waits.
+  let hold = activeBranches(ix, dueOf(states), learned(states));
+  assert.deepEqual([...hold.active.values()], ['Ba4']);
+  assert.deepEqual([...hold.held], [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')]);
+  // Both branches due: the one due earliest is reviewed, the other held.
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueEarlier);
+  hold = activeBranches(ix, dueOf(states), learned(states));
+  assert.deepEqual([...hold.active.values()], ['Ba4']);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueNow);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueEarlier);
+  hold = activeBranches(ix, dueOf(states), learned(states));
+  assert.deepEqual([...hold.active.values()], ['Bxc6']);
+  assert.deepEqual([...hold.held], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O')]);
+  // A due move above the choice is never held.
+  states.set(card('e4 e5 Nf3'), dueNow);
+  assert.ok(!activeBranches(ix, dueOf(states), learned(states)).held.has(card('e4 e5 Nf3')));
+  // A branch never learned is new material: it holds nothing, and the learned branch stays due.
+  const fresh = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), notDue], [card('e4 e5 Nf3 Nc6 Bb5'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), dueNow]]);
+  hold = activeBranches(ix, dueOf(fresh), learned(fresh));
+  assert.deepEqual([...hold.active.values()], ['Ba4']);
+  assert.equal(hold.held.size, 0);
+});
+
+test('a move shared with a line outside the choice stays due; nested choices are decided deepest first', () => {
+  // 5. O-O is in both branches here (after Ba4 Nf6 and after Bxc6 dxc6), and in another chapter by another order.
+  const shared = index(chapter('Ruy', 'white', RUY), chapter('Other', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. O-O f6'));
+  const states = new Map<string, CardState>([...shared.cards.keys()].map((c) => [c, notDue]));
+  const bxc6OO = card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O');
+  const hold = activeBranches(shared, new Map([[bxc6OO, start - DAY]]), (c) => states.has(c));
+  assert.ok(!hold.held.has(bxc6OO), 'the other chapter’s line reaches it with no choice: still due');
+
+  // Nested: inside Ba4's branch, 5. O-O or 5. d3. d3's due move is held by the inner choice, so the
+  // outer choice sees Ba4's branch with nothing due, and Bxc6's due move is held too.
+  const nested = index(chapter('Ruy', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 (4. Bxc6 dxc6 5. O-O) 4... Nf6 5. O-O (5. d3 b5 6. Bb3)'));
+  const s2 = new Map<string, CardState>([...nested.cards.keys()].map((c) => [c, notDue]));
+  const inner = card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 d3 b5 Bb3');
+  const outer = card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O');
+  const h2 = activeBranches(nested, new Map([[inner, start - DAY], [outer, start - DAY]]), (c) => s2.has(c));
+  assert.deepEqual(new Set(h2.held), new Set([inner, outer]));
+});
+
+test('the day’s queue leaves the held moves out and counts them; the plan walks the active branch only', () => {
+  const ix = index(chapter('Ruy', 'white', RUY));
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const queue = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
+  assert.deepEqual(queue.due, []);
+  assert.deepEqual(queue.heldByChoice, [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')]);
+  // Both due: one line through the choice, its branch the earlier due.
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueNow);
+  const q2 = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
+  assert.equal(q2.heldByChoice.length, 1);
+  assert.deepEqual(show(planSession(ix, q2, states).lines.map((l) => l.line)), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
+  // A new branch is still learned as a new line, whatever the other's state.
+  const s3 = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), notDue], [card('e4 e5 Nf3 Nc6 Bb5'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), notDue]]);
+  const q3 = todaysQueue(ix, s3, { ...DEFAULT_TRAIN, newPerDay: 20 }, day);
+  assert.deepEqual(show(q3.newLines), ['e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O']);
+});
+
+// ---- The trainer at a choice ----
+
+const ruy = chapter('Ruy', 'white', RUY);
+const ix = index(ruy);
+const planned = (states: Map<string, CardState>) => planSession(ix, todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 20 }, day), states);
+const uci = (sans: string) => card(sans).split('|').at(-1)!;
+
+/** Runs a session to its end, answering each ask with `answer`; ticks every wait. */
+function run(t: Trainer, answer: (path: readonly string[]) => string) {
+  const effects: TrainerEffect[] = [];
+  let now = day.now;
+  let wait: { id: number; ms: number } | undefined;
+  const send = (c: TrainerCommand) => {
+    const out = t.send(c);
+    effects.push(...out);
+    for (const e of out) if (e.type === 'wait') wait = e;
+  };
+  send({ type: 'start', now });
+  for (let guard = 0; guard < 500 && t.view.phase !== 'sessionDone'; guard++) {
+    const phase = t.view.phase;
+    if (phase === 'ask' || phase === 'teach' || phase === 'wrong' || phase === 'shown') {
+      now += 1000;
+      send({ type: 'move', uci: answer(t.view.path), now });
+    } else if (phase === 'lineDone' && !wait) send({ type: 'next', now });
+    else {
+      const w = wait!;
+      wait = undefined;
+      now += w.ms;
+      send({ type: 'tick', id: w.id, now });
+    }
+  }
+  assert.equal(t.view.phase, 'sessionDone');
+  return { effects, records: effects.flatMap((e) => (e.type === 'record' ? [e.event] : [])), plays: effects.flatMap((e) => (e.type === 'play' ? [`${e.by}:${e.san}`] : [])) };
+}
+const trainer = (states: Map<string, CardState>) => new Trainer({ index: ix, plan: planned(states), states, startOf: () => startPosition(ruy), paceMs: 600, lineStart: 'start' });
+/** Plays the line's move, or `instead` at the choice. */
+const answering = (states: Map<string, CardState>, t: () => Trainer, instead?: string) => (path: readonly string[]) => {
+  if (instead && path.join(' ') === 'e4 e5 Nf3 Nc6 Bb5 a6') return uci(`e4 e5 Nf3 Nc6 Bb5 a6 ${instead}`);
+  const line = t().view.line!.line;
+  return uci([...path, line.path[path.length]!].join(' '));
+};
+
+test('trainer: the choice is asked though auto-play would play it, and not graded when the plan doesn’t need it', () => {
+  // Both branches due, Ba4's first: the walk goes by Ba4.
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueEarlier);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const t = trainer(states);
+  const { plays, records } = run(t, answering(states, () => t));
+  assert.deepEqual(plays, ['auto:e4', 'opponent:e5', 'auto:Nf3', 'opponent:Nc6', 'auto:Bb5', 'opponent:a6', 'user:Ba4', 'opponent:Nf6', 'user:O-O']);
+  assert.deepEqual(records.map((r) => r.k === 'review' && r.card), [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O')]);
+});
+
+test('trainer: the other branch, learned, is right: graded, followed to its end, the planned branch left for its turn', () => {
+  // Both branches due, Ba4's first: the walk goes by Ba4.
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueEarlier);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const t = trainer(states);
+  const { plays, records, effects } = run(t, answering(states, () => t, 'Bxc6'));
+  assert.deepEqual(plays.slice(6), ['user:Bxc6', 'opponent:dxc6', 'user:O-O']);
+  assert.ok(effects.some((e) => e.type === 'note' && e.note.kind === 'otherBranch' && e.note.san === 'Bxc6' && e.note.ok));
+  // The choice was asked only to pick (not graded); Bxc6's O-O is reviewed (§5.106), Ba4's waits.
+  assert.deepEqual(records.map((r) => r.k === 'review' && r.card), [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')]);
+  // The next day, Bxc6's branch reviewed: Ba4's due move is held.
+  const after = new Map(states);
+  after.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), notDue);
+  assert.deepEqual(todaysQueue(ix, after, DEFAULT_TRAIN, day).due, []);
+});
+
+test('trainer: a due choice answered by the other branch grades the move played; a branch never learned is the conflict rule', () => {
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), dueEarlier);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const t = trainer(states);
+  const { records } = run(t, answering(states, () => t, 'Bxc6'));
+  assert.deepEqual(records.map((r) => r.k === 'review' && [r.card, r.g]), [
+    [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), 3],
+    [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), 3],
+  ]);
+  // Bxc6's branch never learned: accepted, and Ba4 asked in the same position, as before (D3).
+  const fresh = new Map(states);
+  for (const c of [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')]) fresh.delete(c);
+  const t2 = new Trainer({ index: ix, plan: { lines: planned(fresh).lines.filter((l) => l.kind === 'review') }, states: fresh, startOf: () => startPosition(ruy), paceMs: 600, lineStart: 'start' });
+  let tried = false;
+  const r2 = run(t2, (path) => {
+    if (!tried && path.join(' ') === 'e4 e5 Nf3 Nc6 Bb5 a6') return (tried = true), uci('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6');
+    return uci([...path, t2.view.line!.line.path[path.length]!].join(' '));
+  });
+  assert.ok(r2.effects.some((e) => e.type === 'note' && e.note.kind === 'alsoPlays'));
+  assert.deepEqual(r2.plays.slice(6, 7), ['user:Ba4']);
+});
+
+test('trainer: a new line walks its own branch: the choice is not offered there', () => {
+  const states = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), notDue], [card('e4 e5 Nf3 Nc6 Bb5'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), notDue], [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), notDue]]);
+  const t = trainer(states);
+  const { plays } = run(t, answering(states, () => t));
+  assert.deepEqual(plays, ['auto:e4', 'opponent:e5', 'auto:Nf3', 'opponent:Nc6', 'auto:Bb5', 'opponent:a6', 'user:Bxc6', 'opponent:dxc6', 'user:O-O']);
+});
+
+test('trainer: started at the first move needed, a line below a choice starts at the choice, for the user to pick', () => {
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueEarlier);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const t = new Trainer({ index: ix, plan: planned(states), states, startOf: () => startPosition(ruy), paceMs: 600, lineStart: 'first' });
+  const { plays } = run(t, answering(states, () => t, 'Bxc6'));
+  assert.deepEqual(plays, ['opponent:a6', 'user:Bxc6', 'opponent:dxc6', 'user:O-O']);
+});

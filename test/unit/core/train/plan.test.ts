@@ -53,14 +53,14 @@ const plan = (ix: RepertoireIndex, states: Map<string, CardState>, newPerDay = 0
 const show = (p: SessionPlan) => p.lines.map((l) => `${l.kind}: ${l.line.path.slice(0, l.end).join(' ')} | ask ${l.ask.length} teach ${l.teach.length}`);
 
 test('review lines in the index order, each walked on past its last due card to its end', () => {
-  const ix = index(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 (4. Bxc6) 4... Nf6 5. O-O'));
+  const ix = index(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 (4... d6 5. c3) 5. O-O'));
   const all = [...ix.cards.keys()];
   const states = new Map<string, CardState>(all.map((c) => [c, notDue]));
   states.set(card('e4 e5 Nf3'), dueNow);
-  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), dueNow);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6 c3'), dueNow);
   const { plan: p } = plan(ix, states);
-  // Nf3 is on the first line, walked to its end (§5.106); Bxc6 is on the second.
-  assert.deepEqual(show(p), ['review: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O | ask 1 teach 0', 'review: e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 | ask 1 teach 0']);
+  // Nf3 is on the first line, walked to its end (§5.106); c3 is on the second.
+  assert.deepEqual(show(p), ['review: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O | ask 1 teach 0', 'review: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6 c3 | ask 1 teach 0']);
 });
 
 test('a review line stops short of a move never answered after its last due card: new material waits for its day', () => {
@@ -197,17 +197,17 @@ test('random repertoires: every due card asked exactly once, on a review line; n
 });
 
 test('a session taken up again leaves out what it answered: emptied lines gone, review lines still walked to their end', () => {
-  const ix = index(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 (4. Bxc6) 4... Nf6 5. O-O'), chapter('Chapter2', 'white', '1. d4 d5 2. c4'));
+  const ix = index(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 (4... d6 5. c3) 5. O-O'), chapter('Chapter2', 'white', '1. d4 d5 2. c4'));
   const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, dueNow]));
   const { plan: p } = plan(ix, states, 20);
   assert.deepEqual(show(p), [
     'review: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O | ask 5 teach 0',
-    'review: e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 | ask 1 teach 0',
+    'review: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6 c3 | ask 1 teach 0',
     'review: d4 d5 c4 | ask 2 teach 0',
   ]);
-  // Answered before the visit: the first line's first three asks, and Bxc6; O-O missed and due
+  // Answered before the visit: the first line's first three asks, and c3; O-O missed and due
   // again within the minute, which the session doesn't ask twice.
-  const answered = new Set<string>([card('e4'), card('e4 e5 Nf3'), card('e4 e5 Nf3 Nc6 Bb5'), card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6')]);
+  const answered = new Set<string>([card('e4'), card('e4 e5 Nf3'), card('e4 e5 Nf3 Nc6 Bb5'), card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 d6 c3')]);
   assert.deepEqual(show(withoutAnswered(p, answered)), ['review: e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O | ask 1 teach 0', 'review: d4 d5 c4 | ask 2 teach 0']);
   // Nothing answered: the same plan.
   assert.equal(withoutAnswered(p, new Set()), p);
@@ -228,13 +228,13 @@ test('a known line taken up again ends at its last card left', () => {
 
 test('review chapters come weakest first: the chapter whose due card has the lowest recall, ties in the index order (§5.115)', () => {
   const ix = indexStudies([
-    { sid: 'Study001', kind: 'repertoire', chapters: [chapter('Chapter1', 'white', '1. d4 d5 2. c4 (2. Nf3) 2... e6 3. Nc3'), chapter('Chapter2', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5')] },
+    { sid: 'Study001', kind: 'repertoire', chapters: [chapter('Chapter1', 'white', '1. d4 d5 (1... Nf6 2. Nf3) 2. c4 e6 3. Nc3'), chapter('Chapter2', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5')] },
     { sid: 'Study002', kind: 'repertoire', chapters: [chapter('Chapter1', 'black', '1. c4 e5 2. Nc3 Nf6'), chapter('Chapter2', 'black', '1. Nf3 d5 2. g3 Nf6')] },
   ]);
   const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
   // Study001's first chapter: two due cards, a day overdue. Study002's first: one, a week overdue.
   states.set(card('d4 d5 c4'), dueNow);
-  states.set(card('d4 d5 Nf3'), dueNow);
+  states.set(card('d4 Nf6 Nf3'), dueNow);
   states.set(card('c4 e5 Nc3 Nf6'), reviewed(start - 7 * DAY));
   // Study001's second chapter: due within today, so recalled better than either.
   states.set(card('e4 e5 Nf3'), reviewed(start + 2 * HOUR));
@@ -246,7 +246,7 @@ test('review chapters come weakest first: the chapter whose due card has the low
   assert.deepEqual(show(p), [
     'review: c4 e5 Nc3 Nf6 | ask 1 teach 0',
     'review: d4 d5 c4 e6 Nc3 | ask 1 teach 0',
-    'review: d4 d5 Nf3 | ask 1 teach 0',
+    'review: d4 Nf6 Nf3 | ask 1 teach 0',
     'review: e4 e5 Nf3 Nc6 Bb5 | ask 1 teach 0',
   ]);
 
@@ -263,21 +263,21 @@ test('review chapters come weakest first: the chapter whose due card has the low
 
 test('reviews by priority (§5.251): the chapter of the best-ranked due line first, its lines by rank; unranked chapters after, by recall', () => {
   const ix = indexStudies([
-    { sid: 'Study001', kind: 'repertoire', chapters: [chapter('Chapter1', 'white', '1. d4 d5 2. c4 (2. Nf3) 2... e6 3. Nc3'), chapter('Chapter2', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5')] },
+    { sid: 'Study001', kind: 'repertoire', chapters: [chapter('Chapter1', 'white', '1. d4 d5 (1... Nf6 2. Nf3) 2. c4 e6 3. Nc3'), chapter('Chapter2', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5')] },
     { sid: 'Study002', kind: 'repertoire', chapters: [chapter('Chapter1', 'black', '1. c4 e5 2. Nc3 Nf6'), chapter('Chapter2', 'black', '1. Nf3 d5 2. g3 Nf6')] },
   ]);
   const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
   states.set(card('d4 d5 c4'), dueNow);
-  states.set(card('d4 d5 Nf3'), dueNow);
+  states.set(card('d4 Nf6 Nf3'), dueNow);
   states.set(card('c4 e5 Nc3 Nf6'), reviewed(start - 7 * DAY));
   states.set(card('e4 e5 Nf3'), reviewed(start + 2 * HOUR));
   const queue = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
-  // Study001 is prioritized: the e4 line best, then 2. Nf3, then 2. c4. Study002 is not.
+  // Study001 is prioritized: the e4 line best, then 1... Nf6 2. Nf3, then 2. c4. Study002 is not.
   const side = { made: '2026-12-04T10:00:00.000Z', ratings: [2000], speeds: ['blitz'], natural: true };
-  const rankOf = lineRanks(new Map([['Study001', { sides: { white: { ...side, lines: [{ cid: 'Chapter2', moves: 'e4 e5 Nf3 Nc6 Bb5' }, { cid: 'Chapter1', moves: 'd4 d5 Nf3' }, { cid: 'Chapter1', moves: 'd4 d5 c4 e6 Nc3' }] } } }]]));
+  const rankOf = lineRanks(new Map([['Study001', { sides: { white: { ...side, lines: [{ cid: 'Chapter2', moves: 'e4 e5 Nf3 Nc6 Bb5' }, { cid: 'Chapter1', moves: 'd4 Nf6 Nf3' }, { cid: 'Chapter1', moves: 'd4 d5 c4 e6 Nc3' }] } } }]]));
   assert.deepEqual(show(planSession(ix, queue, states, rankOf)), [
     'review: e4 e5 Nf3 Nc6 Bb5 | ask 1 teach 0',
-    'review: d4 d5 Nf3 | ask 1 teach 0',
+    'review: d4 Nf6 Nf3 | ask 1 teach 0',
     'review: d4 d5 c4 e6 Nc3 | ask 1 teach 0',
     'review: c4 e5 Nc3 Nf6 | ask 1 teach 0',
   ]);

@@ -11,6 +11,7 @@ import { repertoireCard, type CardId } from '../../../../src/core/progress/cards
 import { newCard, State } from '../../../../src/core/progress/fsrs.ts';
 import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
+import { choiceGroups } from '../../../../src/core/repertoire/choices.ts';
 import { indexStudies, type Line, type RepertoireIndex } from '../../../../src/core/repertoire/index.ts';
 import { interactivePlan, pastLimit, planSession, type PlannedLine, type SessionPlan } from '../../../../src/core/train/plan.ts';
 import { statusOf, todaysQueue, type Day } from '../../../../src/core/train/queue.ts';
@@ -120,6 +121,13 @@ const expected = (view: TrainerView) => {
   return standardUci(pos, parseSan(pos, line.path[ply]!) as NormalMove);
 };
 const right: Answerer = (view) => ({ type: 'move', uci: expected(view), now: 0 });
+/**
+ * A planned ask may go ungraded only when the user took another branch of a choice above it
+ * (§5.283): it waits for its own branch's turn.
+ */
+const leftForItsBranch = (ix: RepertoireIndex, effects: readonly TrainerEffect[], c: CardId) =>
+  effects.some((e) => e.type === 'note' && e.note.kind === 'otherBranch') &&
+  [...choiceGroups(ix).values()].some((g) => g.crossings.some((x) => x.line.cards.indexOf(c) >= x.at));
 const plays = (effects: TrainerEffect[]) => effects.flatMap((e) => (e.type === 'play' ? [`${e.by}:${e.san}`] : []));
 
 test('a line with nothing to ask auto-plays to its end and records nothing, at no less than the floor pace', () => {
@@ -261,7 +269,8 @@ test('a suspended card is played for the user; suspending the move asked records
 });
 
 test('conflicting moves: the other repertoire move is accepted and graded, then the line move is asked', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4)'));
+  // Two chapters playing different moves in one position: not a choice (§5.283), a conflict (D3).
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3'), chapter('Chapter2', 'white', '1. e4 e5 2. Bc4'));
   const states = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), dueNow], [card('e4 e5 Bc4'), dueNow]]);
   const plan = planOf(w, states);
   assert.equal(plan.lines.length, 2);
@@ -281,7 +290,7 @@ test('conflicting moves: the other repertoire move is accepted and graded, then 
 });
 
 test('conflicting moves: a sibling not due is accepted without a record; played again, it counts as wrong', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4)'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3'), chapter('Chapter2', 'white', '1. e4 e5 2. Bc4'));
   const states = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), dueNow], [card('e4 e5 Bc4'), notDue]]);
   const moves = ['f1c4', 'f1c4'];
   const { records } = run(trainer(w, planOf(w, states), states), (view, n) => (n < moves.length ? { type: 'move', uci: moves[n]!, now: 0 } : right(view, n)));
@@ -316,7 +325,7 @@ test('castling may be played as king takes rook', () => {
 });
 
 test('a stale tick is ignored; skipping a line moves to the next; stopping ends the session', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4)'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3'), chapter('Chapter2', 'white', '1. e4 e5 2. Bc4'));
   const states = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), dueNow], [card('e4 e5 Bc4'), dueNow]]);
   const t = trainer(w, planOf(w, states), states);
   const first = t.send({ type: 'start', now: 0 });
@@ -431,7 +440,7 @@ test('random repertoires: every planned ask graded once, every teach taught once
     const taught = a.records.filter((e) => e.k === 'taught').map((e) => e.card);
     assert.equal(new Set(reviewed_).size, reviewed_.length, `seed ${seed}: a card reviewed twice`);
     assert.equal(new Set(taught).size, taught.length, `seed ${seed}: a card taught twice`);
-    for (const c of plan.lines.flatMap((l) => l.ask)) assert.ok(reviewed_.includes(c), `seed ${seed}: ask ${c} not graded`);
+    for (const c of plan.lines.flatMap((l) => l.ask)) assert.ok(reviewed_.includes(c) || leftForItsBranch(w.ix, a.effects, c), `seed ${seed}: ask ${c} not graded`);
     for (const c of plan.lines.flatMap((l) => l.teach)) assert.ok(taught.includes(c), `seed ${seed}: teach ${c} not taught`);
     for (const c of taught) assert.ok(statusOf(states.get(c)) === 'fresh', `seed ${seed}`);
     for (const e of a.effects) if (e.type === 'wait') assert.ok(e.ms >= MIN_PACE_MS);
@@ -469,27 +478,27 @@ const wrongFirstOn = (...sans: string[]): Answerer => {
 const notes = (effects: TrainerEffect[]) => effects.flatMap((e) => (e.type === 'note' ? [e.note] : []));
 
 {
-  // Two lines sharing 1. e4 e5 2. Nf3 Nc6, every own move due: e4 answered right on the first line,
+  // Two lines sharing 1. e4 e5 2. Nf3, every own move due: e4 answered right on the first line,
   // Nf3 answered wrong; the second line meets both again.
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5 4. c3) *'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 (2... d6 3. d4 exd4 4. Nxd4) 3. Bb5 *'));
   const states = () => new Map<string, CardState>([...w.ix.cards.keys()].map((c) => [c, dueNow]));
   const second = (effects: TrainerEffect[]) => plays(effects.slice(effects.findIndex((e, i) => i > 0 && e.type === 'line')));
   const cases: [string, string[]][] = [
     // Every own move asked again (ungraded), so the line starts at the chapter's start.
-    ['off', ['user:e4', 'opponent:e5', 'user:Nf3', 'opponent:Nc6', 'user:Bc4', 'opponent:Bc5', 'user:c3']],
+    ['off', ['user:e4', 'opponent:e5', 'user:Nf3', 'opponent:d6', 'user:d4', 'opponent:exd4', 'user:Nxd4']],
     // The move answered right is played; the one answered wrong is asked again.
-    ['session', ['user:Nf3', 'opponent:Nc6', 'user:Bc4', 'opponent:Bc5', 'user:c3']],
-    // Both answered: the line starts where the board is, at its first due move.
-    ['due', ['user:Bc4', 'opponent:Bc5', 'user:c3']],
+    ['session', ['user:Nf3', 'opponent:d6', 'user:d4', 'opponent:exd4', 'user:Nxd4']],
+    // Both answered: the line starts where the board is, at the opponent's move before its first due move.
+    ['due', ['opponent:d6', 'user:d4', 'opponent:exd4', 'user:Nxd4']],
     // The move answered wrong is difficult: asked again; the one answered right is played.
-    ['difficult', ['user:Nf3', 'opponent:Nc6', 'user:Bc4', 'opponent:Bc5', 'user:c3']],
+    ['difficult', ['user:Nf3', 'opponent:d6', 'user:d4', 'opponent:exd4', 'user:Nxd4']],
   ];
   for (const [mode, expectedPlays] of cases) {
     test(`auto-play ${mode}: a move answered right and one answered wrong, met again on the next line`, () => {
       const s = states();
       const { effects, records } = run(trainer(w, planOf(w, s), s, { autoPlay: mode as TrainerOptions['autoPlay'] }), wrongFirstOn('Nf3'));
       assert.deepEqual(second(effects), expectedPlays);
-      // Each card graded once: e4 Good, Nf3 Again, Bb5, Bc4 and c3 Good; the second asks are practice.
+      // Each card graded once: e4 Good, Nf3 Again, Bb5, d4 and Nxd4 Good; the second asks are practice.
       const graded = records.filter((r) => r.k === 'review');
       assert.equal(graded.length, 5);
       assert.deepEqual(new Set(graded.map((r) => r.card)).size, 5);
@@ -500,21 +509,21 @@ const notes = (effects: TrainerEffect[]) => effects.flatMap((e) => (e.type === '
 
 {
   // Three lines sharing 1. e4 e5 2. Nf3, every own move due; Nf3 missed on the first line.
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5 4. c3) (3. d4) *'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 (2... d6 3. d4 exd4 4. Nxd4) (2... Nf6 3. Nxe5) 3. Bb5 *'));
   const states = () => new Map<string, CardState>([...w.ix.cards.keys()].map((c) => [c, dueNow]));
   const lineStarts = (effects: TrainerEffect[]) => effects.flatMap((e, i) => (e.type === 'line' ? [i] : []));
   test('auto-play session: a miss answered right on a later line is played after it', () => {
     const s = states();
     const { effects } = run(trainer(w, planOf(w, s), s, { autoPlay: 'session' }), wrongFirstOn('Nf3'));
     const [, second, third] = lineStarts(effects);
-    assert.deepEqual(plays(effects.slice(second, third)), ['user:Nf3', 'opponent:Nc6', 'user:Bc4', 'opponent:Bc5', 'user:c3']);
-    assert.deepEqual(plays(effects.slice(third)), ['user:d4']);
+    assert.deepEqual(plays(effects.slice(second, third)), ['user:Nf3', 'opponent:d6', 'user:d4', 'opponent:exd4', 'user:Nxd4']);
+    assert.deepEqual(plays(effects.slice(third)), ['opponent:Nf6', 'user:Nxe5']);
   });
   test('auto-play session: a miss answered right when retried is played on the next line', () => {
     const s = states();
     const { effects, records } = run(trainer(w, planOf(w, s), s, { autoPlay: 'session', retryMistakes: 1 }), wrongFirstOn('Nf3'));
     const [, second, third] = lineStarts(effects);
-    assert.deepEqual(plays(effects.slice(second, third)), ['user:Bc4', 'opponent:Bc5', 'user:c3']);
+    assert.deepEqual(plays(effects.slice(second, third)), ['opponent:d6', 'user:d4', 'opponent:exd4', 'user:Nxd4']);
     // Still graded once, Again.
     assert.deepEqual(records.filter((r) => r.k === 'review' && r.card === card('e4 e5 Nf3')).map((r) => (r.k === 'review' ? r.g : 0)), [1]);
   });
@@ -658,41 +667,41 @@ test('show sequence: a due move ends the sequence before it, so it is not given 
   }
 
   test('a line started from the start goes back to the chapter\'s start even when the board shares its moves', () => {
-    const w2 = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4) *'));
+    const w2 = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 (2... d6 3. d4) 3. Bb5 *'));
     const s = new Map<string, CardState>([...w2.ix.cards.keys()].map((c) => [c, dueNow]));
     const { effects } = run(trainer(w2, planOf(w2, s), s, { lineStart: 'start' }), right);
     const lines = effects.filter((e) => e.type === 'line');
     assert.equal(lines.length, 2);
     assert.deepEqual((lines[1] as { path: string[] }).path, []);
-    assert.deepEqual(plays(effects.slice(effects.indexOf(lines[1]!))), ['auto:e4', 'opponent:e5', 'auto:Nf3', 'opponent:Nc6', 'user:Bc4']);
+    assert.deepEqual(plays(effects.slice(effects.indexOf(lines[1]!))), ['auto:e4', 'opponent:e5', 'auto:Nf3', 'opponent:d6', 'user:d4']);
   });
 }
 
 // ---- A line starting where it branches from the last (the owner's request, 2026-10-18, §5.121) ----
 
 {
-  // Two lines branching after 1... e5: 2. Nf3 Nc6 3. Bb5, and 2. Bc4 Nf6 3. d3. Bb5 and d3 due.
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4 Nf6 3. d3) 2... Nc6 3. Bb5'));
+  // Two lines branching after 1. e4: 1... e5 2. Nf3 Nc6 3. Bb5, and 1... c5 2. Bc4 Nf6 3. d3. Bb5 and d3 due.
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Bc4 Nf6 3. d3) 2. Nf3 Nc6 3. Bb5'));
   const states = new Map<string, CardState>([
     [card('e4'), notDue],
     [card('e4 e5 Nf3'), notDue],
     [card('e4 e5 Nf3 Nc6 Bb5'), dueNow],
-    [card('e4 e5 Bc4'), notDue],
-    [card('e4 e5 Bc4 Nf6 d3'), dueNow],
+    [card('e4 c5 Bc4'), notDue],
+    [card('e4 c5 Bc4 Nf6 d3'), dueNow],
   ]);
   const linePaths = (effects: TrainerEffect[]) => effects.flatMap((e) => (e.type === 'line' ? [e.path] : []));
 
   test('where it branches: the chapter\'s first line from the start, the next from the last move the two share, the mode deciding each move', () => {
     const { effects, records } = run(trainer(w, planOf(w, states), states, { lineStart: 'branch' }), right);
-    assert.deepEqual(linePaths(effects), [[], ['e4', 'e5']]);
-    assert.deepEqual(plays(effects), ['auto:e4', 'opponent:e5', 'auto:Nf3', 'opponent:Nc6', 'user:Bb5', 'auto:Bc4', 'opponent:Nf6', 'user:d3']);
-    assert.deepEqual(records.map((r) => r.card), [card('e4 e5 Nf3 Nc6 Bb5'), card('e4 e5 Bc4 Nf6 d3')]);
+    assert.deepEqual(linePaths(effects), [[], ['e4']]);
+    assert.deepEqual(plays(effects), ['auto:e4', 'opponent:e5', 'auto:Nf3', 'opponent:Nc6', 'user:Bb5', 'opponent:c5', 'auto:Bc4', 'opponent:Nf6', 'user:d3']);
+    assert.deepEqual(records.map((r) => r.card), [card('e4 e5 Nf3 Nc6 Bb5'), card('e4 c5 Bc4 Nf6 d3')]);
     // With auto-play off, the moves from where it branches are asked.
     const off = run(trainer(w, planOf(w, states), states, { lineStart: 'branch', autoPlay: 'off' }), right);
-    assert.deepEqual(plays(off.effects).slice(5), ['user:Bc4', 'opponent:Nf6', 'user:d3']);
+    assert.deepEqual(plays(off.effects).slice(5), ['opponent:c5', 'user:Bc4', 'opponent:Nf6', 'user:d3']);
     // At its first due move, the second line skips 2. Bc4 (one move before d3).
     const first = run(trainer(w, planOf(w, states), states, { lineStart: 'first' }), right);
-    assert.deepEqual(linePaths(first.effects)[1], ['e4', 'e5', 'Bc4']);
+    assert.deepEqual(linePaths(first.effects)[1], ['e4', 'c5', 'Bc4']);
   });
 
   test('where it branches: a line of another chapter starts from its start', () => {
@@ -706,16 +715,16 @@ test('show sequence: a due move ends the sequence before it, so it is not given 
   test('where it branches: a later pass starts where the first did', () => {
     // 3. d3 never answered: taught, then asked on the second pass.
     const s = new Map(states);
-    s.delete(card('e4 e5 Bc4 Nf6 d3'));
+    s.delete(card('e4 c5 Bc4 Nf6 d3'));
     const { effects } = run(trainer(w, planOf(w, s, 20), s, { lineStart: 'branch', repetitions: 2 }), right);
-    assert.deepEqual(effects.find((e) => e.type === 'takeback'), { type: 'takeback', path: ['e4', 'e5'] });
-    assert.deepEqual(plays(effects).slice(5), ['auto:Bc4', 'opponent:Nf6', 'user:d3', 'auto:Bc4', 'opponent:Nf6', 'user:d3']);
+    assert.deepEqual(effects.find((e) => e.type === 'takeback'), { type: 'takeback', path: ['e4'] });
+    assert.deepEqual(plays(effects).slice(5), ['opponent:c5', 'auto:Bc4', 'opponent:Nf6', 'user:d3', 'opponent:c5', 'auto:Bc4', 'opponent:Nf6', 'user:d3']);
   });
 
   test('where it branches: only as far as the last walk went, so a line skipped short of the split shares less', () => {
     // The first line skipped at 2. Nf3 (due): the next shares only 1. e4 e5 with what was walked.
-    const w3 = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4)'));
-    const s = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), dueNow], [card('e4 e5 Nf3 Nc6 Bb5'), dueNow], [card('e4 e5 Nf3 Nc6 Bc4'), dueNow]]);
+    const w3 = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 (2... d6 3. d4) 3. Bb5'));
+    const s = new Map<string, CardState>([[card('e4'), notDue], [card('e4 e5 Nf3'), dueNow], [card('e4 e5 Nf3 Nc6 Bb5'), dueNow], [card('e4 e5 Nf3 d6 d4'), dueNow]]);
     let skipped = false;
     const { effects } = run(trainer(w3, planOf(w3, s), s, { lineStart: 'branch' }), (view, n) => {
       if (skipped) return right(view, n);
@@ -724,7 +733,7 @@ test('show sequence: a due move ends the sequence before it, so it is not given 
     });
     assert.deepEqual(linePaths(effects), [[], ['e4', 'e5']]);
     // 2. Nf3, never answered in the session, is asked on the next line.
-    assert.deepEqual(plays(effects), ['auto:e4', 'opponent:e5', 'user:Nf3', 'opponent:Nc6', 'user:Bc4']);
+    assert.deepEqual(plays(effects), ['auto:e4', 'opponent:e5', 'user:Nf3', 'opponent:d6', 'user:d4']);
   });
 }
 
@@ -834,7 +843,7 @@ test('random repertoires under every auto-play mode, line start, repetitions and
     const taught = a.records.filter((e) => e.k === 'taught').map((e) => e.card);
     assert.equal(new Set(reviewed_).size, reviewed_.length, `${what}: a card reviewed twice`);
     assert.equal(new Set(taught).size, taught.length, `${what}: a card taught twice`);
-    for (const c of plan.lines.flatMap((l) => l.ask)) assert.ok(reviewed_.includes(c), `${what}: ask ${c} not graded`);
+    for (const c of plan.lines.flatMap((l) => l.ask)) assert.ok(reviewed_.includes(c) || leftForItsBranch(w.ix, a.effects, c), `${what}: ask ${c} not graded`);
     for (const c of plan.lines.flatMap((l) => l.teach)) assert.ok(taught.includes(c), `${what}: teach ${c} not taught`);
     // Nothing in its learning step is graded unless the plan asks it (§5.106).
     for (const c of reviewed_) assert.ok(plan.lines.some((l) => l.ask.includes(c)) || statusOf(states.get(c)) !== 'learning' || [...w.ix.positions.values()].some((p) => p.own.size > 1), `${what}: ${c} graded though not asked`);
@@ -1177,7 +1186,7 @@ test('comment lines: a wrong move is taken back, a second shows the move, Hint s
 });
 
 test('comment lines: quizzed once a session; Skip moves on from the one on the board', () => {
-  const w = world(chapter('Chapter1', 'black', '1. e4 c5 2. Nf3 { (2. c3 Nf6 3. e5 Nd5) (2. Nc3 Nc6 3. g3 g6) } 2... d6 (2... Nc6 3. d4) 3. d4 cxd4'));
+  const w = world(chapter('Chapter1', 'black', '1. e4 c5 2. Nf3 { (2. c3 Nf6 3. e5 Nd5) (2. Nc3 Nc6 3. g3 g6) } 2... d6 3. d4 (3. Bb5+ Bd7) 3... cxd4'));
   const states = due(w);
   const plan = planOf(w, states);
   assert.equal(plan.lines.length, 2);
@@ -1299,10 +1308,10 @@ test('comment lines: "Quiz now" at the line\'s end plays the one picked; "Quiz l
 
 // The ply limit (§5.194): a walk stops after the line's first `plyLimit` moves.
 const limitWorld = () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5 4. c3) 3... a6 4. Ba4'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 (3... Nf6 4. O-O) 4. Ba4'));
   const states = new Map<string, CardState>([...w.ix.cards.keys()].map((c) => [c, notDue]));
-  // Due: Nf3 before the limit, Ba4 past it on the first line, Bc4 past it on the second (its fork).
-  for (const c of [card('e4 e5 Nf3'), card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), card('e4 e5 Nf3 Nc6 Bc4')]) states.set(c, dueNow);
+  // Due: Nf3 before the limit, Ba4 past it on the first line, O-O past it on the second (its fork is 3... Nf6).
+  for (const c of [card('e4 e5 Nf3'), card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), card('e4 e5 Nf3 Nc6 Bb5 Nf6 O-O')]) states.set(c, dueNow);
   return { w, states };
 };
 
@@ -1344,15 +1353,15 @@ test('from the start with auto-play off, a line forking past the ply limit is wa
 });
 
 test('going on at a line end, a stop at the ply limit with a line after it pauses and goes on; the last one waits', () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4 Bc5 3. c3) 2... Nc6 3. Bb5'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Nf3 d6 3. d4) 2. Nf3 Nc6 3. Bb5'));
   const states = new Map<string, CardState>([...w.ix.cards.keys()].map((c) => [c, notDue]));
-  for (const c of [card('e4 e5 Nf3'), card('e4 e5 Nf3 Nc6 Bb5'), card('e4 e5 Bc4'), card('e4 e5 Bc4 Bc5 c3')]) states.set(c, dueNow);
+  for (const c of [card('e4 e5 Nf3'), card('e4 e5 Nf3 Nc6 Bb5'), card('e4 c5 Nf3'), card('e4 c5 Nf3 d6 d4')]) states.set(c, dueNow);
   const presses: TrainerView[] = [];
   const t = trainer(w, planOf(w, states), states, { lineStart: 'first', plyLimit: 4 });
   const { effects, records } = run(t, right, day.now, [], (v) => (presses.push(v), undefined));
   assert.equal(effects.filter((e) => e.type === 'line').length, 2);
-  // Only the moves before the limit are asked: Bb5 and c3 stay due.
-  assert.deepEqual(new Set(records.map((r) => r.k === 'review' && r.card)), new Set([card('e4 e5 Nf3'), card('e4 e5 Bc4')]));
+  // Only the moves before the limit are asked: Bb5 and d4 stay due.
+  assert.deepEqual(new Set(records.map((r) => r.k === 'review' && r.card)), new Set([card('e4 e5 Nf3'), card('e4 c5 Nf3')]));
   assert.equal(presses.length, 1);
   assert.deepEqual(presses[0]!.limit, { ply: 4, past: 1 });
   assert.equal(presses[0]!.upcoming, undefined);
@@ -1362,16 +1371,16 @@ test('the asks past the ply limit are counted, less those answered; none without
   const { w, states } = limitWorld();
   const plan = planOf(w, states);
   assert.equal(pastLimit(plan, new Set(), 4), 2);
-  assert.equal(pastLimit(plan, new Set([card('e4 e5 Nf3 Nc6 Bc4')]), 4), 1);
+  assert.equal(pastLimit(plan, new Set([card('e4 e5 Nf3 Nc6 Bb5 Nf6 O-O')]), 4), 1);
   assert.equal(pastLimit(plan, new Set(), 2), 3);
   assert.equal(pastLimit(plan, new Set(), 0), 0);
 });
 
 // "Again" at a line's end (§5.199): the line once more from its start, every own move asked, nothing graded.
 const againWorld = () => {
-  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 (2. Bc4 Nf6 3. d3) 2... Nc6 3. Bb5'));
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 (1... c5 2. Bc4 Nf6 3. d3) 2. Nf3 Nc6 3. Bb5'));
   const states = new Map<string, CardState>([...w.ix.cards.keys()].map((c) => [c, notDue]));
-  for (const c of [card('e4 e5 Nf3'), card('e4 e5 Bc4')]) states.set(c, dueNow);
+  for (const c of [card('e4 e5 Nf3'), card('e4 c5 Bc4')]) states.set(c, dueNow);
   return { w, states };
 };
 
@@ -1391,9 +1400,9 @@ test('Again at a held line end walks it from its start, every own move asked, no
     // Again: from the chapter's start, e4 and Bb5 asked though neither is due.
     'user:e4', 'opponent:e5', 'user:Nf3', 'opponent:Nc6', 'user:Bb5',
     // Then the next line, as it would have been.
-    'user:Bc4', 'opponent:Nf6', 'auto:d3',
+    'opponent:c5', 'user:Bc4', 'opponent:Nf6', 'auto:d3',
   ]);
-  assert.deepEqual(records.map((r) => r.k === 'review' && r.card), [card('e4 e5 Nf3'), card('e4 e5 Bc4')]);
+  assert.deepEqual(records.map((r) => r.k === 'review' && r.card), [card('e4 e5 Nf3'), card('e4 c5 Bc4')]);
   // The answers of the walk again are repeats: counted nowhere.
   const answers = effects.filter((e) => e.type === 'answer');
   assert.equal(answers.filter((e) => !e.repeat).length, 2);
@@ -1408,7 +1417,7 @@ test('Again at a held line end walks it from its start, every own move asked, no
 test("Again at the session's end walks the last line once more, nothing graded, and ends the session again", () => {
   const { w, states } = againWorld();
   const line = w.ix.lines.find((l) => l.path.includes('Bc4'))!;
-  const plan: SessionPlan = { lines: [{ kind: 'review', line, end: line.path.length, ask: [card('e4 e5 Bc4')], teach: [] }] };
+  const plan: SessionPlan = { lines: [{ kind: 'review', line, end: line.path.length, ask: [card('e4 c5 Bc4')], teach: [] }] };
   const t = trainer(w, plan, states, { lineStart: 'first' });
   const first = run(t, right);
   assert.equal(first.records.length, 1);
@@ -1424,7 +1433,7 @@ test("Again at the session's end walks the last line once more, nothing graded, 
       effects.push(...t.send({ type: 'tick', id: wait.id, now: day.now }));
     }
   }
-  assert.deepEqual(plays(effects), ['user:e4', 'opponent:e5', 'user:Bc4', 'opponent:Nf6', 'user:d3']);
+  assert.deepEqual(plays(effects), ['user:e4', 'opponent:c5', 'user:Bc4', 'opponent:Nf6', 'user:d3']);
   assert.ok(!effects.some((e) => e.type === 'record'));
   assert.equal(effects.filter((e) => e.type === 'done').length, 1);
   // Not in the middle of a line: Again waits for its end.
