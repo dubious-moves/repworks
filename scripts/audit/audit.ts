@@ -10,8 +10,11 @@
 //                  [--deck --cache DIR [--offline]]: the idea-deck check too (the vendored Stockfish 18 lite on one
 //                  thread, each search from a cleared hash: the same grades on every run; minutes); audit.json's
 //                  deck.chapters reads it against those chapters alone, the move orders they only note counted.
-//                  One move a position: his alternatives left out of the count and listed (§5.269); audit.json's
-//                  targets.twoMoves (absent: 0)
+//                  One move a position: since §5.284 a choice (two moves of ours at one node, §5.283) is no fault: each
+//                  is listed under "alternatives" (its position, the main move, the alternatives), and only two moves of
+//                  ours at a position that no one choice holds (two chapters, or two move orders, each with its own
+//                  move) count against audit.json's targets.twoMoves (absent: 0); his "[ALTERNATIVE]" lines (§5.255) left
+//                  out of the count and listed (§5.269)
 //   ledger       write the generated parts of notes/<sid>/ledger.md  [--check: exit 1 when stale; a part that
 //                  is only behind what others wrote since (his edits and answers, an exploration's report) is said, exit 0]
 //   base         the commit the next merge starts from: the session's last one to the study
@@ -146,6 +149,8 @@
 //   apply        --ops ops.json[,more.json] [--base REV] [--dry-run]: the ops written against --base, applied onto it and merged
 //                  with HEAD; several files (batches prepared on one base) applied in the order given, merged once (PLAN.md §5.233);
 //                  refused when they remove the position a "transposes to" note leads to ([--drop-notes] drops it, §5.242);
+//                  refused when they take a branch out of a choice whose position stays (an alternative removed or merged
+//                  into a comment, or the main move; [--drop-alternatives] where his word is behind it, §5.284);
 //                  a base per file, --ops a.json@REV,b.json@REV2 (§5.258): each file's chapters must have no commit since its
 //                  base (refused with the commits named), then all are applied on HEAD in the order given
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
@@ -236,6 +241,26 @@
 //                  a SUMMARY line first (lines, routes, drilled ways, pools, pooled cards, copies, routes over the max);
 //                  each pool's ways (§5.262): the drilled way first (route 1), then the routes, each with its share of the
 //                  walks: by the games from --cache's explorer answers (never asked), else in equal turns, the reason said
+//   alternatives --chapter C [--line "<moves>"] [--from-move N] --cache DIR [--sf-cache DIR] [--nodes N] [--practical-gap P]
+//                  [--sf-gap S] [--practical-depth 1|3|5|7] [--dir W] [--json] [--out F] (PLAN.md §5.284; his word of
+//                  2026-12-13): writes nothing to the study. Positions of ours on the drilled lines from move N (7, audit.json's
+//                  alternatives.fromMove) reached 1 in 5,000 or more where another move is about as good as ours: Stockfish
+//                  (sf19 at 1,000,000 nodes) within 0.15 (alternatives.sfGap) and Practical (the study's flags, depth 5, into
+//                  --dir) within 2 (alternatives.practicalGap); a move he played there in training (misses) weighed whatever
+//                  Stockfish's order, HIS MISS, listed first. Each: SAME PLAN or OTHER PLAN (our next three moves in each
+//                  branch as piece and square, two shared or a transposition; the alternative's after the chapter's replies
+//                  where legal, our moves the chapter's once it transposes, else ChessDB's best, else Stockfish's), Black's
+//                  likely replies after it (10%+, or reached 1 in 5,000, and Stockfish's own) against the same reply after
+//                  the main move (else the main move's value): ONLY AGAINST ONE ORDER at 0.30+ worse; the verdict PROPOSE (the
+//                  line as it would be added), NO: NOT EQUAL, NO: OTHER PLAN, NO: ONLY AGAINST ONE ORDER. --json: the PROPOSE
+//                  as notes for chapter-diff --review --notes (a question at the main move; his misses high). --sf is accepted
+//                  and changes nothing (Stockfish always runs). Exit 0, 2 on a stop
+//
+// Alternatives (PLAN.md §5.283, §5.284): two moves of ours at one node are one choice in the app, the first variation the main
+// move. Every command that reads what is drilled (inventory, difficulty, judge, ends, siblings, pools, lint, moves, screened)
+// reads every branch as drilled, its replies judged by the same rules as the main move's; moves' TWO and check's count leave
+// a choice's own branches out, siblings read a reply met with a choice as playing each branch, apply refuses to take one out.
+// The older "[ALTERNATIVE]" mark (§5.255) still reads as not drilled, for an old file.
 //
 // --explorer ADDRESS|lichess|local:ID: the explorer every command here asks (PLAN.md §5.232), from
 // this flag, else the environment variable REPWORKS_EXPLORER, else audit.json's "explorer", else
@@ -272,7 +297,7 @@ import { parseUciMove, standardUci } from '../../src/core/chess/uci.ts';
 import { maiaEloFor } from '../../src/core/maia/encode.ts';
 import { chapterPath, classifyPath, reviewDir, reviewListPath } from '../../src/core/data/layout.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
-import { fenKey, type ChessdbAnswer } from '../../src/core/explorer/search.ts';
+import { fenKey, practicalValued, type ChessdbAnswer } from '../../src/core/explorer/search.ts';
 import { parseChapterFile, parseGames } from '../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../src/core/pgn/write.ts';
 import { playedLines } from '../../src/core/repertoire/lines.ts';
@@ -288,6 +313,8 @@ import { maia as askMaia, useModel } from '../ideas/maia.ts';
 import { readTree } from '../read-tree.ts';
 import { readProgress } from '../../src/core/progress/files.ts';
 import { deckPositions, listed, missesOf, missesText } from './misses.ts';
+import { lostBranches, studyChoices, twoMovesNotChoice } from './studychoices.ts';
+import { ALT_DEFAULTS, altScanNotes, altScanText, scanAlternatives, type AltPorts } from './altscan.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { checkComment, checkText, count, countsText, mistakeMark, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
@@ -343,7 +370,7 @@ import { listStand, statusOf, statusText, type Next } from './status.ts';
 import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes']);
+const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives']);
 const [command, ...args] = process.argv.slice(2);
 const flags = new Map<string, string>();
 const plain: string[] = [];
@@ -706,13 +733,16 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const add = (name: string, ok: boolean, text: string, details: string[] = []) => results.push({ name, ok, text, ...(ok || !details.length ? {} : { details }) });
   for (const c of chapters) if (!state.chapters[c.id]) add('chapters', false, `${chapterName(c)} (${c.id}) is not in audit.json's chapters`);
 
-  // His alternatives (§5.255) are other moves at a position by definition: left out of the count, as moves and judge read
-  // the study, and named one a line so they are not forgotten (§5.269). Before, every alternative was a MISS until he chose,
-  // and the count was held to 0 whatever audit.json said: targets.twoMoves was read nowhere.
+  // His marked alternatives (§5.255) are other moves at a position by definition: left out of the count, as moves and judge
+  // read the study, and named one a line so they are not forgotten (§5.269). Since §5.284 a second move of ours at one node is
+  // a choice (§5.283), never a fault: each is listed under "alternatives", and only two moves of ours at one position that no
+  // one choice holds (two chapters or two move orders, each with its own move) count against targets.twoMoves.
   const alts = dropAlternatives(chapters);
-  const two = twoMoves(alts.chapters);
+  const two = twoMovesNotChoice(alts.chapters);
+  const choices = studyChoices(alts.chapters);
   const twoTarget = state.targets.twoMoves ?? 0;
-  add('one move a position', two.two.length <= twoTarget, `${two.positions} positions with a move of ours, ${two.two.length} with two (target at most ${twoTarget})${alts.left.length ? `; his ${alts.left.length} alternative line(s) left out of the count (PLAN.md §5.255), listed below` : ''}`, two.two.map((t) => `after ${t.line || 'the start'} (${t.chapter}): ${t.moves.join(' / ')}`));
+  add('one move a position', two.two.length <= twoTarget, `${two.positions} positions with a move of ours, ${two.two.length} with two that are no choice (by two chapters or two move orders; target at most ${twoTarget}); ${choices.length} choice(s) of two moves or more at one node, each branch drilled (PLAN.md §5.283, §5.284), listed under "alternatives"${alts.left.length ? `; his ${alts.left.length} line(s) marked "[ALTERNATIVE]" left out of the count (PLAN.md §5.255), listed below` : ''}`, two.two.map((t) => `after ${t.line || 'the start'} (${t.chapter}): ${t.moves.join(' / ')}`));
+  if (choices.length) results.push({ name: 'alternatives', ok: true, text: `${choices.length} choice(s): two moves of ours or more at one node, the first variation the main move, the others its alternatives (PLAN.md §5.283); every branch drilled, never removed or merged into a comment by a batch (§5.284)`, details: choices.map((c) => `after ${c.line || 'the start'} (${c.chapter}): ${c.main}, alternative${c.alternatives.length > 1 ? 's' : ''} ${c.alternatives.join(', ')}`) });
   if (alts.left.length) results.push({ name: 'his alternatives', ok: true, text: `${alts.left.length} line(s) of his marked "[ALTERNATIVE]" at their first move: not drilled, not counted as a second move (PLAN.md §5.255, §5.269); each stays until he chooses`, details: alts.left.map((a) => alternativeWhere(a, chapters)) });
 
   const reading = readingNotes(chapters, o.study.notes);
@@ -1565,8 +1595,11 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
   // The first move of the alternative read as drilled is another move of ours at its position by definition (§5.255): no TWO
   // there (§5.269); a position inside it met with another move elsewhere is flagged as any.
   const keptFirst = alt.kept?.ours && alt.kept.cid === chapter.id ? alt.kept.path.join(' ') : undefined;
+  // A choice's branches (§5.283) are one move in the app's sense, never a TWO (§5.284): only a position whose moves of ours
+  // no one choice holds (two chapters, or two move orders each with its own move) is flagged.
+  const notChoice = twoMovesNotChoice(oS.study.chapters).keys;
   for (const v of jobs) {
-    if (v.path.join(' ') === keptFirst) continue;
+    if (v.path.join(' ') === keptFirst || !notChoice.has(positionKeyOf(v.before))) continue;
     const elsewhere = (movesAt.get(positionKeyOf(v.before)) ?? []).filter((x) => bareSan(x.san) !== bareSan(v.node.san));
     if (elsewhere.length) flagAt(v.path, 'TWO', `the same position is met with ${elsewhere.map((x) => `${x.san} in ${x.line}`).join('; ')}`, elsewhere.map((x) => x.san));
   }
@@ -3377,6 +3410,15 @@ function apply(): number {
     say('Keep the reply the note leads to (judge says KEPT FOR A NOTE), or cut the note\'s line too in the ops; --drop-notes drops the notes as before.');
     return 1;
   }
+  // A branch of a choice the ops take out while its position stays (§5.284): alternatives are drilled, and a batch never
+  // removes one or merges it into a comment. Refused unless his word is behind it (--drop-alternatives).
+  const branches = lostBranches(theirs.chapters, all);
+  if (branches.length && !flags.has('drop-alternatives')) {
+    say(`\nNOTHING WRITTEN: the ops take ${branches.length} branch(es) out of a choice (two moves of ours at one node, PLAN.md §5.283) while the position stays; alternatives are drilled, never removed or merged into a comment by a batch (§5.284):`);
+    for (const b of branches) say(`  ${b.move} (${b.main ? 'the main move' : 'an alternative'}) after ${b.line || 'the start'} (${b.chapter})`);
+    say('Keep the branch in the ops; --drop-alternatives takes it out where the owner decided so (his word in the batch\'s report).');
+    return 1;
+  }
   const notes = transposeNotes(all, true);
   for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}`);
   for (const n of notes.dead) say(`  note dropped at ${n.line} (${n.chapter}): its position continues nowhere now`);
@@ -4605,7 +4647,111 @@ async function poolsCommand(): Promise<number> {
   return 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand };
+/* ------------------------------------------------------------------ alternatives (PLAN.md §5.284) */
+
+/**
+ * Where an alternative line would fit (§5.284, the owner's word of 2026-12-13): writes nothing to the study. Stockfish (the
+ * fixed-node screen engine) at every drilled position of ours from move N reached 1 in 5,000 or more; Practical (the study's
+ * flags) once over every position with a candidate; the same-plan test with ChessDB's best, else Stockfish's, past the
+ * chapter; Black's likely replies from the explorer; his misses from every device's progress log.
+ */
+async function alternativesCommand(): Promise<number> {
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const prefix = prefixOf(chapter0);
+  // His marked "[ALTERNATIVE]" lines are not drilled (§5.255): not scanned, named in the head. §5.283's are drilled.
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
+  const state = stateOf(o);
+  const cfg = state.alternatives ?? {};
+  const settings = { fromMove: num('from-move', cfg.fromMove ?? ALT_DEFAULTS.fromMove), practicalGap: num('practical-gap', cfg.practicalGap ?? ALT_DEFAULTS.practicalGap), sfGap: num('sf-gap', cfg.sfGap ?? ALT_DEFAULTS.sfGap) };
+  if (!(settings.fromMove >= 1) || !(settings.practicalGap >= 0) || !(settings.sfGap >= 0)) fail('--from-move takes a move number (1 or more), --practical-gap points and --sf-gap pawns (0 or more)');
+  const depth = num('practical-depth', 5);
+  if (![1, 3, 5, 7].includes(depth)) fail("--practical-depth is 1, 3, 5 or 7 (the panel's depths)");
+  const dir = flags.get('dir') ?? join(tmpdir(), `repworks-alternatives-${o.sid}-${chapter.id}`);
+  mkdirSync(dir, { recursive: true });
+  dropStale(o, need('cache'));
+  const look = await lookups();
+  // The reach of every position, every move order (the inventory's count), as moves reads it.
+  const fens = positionsNeeded(o.study.chapters, chapter, prefix);
+  const games = await fetchGames(look, fens, 'alternatives: the games for reach');
+  const inv = inventory(o.study.chapters, chapter, prefix, (fen) => games.get(fen), ownerFiles(o, state).map((f) => f.chapter));
+  const reachOf = (path: readonly string[]): number | undefined => (path.length < 2 ? 1 : inv.rows.find((r) => r.path.length === path.length - 2 && r.path.every((x, i) => x === path[i]))?.replies.find((x) => x.san === path.at(-2))?.reachAll);
+  // His misses (§5.250): what he played in training in place of our move, by the position of ours.
+  const files = new Map<string, string>();
+  for (const dev of o.side.tree.list('progress')) for (const f of o.side.tree.list(`progress/${dev}`)) {
+    const text = o.side.tree.read(`progress/${dev}/${f}`);
+    if (text !== undefined) files.set(`progress/${dev}/${f}`, text);
+  }
+  const missRows = missesOf([chapter], readProgress(files).events);
+  const missedAt = new Map<string, { san: string; n: number }[]>();
+  for (const r of missRows) missedAt.set(r.card.split('|')[1]!, r.instead);
+  const E = engines();
+  const nodes = num('nodes', 1_000_000);
+  note(`alternatives: ${await E.name()} at ${nodes.toLocaleString('en')} nodes; Practical at depth ${depth} with the study's flags into ${shownPath(dir)}; his misses from ${files.size} progress file(s)`);
+  const cpFor = (pos: Position, score: Parameters<typeof cpOf>[0]) => (pos.turn === 'white' ? 1 : -1) * cpOf(score);
+  const ports: AltPorts = {
+    async sf(pos, opt = {}) {
+      const ucis = (opt.moves ?? []).flatMap((san) => {
+        const m = parseSan(pos, san);
+        return m && isNormal(m) ? [standardUci(pos, m)] : [];
+      });
+      if (opt.moves && !ucis.length) return [];
+      if (pos.isEnd()) return [];
+      const found = await E.search({ fen: makeFen(pos.toSetup()), nodes, ...(ucis.length ? { moves: ucis } : { lines: opt.lines ?? 1 }) });
+      return found.flatMap((l) => {
+        const m = l.pv[0] ? parseUciMove(pos, l.pv[0]) : undefined;
+        return m ? [{ san: makeSan(pos, m), cp: cpFor(pos, l.score) }] : [];
+      });
+    },
+    async practical(asks) {
+      const pin = join(dir, 'alternatives-positions.json');
+      const pout = join(dir, 'alternatives-practical.json');
+      writeFileSync(pin, `${JSON.stringify(asks.map((a) => ({ moves: a.moves, candidates: a.candidates })), null, 1)}\n`);
+      const args = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer: await practicalExplorer(), ...(flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {}) });
+      if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
+      note(`alternatives: Practical at depth ${depth} on ${asks.length} position(s): node scripts/practical.ts ${args.map((a) => (existsSync(a) ? shownPath(a) : a)).join(' ')}`);
+      const status = await runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
+      if (status === 4) fail('alternatives: Practical stopped (the explorer or ChessDB, its words above); nothing was written: run the same command again (Practical resumes from its report)');
+      if (status !== 0) note(`alternatives: Practical exited ${status}: the candidates it did not value read NO: NOT EQUAL ("gave no value")`);
+      const out = new Map<string, Map<string, number | undefined>>();
+      if (!existsSync(pout)) return out;
+      for (const p of (JSON.parse(readFileSync(pout, 'utf8')) as { positions: PracticalPosition[] }).positions) {
+        if (!p.fen) continue;
+        out.set(fenKey(p.fen), new Map(p.candidates.map((c) => [c.san, practicalValued(c) ? c.value : undefined])));
+      }
+      return out;
+    },
+    async chessdbBest(pos) {
+      const a = await look.chessdb(makeFen(pos.toSetup()));
+      const best = a?.status === 'ok' ? [...(a.moves ?? [])].sort((x, y) => y.score - x.score)[0] : undefined;
+      return best?.san;
+    },
+    async replies(pos) {
+      const ex = await look.explorer(makeFen(pos.toSetup()));
+      if (!ex) return undefined;
+      return ex.moves.map((m) => {
+        const n = (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0);
+        return { san: m.san, share: ex.total ? n / ex.total : 0, games: n };
+      });
+    },
+    reach: reachOf,
+    missed: (pos) => missedAt.get(positionKeyOf(pos)) ?? [],
+    fenKey,
+  };
+  const scan = await scanAlternatives(chapter, prefix, ports, settings);
+  E.quit();
+  look.close();
+  note(`Stockfish: ${E.counts().searched} search(es) run, ${E.counts().cached} answered from --sf-cache`);
+  const head = `${altWords ? `${altWords}\n` : ''}Games: ${look.sourceText}. Stockfish: ${await E.name()} at ${nodes.toLocaleString('en')} nodes, one thread. Practical: depth ${depth}, the study's flags.`;
+  const text = flags.has('json')
+    ? `${JSON.stringify(altScanNotes(scan), null, 1)}\n`
+    : `${head}\n${altScanText(scan, chapter, `${chapterName(chapter)}${prefix.length ? ` at or below ${lineOf(chapter, prefix)}` : ''}`, (p) => nodeAtSans(chapter, p)!.pos)}\n`;
+  if (flags.has('out')) writeFileSync(flags.get('out')!, text);
+  process.stdout.write(text);
+  return 0;
+}
+
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.

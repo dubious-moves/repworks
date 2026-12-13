@@ -17081,3 +17081,65 @@ goes ungraded only below a choice where another branch was taken); the older tes
 only to make two lines now branch on the opponent's, and the D3 tests use two chapters. `alternativeLines.spec.ts`
 (desktop and phone: folded, unfolded by ▸ and by going into it, the explorer's mark). The fixture's "Main line" (Black,
 2... d6 (2... Nc6 3. d4)) is a choice now, which the e2e specs on it follow.
+
+#### 5.284 The audit and alternatives: every branch drilled, and a scan for where one fits (the owner, 2026-12-13, built)
+
+"Repworks has a new definition of alternative lines - an alternative line should now count to the same review as the main
+line. The user can simply choose which branch to enter. I imagine this to be useful in middlegame positions where multiple
+moves follow the same plan and the exact order isn't important. I think we should scan for positions where it makes sense to
+add alternative lines. These lines would be collapsed in the study, so we don't have to worry too much about the study being
+cluttered." His example: at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 c6 7. g4 h6 the main line 8. Nf3
+Nbd7 9. h4, the alternative 8. h4 Nbd7 9. Nf3. And: "The alternative lines don't have to reach an exact transposition - but
+the alternative moves should follow the same plans." The data repo's rules: `rules.md`, "Alternative lines".
+
+- **A second move of ours is an alternative, never a fault** (`scripts/audit/studychoices.ts`, on `choiceGroups` of
+  `src/core/repertoire/choices.ts` over the app's own index of the chapters: no second definition). `check`'s "one move a
+  position" lists each choice under "alternatives" (its position, the main move, the alternatives) and counts against
+  `targets.twoMoves` only a position whose moves of ours no one choice holds: two chapters, or two move orders of one
+  chapter, each with its own move there (D3); a choice met again by another order playing one of its branches is the same
+  choice. `moves` puts its `TWO` trigger only on such a position. `apply` refuses ops that take a branch out of a choice
+  while its position stays (an alternative removed or merged into a comment, or the main move dropped); a line cut whole
+  above the choice is not refused; `--drop-alternatives` where his word is behind it. `siblings` reads a reply met with a
+  choice as playing each branch: one whose alternative is the largest group's move is counted in that group, no sibling.
+  `inventory`, `difficulty`, `judge`, `ends`, `pools`, `lint`, `moves --since` and `screened` already walked every child of a
+  node, so an alternative's replies are judged by the same rules as the main move's (the width rule, the bars; the
+  common-reply rule of 2026-12-13 is not in the tools yet, by `width.keep` as `rules.md` says); a transposition back into
+  the main line is one position, as before. The older `[ALTERNATIVE]` mark (§5.255, §5.269) still reads as not drilled, so
+  an old file works; the help and the head line say §5.283's alternatives are drilled.
+- **The scan, `audit.ts alternatives --chapter C [--line L] [--from-move N] --cache DIR [--sf-cache DIR] [--json] [--out F]`**
+  (`scripts/audit/altscan.ts`, pure, its ports faked in tests), writing nothing to the study. Positions of ours on the drilled
+  lines from move N (7, `audit.json`'s `alternatives.fromMove`) reached 1 in 5,000 or more (the inventory's reach, every move
+  order), one entry a position. Candidates: Stockfish 19 at 1,000,000 nodes (4 lines), a move within 0.15 of ours
+  (`alternatives.sfGap`); a move he played there in training (`misses`' "instead", every device's progress log) whatever
+  Stockfish's order, `HIS MISS`, listed first. Then one Practical run (the study's flags, depth 5, `--practical-depth`) over
+  every position with a candidate: within 2 points (`alternatives.practicalGap`), else `NO: NOT EQUAL` (a candidate Practical
+  gives no value reads so too).
+  - **The same-plan test** (his rule): our next three moves in each branch, read as piece and destination square (a pawn move
+    as its file and rank, castling as itself). The main branch is the chapter's (past a line's end or a "transposes to" note,
+    the chapter's moves where it has the position, else ChessDB's best, else Stockfish's); the alternative's after the
+    chapter's own replies where legal (the chapter's where the branch reaches a position it has, else the main branch's reply
+    where legal, else the engines' best), our moves the chapter's once it has transposed, else ChessDB's best, else
+    Stockfish's. `SAME PLAN` where two of three are shared or the branches meet a position of the main branch; both
+    sequences printed, a move past the chapter marked °. My calls: the walk is five plies (our three moves); "transposes" is
+    the two branches meeting, not any position of the chapter.
+  - **Black's likely replies after the alternative**: 10%+ by the explorer, or reached 1 in 5,000 (the position's reach times
+    the share), and Stockfish's own reply. Each with Stockfish after our best answer, against the same reply after the main
+    move where it is legal there (else the main move's own value against Black's best): `ONLY AGAINST ONE ORDER` where it
+    costs us 0.30 or more (the rule-14 case: after 6... a6, 7. g4 allows 7... Qd6 and the forced trade, 7. Nf3 meets it by
+    Qh4 or Ne5). Reply by reply rather than against the main move's best reply (my call): the alternative's own best reply is
+    within 0.15 already by the equal test, so a reply that works only against that order shows only beside the same reply.
+  - **The verdict**: `PROPOSE`, `NO: NOT EQUAL`, `NO: OTHER PLAN`, `NO: ONLY AGAINST ONE ORDER`, each with its reason; for
+    `PROPOSE` the line as it would be added (the alternative and our next two moves by the same-plan walk, the replies by the
+    chapter, cut where it meets the main line, with the "transposes to" line). `--json` prints the PROPOSE as notes in the
+    shape `chapter-diff --review --notes` reads: a question at the main move ("Alternative proposed (PLAN.md §5.283): …"),
+    `high` for his misses, else `medium`. `--out F` writes what is printed. `--sf` is accepted and changes nothing (Stockfish
+    always runs). Practical's files go to `--dir` (else a folder under the system's temp), and resume. Exit 0, 2 on a stop
+    (Practical stopped by the explorer or ChessDB's limit: run it again).
+- `audit.json` takes `"alternatives": { "fromMove", "practicalGap", "sfGap" }` (absent: 7, 2, 0.15), checked when read.
+
+Tests: `test/unit/scripts/auditAltScan.test.ts` (the choices counted and listed, two chapters and a third move counted, a
+choice met again by another chapter not, Black's chapter; apply's guard, a line cut whole not refused; siblings with a
+choice; the same-plan test on his example, SAME PLAN by the transposition, PROPOSE with the line and the note; another plan,
+`NO: OTHER PLAN` with one of three shared; `NO: NOT EQUAL` by Practical and by Stockfish, his miss weighed and first, high;
+the rule-14 position, `NO: ONLY AGAINST ONE ORDER` with its control; from move N, the bar, a line asked about, Stockfish's own
+reply). Checked live on the main chapter at his example's subtree (below).

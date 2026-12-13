@@ -186,6 +186,12 @@ export interface AuditState {
     reuseDays?: number;
   };
   /**
+   * The scan for alternatives (PLAN.md §5.284, `audit.ts alternatives`): positions of ours from move `fromMove` where another
+   * move is within `practicalGap` points at Practical and `sfGap` pawns at Stockfish. Absent, 7, 2 and 0.15; the flags
+   * `--from-move`, `--practical-gap`, `--sf-gap` for one run.
+   */
+  alternatives?: { fromMove?: number; practicalGap?: number; sfGap?: number };
+  /**
    * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games
    * there on `minGames` games or more; the prepared score is decent from `prepared`%. Absent, 50, 100 and 52.
    */
@@ -269,6 +275,11 @@ export function parseAuditState(text: string): ReadState {
     const gd = sc['gamesDisagree'] as Record<string, unknown> | undefined;
     if (!isMap(o.screen) || !above(sc['practicalGap'], 0, true) || !above(sc['siblingGap'], 0, true) || !above(sc['reuseDays'], 0, false) || !(gd === undefined || (isMap(gd) && above(gd['points'], 0, true) && above(gd['games'], 1, false) && above(gd['z'], 0, false))))
       errors.push('screen must be { practicalGap (points, above 0), siblingGap (points, above 0), reuseDays (days, 0 or more), gamesDisagree: { points (above 0), games (1 or more), z (0 or more) } }');
+  }
+  if (o.alternatives !== undefined) {
+    const a = o.alternatives as Record<string, unknown>;
+    const pos = (k: string, min: number) => a[k] === undefined || (typeof a[k] === 'number' && (a[k] as number) >= min);
+    if (!isMap(o.alternatives) || !pos('fromMove', 1) || !pos('practicalGap', 0) || !pos('sfGap', 0)) errors.push('alternatives must be { fromMove (a move number, 1 or more), practicalGap (points, 0 or more), sfGap (pawns, 0 or more) }');
   }
   if (o.ends !== undefined) {
     const e = o.ends as Record<string, unknown>;

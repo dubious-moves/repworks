@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.245.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.245 and 5.284.
 ---
 
 # Repertoire audit: the core
@@ -75,14 +75,16 @@ never, tokens never.
    `judge` marks it `UNCLEAR, SO DRILLED` with the reason. No second opinion, no essay on a reply.
    Except with an easy answer (the owner, 2026-12-01): `clickable: unclear, easy answer`, a line;
    Practical 5+ above every other move stays drilled. The hard bar is 1 in 5,000 (PLAN.md §5.240).
-10. **His alternatives are not drilled.** A line whose first move's comment starts `[ALTERNATIVE]` is an
-    option he keeps: `inventory`, `difficulty`, `judge`, `ends`, `storms`, `siblings` and `moves` read the study without
-    it (no gap, no reply to judge, no reach through it, nothing screened) and name it in their head
-    (`ALTERNATIVES`); the one a `--line` lies in is read as drilled for that run. Never cut or edited for
-    the audit's sake; a finding there is a question to him (PLAN.md §5.255). A move of ours a batch writes
-    into one is screened all the same: `moves --since` and `screened` take each alternative's added or
-    changed moves in, read as drilled for its line; `check` lists the alternatives apart, not as a second
-    move (PLAN.md §5.269).
+10. **Alternatives are drilled** (the owner, 2026-12-13; PLAN.md §5.283, §5.284; `rules.md`, "Alternative lines").
+    Two moves of ours at one node are one choice in the app: the first variation the main move, the others its
+    alternatives, any branch satisfying the review. Every tool reads each branch as drilled and judges its replies by
+    the same rules as the main move's; a second move of ours is never a fault (`check` lists the choices under
+    "alternatives" and counts only two moves at one position that no one choice holds; `moves` puts no `TWO` on a
+    choice's branches). **A batch never removes an alternative or merges it into a comment**: `apply` refuses
+    (`--drop-alternatives` only at his word). Where to add one: `$A alternatives $D --study $S --chapter C --cache DIR`
+    (below, and pass-1-moves.md), each `PROPOSE` to him in a review list (`--json` gives the notes for
+    `chapter-diff --review --notes`); nothing is added before his OK. The older mark, a comment starting
+    `[ALTERNATIVE]` (PLAN.md §5.255, §5.269), still reads as not drilled, so an old file works; the data repo holds none.
 11. **A step log and a lean folder.** Every command and every stretch of judgement is logged
     (below); the folder keeps what a later session needs to see why a line is as it is, the rest
     stays in a work folder outside the repos.

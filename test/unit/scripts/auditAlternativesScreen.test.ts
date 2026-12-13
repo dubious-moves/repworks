@@ -212,13 +212,13 @@ test('check: an alternative is no second move of ours and is named; targets.twoM
       return runAsync([AUDIT, 'check', repo, '--study', sid], ENV, 60_000);
     };
     const alone = await run({}, { chMain01: NOW });
-    assert.match(alone.stdout, /(?:^|\n)ok {4}one move a position: \d+ positions with a move of ours, 0 with two \(target at most 0\); his 1 alternative line\(s\) left out of the count \(PLAN\.md §5\.255\), listed below/, alone.stdout + alone.stderr);
+    assert.match(alone.stdout, /(?:^|\n)ok {4}one move a position: \d+ positions with a move of ours, 0 with two that are no choice \(by two chapters or two move orders; target at most 0\); 0 choice\(s\) [^\n]*; his 1 line\(s\) marked "\[ALTERNATIVE\]" left out of the count \(PLAN\.md §5\.255\), listed below/, alone.stdout + alone.stderr);
     assert.match(alone.stdout, /\nok {4}his alternatives: 1 line\(s\) of his marked "\[ALTERNATIVE\]"[^\n]*\n {8}after 1\. Nc3 d5 2\. d4 c5 \(chMain01\): e4\n/);
 
     const held = await run({}, two);
-    assert.match(held.stdout, /(?:^|\n)MISS {2}one move a position: \d+ positions with a move of ours, 1 with two \(target at most 0\)[^\n]*\n {8}after 1\. Nc3 d5 2\. d4 c5 \(chMain01\): Bf4 \/ dxc5\n/, held.stdout + held.stderr);
+    assert.match(held.stdout, /(?:^|\n)MISS {2}one move a position: \d+ positions with a move of ours, 1 with two that are no choice \(by two chapters or two move orders; target at most 0\)[^\n]*\n {8}after 1\. Nc3 d5 2\. d4 c5 \(chMain01\): Bf4 \/ dxc5\n/, held.stdout + held.stderr);
     const allowed = await run({ twoMoves: 1 }, two);
-    assert.match(allowed.stdout, /(?:^|\n)ok {4}one move a position: \d+ positions with a move of ours, 1 with two \(target at most 1\)/, allowed.stdout);
+    assert.match(allowed.stdout, /(?:^|\n)ok {4}one move a position: \d+ positions with a move of ours, 1 with two that are no choice \(by two chapters or two move orders; target at most 1\)/, allowed.stdout);
   } finally {
     await srv.close();
     rmSync(dir, { recursive: true, force: true });

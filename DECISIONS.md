@@ -3278,3 +3278,9 @@ The technical calls, each with its reason:
   chosen (taught as the walk goes on).** Was: both kept D3's rule ("It has another move here too: find it"). Why: the
   owner met that message on his own alternative after "Train this line" above it; with the choice his to make, the
   old rule read as broken.
+- **2026-12-13: the repertoire audit reads a second move of ours as an alternative, every branch drilled (PLAN.md §5.284).**
+  Was: two moves of ours at one position counted against `check`'s "one move a position" (`targets.twoMoves`, 0) and set
+  `moves`' `TWO` trigger, so his 8. h4 beside 8. Nf3 read as a MISS. Why: his word of 2026-12-13 ("an alternative line should
+  now count to the same review as the main line"): a choice is no fault; only two moves at one position that no one choice
+  holds (two chapters or two move orders, D3) are still counted. `apply` refuses to take a branch out of a choice. The scan
+  `audit.ts alternatives` proposes where one fits; nothing is added before his OK.

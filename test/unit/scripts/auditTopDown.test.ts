@@ -287,10 +287,14 @@ test('apply stops where the ops remove the position a note leads to; --drop-note
     const dropped = run('apply', d.repo, '--study', SID, '--ops', ops, '--base', base, '--drop-notes');
     assert.equal(dropped.status, 0, dropped.stdout + dropped.stderr);
     assert.ok(dropped.stdout.includes('note dropped at'), dropped.stdout);
-    // Control: a cut no note leads to is applied as before.
+    // Control: a cut no note leads to is applied as before. 3. Nf3 beside 3. Nc3 is an alternative (§5.283), so since §5.284
+    // apply refuses to take it out unless his word is behind it (--drop-alternatives).
     git(d.repo, 'checkout', '-q', '--', 'studies');
     writeFileSync(ops, JSON.stringify({ chapter: 'chMain01', cut: [{ at: '1. d4 d5 2. c4 e6 3. Nf3', mode: 'node' }] }));
-    assert.equal(run('apply', d.repo, '--study', SID, '--ops', ops, '--base', base).status, 0);
+    const branch = run('apply', d.repo, '--study', SID, '--ops', ops, '--base', base);
+    assert.equal(branch.status, 1, branch.stdout + branch.stderr);
+    assert.ok(branch.stdout.includes('NOTHING WRITTEN: the ops take 1 branch(es) out of a choice') && branch.stdout.includes('Nf3 (an alternative) after 1. d4 d5 2. c4 e6 (Main)'), branch.stdout);
+    assert.equal(run('apply', d.repo, '--study', SID, '--ops', ops, '--base', base, '--drop-alternatives').status, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

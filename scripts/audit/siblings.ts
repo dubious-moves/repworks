@@ -10,6 +10,9 @@
 // - Twins: positions of ours in two lines, not siblings, with the same pieces of ours on the same squares and Black's
 //   set-up differing by little (`TWIN_RULE`), met with different moves.
 //
+// A reply met with a choice (two moves of ours, PLAN.md §5.283) plays each branch (§5.284): where one of them is the largest
+// group's move, the reply is counted in that group and read as no sibling.
+//
 // Pure: chapters, games and numbers in, findings out.
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -177,7 +180,12 @@ interface AnsweredAt {
   piece?: { role: string; from: string };
   /** The reply captures and our answer takes back on its square. */
   recapture: boolean;
+  /** Every move of ours after the reply, bare: more than one where the reply is met with a choice (§5.283), the first the main move. */
+  choice: string[];
 }
+
+/** Whether a reply is met with `move`: its main move, or a branch of its choice (§5.284: every branch of a choice is drilled). */
+const answers = (r: Pick<AnsweredAt, 'choice'>, move: string): boolean => r.choice.includes(move);
 
 interface Group {
   at: string[];
@@ -208,11 +216,21 @@ function groupsOf(chapter: Chapter, prefix: readonly string[], games: Games): Gr
       const recapture = 'to' in m && 'to' in (back ?? {}) && r.san.includes('x') && r.children[0]!.san.includes('x') && (back as { to: number }).to === m.to;
       const role = 'from' in m ? v.before.board.getRole(m.from) : undefined;
       const piece = role && 'from' in m ? { role, from: makeSquare(m.from) } : undefined;
-      return [{ path: [...at, r.san], san: r.san, ours: r.children[0]!.san, pos, comment: r.children[0]!.comments.join(' '), ...(before ? { before } : {}), ...(piece ? { piece } : {}), recapture }];
+      return [{ path: [...at, r.san], san: r.san, ours: r.children[0]!.san, pos, comment: r.children[0]!.comments.join(' '), ...(before ? { before } : {}), ...(piece ? { piece } : {}), recapture, choice: r.children.map((c) => bare(c.san)) }];
     });
     if (answered.length < 2) continue;
     const by = new Map<string, string[]>();
     for (const r of answered) by.set(bare(r.ours), [...(by.get(bare(r.ours)) ?? []), r.san]);
+    // A reply met with a choice (§5.283) whose alternative is the largest group's move plays that move too (§5.284): counted there.
+    const largest = () => [...by.entries()].sort((a, b) => b[1].length - a[1].length)[0]![0];
+    for (const r of answered) {
+      const top = largest();
+      const own = bare(r.ours);
+      if (own === top || !answers(r, top)) continue;
+      by.set(own, by.get(own)!.filter((x) => x !== r.san));
+      if (!by.get(own)!.length) by.delete(own);
+      by.set(top, [...by.get(top)!, r.san]);
+    }
     if (by.size < 2) continue;
     const ex = games(makeFen(v.before.toSetup()));
     const shareOf = (san: string) => {
@@ -244,7 +262,7 @@ export function siblingPositions(o: Pick<SiblingsIn, 'chapter' | 'prefix' | 'gam
 export function siblingAsks(o: Pick<SiblingsIn, 'chapter' | 'prefix' | 'games'>): { fen: string; pos: Position; ours: string; other: string }[] {
   return groupsOf(o.chapter, o.prefix, o.games).flatMap((g) => {
     const move = g.groups[0]!.move;
-    return g.answered.filter((r) => bare(r.ours) !== move && !r.recapture && parseSan(r.pos, move)).map((r) => ({ fen: makeFen(r.pos.toSetup()), pos: r.pos, ours: r.ours, other: move }));
+    return g.answered.filter((r) => !answers(r, move) && !r.recapture && parseSan(r.pos, move)).map((r) => ({ fen: makeFen(r.pos.toSetup()), pos: r.pos, ours: r.ours, other: move }));
   });
 }
 
@@ -262,7 +280,7 @@ export function siblingMoves(o: Pick<SiblingsIn, 'chapter' | 'prefix' | 'games'>
     const ply = g.at.length;
     const named = top.replies.map((r) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '...' : '.'} ${r}`);
     const words = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named.at(-1)}` : named[0]!;
-    for (const r of g.answered.filter((x) => bare(x.ours) !== top.move && !x.recapture && g.groups.find((y) => y.move === bare(x.ours))!.replies.length < top.replies.length)) {
+    for (const r of g.answered.filter((x) => !answers(x, top.move) && !x.recapture && (g.groups.find((y) => y.move === bare(x.ours))?.replies.length ?? 0) < top.replies.length)) {
       const m = parseSan(r.pos, top.move);
       if (!m) continue;
       const k = fenKey(makeFen(r.pos.toSetup()));
@@ -278,7 +296,7 @@ export function siblingFindings(o: SiblingsIn): SiblingFinding[] {
   const out: SiblingFinding[] = [];
   for (const g of groupsOf(o.chapter, o.prefix, o.games)) {
     const move = g.groups[0]!.move;
-    for (const r of g.answered.filter((x) => bare(x.ours) !== move)) {
+    for (const r of g.answered.filter((x) => !answers(x, move))) {
       const fen = makeFen(r.pos.toSetup());
       const played = parseSan(r.pos, move);
       let transposesTo: string | undefined;

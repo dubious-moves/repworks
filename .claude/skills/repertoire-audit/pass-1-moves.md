@@ -173,6 +173,16 @@ Before a change:
 - **A close call that hangs on a `SHALLOW` ChessDB eval** is explored first ([chessdb.md](chessdb.md),
   "On demand"); still shallow afterwards: Stockfish decides, and the note says so.
 - **An owner's rule or idea card the change goes against** is named in the note, with why.
+- **Where an alternative would fit** (the owner, 2026-12-13; PLAN.md §5.284; `rules.md`, "Alternative lines"): with the
+  chapter's moves judged, `$A alternatives $D --study $S --chapter <cid> --cache ~/cache/a --sf-cache ~/cache/sf --dir $W/alt
+  --out $B/alternatives.txt` (`--line` for one subtree; `--from-move N`, else `audit.json`'s `alternatives.fromMove`, 7).
+  Middlegame plan positions only: a `PROPOSE` is about as good as our move (Stockfish within 0.15, Practical within 2),
+  `SAME PLAN` (our next three moves largely the same, or a transposition) and no likely reply `ONLY AGAINST ONE ORDER`
+  (the rule-14 case). Each `PROPOSE` you agree with goes to him as a question in the batch's list (`--json --out
+  $W/alt-notes.json`, then `chapter-diff --review … --notes` with the batch's own notes), `HIS MISS` first (he played it
+  in training); nothing is added before his OK. An alternative he accepts is added as a variation after the main move
+  (the line `add:` prints, its replies the chapter's, a "transposes to" note where it meets the main line), and every
+  tool drills it from then on. A `NO:` needs no word in the list unless he asked about that move.
 - **A pattern is a proposal.** Where several flagged moves point the same way (the same idea
   played or missed, the same set-up answered differently), propose the rule or idea to adjust or
   add, as a question (high priority): its wording for `rules.md` or the card, the moves it
