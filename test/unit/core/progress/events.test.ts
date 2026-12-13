@@ -95,6 +95,32 @@ test('a line added to a checklist (§5.142): on a study, a side, its moves and o
   assert.deepEqual(problems.map((p) => p.reason), ['card must be a study (t|<sid>)', 'color must be white or black', 'm must be moves in UCI, spaced', 'm must be moves in UCI, spaced', 'on must be true or false']);
 });
 
+test('a line added with moves left out (§5.285): x kept as SAN, in its shortest spelling; anything else refused', () => {
+  const pick: KnownEvent = { v: 1, n: 1, t: '2026-12-13T10:00:00.000Z', k: 'pick', card: 't|JX3v8kXM', color: 'white', m: 'b1c3 d7d5', on: true, x: ['Bxf4', 'Nd7'] };
+  const line = formatEvent(pick);
+  assert.equal(line, '{"v":1,"n":1,"t":"2026-12-13T10:00:00.000Z","k":"pick","card":"t|JX3v8kXM","color":"white","m":"b1c3 d7d5","on":true,"x":["Bxf4","Nd7"]}');
+  const at = (n: number, x: string) => `{"v":1,"n":${n},"t":"2026-12-13T10:00:00.000Z","k":"pick","card":"t|JX3v8kXM","color":"white","m":"b1c3 d7d5","on":true,"x":${x}}`;
+  const { lines, problems } = parseLog([line, at(2, '["Nbd7+"]'), at(3, '[]'), at(4, '["Bxf4","Bxf4"]'), at(5, '"Bxf4"'), at(6, '["f4xx"]'), at(7, '[1]')].join('\n'));
+  assert.deepEqual(
+    lines.map((l) => l.event),
+    [pick, { ...pick, n: 2, x: ['Nd7'] }, { v: 1, n: 3, t: pick.t, k: 'pick', card: pick.card, color: 'white', m: 'b1c3 d7d5', on: true }],
+  );
+  assert.deepEqual(problems.map((p) => p.reason), new Array(4).fill('x must be at most 12 different moves in SAN'));
+  // Written without x when there is none, as before.
+  assert.equal(formatEvent({ ...pick, x: [] }), '{"v":1,"n":1,"t":"2026-12-13T10:00:00.000Z","k":"pick","card":"t|JX3v8kXM","color":"white","m":"b1c3 d7d5","on":true}');
+});
+
+test('a checklist\'s order (§5.285): on a study, a side, its lines as moves; anything else refused', () => {
+  const order: KnownEvent = { v: 1, n: 1, t: '2026-12-13T10:00:00.000Z', k: 'order', card: 't|JX3v8kXM', color: 'white', lines: ['b1c3 d7d5 d2d4 g8f6', 'b1c3 d7d5'] };
+  const line = formatEvent(order);
+  assert.equal(line, '{"v":1,"n":1,"t":"2026-12-13T10:00:00.000Z","k":"order","card":"t|JX3v8kXM","color":"white","lines":["b1c3 d7d5 d2d4 g8f6","b1c3 d7d5"]}');
+  const at = (n: number, rest: string) => `{"v":1,"n":${n},"t":"2026-12-13T10:00:00.000Z","k":"order",${rest}}`;
+  const bad = [at(2, `"card":"c|x","color":"white","lines":[]`), at(3, `"card":"t|JX3v8kXM","color":"red","lines":[]`), at(4, `"card":"t|JX3v8kXM","color":"white","lines":["Nc3 d5"]`), at(5, `"card":"t|JX3v8kXM","color":"white"`)];
+  const { lines, problems } = parseLog([line, at(6, `"card":"t|JX3v8kXM","color":"white","lines":[]`), ...bad].join('\n'));
+  assert.deepEqual(lines.map((l) => l.event), [order, { ...order, n: 6, lines: [] }]);
+  assert.deepEqual(problems.map((p) => p.reason), ['card must be a study (t|<sid>)', 'color must be white or black', 'lines must be a list of moves in UCI, spaced', 'lines must be a list of moves in UCI, spaced']);
+});
+
 test('a checklist (§5.130): on a study, its lines, reserve and gaps as moves with shares; anything else refused', () => {
   const list: KnownEvent = {
     v: 1,

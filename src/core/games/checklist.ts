@@ -398,13 +398,42 @@ export interface ShownLine {
  * the most recently added last; one taken off (`on: false`) is gone until added again.
  */
 export function picksOf(events: readonly { color: Color; m: string; on: boolean }[], color: Color): string[] {
-  const on = new Set<string>();
+  return pickedOf(events, color).map((p) => p.m);
+}
+
+/**
+ * The lines picked for one side as `picksOf` has them, each with the moves it leaves out (§5.285,
+ * its latest `pick`'s `x`); a line picked again while on keeps its place (only a line taken off and
+ * added again goes last).
+ */
+export function pickedOf(events: readonly { color: Color; m: string; on: boolean; x?: readonly string[] }[], color: Color): { m: string; x: string[] }[] {
+  const on = new Map<string, string[]>();
   for (const e of events) {
     if (e.color !== color) continue;
-    on.delete(e.m);
-    if (e.on) on.add(e.m);
+    // A line picked again while on (its left-out moves changed) keeps its place.
+    if (!e.on || !on.has(e.m)) on.delete(e.m);
+    if (e.on) on.set(e.m, [...(e.x ?? [])]);
   }
-  return [...on];
+  return [...on].map(([m, x]) => ({ m, x }));
+}
+
+/** A side's order (§5.285): the lines of its latest `order` event, as moves; undefined when it has none. */
+export function orderOf(events: readonly { color: Color; lines: readonly string[] }[], color: Color): string[] | undefined {
+  let out: string[] | undefined;
+  for (const e of events) if (e.color === color) out = [...e.lines];
+  return out;
+}
+
+/**
+ * The shown lines in the owner's order (§5.285): those whose leaf one of `order`'s leaves is (any
+ * move order into it) first, in its order; the others after them, in their own order.
+ */
+export function inOrder<L extends { v: { leafKey: string } }>(lines: readonly L[], order: readonly string[] | undefined): L[] {
+  if (!order?.length) return lines.slice();
+  const rank = new Map<string, number>();
+  order.forEach((k, i) => rank.has(k) || rank.set(k, i));
+  const at = (l: L) => rank.get(l.v.leafKey) ?? Infinity;
+  return lines.map((l, i) => ({ l, i })).sort((a, b) => at(a.l) - at(b.l) || a.i - b.i).map((x) => x.l);
 }
 
 /**

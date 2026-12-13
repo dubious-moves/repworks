@@ -5,7 +5,9 @@
 // events, tagged with the preset). The walk and the list read the study's active lines only:
 // a paused line is left out, and one paused since the list was made is hidden and refilled.
 // Lines added by hand (§5.142) are `pick` events on the same card, shown after the made list's
-// lines whatever Make again lists; Make leaves their leaves to them.
+// lines whatever Make again lists; Make leaves their leaves to them. A pick may carry the opponent's
+// moves the line leaves out below its end (§5.285, `x`), and an `order` event on the card puts the
+// shown lines in the owner's order.
 import { computed, effect, signal } from '@preact/signals';
 import type { PositionKey } from '../core/chess/positionKey.ts';
 import type { FromWorker, ToWorker } from '../core/explorer/service.ts';
@@ -14,18 +16,19 @@ import { parseSan } from 'chessops/san';
 import { isNormal } from 'chessops/types';
 import { positionKeyOf } from '../core/chess/positionKey.ts';
 import { standardUci } from '../core/chess/uci.ts';
-import { completedPresets, gapsOf, generateChecklist, linesOf, picksOf, PRESET_ORDER, PRESETS, RANK_RATINGS, RANK_SPEEDS, recordOf, shownLines, studyHasLine, studyMovesOf, withPicks, type ChecklistGap, type Preset, type ShownLine, type StudyMoves, type Variation } from '../core/games/checklist.ts';
+import { completedPresets, gapsOf, generateChecklist, inOrder, linesOf, orderOf, pickedOf, PRESET_ORDER, PRESETS, RANK_RATINGS, RANK_SPEEDS, recordOf, shownLines, studyHasLine, studyMovesOf, withPicks, type ChecklistGap, type Preset, type ShownLine, type StudyMoves, type Variation } from '../core/games/checklist.ts';
 import { header, type Chapter } from '../core/study/model.ts';
 import { startPosition } from '../core/study/tree.ts';
 import type { Color } from '../core/games/record.ts';
 import { checklistCard, checklistListCard } from '../core/progress/cards.ts';
 import { failedLinesOf, type FailedLine } from '../core/games/failedLines.ts';
-import type { ChecklistEvent, ChecklistLine, PickEvent } from '../core/progress/events.ts';
+import type { ChecklistEvent, ChecklistLine, OrderEvent, PickEvent } from '../core/progress/events.ts';
+import { normalLeaveOut } from '../core/games/leaveOut.ts';
 import { onWorker, postToWorker } from './explorer.ts';
 import { practiceResults } from './repertoireCheck.ts';
 import { recordEvent, settings } from './state.ts';
 import { syncStatus } from './sync.ts';
-import { trainData, type TrainData } from './train.ts';
+import { leaveOutAt, trainData, type TrainData } from './train.ts';
 
 /** The leaves taken out of the checklists (`drop` on `c|<leafKey>`, the latest deciding). */
 export const excludedLeaves = computed<Set<string>>(() => {
@@ -66,9 +69,22 @@ function listsOf(data: TrainData, sid: string): Map<Color, { event: ChecklistEve
 
 /** The moves of the lines added to a study side's checklist by hand (§5.142), the latest last. */
 function picksIn(data: TrainData, sid: string, color: Color): string[] {
+  return pickedIn(data, sid, color).map((p) => p.m);
+}
+
+/** The lines added by hand as `picksIn` has them, each with the moves it leaves out (§5.285). */
+function pickedIn(data: TrainData, sid: string, color: Color): { m: string; x: string[] }[] {
   const events: PickEvent[] = [];
   for (const e of data.eventsOf(checklistListCard(sid))) if (e.event?.k === 'pick') events.push(e.event);
-  return picksOf(events, color);
+  return pickedOf(events, color);
+}
+
+/** A side's order as the owner put it (§5.285): the leaves of its latest `order` event's lines. */
+function orderIn(data: TrainData, sid: string, color: Color): string[] | undefined {
+  const events: OrderEvent[] = [];
+  for (const e of data.eventsOf(checklistListCard(sid))) if (e.event?.k === 'order') events.push(e.event);
+  const lines = orderOf(events, color);
+  return lines && linesOf(lines.map((m) => ({ m, p: 0 }))).map((v) => v.leafKey);
 }
 
 /** When each checklist was last opened for a drill in this session (mistake-lab's `_todoTouch`). */
@@ -98,6 +114,10 @@ export interface ChecklistView {
   paused: number;
   /** The lines added by hand, as moves from the start (paused ones too). */
   picked: Variation[];
+  /** The opponent's moves each line leaves out (§5.285), by its leaf: a line added by hand with some. */
+  leaveOut: Map<string, string[]>;
+  /** Whether the owner put the lines in an order of his own (§5.285). */
+  ordered: boolean;
   /** The list's lines (and reserve) taken out (✕), by leaf. */
   excluded: string[];
   /** Wins over the shown lines × three levels (lines the study no longer plays left out). */
@@ -123,8 +143,15 @@ export const checklistViews = computed<ChecklistView[]>(() => {
   for (const [sid, set] of sides) {
     const lists = listsOf(data, sid);
     for (const color of (['white', 'black'] as const).filter((c) => set.has(c))) {
-      const picked = linesOf(picksIn(data, sid, color).map((m) => ({ m, p: 0 })));
-      const view: ChecklistView = { sid, name: data.studyNames.get(sid) ?? sid, color, twoSided: set.size > 1, excluded: [], lines: [], paused: 0, picked, last: touched.value.get(`${sid}|${color}`) ?? 0 };
+      const picks = pickedIn(data, sid, color);
+      const picked = linesOf(picks.map((p) => ({ m: p.m, p: 0 })));
+      const leaveOut = new Map<string, string[]>();
+      for (const leaf of new Set(picked.map((v) => v.leafKey))) {
+        const x = leaveOutAt(data, sid, color, leaf);
+        if (x.length) leaveOut.set(leaf, x);
+      }
+      const order = orderIn(data, sid, color);
+      const view: ChecklistView = { sid, name: data.studyNames.get(sid) ?? sid, color, twoSided: set.size > 1, excluded: [], lines: [], paused: 0, picked, leaveOut, ordered: !!order?.length, last: touched.value.get(`${sid}|${color}`) ?? 0 };
       const kept = lists.get(color);
       const moves = movesOf(data, sid, color);
       let made: ReturnType<typeof shownLines> = { lines: [], paused: 0, pausedLeaves: [] };
@@ -137,7 +164,7 @@ export const checklistViews = computed<ChecklistView[]>(() => {
         view.list = { made: kept.t, ply: e.ply, count: e.count, ...(e.calls !== undefined ? { calls: e.calls } : {}), cut: e.cut === 1, gaps: gapsOf(e.gaps) };
       }
       const shown = withPicks(made, picked, color, moves);
-      view.lines = shown.lines;
+      view.lines = inOrder(shown.lines, order);
       view.paused = shown.paused;
       if (kept || shown.lines.length) {
         let done = 0;
@@ -293,6 +320,30 @@ export async function pickLine(sid: string, color: Color, lineUci: readonly stri
   if (on && !studyHasLine(movesOf(data, sid, color).all, color, lineUci)) return 'The study doesn’t play this line (synced and read yet?)';
   await recordEvent({ t: new Date().toISOString(), k: 'pick', card: checklistListCard(sid), color, m: lineUci.join(' '), on });
   return on ? 'Added to the checklist: it stays when the list is made again' : 'Taken out of the checklist';
+}
+
+/**
+ * The opponent's moves a line leaves out (§5.285), synced: a new `pick` of each pick reaching its
+ * end with them (none: the list cleared). A made-list line not added by hand is added so: its moves
+ * are kept with it. Says what was done, or why it wasn't.
+ */
+export async function setLeaveOut(view: ChecklistView, line: ShownLine, moves: readonly string[]): Promise<string> {
+  const x = normalLeaveOut(moves);
+  if (!x) return 'Write each move in SAN, like Bxf4, e5 or O-O';
+  const picks = view.picked.filter((v) => v.leafKey === line.v.leafKey);
+  if (!picks.length) {
+    const data = trainData.peek();
+    if (!data || !studyHasLine(movesOf(data, view.sid, view.color).all, view.color, line.v.lineUci)) return 'The study doesn’t play this line (synced and read yet?)';
+  }
+  for (const v of picks.length ? picks : [line.v]) {
+    await recordEvent({ t: new Date().toISOString(), k: 'pick', card: checklistListCard(view.sid), color: view.color, m: v.lineUci.join(' '), on: true, ...(x.length ? { x } : {}) });
+  }
+  return x.length ? `Left out: ${x.join(', ')}` : 'Nothing left out';
+}
+
+/** The lines in the order given (§5.285), synced: a line added later follows them. */
+export function saveOrder(view: ChecklistView, lines: readonly ShownLine[]): void {
+  void recordEvent({ t: new Date().toISOString(), k: 'order', card: checklistListCard(view.sid), color: view.color, lines: lines.map((l) => l.v.lineUci.join(' ')) });
 }
 
 /** ✕ on a line added by hand: every pick reaching its position comes off, and where the made list has it too, it is taken out of that as well. */

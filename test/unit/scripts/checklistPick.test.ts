@@ -17,7 +17,7 @@ import { readProgress } from '../../../src/core/progress/files.ts';
 import { Replay } from '../../../src/core/progress/replay.ts';
 import { readTree } from '../../../scripts/read-tree.ts';
 import { cloudDevice } from '../../../scripts/storm/data.ts';
-import { currentPicks, lineToUci, nextN, planPicks, readPickStudy, sanLine } from '../../../scripts/checklist-pick-lib.ts';
+import { currentPicked, currentPicks, lineToUci, nextN, planPicks, readPickStudy, sanLine } from '../../../scripts/checklist-pick-lib.ts';
 
 const FIXTURE = join(import.meta.dirname, '..', '..', 'fixtures', 'data-repo');
 const SID = 'Rep0Najd';
@@ -93,6 +93,25 @@ test('--remove takes a picked line out as ✕ does (on: false), and refuses one 
   assert.match(out.refused[0]!.reason, /not in the checklist/);
   assert.deepEqual(appPicks(withFile(added, out.file)), []);
   assert.match(parseLog(out.file![1]).lines[1]!.raw, /"on":false/);
+});
+
+test('--leave-out (§5.285): a line picked already picked again with the moves it leaves out, read back as the app reads them', () => {
+  const files = readTree(FIXTURE);
+  const study = readPickStudy(files, SID);
+  const line = lineToUci('1. e4 c5 2. c3 Nf6');
+  const added = withFile(files, planPicks(files, study, 'black', 'Cloud001', [line], NOW).file);
+  // Picked again without --leave-out: refused, as before.
+  assert.match(planPicks(added, study, 'black', 'Cloud001', [line], NOW).refused[0]!.reason, /already in the checklist/);
+  const out = planPicks(added, study, 'black', 'Cloud001', [line], NOW, true, ['e5', 'Nbd2']);
+  assert.deepEqual(out.refused, []);
+  const after = withFile(added, out.file);
+  assert.deepEqual(currentPicked(after, SID, 'black'), [{ m: line.join(' '), x: ['e5', 'Nd2'] }]);
+  assert.deepEqual(appPicks(after), [line.join(' ')]);
+  assert.match(parseLog(out.file![1]).lines[1]!.raw, /"x":\["e5","Nd2"\]/);
+  // None clears them; a move that isn't SAN is refused before anything is written.
+  const cleared = withFile(after, planPicks(after, study, 'black', 'Cloud001', [line], NOW, true, []).file);
+  assert.deepEqual(currentPicked(cleared, SID, 'black'), [{ m: line.join(' '), x: [] }]);
+  assert.throws(() => planPicks(after, study, 'black', 'Cloud001', [line], NOW, true, ['e2e4']), /SAN/);
 });
 
 test('numbered after the device’s last event, in its day file with the earlier lines kept', () => {

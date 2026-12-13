@@ -11,6 +11,10 @@
 //   node scripts/checklist-pick.ts <data repo> --study <id> --list
 //   node scripts/checklist-pick.ts <data repo> --study <id> --remove --add "<moves>" | --file F   (take out, as ✕ does)
 //
+//   node scripts/checklist-pick.ts <data repo> --study <id> --add "<moves>" --leave-out "Bxf4,Bb4"
+//                         the opponent's moves the line leaves out below its end (§5.285; "" clears them),
+//                         a line picked already picked again with them, as the app's "Leave out moves" does
+//
 //   --color white|black   the checklist's side (default: the study's, when its chapters have one)
 //   --dry-run             say what would be written, write nothing
 //
@@ -22,7 +26,7 @@ import { dirname, join } from 'node:path';
 import type { Color } from 'chessops/types';
 import { readTree } from './read-tree.ts';
 import { cloudDevice, CLOUD_DEVICE } from './storm/data.ts';
-import { currentPicks, lineToUci, planPicks, readPickStudy, sanLine } from './checklist-pick-lib.ts';
+import { currentPicked, lineToUci, planPicks, readPickStudy, sanLine } from './checklist-pick-lib.ts';
 
 function main(argv: string[]): number {
   const dir = argv[0];
@@ -35,6 +39,7 @@ function main(argv: string[]): number {
   let list = false;
   let dry = false;
   let remove = false;
+  let leaveOut: string[] | undefined;
   const texts: string[] = [];
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i];
@@ -53,9 +58,11 @@ function main(argv: string[]): number {
     else if (a === '--list') list = true;
     else if (a === '--dry-run') dry = true;
     else if (a === '--remove') remove = true;
+    else if (a === '--leave-out') leaveOut = val().split(/[\s,]+/).filter(Boolean);
     else throw new Error(`unknown argument ${a}`);
   }
   if (!sid) throw new Error('--study <id> is needed');
+  if (leaveOut && remove) throw new Error('--leave-out is for lines added, not taken out');
   if (!list && !texts.length) throw new Error('nothing to do: --add, --file or --list');
   const files = readTree(dir);
   const study = readPickStudy(files, sid);
@@ -64,16 +71,16 @@ function main(argv: string[]): number {
     color = [...study.colors][0]!;
   }
   if (list) {
-    const picks = currentPicks(files, sid, color);
+    const picks = currentPicked(files, sid, color);
     console.log(`${study.name} (${sid}), ${color}: ${picks.length} line(s) added by hand`);
-    picks.forEach((m, i) => console.log(`${String(i + 1).padStart(3)}. ${sanLine(m.split(' '))}`));
+    picks.forEach((p, i) => console.log(`${String(i + 1).padStart(3)}. ${sanLine(p.m.split(' '))}${p.x.length ? `   (leaves out ${p.x.join(', ')})` : ''}`));
     if (!texts.length) return 0;
   }
   const lines = texts.map((t) => lineToUci(t));
   const device = cloudDevice(files, Math.random, new Date().toISOString());
-  const plan = planPicks(files, study, color, device.id, lines, new Date().toISOString(), !remove);
+  const plan = planPicks(files, study, color, device.id, lines, new Date().toISOString(), !remove, leaveOut);
   for (const r of plan.refused) console.log(`refused: ${sanLine(r.line.split(' '))}: ${r.reason}`);
-  for (const m of plan.added) console.log(`${dry ? 'would ' : ''}${remove ? (dry ? 'take out' : 'taken out') : dry ? 'add' : 'added'}: ${sanLine(m.split(' '))}`);
+  for (const m of plan.added) console.log(`${dry ? 'would ' : ''}${remove ? (dry ? 'take out' : 'taken out') : dry ? 'add' : 'added'}: ${sanLine(m.split(' '))}${leaveOut ? ` (leaving out ${leaveOut.length ? leaveOut.join(', ') : 'nothing'})` : ''}`);
   const writes: [string, string][] = [];
   if (plan.file) {
     writes.push(plan.file);

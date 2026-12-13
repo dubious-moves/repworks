@@ -9,7 +9,8 @@ import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { isNormal, type Color } from 'chessops/types';
 import { parseUciMove, standardUci } from '../src/core/chess/uci.ts';
 import { classifyPath, progressDayPath, utcDay } from '../src/core/data/layout.ts';
-import { picksOf, studyHasLine, studyMovesOf, type StudyMoves } from '../src/core/games/checklist.ts';
+import { pickedOf, studyHasLine, studyMovesOf, type StudyMoves } from '../src/core/games/checklist.ts';
+import { LEAVE_OUT_MAX, normalLeaveOut } from '../src/core/games/leaveOut.ts';
 import { parseChapterFile } from '../src/core/pgn/parse.ts';
 import { checklistListCard } from '../src/core/progress/cards.ts';
 import { formatEvent, parseLog, type PickEvent } from '../src/core/progress/events.ts';
@@ -100,11 +101,16 @@ export function sanLine(uci: readonly string[]): string {
 
 /** The lines picked for a study side now, as the checklist reads them: every device's events replayed, the latest per line deciding, in the order picked. */
 export function currentPicks(files: ReadonlyMap<string, string>, sid: string, color: Color): string[] {
+  return currentPicked(files, sid, color).map((p) => p.m);
+}
+
+/** The lines picked now as `currentPicks` has them, each with the opponent's moves it leaves out (§5.285). */
+export function currentPicked(files: ReadonlyMap<string, string>, sid: string, color: Color): { m: string; x: string[] }[] {
   const replay = new Replay();
   replay.add(readProgress(files).events);
   const events: PickEvent[] = [];
   for (const e of replay.eventsOf(checklistListCard(sid))) if (e.event?.k === 'pick') events.push(e.event);
-  return picksOf(events, color);
+  return pickedOf(events, color);
 }
 
 /** The device's next event number: one past the highest in any of its progress files (1 for a device with none), as the app's counter runs. */
@@ -131,8 +137,13 @@ export interface PickPlan {
  * The pick events for `lines` (UCI arrays), by device `dev` at `nowIso`: a line the study does not
  * play (core's `studyHasLine`, the app's refusal) or one picked already (or twice here) is refused.
  * With `on` false, the lines are taken out (`on: false`, as ✕ writes it); one not picked now is refused.
+ * With `leaveOut` (§5.285: the opponent's moves the lines leave out, none to clear them), a line picked
+ * already is picked again with them, as the app's "Leave out moves" writes it.
  */
-export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, color: Color, dev: string, lines: readonly string[][], nowIso: string, on = true): PickPlan {
+export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, color: Color, dev: string, lines: readonly string[][], nowIso: string, on = true, leaveOut?: readonly string[]): PickPlan {
+  // The opponent's moves a line leaves out (§5.285): a line picked already takes them in a new pick.
+  const x = leaveOut && normalLeaveOut(leaveOut);
+  if (leaveOut && !x) throw new Error(`--leave-out wants moves in SAN (Bxf4, e5, O-O), at most ${LEAVE_OUT_MAX}`);
   const picked = new Set(currentPicks(files, study.sid, color));
   const moves = study.moves(color);
   const added: string[] = [];
@@ -147,6 +158,7 @@ export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, 
         added.push(m);
       }
     } else if (!studyHasLine(moves, color, uci)) refused.push({ line: m, reason: `${study.name} does not play this line for ${color}` });
+    else if (picked.has(m) && x && !added.includes(m)) added.push(m);
     else if (picked.has(m)) refused.push({ line: m, reason: 'already in the checklist (picked)' });
     else {
       picked.add(m);
@@ -155,7 +167,7 @@ export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, 
   }
   if (!added.length) return { added, refused };
   let n = nextN(files, dev);
-  const raw = added.map((m) => formatEvent({ v: 1, n: n++, t: nowIso, k: 'pick', card: checklistListCard(study.sid), color, m, on }));
+  const raw = added.map((m) => formatEvent({ v: 1, n: n++, t: nowIso, k: 'pick', card: checklistListCard(study.sid), color, m, on, ...(on && x?.length ? { x } : {}) }));
   const path = progressDayPath(dev, utcDay(nowIso));
   const before = files.get(path);
   const text = unionLogs([...(before !== undefined ? [before] : []), `${raw.join('\n')}\n`]).text;

@@ -5748,6 +5748,38 @@ a.button.disabled {
   margin: 4px 0;
   padding-left: 1.2em;
 }
+/* A checklist line's left-out moves (§5.285): the note under its head, the fold's chips and its field. */
+.checklist-leaveout-note {
+  margin: 2px 0;
+  font-size: 0.85rem;
+}
+.checklist-leaveout .actions {
+  margin: 6px 0;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.checklist-leaveout-input {
+  width: 8em;
+}
+/* Reordering a checklist (§5.285): each line one row, its arrows at the right. */
+.checklist-reorder li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.checklist-reorder-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.checklist-reorder-moves {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.checklist-reorder-moves button {
+  min-width: 2.4em;
+}
 /* A checklist line's storm (§5.272): its counts, the buttons and the progress folded in it. */
 .checklist-storm > summary {
   cursor: pointer;

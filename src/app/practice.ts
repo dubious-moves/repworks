@@ -19,9 +19,9 @@
 import { effect, signal } from '@preact/signals';
 import { normalizeMove } from 'chessops/chess';
 import { isNormal } from 'chessops/types';
-import { parseSquare } from 'chessops/util';
+import { parseSquare, squareRank } from 'chessops/util';
 import { makeFen } from 'chessops/fen';
-import { makeSanAndPlay } from 'chessops/san';
+import { makeSan, makeSanAndPlay } from 'chessops/san';
 import { keyFen, type PositionKey } from '../core/chess/positionKey.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import type { FromWorker, ToWorker } from '../core/explorer/service.ts';
@@ -31,6 +31,7 @@ import { advantageGrade, BLEND, blendMoves, databaseShare, drawAccepted, explore
 import { readSaved, resumable, type Saved } from '../core/games/resume.ts';
 import { drawByWeight, forcedPlies, handledReplies, retryMove, variedWeights, VARIETY } from '../core/games/variety.ts';
 import { PRESETS } from '../core/games/checklist.ts';
+import { leaveOutKeys, leftOut } from '../core/games/leaveOut.ts';
 import { lossVerdict } from '../core/games/failedLines.ts';
 import { covered, scanCandidate, tacticCandidates, TACTIC, type DetectedTactic, type Pv } from '../core/games/detect.ts';
 import type { Color } from '../core/games/record.ts';
@@ -132,6 +133,8 @@ export interface PracticeSetup {
   retry?: string[];
   /** The checklist's failed line this game retries (§5.208): won, it is cleared; else a try at it. */
   failedLine?: { card: string; g: string };
+  /** A checklist line's left-out moves (§5.285, SAN): the opponent never plays one while it has another move. */
+  leaveOut?: string[];
   /** Told the grade (an advantage card) once the game ends. */
   onEnd?(grade: Grade | undefined): void;
 }
@@ -400,14 +403,25 @@ const positionsBefore = (p: PracticeGame, n: number = p.moves.length): string[] 
  * Maia's policy as one estimate, checked by Stockfish as Maia's moves are (Medium and Hard); without
  * the check, the database's draw as often as its games weigh against Maia's, else Maia's.
  */
-async function opponentMove(fen: string, o: Opponent, before?: readonly string[], userFen?: string, handled?: ReadonlyMap<string, number>): Promise<{ uci: string; source: string; dbFailed: boolean } | undefined> {
+async function opponentMove(fen: string, o: Opponent, before?: readonly string[], userFen?: string, handled?: ReadonlyMap<string, number>, leaveOut?: readonly string[]): Promise<{ uci: string; source: string; dbFailed: boolean } | undefined> {
+  // A checklist line's left-out moves (§5.285): taken out of every source while another legal move is left.
+  const out = leftOutMoves(fen, leaveOut);
+  if (!out.size) return opponentChoice(fen, o, before, userFen, handled);
+  const m = await opponentChoice(fen, o, before, userFen, handled, out);
+  return m && { ...m, source: `${m.source}; ${leaveOutNote(leaveOut!, positionOf(fen)?.turn)} left out` };
+}
+
+/** `opponentMove`'s choice, the moves of `skip` (standard UCI) never played. */
+async function opponentChoice(fen: string, o: Opponent, before?: readonly string[], userFen?: string, handled?: ReadonlyMap<string, number>, skip?: ReadonlySet<string>): Promise<{ uci: string; source: string; dbFailed: boolean } | undefined> {
   const pos = positionOf(fen);
   if (!pos) return undefined;
+  const allowed = <M extends { uci: string }>(moves: readonly M[]): M[] => (skip ? moves.filter((m) => !skip.has(uciOf(fen, m.uci) ?? m.uci)) : moves.slice());
   // A checklist drill's variety (§5.207): how often each reply here was handled lately (standard UCI).
   const count = handled?.size ? (uci: string) => handled.get(uciOf(fen, uci) ?? uci) ?? 0 : undefined;
   let dbFailed = false;
   const db = await explorerGames(fen, o);
-  const games = db && 'games' in db ? db.games : null;
+  const all = db && 'games' in db ? db.games : null;
+  const games = all && skip ? { ...all, moves: allowed(all.moves) } : all;
   if (!games) dbFailed = true;
   const total = explorerTotal(games);
   const fromDb = () => {
@@ -419,30 +433,67 @@ async function opponentMove(fen: string, o: Opponent, before?: readonly string[]
     const m = fromDb();
     if (m) return m;
   }
-  const policy = await maiaPolicy(fen, o.maiaElo, before);
-  if (policy && o.guard) {
+  const asked = await maiaPolicy(fen, o.maiaElo, before);
+  const policy = asked && skip ? allowed(asked) : asked;
+  if (policy?.length && o.guard) {
     const dbMoves = (games?.moves ?? []).flatMap((m) => {
       const uci = uciOf(fen, m.uci);
       return uci ? [{ ...m, uci }] : [];
     });
     const blend = blendMoves(dbMoves, policy, o.precision);
     const varied = count ? variedWeights(blend, (m) => m.weight, (m) => count(m.uci)) : undefined;
-    const c = await guardChoice(fen, varied ? blend.map((m) => ({ ...m, weight: varied(m) })) : blend, o.precision, userFen);
+    const c = await guardChoice(fen, varied ? blend.map((m) => ({ ...m, weight: varied(m) })) : blend, o.precision, userFen, skip);
     if (c) return { uci: c.move.uci, source: total > 0 ? `DB (${total}) + Maia (checked)` : 'Maia (checked)', dbFailed };
   }
-  if (Math.random() < databaseShare(total, !!policy)) {
+  if (Math.random() < databaseShare(total, !!policy?.length)) {
     const m = fromDb();
     if (m) return m;
   }
-  let m = policy && maiaPick(policy, o.precision, Math.random);
-  if (policy && count) {
+  let m = policy?.length ? maiaPick(policy, o.precision, Math.random) : null;
+  if (policy?.length && count) {
     const odds = temperedOdds(policy, o.precision);
     m = drawByWeight(policy, variedWeights(policy, (x) => odds.get(x.uci) ?? 0, (x) => count(x.uci)), Math.random) ?? m;
   }
   if (m) return { uci: m.uci, source: 'Maia', dbFailed };
-  const a = await analyseForStorm(fen, 1, 16, 4000);
+  const moves = skip ? legalUcis(pos).filter((u) => !skip.has(u)) : undefined;
+  const a = moves ? await search(fen, 1, 16, 4000, moves) : await analyseForStorm(fen, 1, 16, 4000);
   const best = a?.lines[0]?.pv[0];
   return best ? { uci: best, source: 'Stockfish', dbFailed } : undefined;
+}
+
+/**
+ * The legal moves at `fen` (standard UCI) that are among a checklist line's left-out moves
+ * (§5.285); none when every legal move is one (the move is forced) or none is given.
+ */
+function leftOutMoves(fen: string, leaveOut: readonly string[] | undefined): Set<string> {
+  const pos = leaveOut?.length ? positionOf(fen) : undefined;
+  if (!pos) return new Set();
+  const keys = leaveOutKeys(leaveOut!);
+  const out = new Set<string>();
+  const legal = legalUcis(pos);
+  for (const uci of legal) {
+    const move = parseUciMove(pos, uci);
+    if (move && leftOut(keys, makeSan(pos, move))) out.add(uci);
+  }
+  return out.size < legal.length ? out : new Set();
+}
+
+/** "…Bxf4" or "…Bxf4, …Bb4" (Black's), "Nf3" (White's), for the source shown. */
+const leaveOutNote = (moves: readonly string[], turn: Color | undefined) => moves.map((m) => (turn === 'black' ? `…${m}` : m)).join(', ');
+
+/** Every legal move of a position, in standard UCI. */
+function legalUcis(pos: NonNullable<ReturnType<typeof positionOf>>): string[] {
+  const out: string[] = [];
+  for (const [from, dests] of pos.allDests()) {
+    for (const to of dests) {
+      const promo = pos.board.get(from)?.role === 'pawn' && (squareRank(to) === 0 || squareRank(to) === 7);
+      for (const promotion of promo ? (['queen', 'rook', 'bishop', 'knight'] as const) : [undefined]) {
+        const move = { from, to, ...(promotion ? { promotion } : {}) };
+        if (pos.isLegal(move)) out.push(standardUci(pos, move));
+      }
+    }
+  }
+  return [...new Set(out)];
 }
 
 /** The check's searches (§5.205), ahead of the judges': the best move, Maia's likely moves together, and the position before the user's move when needed. */
@@ -456,11 +507,13 @@ const GUARD_LINES_MS = 5000;
  * score before the user's move at `userFen` (missing the user's mistake is no blunder). Null when
  * Stockfish can't score them all: Maia's pick is played unchecked.
  */
-async function guardChoice(fen: string, policy: readonly { uci: string; prob: number; weight?: number }[], precision: number, userFen?: string) {
+async function guardChoice(fen: string, policy: readonly { uci: string; prob: number; weight?: number }[], precision: number, userFen?: string, skip?: ReadonlySet<string>) {
   const pos = positionOf(fen);
   if (!pos) return null;
   const cands = guardCandidates(policy);
-  const [bestA, candA] = await Promise.all([search(fen, 1, GUARD_DEPTH, GUARD_MS, undefined, true), search(fen, cands.length, GUARD_DEPTH, GUARD_LINES_MS, cands.map((m) => m.uci), true)]);
+  // With moves left out (§5.285), the best is the best of the others: a blunder is measured against what may be played.
+  const bestOf = skip ? legalUcis(pos).filter((u) => !skip.has(u)) : undefined;
+  const [bestA, candA] = await Promise.all([search(fen, 1, GUARD_DEPTH, GUARD_MS, bestOf, true), search(fen, cands.length, GUARD_DEPTH, GUARD_LINES_MS, cands.map((m) => m.uci), true)]);
   const best = bestA?.lines[0];
   if (!best?.pv.length) return null;
   const scored = cands.flatMap((m) => {
@@ -927,7 +980,7 @@ async function opponentTurn(g: number): Promise<void> {
       ? { uci: again, source: RETRY_SOURCE, dbFailed: false }
       : p.setup.kind === 'endgame'
         ? await endgameReply(fen, p.setup.endgame!, p.moves.filter((m) => m.isUser).length, seenKeys(p), positionsBefore(p))
-        : await opponentMove(fen, p.setup.opponent, positionsBefore(p), p.moves.at(-1)?.isUser ? p.moves.at(-1)!.fenBefore : undefined, handledAt(p, fen));
+        : await opponentMove(fen, p.setup.opponent, positionsBefore(p), p.moves.at(-1)?.isUser ? p.moves.at(-1)!.fenBefore : undefined, handledAt(p, fen), p.setup.kind === 'checklist' ? p.setup.leaveOut : undefined);
   const q = practice.peek();
   // An endgame stopped on a slip meanwhile lets the answer go; one played on asks again, and the
   // first answer in is the one played.

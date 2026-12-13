@@ -22,6 +22,7 @@ import { selfBand, showable, showPress, type ShowState } from '../core/storm/sho
 import { continuedCard, followUps, maiaReply, rootCard, type FollowUp } from '../core/storm/after.ts';
 import { gameCard } from '../core/progress/cards.ts';
 import { practiceMistakeOf, practiceMistakeSaved, stormMistakeItem } from '../core/games/saved.ts';
+import { leaveOutKeys } from '../core/games/leaveOut.ts';
 import { recordSaved, savedDeck } from './games.ts';
 import type { CardRank } from '../core/progress/events.ts';
 import { fenAfterUci, positionOf, uciToSan } from '../core/storm/walk.ts';
@@ -35,7 +36,7 @@ import { entryKey, open } from './mode.ts';
 import { recordEvent } from './state.ts';
 import { analyseForStorm, cancelStormEngine, endStormEngine, focusedWidth, setStormEngineWidth, stormSearchSoFar, type EngineAnswer } from './stormEngine.ts';
 import { lineView } from './lineView.ts';
-import { trainData, type TrainData } from './train.ts';
+import { leaveOutAt, trainData, type TrainData } from './train.ts';
 import { puzzleCardsInScope, puzzlePrefs, readyPuzzles } from './puzzles.ts';
 import { keptPolicy, likelyToSearch, missingRatings, ratingModelOf, type MaiaRating } from '../core/storm/maia.ts';
 import { cleanFocus, cleanLevelUp, easyAt, FOCUSES, LEVEL_DEFAULT, tooEasyAt, matchesFocus, positionTags, withLevelUp, type Focus, type LevelUp } from '../core/storm/kinds.ts';
@@ -198,7 +199,10 @@ export function scopeData(data: TrainData, where: StormWhere): StormScopeData | 
       if (!move) return 'That checklist line isn’t playable.';
       sans.push(makeSanAndPlay(pos, move));
     }
-    scope = { kind: 'position', key: positionKeyOf(pos), sid: where.sid, side: where.branch.side };
+    const key = positionKeyOf(pos);
+    // Its left-out moves (§5.285): the lines through one of them below its end are not its.
+    const leaveOut = leaveOutKeys(leaveOutAt(data, where.sid, where.branch.side, key));
+    scope = { kind: 'position', key, sid: where.sid, side: where.branch.side, ...(leaveOut.size ? { leaveOut } : {}) };
     title = `From ${sans.length ? lineTail(sans, 6) : 'the start'}`;
   } else if (where.sid && where.cid && where.at) {
     const ch = data.chapters.get(`${where.sid}/${where.cid}`);

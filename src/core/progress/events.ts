@@ -1,6 +1,7 @@
 // Progress events: one JSON object per line (PLAN.md §4.4). Each device appends to its own
 // files only. `n` counts up per device, so (device, n) is unique; `t` is the device's clock.
 // Readers skip kinds they don't know, and compaction keeps those lines byte for byte.
+import { LEAVE_OUT_MAX, normalLeaveOut } from '../games/leaveOut.ts';
 
 /** FSRS grades: 1 Again, 2 Hard, 3 Good, 4 Easy. */
 export type Grade = 1 | 2 | 3 | 4;
@@ -250,6 +251,22 @@ export interface PickEvent extends Base {
   color: 'white' | 'black';
   m: string;
   on: boolean;
+  /**
+   * The opponent's moves the line leaves out below its end (§5.285), in SAN as `normalLeaveOut`
+   * keeps them: its practice never plays one, its repertoire lines, idea cards and storm leave out
+   * the lines through one. Changed by a new `pick` with `on: true`. A version before this one reads past it.
+   */
+  x?: string[];
+}
+/**
+ * The order of a study side's checklist (§5.285): its lines' moves (UCI from the start) as the
+ * owner put them; a line named nowhere follows them in its own place. The latest per side decides.
+ */
+export interface OrderEvent extends Base {
+  k: 'order';
+  card: string;
+  color: 'white' | 'black';
+  lines: string[];
 }
 /** A game card's priority in review (the owner's request of 2026-11-12): `normal` when it has none. */
 export type CardRank = 'high' | 'normal' | 'low';
@@ -326,6 +343,7 @@ export type KnownEvent =
   | NoteEvent
   | ChecklistEvent
   | PickEvent
+  | OrderEvent
   | RankEvent
   | CourseScoreEvent
   | CourseDrillEvent
@@ -333,7 +351,7 @@ export type KnownEvent =
   | GradeEvent
   | FailedEvent
   | AnswerEvent;
-export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer'] as const;
+export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'order', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer'] as const;
 
 /** A line as read. `event` is set for the kinds this code knows; `raw` is always the line itself. */
 export interface LogLine {
@@ -612,7 +630,19 @@ function knownEvent(o: Record<string, unknown>): KnownEvent | string {
       if (typeof m !== 'string' || !UCI_LINE.test(m)) return 'm must be moves in UCI, spaced';
       const on = o['on'];
       if (typeof on !== 'boolean') return 'on must be true or false';
-      return { ...base, k: 'pick', color, m, on };
+      const x = o['x'];
+      if (x === undefined) return { ...base, k: 'pick', color, m, on };
+      const kept = Array.isArray(x) && x.every((s) => typeof s === 'string') ? normalLeaveOut(x as string[]) : undefined;
+      if (!kept || kept.length !== (x as string[]).length) return `x must be at most ${LEAVE_OUT_MAX} different moves in SAN`;
+      return { ...base, k: 'pick', color, m, on, ...(kept.length ? { x: kept } : {}) };
+    }
+    case 'order': {
+      if (!card.startsWith('t|') || card.length < 3) return 'card must be a study (t|<sid>)';
+      const color = o['color'];
+      if (color !== 'white' && color !== 'black') return 'color must be white or black';
+      const lines = o['lines'];
+      if (!Array.isArray(lines) || !lines.every((l) => typeof l === 'string' && UCI_LINE.test(l))) return 'lines must be a list of moves in UCI, spaced';
+      return { ...base, k: 'order', color, lines: [...(lines as string[])] };
     }
     case 'rank': {
       if (!/^[mp]\|./.test(card)) return 'card must be a game card (m|…) or a plan card (p|…)';
@@ -706,7 +736,11 @@ export function formatEvent(event: KnownEvent): string {
     if (event.calls !== undefined) o['calls'] = event.calls;
     if (event.cut !== undefined) o['cut'] = event.cut;
   }
-  if (event.k === 'pick') Object.assign(o, { color: event.color, m: event.m, on: event.on });
+  if (event.k === 'pick') {
+    Object.assign(o, { color: event.color, m: event.m, on: event.on });
+    if (event.x?.length) o['x'] = event.x;
+  }
+  if (event.k === 'order') Object.assign(o, { color: event.color, lines: event.lines });
   if (event.k === 'rank') o['p'] = event.p;
   if (event.k === 'cscore') o['sc'] = event.sc;
   if (event.k === 'cdrill') o['on'] = event.on;

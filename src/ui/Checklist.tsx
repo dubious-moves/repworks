@@ -7,7 +7,9 @@
 // (your moves asked, the opponent's played; a move off your prep is refused), then a game from its
 // end against the level's opponent, won by mate or Claim victory. Lines added by hand (§5.142, from
 // the study's ☰ menu or a line's ⋯ in the line list) follow the made list's, marked "added", and
-// stay when the list is made again; their ✕ takes them off.
+// stay when the list is made again; their ✕ takes them off. A line's "Leave out moves" (§5.285)
+// keeps the opponent's moves it never meets below its end; Reorder puts the lines in an order of
+// the owner's own.
 import { signal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Position } from 'chessops/chess';
@@ -16,13 +18,14 @@ import { makeSanAndPlay } from 'chessops/san';
 import { parseSquare } from 'chessops/util';
 import type { Key } from '@lichess-org/chessground/types';
 import { analyseFrom, entryKey, open } from '../app/mode.ts';
-import { chapterNameAt, checklistMaia, checklistViews, dismissFailed, excludeLine, failedLines, generating, makeChecklist, MAIA_MAX, MAIA_MIN, restoreExcluded, setChecklistMaia, stopChecklist, touch, unpickLine, type ChecklistView } from '../app/checklist.ts';
+import { chapterNameAt, checklistMaia, checklistViews, dismissFailed, excludeLine, failedLines, generating, makeChecklist, MAIA_MAX, MAIA_MIN, restoreExcluded, saveOrder, setChecklistMaia, setLeaveOut, stopChecklist, touch, unpickLine, type ChecklistView } from '../app/checklist.ts';
 import { openingNameOf } from '../app/games.ts';
 import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
 import { ideaProgressOf, startIdeaCards } from '../app/ideas.ts';
-import { branchPositionsOf, branchProgressOf, trainData } from '../app/train.ts';
+import { branchPositionsOf, branchProgressOf, branchReplies, leaveOutAt, trainData } from '../app/train.ts';
+import { leaveOutKeys, leftOut, normalLeaveOut } from '../core/games/leaveOut.ts';
 import { completedPresets, linesOf, PRESET_ORDER, PRESETS, presetOpen, presetStats, RANK_SPEEDS, type ChecklistGap, type Preset, type ShownLine } from '../core/games/checklist.ts';
 import type { Color } from '../core/games/record.ts';
 import { parseUciMove } from '../core/chess/uci.ts';
@@ -177,6 +180,14 @@ function StudyBody(props: { view: ChecklistView }) {
   const gen = generating.value;
   const mine = gen?.sid === v.sid && gen.color === v.color;
   const results = practiceResults.value;
+  // Reordering (§5.285): the lines moved here, saved as one `order` event.
+  const [draft, setDraft] = useState<ShownLine[] | undefined>(undefined);
+  const move = (i: number, by: number) => {
+    if (!draft || i + by < 0 || i + by >= draft.length) return;
+    const next = draft.slice();
+    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+    setDraft(next);
+  };
   return (
     <div class="checklist-body">
       <div class="games-filters">
@@ -215,12 +226,70 @@ function StudyBody(props: { view: ChecklistView }) {
           {v.picked.length} line{v.picked.length === 1 ? '' : 's'} added by you; Make adds the most likely lines to {v.picked.length === 1 ? 'it' : 'them'}.
         </p>
       )}
-      {v.lines.length > 0 && (
-        <ol class="checklist-lines">
-          {v.lines.map((l) => (
-            <Line key={l.v.leafKey} line={l} view={v} results={results.filter((r) => r.key === l.v.leafKey)} />
-          ))}
-        </ol>
+      {v.lines.length > 1 && !draft && (
+        <p class="actions">
+          <button type="button" class="link" data-testid="checklist-reorder" title="Put the lines in an order of your own: synced, and kept when the list is made again" onClick={() => setDraft(v.lines.slice())}>
+            Reorder
+          </button>
+          {v.ordered && <span class="muted">In your order.</span>}
+        </p>
+      )}
+      {draft ? (
+        <>
+          <ol class="checklist-lines checklist-reorder" data-testid="checklist-reorder-list">
+            {draft.map((l, i) => (
+              <li key={l.v.leafKey} data-testid="checklist-reorder-line">
+                <span class="checklist-reorder-text">
+                  {(openingNameOf(l.v.leafFen) || chapterNameAt(v.sid, l.v.leafKey)) && <strong class="checklist-name">{openingNameOf(l.v.leafFen) || chapterNameAt(v.sid, l.v.leafKey)}</strong>} <span class="muted">{lineText(l.v.lineSan)}</span>
+                </span>
+                <span class="checklist-reorder-moves">
+                  <button type="button" class="secondary" aria-label="Move up" title="Move up" disabled={i === 0} onClick={() => move(i, -1)}>
+                    ↑
+                  </button>
+                  <button type="button" class="secondary" aria-label="Move down" title="Move down" disabled={i === draft.length - 1} onClick={() => move(i, 1)}>
+                    ↓
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <div class="actions">
+            <button
+              type="button"
+              data-testid="checklist-reorder-save"
+              onClick={() => {
+                saveOrder(v, draft);
+                setDraft(undefined);
+              }}
+            >
+              Save order
+            </button>
+            <button type="button" class="secondary" onClick={() => setDraft(undefined)}>
+              Cancel
+            </button>
+            {v.ordered && (
+              <button
+                type="button"
+                class="link"
+                title="Back to the list’s own order: the made list’s lines, then those added by hand"
+                onClick={() => {
+                  saveOrder(v, []);
+                  setDraft(undefined);
+                }}
+              >
+                Reset order
+              </button>
+            )}
+          </div>
+        </>
+      ) : (
+        v.lines.length > 0 && (
+          <ol class="checklist-lines">
+            {v.lines.map((l) => (
+              <Line key={l.v.leafKey} line={l} view={v} results={results.filter((r) => r.key === l.v.leafKey)} />
+            ))}
+          </ol>
+        )
       )}
       {v.paused > 0 && (
         <p class="muted" data-testid="checklist-paused">
@@ -327,6 +396,11 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
         )}
       </div>
       <div class="checklist-line">{gone ? <s>{lineText(v.lineSan)}</s> : <Moves id={id} lineUci={v.lineUci} lineSan={v.lineSan} color={view.color} />}</div>
+      {!gone && (view.leaveOut.get(v.leafKey)?.length ?? 0) > 0 && (
+        <p class="muted checklist-leaveout-note" data-testid="checklist-leaveout">
+          {view.color === 'white' ? 'Black' : 'White'} never plays {view.leaveOut.get(v.leafKey)!.map((m) => opponentMove(m, view.color)).join(', ')} below its end
+        </p>
+      )}
       {gone ? (
         added ? (
           <p class="muted">
@@ -377,6 +451,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
             ✕
           </button>
         </div>
+        <LeaveOut view={view} line={props.line} />
         <BranchLines view={view} line={props.line} />
         <BranchIdeas view={view} line={props.line} />
         <BranchStorm view={view} line={props.line} />
@@ -385,6 +460,83 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
         </>
       )}
     </li>
+  );
+}
+
+/** An opponent's move as written in a line: "…Bxf4" for Black's. */
+const opponentMove = (san: string, color: Color) => (color === 'white' ? `…${san}` : san);
+
+/**
+ * A line's left-out moves (§5.285), folded: the opponent's moves it never meets below its end, so
+ * it can cover the branches that avoid a transposition into another line. Its practice opponent
+ * never plays one while it has another move; its repertoire lines, idea cards and storm leave out
+ * the lines through one. Added from the moves its lines play there or typed in SAN; ✕ plays one again.
+ */
+function LeaveOut(props: { view: ChecklistView; line: ShownLine }) {
+  const { view, line } = props;
+  const data = trainData.value;
+  const lineUci = line.v.lineUci;
+  const out = view.leaveOut.get(line.v.leafKey) ?? [];
+  const [opened, setOpened] = useState(false);
+  const [text, setText] = useState('');
+  const [msg, setMsg] = useState<string | undefined>(undefined);
+  const replies = useMemo(() => (data && opened ? branchReplies(data, { sid: view.sid, side: view.color, line: lineUci }) : []), [data, opened, view.sid, view.color, lineUci.join(' ')]);
+  const keys = leaveOutKeys(out);
+  const offered = replies.filter((r) => !leftOut(keys, r.san));
+  const opp = view.color === 'white' ? 'Black' : 'White';
+  const save = (moves: readonly string[]) => void setLeaveOut(view, line, moves).then(setMsg);
+  return (
+    <details class="checklist-branch checklist-leaveout" data-testid="checklist-leaveout-fold" onToggle={(e) => setOpened((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary>
+        <span>Leave out moves</span>{' '}
+        <span class="muted" data-testid="checklist-leaveout-summary">
+          {out.length ? out.map((m) => opponentMove(m, view.color)).join(', ') : 'none'}
+        </span>
+      </summary>
+      <p class="muted">
+        {opp}’s moves this line never meets below its end, so it covers only the branches without them (one that transposes into another line, say). Its practice opponent never plays one while it has another move, and its repertoire lines, idea cards and storm leave out the lines through one. A move counts at any point below the end, in any move order: Bxf4 is any bishop taking on f4.
+      </p>
+      {out.length > 0 && (
+        <div class="actions">
+          {out.map((m) => (
+            <button key={m} type="button" class="preset-chip done" data-testid="checklist-leaveout-move" title={`Let ${opp} play ${m} again`} onClick={() => save(out.filter((x) => x !== m))}>
+              {opponentMove(m, view.color)} ✕
+            </button>
+          ))}
+        </div>
+      )}
+      {offered.length > 0 && (
+        <div class="actions">
+          <span class="muted">In its lines:</span>
+          {offered.slice(0, 16).map((r) => (
+            <button key={r.san} type="button" class="preset-chip" data-testid="checklist-leaveout-offer" title={`${opp} plays it in ${r.lines} of this line’s repertoire lines: leave it out`} onClick={() => save([...out, r.san])}>
+              + {opponentMove(r.san, view.color)} <span class="muted">({r.lines})</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <form
+        class="actions"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const moves = text.split(/[\s,]+/).filter(Boolean);
+          if (!moves.length) return;
+          if (!normalLeaveOut(moves)) return setMsg('Write each move in SAN, like Bxf4, e5 or O-O');
+          setText('');
+          save([...out, ...moves]);
+        }}
+      >
+        <input type="text" class="checklist-leaveout-input" placeholder="Bxf4" value={text} aria-label={`A move of ${opp}’s to leave out, in SAN`} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+        <button type="submit" class="secondary">
+          Leave out
+        </button>
+      </form>
+      {msg && (
+        <p class="muted" data-testid="checklist-leaveout-msg">
+          {msg}
+        </p>
+      )}
+    </details>
   );
 }
 
@@ -724,6 +876,8 @@ export function ChecklistDrill(props: { sid: string; side: Color; line: string[]
   const [note, setNote] = useState<string | undefined>(undefined);
   const color = props.side;
   const maiaElo = checklistMaia.value[props.preset];
+  const data = trainData.value;
+  const leftOutHere = data && v ? leaveOutAt(data, props.sid, color, v.leafKey) : [];
   const fenAt = (n: number) => {
     const pos = positionOf(START)!;
     for (const uci of v!.lineUci.slice(0, n)) pos.play(parseUciMove(pos, uci)!);
@@ -747,7 +901,9 @@ export function ChecklistDrill(props: { sid: string; side: Color; line: string[]
       if (props.retry && !failed) return;
       const p = PRESETS[props.preset];
       const retry = failed ? { retry: failed.moves, failedLine: { card: checklistCard(v.leafKey), g: failed.g } } : {};
-      startPractice({ kind: 'checklist', fen: v.leafFen, color, silent: true, title: lineText(v.lineSan), opponent: { ratings: [...p.ratings], speeds: [...RANK_SPEEDS], maiaElo, precision: p.precision, guard: p.guard, prepared: p.prepared }, preset: props.preset, leaf: v.leafKey, before: v.lineUci.map((_, n) => keyFen(fenAt(n))!.key), lead: v.lineUci.map((_, n) => fenAt(n)).slice(-7), ...retry });
+      const now = trainData.peek();
+      const leaveOut = now ? leaveOutAt(now, props.sid, color, v.leafKey) : [];
+      startPractice({ kind: 'checklist', fen: v.leafFen, color, silent: true, title: lineText(v.lineSan), opponent: { ratings: [...p.ratings], speeds: [...RANK_SPEEDS], maiaElo, precision: p.precision, guard: p.guard, prepared: p.prepared }, preset: props.preset, leaf: v.leafKey, before: v.lineUci.map((_, n) => keyFen(fenAt(n))!.key), lead: v.lineUci.map((_, n) => fenAt(n)).slice(-7), ...retry, ...(leaveOut.length ? { leaveOut } : {}) });
       const uci = pre && premoveUci(v.leafFen, pre);
       setPre(undefined);
       if (uci) void practiceMove(uci);
@@ -831,6 +987,7 @@ export function ChecklistDrill(props: { sid: string; side: Color; line: string[]
           <BoardNote />
           <p class="muted" data-testid="checklist-opponent">
             Then a game from the line’s end: the explorer’s games at {p.ratings[0]}–{p.ratings[p.ratings.length - 1]}, then Maia {maiaElo}.
+            {leftOutHere.length > 0 && ` ${color === 'white' ? 'Black' : 'White'} never plays ${leftOutHere.map((m) => opponentMove(m, color)).join(', ')} (left out).`}
           </p>
           <div class="actions train-actions">
             <button

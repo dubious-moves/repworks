@@ -6,6 +6,7 @@
 import { Chess } from 'chessops/chess';
 import { positionKey, positionKeyOf, type PositionKey } from '../chess/positionKey.ts';
 import type { CardState } from '../progress/replay.ts';
+import { leavesThrough } from '../games/leaveOut.ts';
 import type { Occurrence, RepertoireIndex } from '../repertoire/index.ts';
 import { drawOrder, ideaQueue, type Idea } from './cards.ts';
 import type { IdeaLink } from './links.ts';
@@ -14,9 +15,10 @@ import type { QueueDay } from '../games/deck.ts';
 /**
  * The positions a checklist line covers: every position the study side's moves reach on its lead-up
  * and below its end (the end itself, and a leaf's), and the start. `inSide` says whether a chapter is
- * of the checklist's side.
+ * of the checklist's side. `leaveOut` (§5.285): the opponent's moves (`leaveOutKeys`) whose positions
+ * below the end are left out, and whether the first move below the end is the opponent's.
  */
-export function branchPositions(index: RepertoireIndex, sid: string, end: PositionKey, inSide: (cid: string) => boolean): Set<PositionKey> {
+export function branchPositions(index: RepertoireIndex, sid: string, end: PositionKey, inSide: (cid: string) => boolean, leaveOut?: { keys: ReadonlySet<string>; opponentFirst: boolean }): Set<PositionKey> {
   const out = new Set<PositionKey>();
   const at = (index.reached.get(end) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
   if (!at.length) return out;
@@ -27,7 +29,9 @@ export function branchPositions(index: RepertoireIndex, sid: string, end: Positi
   for (const [key, reachedBy] of index.reached) {
     if (out.has(key)) continue;
     // `o.path` is the way to the node of the move that reaches `key`: on the way into the end, or at or below it.
-    if (reachedBy.some((o) => o.sid === sid && byChapter.get(o.cid)?.some((a) => (o.path.length >= a.path.length ? startsWith(o.path, a.path) : startsWith(a.path, o.path))))) out.add(key);
+    // Below the end, a way through one of the opponent's moves left out (§5.285) doesn't count.
+    const kept = (o: Occurrence, a: Occurrence) => !leaveOut || !leavesThrough(o.path, a.path.length, (i) => (i - a.path.length) % 2 === (leaveOut.opponentFirst ? 0 : 1), leaveOut.keys);
+    if (reachedBy.some((o) => o.sid === sid && byChapter.get(o.cid)?.some((a) => (o.path.length >= a.path.length ? startsWith(o.path, a.path) && kept(o, a) : startsWith(a.path, o.path))))) out.add(key);
   }
   return out;
 }

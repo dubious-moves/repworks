@@ -1356,6 +1356,16 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 
 ## 7. Practice and the checklist
 
+### A checklist line's left-out moves, and the checklist's order (§5.285, 2026-12-13)
+- After a sync, the 1. Nc3 checklist's last line (5...O-O) says "Black never plays …Bxf4 below its end" (set from a cloud
+  session). Does its **Repertoire lines** count drop (the 6. g4 Bxf4 line gone), and does its drill at Easy, Medium and
+  Hard now never trade on f4? (The opponent's source under the game, outside a drill, names what was left out.)
+- **Leave out moves** under any line: add one from its chips or type one; ✕ on a chip lets it be played again. Does the
+  line's count, its idea cards and its storm follow? Is "by move, anywhere below the end" what you meant, or are there
+  cases where it should be one position only?
+- **Reorder**: move a line with ↑/↓, Save order; is it the same on your other device after a sync? Does Make again keep it?
+- **Checked**: unit tests; Playwright (desktop and emulated phone); not on a device.
+
 ### Ten Jobava lines added to the 1. Nc3 checklist from a cloud session (§5.278, 2026-12-11)
 - After a sync, open the 1. Nc3 study's checklist: are the ten lines of `notes/JX3v8kXM/checklist-jobava.md` there,
   marked "added", in that order? Does Make (and Make again) keep them, and ✕ take one out (synced to other devices)?

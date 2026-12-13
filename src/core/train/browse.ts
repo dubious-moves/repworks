@@ -32,6 +32,7 @@ import { dueAt, knownCardsOf, statusOf, todaysQueue, type DailyQueue, type Day }
 import type { RankOf } from '../repertoire/priorityFile.ts';
 import type { TrainSettings } from './settings.ts';
 import { isDifficult } from './trainer.ts';
+import { leaveOutKey, leavesThrough } from '../games/leaveOut.ts';
 
 /** `optional`: an alternative never chosen, with moves never answered (§5.283): learned by choosing it, not as a new line. */
 export type LineState = 'new' | 'optional' | 'due' | 'learning' | 'learned' | 'paused';
@@ -310,11 +311,39 @@ export function difficultPlan(index: RepertoireIndex, states: States, settings: 
  * A checklist line's lines (§5.267): the active and paused lines of one study's side that pass
  * through `key`, by any move order the study reaches it in (its lead-up as the study plays it, and
  * every line below), in the index's order. `inSide` says whether a chapter is of that side.
+ * `leaveOut` (§5.285, `leaveOutKeys`): the opponent's moves whose lines below `key` are left out.
  */
-export function linesThrough(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean): Line[] {
+export function linesThrough(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: ReadonlySet<string> = new Set()): Line[] {
   const at = (index.reached.get(key) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
   if (!at.length) return [];
-  return index.lines.filter((l) => l.sid === sid && at.some((o) => o.cid === l.cid && o.path.length <= l.path.length && o.path.every((san, i) => l.path[i] === san)));
+  // A line through one of the opponent's moves left out below the position (§5.285) is not one of them.
+  const kept = (l: Line, from: number) => !leavesThrough(l.path, from, (i) => !l.plies.includes(i), leaveOut);
+  return index.lines.filter((l) => l.sid === sid && at.some((o) => o.cid === l.cid && o.path.length <= l.path.length && o.path.every((san, i) => l.path[i] === san) && kept(l, o.path.length)));
+}
+
+/**
+ * The opponent's moves below a checklist line's end on its lines (§5.285, `linesThrough`, those
+ * through a move of `leaveOut` left out), each once as `leaveOutKey` writes it (Nd7 for Nbd7 and Nfd7), with how many
+ * of the lines play it; the most played first, then by the order met.
+ */
+export function repliesBelow(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: ReadonlySet<string> = new Set()): { san: string; lines: number }[] {
+  const at = (index.reached.get(key) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
+  const out = new Map<string, { san: string; lines: number }>();
+  for (const l of linesThrough(index, sid, key, inSide, leaveOut)) {
+    const o = at.find((a) => a.cid === l.cid && a.path.length <= l.path.length && a.path.every((san, i) => l.path[i] === san));
+    if (!o) continue;
+    const seen = new Set<string>();
+    for (let i = o.path.length; i < l.path.length; i++) {
+      if (l.plies.includes(i)) continue;
+      const k = leaveOutKey(l.path[i]!);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      const r = out.get(k) ?? { san: k, lines: 0 };
+      r.lines++;
+      out.set(k, r);
+    }
+  }
+  return [...out.values()].map((r, i) => ({ r, i })).sort((a, b) => b.r.lines - a.r.lines || a.i - b.i).map((x) => x.r);
 }
 
 /**

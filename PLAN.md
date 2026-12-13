@@ -17162,3 +17162,65 @@ simplified" at or below 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Q
 PROPOSE (8. Bd3 and 9. Bd3 OTHER PLAN, 9. a4 and 9. a3 NOT EQUAL by Practical 7.5 points); his 8. h4 is already a choice there,
 so no candidate. That run showed practical.ts's table on the scan's stdout: it goes to nothing now, so `--json` prints the
 notes alone (checked: valid JSON).
+
+#### 5.285 A checklist line's left-out moves, and the checklist's order (the owner, 2026-12-13, built)
+
+The owner, 2026-12-13: "I would like be able to exclude some transpositions in specific checklist items. For example: the
+first checklist item in 1.Nc3 study covers the lines where black trade with Bxf4. I want a second checklist item to cover
+all the branches where black avoids the trade (never plays Bxf4). My current version of this (the last checklist item of
+the study) always seem to transpose into the Bxf4 variations. I would also like to be able to adjust the order of the
+list."
+
+His last line (1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 O-O) has 4 repertoire lines below it, one of them 6. g4
+Bxf4 7. Qxf4, which is the first line's 6. Qxf4 O-O 7. g4 by another order; and its drill's opponent, the explorer's games
+then Maia, plays the trade whenever people do. What was decided:
+
+- **Left out by move, not by position**: a line keeps a list of the opponent's moves it never meets below its end, in SAN,
+  matched at any point below the end whatever the move order: a piece's move by the piece, the square and whether it
+  captures (Bxf4 is any bishop taking on f4; Nd7 is Nbd7 and Nfd7), a pawn's as written (exd5, e5, e8=Q), O-O/O-O-O. His
+  words were "never plays Bxf4"; a move matches the trade wherever it comes (6...Bxf4, or 8...Bxf4 after 7. g5), where
+  a list of positions would miss the ones the study doesn't have. Only the opponent's moves count (our own Bxd6 is never
+  matched), only below the end (the line's own moves are what they are), at most 12.
+- **What it changes, for that line only**: its practice game's opponent never plays one while it has another legal move
+  (the explorer's games and Maia's policy without them, the check of §5.205 measured against the best of the others,
+  Stockfish's fallback searching only the others; the source shown says so: "DB (300); Nf3 left out"); its **Repertoire
+  lines** (§5.267), **Idea cards** (§5.271, the positions below the end on a left-out move's lines no longer its) and
+  **storm** (§5.272, a line through one out of its scope, so its frontiers, decision points, stored positions and puzzles
+  too) leave out the lines through one. The drill's page says it ("Black never plays …Bxf4 (left out)."); the line on
+  the checklist too ("Black never plays …Bxf4 below its end").
+- **Kept on its `pick`** (§5.142): `"x":["Bxf4"]`, a new `pick` of the line with `on: true` writing the list again (none:
+  the field left out), the latest per line deciding as before; a line picked again while on keeps its place in the list
+  (only a line taken off and added again goes last). A made-list line given a list becomes one added by hand (its moves
+  must be kept with it), marked "added". Two picks into one position are one line: their lists are joined. A version
+  before this one reads past `x`, so an older device drills the line as before until it updates.
+- **On the checklist page**, a fold under each line, **Leave out moves**, with the list in its summary: the moves left out
+  as chips (✕ plays one again), the opponent's moves of the lines it still keeps below its end as chips to add, the most
+  played first with how many lines play each ("+ …Bxf4 (1)"), and a field for any move in SAN (one that isn't is refused
+  with a word).
+- **The order**: **Reorder** under the list's count puts each line on a row with ↑ and ↓, **Save order** writes one
+  `order` event on the study's `t|<sid>` (`{"k":"order","card":"t|<sid>","color":…,"lines":["<uci>",…]}`, the latest per
+  side deciding), Cancel writes nothing, **Reset order** (shown once an order is kept) writes an empty one. The lines are
+  shown in that order by their end position (any move order into it); a line named nowhere (made or added since) follows
+  them in its own place; "In your order." says one is kept. Make keeps it. Older versions skip the kind. This changes
+  §5.142's "shown after the made list's lines, in the order added" once an order is saved.
+- **From a cloud session**: `scripts/checklist-pick.ts … --add "<moves>" --leave-out "Bxf4"` picks the line with the list
+  (a line picked already is picked again with it, `""` clears it); `--list` shows each line's list.
+- His last line was given `x: ["Bxf4"]` the same day by the device `cloud` (`--leave-out`), so it shows so after a sync.
+  Not changed, a suggestion in the reply: a line ending at 5. Qf3 with ...Bxf4 left out would cover every branch that
+  avoids the trade (5...O-O, 5...Nc6, …), where one ending at 5...O-O covers that one.
+
+**As built** (2026-12-13): `src/core/games/leaveOut.ts` (`leaveOutKey`, `leaveOutKeys`, `leftOut`, `leavesThrough`,
+`normalLeaveOut`); `src/core/progress/events.ts` (`PickEvent.x`, `OrderEvent`); `src/core/games/checklist.ts` (`pickedOf`,
+`orderOf`, `inOrder`); `src/core/train/browse.ts` (`linesThrough`'s `leaveOut`, `repliesBelow`); `src/core/ideas/branch.ts`
+(`branchPositions`' `leaveOut`); `src/core/storm/sources.ts` (the position scope's `leaveOut`); `src/app/train.ts`
+(`leaveOutAt`, `branchReplies`; `branchLines` and `branchPositionsOf` read the list); `src/app/storm.ts`;
+`src/app/checklist.ts` (`ChecklistView.leaveOut` and `ordered`, `setLeaveOut`, `saveOrder`); `src/app/practice.ts`
+(`PracticeSetup.leaveOut`, `opponentChoice`'s `skip`); `src/ui/Checklist.tsx` (`LeaveOut`, Reorder, the drill's note);
+`app.css`; `scripts/checklist-pick-lib.ts`, `scripts/checklist-pick.ts` (`--leave-out`). Tests:
+`test/unit/core/games/leaveOut.test.ts` (the matching, our own moves and moves before the end never counted; the owner's
+case in small: 3 lines below 5...O-O, 2 without ...Bxf4, the positions after the trade gone and the lead-up kept, the
+storm's scope; the moves offered; picks with their lists, one picked again keeping its place; the order),
+`events.test.ts` (`x` and `order` read, written and refused), `checklistPick.test.ts` (`--leave-out` read back as the app
+reads it, cleared, a move not in SAN refused), `test/e2e/checklistLeaveOut.spec.ts` (desktop and phone: 2.Nf3 left out of
+1. e4 c5, its lines 0/3 to 0/1, the offers, typed and taken out, refused; reordered, Cancel, Save, kept after a reload,
+synced; its Easy drill's opponent plays 2. c3 where the explorer has 2. Nf3 at 70%). Live: TESTING.md.

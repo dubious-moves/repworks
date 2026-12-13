@@ -8,7 +8,7 @@ import { makeFen } from 'chessops/fen';
 import type { Mode } from '../core/app/fsm.ts';
 import { chapterPath, classifyPath } from '../core/data/layout.ts';
 import { parseChapterFile } from '../core/pgn/parse.ts';
-import type { CardId } from '../core/progress/cards.ts';
+import { checklistListCard, type CardId } from '../core/progress/cards.ts';
 import { parseLog } from '../core/progress/events.ts';
 import { readProgress } from '../core/progress/files.ts';
 import { DEFAULT_PARAMS } from '../core/progress/fsrs.ts';
@@ -21,13 +21,15 @@ import { lineThrough, startPosition } from '../core/study/tree.ts';
 import { outerStart, ucisFromStart, type PlayedLine } from '../core/repertoire/lines.ts';
 import { positionKeyOf, type PositionKey } from '../core/chess/positionKey.ts';
 import { branchPositions } from '../core/ideas/branch.ts';
+import { linesOf, pickedOf } from '../core/games/checklist.ts';
+import { leaveOutKeys } from '../core/games/leaveOut.ts';
 import { parseIdeaLinks, type IdeaLink } from '../core/ideas/links.ts';
 import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
 import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
-import { branchAllPlan, branchPlan, branchProgress, difficultPlan, findLine, learnPlan, linesThrough, pickedPlan, type BranchProgress } from '../core/train/browse.ts';
+import { branchAllPlan, branchPlan, branchProgress, difficultPlan, findLine, learnPlan, linesThrough, pickedPlan, repliesBelow, type BranchProgress } from '../core/train/browse.ts';
 import { Chess } from 'chessops/chess';
 import { parseUciMove } from '../core/chess/uci.ts';
 import { interactivePlan, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
@@ -323,7 +325,35 @@ let pinnedNow = new Set<string>();
  */
 export function branchLines(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): Line[] {
   const end = branchEnd(data, of);
-  return end ? linesThrough(data.index, of.sid, end.key, end.inSide) : [];
+  return end ? linesThrough(data.index, of.sid, end.key, end.inSide, leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key))) : [];
+}
+
+/** The opponent's moves below a checklist line's end on the lines it keeps (§5.285): what may be left out next. */
+export function branchReplies(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): { san: string; lines: number }[] {
+  const end = branchEnd(data, of);
+  return end ? repliesBelow(data.index, of.sid, end.key, end.inSide, leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key))) : [];
+}
+
+const leaveOutCache = new WeakMap<TrainData, Map<string, Map<string, string[]>>>();
+/**
+ * The opponent's moves a checklist line leaves out (§5.285): those of the lines picked for the side
+ * whose end is `leafKey` (two picks into one position are one line), as kept; none for a line not picked.
+ */
+export function leaveOutAt(data: TrainData, sid: string, side: 'white' | 'black', leafKey: string): string[] {
+  let bySide = leaveOutCache.get(data);
+  if (!bySide) leaveOutCache.set(data, (bySide = new Map()));
+  let at = bySide.get(`${sid}|${side}`);
+  if (!at) {
+    at = new Map();
+    const events: { color: 'white' | 'black'; m: string; on: boolean; x?: string[] }[] = [];
+    for (const e of data.eventsOf(checklistListCard(sid))) if (e.event?.k === 'pick') events.push(e.event);
+    for (const p of pickedOf(events, side)) {
+      const leaf = p.x.length ? linesOf([{ m: p.m, p: 0 }])[0]?.leafKey : undefined;
+      if (leaf) at.set(leaf, [...new Set([...(at.get(leaf) ?? []), ...p.x])]);
+    }
+    bySide.set(`${sid}|${side}`, at);
+  }
+  return at.get(leafKey) ?? [];
 }
 
 /** The position a checklist line ends in, and whether a chapter is of its side; none when a move is illegal. */
@@ -338,13 +368,13 @@ function branchEnd(data: TrainData, of: { sid: string; side: 'white' | 'black'; 
     const c = data.chapters.get(`${of.sid}/${cid}`);
     return (c && header(c, 'Orientation') === 'black' ? 'black' : 'white') === of.side;
   };
-  return { key: positionKeyOf(pos), inSide };
+  return { key: positionKeyOf(pos), inSide, opponentFirst: pos.turn !== of.side };
 }
 
 /** The positions a checklist line's lines pass through (§5.271): where its idea cards are looked for. */
 export function branchPositionsOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }) {
   const end = branchEnd(data, of);
-  return end ? branchPositions(data.index, of.sid, end.key, end.inSide) : new Set<PositionKey>();
+  return end ? branchPositions(data.index, of.sid, end.key, end.inSide, { keys: leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key)), opponentFirst: end.opponentFirst }) : new Set<PositionKey>();
 }
 
 /** How far a checklist line's lines are learned, now (§5.267). */
