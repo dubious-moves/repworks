@@ -45,9 +45,11 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   (owner, 2026-11-24 and 2026-11-28). A session that only runs scripts, waits on them and reports
   what they printed gets a smaller, cheaper model at low effort. An implementation task that Opus
   does at basically the same quality (a feature or a tool from a clear brief, with its tests and
-  docs) starts on Opus. Fable is for where it is necessary or noticeably better; so far that is
-  read as the audit's own batches on his repertoire, where the judgement is the work (a session's
-  reading, his to change). His usage limit is shared by every session, and he doesn't want to
+  docs) starts on Opus. Fable is for where it is necessary or noticeably better: in the audit,
+  a review that reads a whole chapter for judgement (like the consistency review), or when he
+  asks for Fable by name. Pass 2 (the judge decides), merges, applies and measured comparisons go
+  to Opus at high effort (owner, 2026-12-13: "We don't want to spend our fable limit early if Opus
+  can do the same job."). His usage limit is shared by every session, and he doesn't want to
   reach it early where quality doesn't pay for it. The container's hardware is the same whatever
   the model.
 - Don't use up his usage limit early by starting many sessions at once (owner, 2026-11-29: "I want
