@@ -17206,8 +17206,9 @@ then Maia, plays the trade whenever people do. What was decided:
 - **From a cloud session**: `scripts/checklist-pick.ts … --add "<moves>" --leave-out "Bxf4"` picks the line with the list
   (a line picked already is picked again with it, `""` clears it); `--list` shows each line's list.
 - His last line was given `x: ["Bxf4"]` the same day by the device `cloud` (`--leave-out`), so it shows so after a sync.
-  Not changed, a suggestion in the reply: a line ending at 5. Qf3 with ...Bxf4 left out would cover every branch that
-  avoids the trade (5...O-O, 5...Nc6, …), where one ending at 5...O-O covers that one.
+  At his word the same day ("swap it to end at 5.Qf3 with Bxf4 left out") it was taken out and a line ending at 5. Qf3
+  with ...Bxf4 left out added in its place (12th, as before): 6 of the study's 31 lines below 5. Qf3 (5...O-O, 5...Nc6
+  and 5...c5 without the trade), where 5...O-O had 3.
 
 **As built** (2026-12-13): `src/core/games/leaveOut.ts` (`leaveOutKey`, `leaveOutKeys`, `leftOut`, `leavesThrough`,
 `normalLeaveOut`); `src/core/progress/events.ts` (`PickEvent.x`, `OrderEvent`); `src/core/games/checklist.ts` (`pickedOf`,

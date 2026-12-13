@@ -1357,8 +1357,8 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 ## 7. Practice and the checklist
 
 ### A checklist line's left-out moves, and the checklist's order (§5.285, 2026-12-13)
-- After a sync, the 1. Nc3 checklist's last line (5...O-O) says "Black never plays …Bxf4 below its end" (set from a cloud
-  session). Does its **Repertoire lines** count drop (the 6. g4 Bxf4 line gone), and does its drill at Easy, Medium and
+- After a sync, the 1. Nc3 checklist's last line (now ending at 5. Qf3) says "Black never plays …Bxf4 below its end" (set from a cloud
+  session; 6 repertoire lines: 5...O-O, 5...Nc6 and 5...c5 without the trade). Does its drill at Easy, Medium and
   Hard now never trade on f4? (The opponent's source under the game, outside a drill, names what was left out.)
 - **Leave out moves** under any line: add one from its chips or type one; ✕ on a chip lets it be played again. Does the
   line's count, its idea cards and its storm follow? Is "by move, anywhere below the end" what you meant, or are there
