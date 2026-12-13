@@ -24,6 +24,7 @@
 import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
+import { choiceGroups } from '../repertoire/choices.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
 import { homeLine, lineEnds, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
@@ -222,7 +223,31 @@ export function pickedPlan(index: RepertoireIndex, states: States, settings: Tra
     if (fresh(state)) (known.has(card) ? ask : teach).push(card);
     else if (isDue(state, settings, day)) ask.push(card);
   }
-  return { lines: [{ kind: 'pick', line, end: line.path.length, ask, teach }] };
+  const held = branchesDue(index, states, settings, day, line, known);
+  const lines: PlannedLine[] = [{ kind: 'pick', line, end: line.path.length, ask, teach }];
+  return held.length ? { lines, held } : { lines };
+}
+
+/**
+ * The due moves of the other branches at each choice on a picked line (§5.283): asked if the user
+ * chooses their branch there, as a review's held moves are.
+ */
+function branchesDue(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, line: Line, known: ReadonlySet<CardId>): CardId[] {
+  const out = new Set<CardId>();
+  for (const group of choiceGroups(index).values()) {
+    if (group.sid !== line.sid || group.cid !== line.cid || !group.path.every((m, i) => line.path[i] === m)) continue;
+    const mine = line.path[group.path.length];
+    for (const { line: other, at, san } of group.crossings) {
+      if (san === mine) continue;
+      for (let i = at; i < other.cards.length; i++) {
+        const card = other.cards[i]!;
+        const state = states.get(card);
+        if (line.cards.includes(card) || (index.pools?.pooled.has(card) && !fresh(state))) continue;
+        if (fresh(state) ? known.has(card) : isDue(state, settings, day)) out.add(card);
+      }
+    }
+  }
+  return [...out];
 }
 
 /**

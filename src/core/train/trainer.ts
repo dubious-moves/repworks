@@ -182,7 +182,7 @@ export type Note =
   /** Show sequence: `count` new moves are shown, to be replayed. */
   | { kind: 'sequence'; count: number }
   /** A taught move played; `found` when it was found with no arrow, wrong move or hint. */
-  | { kind: 'taught'; san: string; found?: boolean }
+  | { kind: 'taught'; san: string; found?: boolean; branch?: true }
   /** A conflict move was accepted; the repertoire has another move here, asked now. */
   | { kind: 'alsoPlays' }
   /** Another branch of a choice was played (§5.283): the walk follows it; `ok` right first time. */
@@ -424,6 +424,9 @@ interface Retry {
 }
 
 type Kind = 'ask' | 'teach' | 'auto';
+
+/** Whether a planned line's walk offers its choices (§5.283): a review's, or a line picked from the list or the study. */
+const choosing = (planned: PlannedLine) => (planned.kind === 'review' || planned.kind === 'pick') && !planned.ways?.length && !planned.line.via;
 
 /** Where a walk was when a line from the comments took the board: its ply, and the move asked, with the time it had taken. */
 interface Resume {
@@ -1404,6 +1407,11 @@ export class Trainer {
         const next: Pending = { ...this.pending!, switched: true };
         // A held due move chosen is a due move: graded, even where the choice was only offered.
         if (this.toAsk.has(next.card)) delete next.choice;
+        // A branch never learned: its first move, found by the user, is taught.
+        if (this.needs(next.card) === 'teach') {
+          next.mode = 'teach';
+          delete next.choice;
+        }
         return this.accept(next, now, out);
       }
       // Else (D3): accepted, graded on its own card if it is asked today, and the line's move asked.
@@ -1470,9 +1478,9 @@ export class Trainer {
 
   /** Whether the planned line's own move at `ply` is a choice offered on this walk (§5.283), with moves after it before `end`. */
   private choiceAt(ply: number, end: number): boolean {
-    if (this.setup.follow || this.selfGrading || this.setup.askOnly) return false;
+    if (this.setup.follow || this.selfGrading || this.setup.askOnly || this.setup.askAll) return false;
     const planned = this.lines[this.at];
-    if (!planned || planned.kind !== 'review' || planned.ways?.length || planned.line.via || ply >= end - 1) return false;
+    if (!planned || !choosing(planned) || ply >= end - 1) return false;
     return isChoiceAt(this.setup.index, planned.line.sid, planned.line.cid, planned.line.path.slice(0, ply));
   }
 
@@ -1484,10 +1492,13 @@ export class Trainer {
   private switchBranch(before: Position, move: NormalMove): boolean {
     const p = this.pending!;
     const planned = this.lines[this.at];
-    if (p.mode !== 'ask' || !planned || planned.kind !== 'review' || planned.ways?.length || planned.line.via || this.replaying || this.retrying || this.seq || this.inAside) return false;
+    if (p.mode !== 'ask' || !planned || !choosing(planned) || this.replaying || this.retrying || this.seq || this.inAside) return false;
+    // The Interactive view (`askAll`) follows the user's line by `follow`, or keeps the line's own moves without it.
+    if (this.setup.follow || this.selfGrading || this.setup.askOnly || this.setup.askAll) return false;
     if (!isChoiceAt(this.setup.index, planned.line.sid, planned.line.cid, planned.line.path.slice(0, this.ply))) return false;
+    // A branch never learned is chosen too: its moves are taught as the walk goes on (§5.283).
     const card = repertoireCard(positionKeyOf(before), standardUci(before, move));
-    if (statusOf(this.state(card)) === 'fresh' || this.suspended(card)) return false;
+    if (this.suspended(card)) return false;
     if (!this.followLine(before, move)) return false;
     // The branch's due moves, held while another branch was active, are asked now.
     const line = this.lines[this.at]!.line;
@@ -1596,7 +1607,10 @@ export class Trainer {
       if (found) this.right.add(p.card);
       // A wrong move or a hint is a mistake, retried at the walk's end like a due move's (§5.110).
       ok = p.wrong.length === 0 && !p.hint;
-      out.push({ type: 'note', note: found ? { kind: 'taught', san: p.san, found } : { kind: 'taught', san: p.san } });
+      const note: Note = found ? { kind: 'taught', san: p.san, found } : { kind: 'taught', san: p.san };
+      // Another branch of a choice, never learned, chosen (§5.283).
+      if (p.switched && note.kind === 'taught') note.branch = true;
+      out.push({ type: 'note', note });
     } else {
       const g = this.review(p.card, p, now, out);
       ok = g === 3;

@@ -17058,9 +17058,14 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
   first need lies below a choice starts at the last such choice (the opponent's move before it), so the pick is the
   user's. Another branch's move, learned before, is right:
   graded on its own card, and the walk goes on along the first line of the chapter that plays it ("Bxc6: your other
-  branch, followed"), its held due moves asked as due moves; the planned branch's moves wait for their turn. A branch never
-  learned, a new line's walk (it walks its own branch) and a line picked from the list keep the old rule: the other move
-  is accepted and the line's own move asked. Practice games and the repertoire check accept every move of the repertoire
+  branch, followed"), its held due moves asked as due moves; the planned branch's moves wait for their turn. A new line's walk walks its own
+  branch (the other move accepted and the line's own move asked, as D3). Since 2026-12-13 (the owner's report: "Train this
+  line" started above 9... Nfd7!?/9... Nbd7, and 9... Nbd7 met "It has another move here too: find it"): a line picked
+  from the list or the study ("Train this line", `pickedPlan`) offers its choices as a review does, `pickedPlan` putting
+  the other branches' due moves in the plan's `held`; and a branch never learned is chosen too: its first move, found by
+  the user, is taught (recorded `taught`; "Nbd7: your other branch, new move found"), and its moves below are taught as the walk goes on. Choosing it
+  satisfies the choice: learned with nothing due, it is the active branch from then on. The Interactive view keeps its
+  own rule (`follow`). Practice games and the repertoire check accept every move of the repertoire
   already (`index.positions`' own moves).
 - **The study's notation** (`notation.ts` marks the line, `Notation.tsx` folds it): an alternative variation or branch
   shows its first move, "alternative · N moves" and ▸; ▸ unfolds it (for the page's life), and the board going into it
@@ -17071,7 +17076,7 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
 
 Tests: `test/unit/core/repertoire/choices.test.ts` (what a choice is and is not, the active branch, a shared move, nested
 choices, the queue and the plan, the trainer: the choice asked and not graded, the other branch followed with its held move
-asked, a branch never learned, a new line), `notation.test.ts` (the mark), the trainer's random repertoires (a planned ask
+asked, a branch never learned chosen and taught, a new line, a line picked), `notation.test.ts` (the mark), the trainer's random repertoires (a planned ask
 goes ungraded only below a choice where another branch was taken); the older tests whose fixtures branched on our own move
 only to make two lines now branch on the opponent's, and the D3 tests use two chapters. `alternativeLines.spec.ts`
 (desktop and phone: folded, unfolded by ▸ and by going into it, the explorer's mark). The fixture's "Main line" (Black,

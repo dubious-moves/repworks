@@ -3274,3 +3274,7 @@ The technical calls, each with its reason:
   on one plan, knowing one is enough, and a second move of ours with no such meaning is "some forgotten analysis", so no
   tag. By the chapter's tree, not by position, so separate chapters with different moves in one position (1. d4 and
   1. e4) are not a choice and keep D3's rule. No data format changes; the audit's `[ALTERNATIVE]` (§5.255) is unchanged.
+- **2026-12-13: a line picked ("Train this line", the list) offers its choices too, and a branch never learned can be
+  chosen (taught as the walk goes on).** Was: both kept D3's rule ("It has another move here too: find it"). Why: the
+  owner met that message on his own alternative after "Train this line" above it; with the choice his to make, the
+  old rule read as broken.

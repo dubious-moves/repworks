@@ -83,6 +83,7 @@ export function noteText(note: Note | undefined, shownRetry = false): string {
     case 'newMove':
       return `New move: play ${note.san}`;
     case 'taught':
+      if (note.branch) return `${note.san}: your other branch, new move found`;
       return note.found ? `New move found: ${note.san}` : `New move learned: ${note.san}`;
     case 'alsoPlays':
       return 'Also in your repertoire. It has another move here too: find it';

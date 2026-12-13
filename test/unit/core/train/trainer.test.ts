@@ -126,7 +126,7 @@ const right: Answerer = (view) => ({ type: 'move', uci: expected(view), now: 0 }
  * (§5.283): it waits for its own branch's turn.
  */
 const leftForItsBranch = (ix: RepertoireIndex, effects: readonly TrainerEffect[], c: CardId) =>
-  effects.some((e) => e.type === 'note' && e.note.kind === 'otherBranch') &&
+  effects.some((e) => e.type === 'note' && (e.note.kind === 'otherBranch' || (e.note.kind === 'taught' && e.note.branch))) &&
   [...choiceGroups(ix).values()].some((g) => g.crossings.some((x) => x.line.cards.indexOf(c) >= x.at));
 const plays = (effects: TrainerEffect[]) => effects.flatMap((e) => (e.type === 'play' ? [`${e.by}:${e.san}`] : []));
 

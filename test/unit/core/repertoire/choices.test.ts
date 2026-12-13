@@ -13,6 +13,7 @@ import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { activeBranches, choiceGroups, isAlternative, isChoiceAt } from '../../../../src/core/repertoire/choices.ts';
 import { indexStudies, type Line } from '../../../../src/core/repertoire/index.ts';
+import { lineThrough, pickedPlan } from '../../../../src/core/train/browse.ts';
 import { planSession } from '../../../../src/core/train/plan.ts';
 import { todaysQueue, type Day } from '../../../../src/core/train/queue.ts';
 import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
@@ -202,7 +203,7 @@ test('trainer: the other branch, learned, is right: graded, followed to its end,
   assert.deepEqual(todaysQueue(ix, after, DEFAULT_TRAIN, day).due, []);
 });
 
-test('trainer: a due choice answered by the other branch grades the move played; a branch never learned is the conflict rule', () => {
+test('trainer: a due choice answered by the other branch grades the move played; a branch never learned is chosen and taught', () => {
   const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
   states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), dueEarlier);
   states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
@@ -212,17 +213,40 @@ test('trainer: a due choice answered by the other branch grades the move played;
     [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), 3],
     [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), 3],
   ]);
-  // Bxc6's branch never learned: accepted, and Ba4 asked in the same position, as before (D3).
+  // Bxc6's branch never learned: chosen all the same, and taught as the walk goes on (the owner's report,
+  // 2026-12-13: a branch just added was met with "find it").
   const fresh = new Map(states);
   for (const c of [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')]) fresh.delete(c);
   const t2 = new Trainer({ index: ix, plan: { lines: planned(fresh).lines.filter((l) => l.kind === 'review') }, states: fresh, startOf: () => startPosition(ruy), paceMs: 600, lineStart: 'start' });
-  let tried = false;
-  const r2 = run(t2, (path) => {
-    if (!tried && path.join(' ') === 'e4 e5 Nf3 Nc6 Bb5 a6') return (tried = true), uci('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6');
-    return uci([...path, t2.view.line!.line.path[path.length]!].join(' '));
-  });
-  assert.ok(r2.effects.some((e) => e.type === 'note' && e.note.kind === 'alsoPlays'));
-  assert.deepEqual(r2.plays.slice(6, 7), ['user:Ba4']);
+  const r2 = run(t2, answering(fresh, () => t2, 'Bxc6'));
+  assert.ok(!r2.effects.some((e) => e.type === 'note' && e.note.kind === 'alsoPlays'));
+  assert.deepEqual(r2.plays.slice(6), ['user:Bxc6', 'opponent:dxc6', 'user:O-O']);
+  assert.deepEqual(r2.records.map((r) => [r.k, r.card]), [
+    ['taught', card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6')],
+    ['taught', card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')],
+  ]);
+  assert.ok(r2.effects.some((e) => e.type === 'note' && e.note.kind === 'taught' && e.note.san === 'Bxc6' && e.note.found && e.note.branch));
+});
+
+test('trainer: a line picked ("Train this line") offers its choices too; the other branch’s due moves are asked once chosen', () => {
+  // Ba4's branch learned, nothing due; Bxc6's O-O due (held by the queue). Picked through Ba4 from the start.
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const line = lineThrough(ix, 'Study001', 'Ruy', ['e4'])!;
+  assert.deepEqual(line.path.slice(6, 7), ['Ba4']);
+  const plan = pickedPlan(ix, states, DEFAULT_TRAIN, day, line);
+  assert.deepEqual(plan.held, [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')]);
+  const make = () => new Trainer({ index: ix, plan, states, startOf: () => startPosition(ruy), paceMs: 600, lineStart: 'start', autoPlay: 'due' });
+  // Its own branch: the choice is asked, nothing graded.
+  const t1 = make();
+  const r1 = run(t1, answering(states, () => t1));
+  assert.deepEqual(r1.plays.slice(6), ['user:Ba4', 'opponent:Nf6', 'auto:O-O']);
+  // The other branch: followed, and its due O-O asked and graded.
+  const t2 = make();
+  const r2 = run(t2, answering(states, () => t2, 'Bxc6'));
+  assert.deepEqual(r2.plays.slice(6), ['user:Bxc6', 'opponent:dxc6', 'user:O-O']);
+  assert.ok(r2.effects.some((e) => e.type === 'note' && e.note.kind === 'otherBranch' && e.note.san === 'Bxc6'));
+  assert.deepEqual(r2.records.map((r) => r.k === 'review' && r.card), [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O')]);
 });
 
 test('trainer: a new line walks its own branch: the choice is not offered there', () => {
