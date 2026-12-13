@@ -2578,7 +2578,7 @@ function practicalStatus(status: number | null, summary: string): number {
 const PRACTICAL_SCRIPT = process.env['REPWORKS_PRACTICAL'] || join(import.meta.dirname, '..', 'practical.ts');
 
 /** practical.ts run with `args`, its code as it set it (§5.256: read from a --summary file of its own, removed after), watched as its watchdog would (§5.257). */
-async function runPracticalScript(args: readonly string[], stdio: 'inherit' | ['ignore', 'inherit', 'inherit']): Promise<number> {
+async function runPracticalScript(args: readonly string[], stdio: 'inherit' | ['ignore', 'inherit' | 'ignore', 'inherit']): Promise<number> {
   const summary = join(tmpdir(), `repworks-practical-${process.pid}-${Date.now()}.json`);
   const status = practicalStatus((await runOwn([PRACTICAL_SCRIPT, ...args, '--summary', summary], { name: 'practical.ts', stdio })).status, summary);
   rmSync(summary, { force: true });
@@ -4710,7 +4710,7 @@ async function alternativesCommand(): Promise<number> {
       const args = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer: await practicalExplorer(), ...(flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {}) });
       if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
       note(`alternatives: Practical at depth ${depth} on ${asks.length} position(s): node scripts/practical.ts ${args.map((a) => (existsSync(a) ? shownPath(a) : a)).join(' ')}`);
-      const status = await runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
+      const status = await runPracticalScript(args, ['ignore', 'ignore', 'inherit']); // its table not on stdout: --json prints the notes alone
       if (status === 4) fail('alternatives: Practical stopped (the explorer or ChessDB, its words above); nothing was written: run the same command again (Practical resumes from its report)');
       if (status !== 0) note(`alternatives: Practical exited ${status}: the candidates it did not value read NO: NOT EQUAL ("gave no value")`);
       const out = new Map<string, Map<string, number | undefined>>();

@@ -17142,4 +17142,8 @@ choice met again by another chapter not, Black's chapter; apply's guard, a line 
 choice; the same-plan test on his example, SAME PLAN by the transposition, PROPOSE with the line and the note; another plan,
 `NO: OTHER PLAN` with one of three shared; `NO: NOT EQUAL` by Practical and by Stockfish, his miss weighed and first, high;
 the rule-14 position, `NO: ONLY AGAINST ONE ORDER` with its control; from move N, the bar, a line asked about, Stockfish's own
-reply). Checked live on the main chapter at his example's subtree (below).
+reply). Checked live on 2026-12-13 (Lichess's explorer, ChessDB one request at a time, Stockfish 19 WASM) on "Jobava
+simplified" at or below 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 c6 7. g4: 4 positions, 6 candidates, no
+PROPOSE (8. Bd3 and 9. Bd3 OTHER PLAN, 9. a4 and 9. a3 NOT EQUAL by Practical 7.5 points); his 8. h4 is already a choice there,
+so no candidate. That run showed practical.ts's table on the scan's stdout: it goes to nothing now, so `--json` prints the
+notes alone (checked: valid JSON).
