@@ -17064,8 +17064,14 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
   from the list or the study ("Train this line", `pickedPlan`) offers its choices as a review does, `pickedPlan` putting
   the other branches' due moves in the plan's `held`; and a branch never learned is chosen too: its first move, found by
   the user, is taught (recorded `taught`; "Nbd7: your other branch, new move found"), and its moves below are taught as the walk goes on. Choosing it
-  satisfies the choice: learned with nothing due, it is the active branch from then on. The Interactive view keeps its
-  own rule (`follow`).
+  satisfies the choice: learned with nothing due, it is the active branch from then on. Since 2026-12-14 (the owner's
+  report: a checklist line's Review all asked 8. Nf3 at 7. g4 c6 of "Jobava simplified", he played the other branch 8. g5
+  and met "Also in your repertoire. It has another move here too: find it"): a walk that passed a route pool's meeting
+  (§5.260, §5.262: a plan's line with `ways`, or walked by another way into the meeting) offers its choices and follows
+  another branch as any review does; it was left out of both, so the other branch fell to D3's "find it". Taken there,
+  the pools' ways already met are graded as before, those the walk leaves are not graded on it (the pool stays as due as
+  it was); a walk by another way follows the branch from the study's line it stands for there (`walkPlace`), the board's
+  moves kept. The Interactive view keeps its own rule (`follow`).
 - **Not learned as new lines** (the owner, 2026-12-13: "Alternative lines shouldn't be expected to be learnt the same way
   as the main lines. For example, if I start "Review/Learn all" of a checklist item, I shouldn't have to learn all the
   alternative lines."; `optionalLines`): a line through a branch of a choice never learned (none of its moves at or below
@@ -17090,7 +17096,8 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
 Tests: `test/unit/core/repertoire/choices.test.ts` (what a choice is and is not, the active branch, a shared move, nested
 choices, the queue and the plan, the trainer: the choice asked and not graded, the other branch followed with its held move
 asked, a branch never learned chosen and taught, a new line, a line picked, optional lines in the queue, Learn, the checklist and
-the line list), `notation.test.ts` (the mark), the trainer's random repertoires (a planned ask
+the line list), `choicePools.test.ts` (a choice met on a pool's route, on a walk by a route into the meeting, and a route
+chosen from the main branch: followed, never "find it"), `notation.test.ts` (the mark), the trainer's random repertoires (a planned ask
 goes ungraded only below a choice where another branch was taken); the older tests whose fixtures branched on our own move
 only to make two lines now branch on the opponent's, and the D3 tests use two chapters. `alternativeLines.spec.ts`
 (desktop and phone: folded, unfolded by ▸ and by going into it, the explorer's mark, an alternative never chosen out of

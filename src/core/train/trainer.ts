@@ -25,7 +25,8 @@
 //   unless the plan needs it; with `lineStart` 'first' the walk starts at the last choice above the
 //   first move needed). Another of the choice's moves, learned before, is right: it is graded
 //   on its own card and the walk goes on along the first line of the chapter that plays it (the
-//   planned branch's moves are left for its own turn). Otherwise (another chapter's move in the same
+//   planned branch's moves are left for its own turn), a walk through a route pool's meeting too (§5.260:
+//   the pools' ways not yet met are left, ungraded on this walk). Otherwise (another chapter's move in the same
 //   position, a move never learned, or the move asked is taught), as with conflicting moves (D3):
 //   it is accepted, graded on its own card if due, and the line's own move asked in the same position.
 //   With `follow` (the Interactive view, §5.10): a move that starts another line of the chapter from
@@ -93,6 +94,7 @@ import { alternativesAt } from './alternatives.ts';
 import { grade, selfGrade } from './grade.ts';
 import type { QuizLine } from './commentQuiz.ts';
 import type { PlannedLine, PoolWay, SessionPlan } from './plan.ts';
+import { walkPlace } from './pools.ts';
 import { knownCardsOf, statusOf } from './queue.ts';
 
 /** The quickest pace (§5.2): lichessable's floor was 450; the owner asked for faster (2026-10-22), and a move can still be followed at 100. */
@@ -425,8 +427,17 @@ interface Retry {
 
 type Kind = 'ask' | 'teach' | 'auto';
 
-/** Whether a planned line's walk offers its choices (§5.283): a review's, or a line picked from the list or the study. */
-const choosing = (planned: PlannedLine) => (planned.kind === 'review' || planned.kind === 'pick') && !planned.ways?.length && !planned.line.via;
+/**
+ * Whether a planned line's walk offers its choices (§5.283): a review's, or a line picked from the list or the study,
+ * a walk through a route pool's way included (2026-12-14: a route ending at a choice's branch is one of its branches).
+ */
+const choosing = (planned: PlannedLine) => planned.kind === 'review' || planned.kind === 'pick';
+
+/** Whether the study's line under a walk's first `ply` moves ends before a choice (§5.283): by the line it stands for there (§5.262). */
+const choiceUnder = (index: RepertoireIndex, walk: Line, ply: number): boolean => {
+  const { line, n } = walkPlace(walk, ply);
+  return isChoiceAt(index, line.sid, line.cid, line.path.slice(0, n));
+};
 
 /** Where a walk was when a line from the comments took the board: its ply, and the move asked, with the time it had taken. */
 interface Resume {
@@ -1448,12 +1459,22 @@ export class Trainer {
   private followLine(before: Position, move: NormalMove): boolean {
     const p = this.pending!;
     const current = this.lines[this.at]!;
-    const board = current.line.path.slice(0, this.ply);
+    // A walk by another way into a meeting (§5.262) is at the line it stands for there.
+    const { line: study, n } = walkPlace(current.line, this.ply);
+    const board = study.path.slice(0, n);
     const san = makeSan(before, move);
-    const plays = (l: Line) => l.sid === current.line.sid && l.cid === current.line.cid && l.path[this.ply] === san && board.every((m, i) => l.path[i] === m);
-    const line = this.setup.index.lines.find((l) => !l.paused && plays(l)) ?? this.setup.index.lines.find(plays);
-    if (!line) return false;
+    const plays = (l: Line) => l.sid === study.sid && l.cid === study.cid && l.path[n] === san && board.every((m, i) => l.path[i] === m);
+    const found = this.setup.index.lines.find((l) => !l.paused && plays(l)) ?? this.setup.index.lines.find(plays);
+    if (!found) return false;
+    const line = study === current.line ? found : this.stitch(current.line, found, n);
     const planned: PlannedLine = { ...current, line, end: line.path.length };
+    // The route pools' ways left behind are not graded on this walk; those already met are (§5.260).
+    if (current.ways) {
+      const met = new Set(current.line.cards.filter((_, i) => current.line.plies[i]! < this.ply));
+      const ways = current.ways.filter((w) => w.cards.some((c) => met.has(c)));
+      if (ways.length) planned.ways = ways;
+      else delete planned.ways;
+    }
     const built = this.build(planned);
     const ply = built?.plies[this.ply];
     if (!built || !ply?.card) return false;
@@ -1464,6 +1485,30 @@ export class Trainer {
     this.end = Math.min(this.fullEnd, this.limit() ?? Infinity);
     this.pending = { ...p, card: ply.card, uci: ply.uci, san: ply.san };
     return true;
+  }
+
+  /**
+   * The walk's first `this.ply` moves, then `line`'s from its ply `n` (§5.283 after §5.262): another
+   * branch taken where the walk came by another way into a meeting.
+   */
+  private stitch(walk: Line, line: Line, n: number): Line {
+    const ply = this.ply;
+    const cards: CardId[] = [];
+    const plies: number[] = [];
+    walk.cards.forEach((c, i) => {
+      if (walk.plies[i]! < ply) {
+        cards.push(c);
+        plies.push(walk.plies[i]!);
+      }
+    });
+    line.cards.forEach((c, i) => {
+      if (line.plies[i]! >= n) {
+        cards.push(c);
+        plies.push(ply + line.plies[i]! - n);
+      }
+    });
+    const parts = (walk.via?.parts ?? [{ line: walk, from: 0, at: 0 }]).filter((part) => part.from < ply);
+    return { sid: walk.sid, cid: walk.cid, known: line.known, path: [...walk.path.slice(0, ply), ...line.path.slice(n)], cards, plies, via: { line, parts: [...parts, { line, from: ply, at: n }] } };
   }
 
   /**
@@ -1481,7 +1526,7 @@ export class Trainer {
     if (this.setup.follow || this.selfGrading || this.setup.askOnly || this.setup.askAll) return false;
     const planned = this.lines[this.at];
     if (!planned || !choosing(planned) || ply >= end - 1) return false;
-    return isChoiceAt(this.setup.index, planned.line.sid, planned.line.cid, planned.line.path.slice(0, ply));
+    return choiceUnder(this.setup.index, planned.line, ply);
   }
 
   /**
@@ -1495,7 +1540,7 @@ export class Trainer {
     if (p.mode !== 'ask' || !planned || !choosing(planned) || this.replaying || this.retrying || this.seq || this.inAside) return false;
     // The Interactive view (`askAll`) follows the user's line by `follow`, or keeps the line's own moves without it.
     if (this.setup.follow || this.selfGrading || this.setup.askOnly || this.setup.askAll) return false;
-    if (!isChoiceAt(this.setup.index, planned.line.sid, planned.line.cid, planned.line.path.slice(0, this.ply))) return false;
+    if (!choiceUnder(this.setup.index, planned.line, this.ply)) return false;
     // A branch never learned is chosen too: its moves are taught as the walk goes on (§5.283).
     const card = repertoireCard(positionKeyOf(before), standardUci(before, move));
     if (this.suspended(card)) return false;

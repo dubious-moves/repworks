@@ -730,6 +730,10 @@ led to the one asked about. The first model ignores them, so nothing changes the
 - "Train this line" started above a choice (your 9. Qa4+ Nfd7!? / 9... Nbd7 case, 2026-12-13): at the choice you are
   asked; play either branch and the walk follows it ("…: your other branch, followed", or taught when never learned),
   never "find it".
+- Review all on your 1. Nc3 checklist line (2026-12-14 fix): at 7. g4 c6 of "Jobava simplified" (8. Nf3 / 8. g5), play
+  the branch the walk did not plan. It should say "…: your other branch, followed" and go on along it, never "Also in
+  your repertoire… find it". The same at any choice below a transposition the walk came through (a route pool, "route n
+  of m" by the moves).
 - Two different moves of yours in the same position in two *chapters* (not branches of one) are not a choice: both are
   accepted and the other then asked, as before. Say if any of yours should be one.
 - **Checked**: unit tests and Playwright (desktop and emulated phone) on the fixture study; **not** on a device or the real
