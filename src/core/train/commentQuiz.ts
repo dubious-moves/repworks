@@ -34,6 +34,8 @@ export interface QuizLine {
   key: string;
   /** Where it starts on the repertoire line: the board after this many of the line's moves. */
   ply: number;
+  /** Where it is written: in a comment of the line's move `node` (its starting comments too); 0 for the chapter's start. */
+  node: number;
   /** The moves quizzed, as SAN and standard UCI, and which are the trained side's. */
   sans: string[];
   ucis: string[];
@@ -64,10 +66,10 @@ function marksMistake(line: CommentLine, side: Color): boolean {
  * A comment's line as quizzed from `start`, or undefined when it isn't quizzed (the rules above).
  * `lead`: for a branch, how many of the moves lead to it; the quiz must get past them.
  */
-export function quizLine(line: CommentLine, start: Position, ply: number, side: Color, index: RepertoireIndex, lead = 0): QuizLine | undefined {
+export function quizLine(line: CommentLine, start: Position, ply: number, side: Color, index: RepertoireIndex, lead = 0, node = ply): QuizLine | undefined {
   if (start.turn === side || marksMistake(line, side)) return undefined;
   const pos = start.clone();
-  const out: QuizLine = { key: '', ply, sans: [], ucis: [], own: [], positions: [pos.clone()], label: '', important: false };
+  const out: QuizLine = { key: '', ply, node, sans: [], ucis: [], own: [], positions: [pos.clone()], label: '', important: false };
   for (const m of line.moves) {
     if (m.san === NULL_SAN) break;
     if (m.printed && (m.printed.number !== pos.fullmoves || m.printed.turn !== pos.turn)) break;
@@ -137,7 +139,7 @@ export function quizLinesOf(chapter: Chapter, path: readonly string[], side: Col
         whole.push(at === undefined ? undefined : { at, line, lead: 0 });
       }
       for (const w of whole) {
-        const q = w && quizLine(w.line, positions[w.at]!, w.at, side, index, w.lead);
+        const q = w && quizLine(w.line, positions[w.at]!, w.at, side, index, w.lead, d);
         if (!q || seen.has(q.key)) continue;
         seen.add(q.key);
         out.push(q);

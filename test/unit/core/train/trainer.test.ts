@@ -1153,6 +1153,36 @@ test('comment lines: off offers none; important quizzes the ones marked ! or !!;
   assert.deepEqual(plays(picked.effects).slice(6), ['opponent:c3', 'user:Nf6', 'opponent:e5', 'user:Nd5']);
 });
 
+test('comment lines at the line\'s end (§5.286): by commentsAt `end` only those of the last two moves, where there are some; picked ones too', () => {
+  const both = world(chapter('Chapter1', 'black', '1. e4 { Or (1. d4 Nf6 2. c4 e6) } 1... c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 { (4. Qxd4 Nc6) } 4... Nf6'));
+  const states = due(both);
+  const ended = (t: Trainer) => {
+    const ends: TrainerView[] = [];
+    const { effects } = run(t, either, day.now, [], (view) => (ends.push(view), quizEnd(view)));
+    return { ends, effects };
+  };
+  // The whole line: both quizzed.
+  const line = ended(quizzing(both, planOf(both, states), states, { commentsAt: 'line' }));
+  assert.equal(line.ends[0]!.endQuiz, 2);
+  // The end: the line on 4. Nxd4 alone; the one on 1. e4 offered, not on.
+  const end = ended(quizzing(both, planOf(both, states), states, { commentsAt: 'end' }));
+  assert.equal(end.ends[0]!.endQuiz, 1);
+  assert.deepEqual(end.ends[0]!.comments!.map((c) => `${c.line.label}:${c.on}`), ['1. d4:false', '4. Qxd4:true']);
+  assert.deepEqual(plays(end.effects).slice(8), ['opponent:Qxd4', 'user:Nc6']);
+  // Picked from the offer, the line on 1. e4 is quizzed too.
+  const t = quizzing(both, planOf(both, states), states, { commentsAt: 'end' });
+  const ends: TrainerView[] = [];
+  run(t, (view, n) => {
+    if (n === 1) t.send({ type: 'pickComment', key: view.comments![0]!.line.key, on: true });
+    return either(view, n);
+  }, day.now, [], (view) => (ends.push(view), quizEnd(view)));
+  assert.equal(ends[0]!.endQuiz, 2);
+  // No line at the end: the whole line's, as before.
+  const middle = world(chapter('Chapter1', 'black', '1. e4 { Or (1. d4 Nf6 2. c4 e6) } 1... c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6'));
+  const alone = due(middle);
+  assert.equal(ended(quizzing(middle, planOf(middle, alone), alone, { commentsAt: 'end' })).ends[0]!.endQuiz, 1);
+});
+
 test('comment lines: none on a walk that teaches a move (learning, not review)', () => {
   const w = world(chapter('Chapter1', 'black', SICILIAN));
   const states = new Map<string, CardState>();

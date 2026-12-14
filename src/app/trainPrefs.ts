@@ -1,7 +1,7 @@
 // The training settings kept per device (PLAN.md §5.17), beside the pace and speech: none of them
 // changes a card's state, so none needs syncing. In localStorage, read once and written on change.
 import { signal } from '@preact/signals';
-import { AUTO_PLAYS, COMMENT_QUIZZES, LINE_STARTS, type AutoPlay, type CommentQuiz, type LineStart } from '../core/train/trainer.ts';
+import { AUTO_PLAYS, COMMENT_QUIZZES, COMMENTS_AT, LINE_STARTS, type AutoPlay, type CommentQuiz, type CommentsAt, type LineStart } from '../core/train/trainer.ts';
 
 export interface TrainPrefs {
   /**
@@ -24,6 +24,11 @@ export interface TrainPrefs {
   mistakeRetries: number;
   /** In review, the lines from the comments quizzed at a line's end (the owner's request, 2026-10-12). */
   comments: CommentQuiz;
+  /**
+   * Which comments those lines come from, quizzed and browsed at a line's end (§5.286, the owner's
+   * request, 2026-12-14): the line's end (its last two moves), where they hold lines, else the whole line; or the whole line.
+   */
+  commentsAt: CommentsAt;
   /** A ply limit for training (§5.194): each line stops after this many moves from its chapter's start; 0: none. */
   plyLimit: number;
   /** The day's reviews: by recall (§5.115, the default), or by a study's priority where it has a review order (§5.251). */
@@ -37,7 +42,7 @@ export type ReviewOrder = (typeof REVIEW_ORDERS)[number];
 export type LearnStart = Exclude<LineStart, 'branch'>;
 const LEARN_STARTS: readonly LearnStart[] = ['first', 'start'];
 
-export const DEFAULT_PREFS: TrainPrefs = { newMoves: 'show', sequenceLength: 5, lineEnd: 'wait', startQueue: 'first', startLearn: 'start', autoPlayQueue: 'due', autoPlayLearn: 'off', repetitions: 2, mistakeRetries: 2, comments: 'all', plyLimit: 0, reviewOrder: 'recall' };
+export const DEFAULT_PREFS: TrainPrefs = { newMoves: 'show', sequenceLength: 5, lineEnd: 'wait', startQueue: 'first', startLearn: 'start', autoPlayQueue: 'due', autoPlayLearn: 'off', repetitions: 2, mistakeRetries: 2, comments: 'all', commentsAt: 'end', plyLimit: 0, reviewOrder: 'recall' };
 
 const KEY = 'repworks.trainPrefs';
 
@@ -78,6 +83,7 @@ export function parsePrefs(raw: string | null): TrainPrefs {
     repetitions: whole(v.repetitions, 1, 5, DEFAULT_PREFS.repetitions),
     mistakeRetries: whole(v.mistakeRetries, 0, 5, DEFAULT_PREFS.mistakeRetries),
     comments: pick(v.comments, COMMENT_QUIZZES, DEFAULT_PREFS.comments),
+    commentsAt: pick(v.commentsAt, COMMENTS_AT, DEFAULT_PREFS.commentsAt),
     plyLimit: whole(v.plyLimit, 0, MAX_PLY_LIMIT, DEFAULT_PREFS.plyLimit),
     reviewOrder: pick(v.reviewOrder, REVIEW_ORDERS, DEFAULT_PREFS.reviewOrder),
   };

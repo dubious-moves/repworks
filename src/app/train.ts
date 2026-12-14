@@ -502,7 +502,7 @@ function commentLinesOf(data: TrainData): (line: Line) => readonly QuizLine[] {
         lines = [];
         parts.forEach((p, k) => {
           const to = (parts[k + 1]?.from ?? line.path.length) - p.from;
-          for (const q of of(p.line)) if (q.ply >= p.at && q.ply <= p.at + to) lines!.push({ ...q, ply: q.ply - p.at + p.from });
+          for (const q of of(p.line)) if (q.ply >= p.at && q.ply <= p.at + to) lines!.push({ ...q, ply: q.ply - p.at + p.from, node: q.node - p.at + p.from });
         });
       }
       known.set(line, lines);
@@ -529,19 +529,19 @@ export function optionsFor(of: SessionKind, prefs: TrainPrefs): TrainerOptions {
   };
   switch (of.kind) {
     case 'queue':
-      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait', comments: prefs.comments };
+      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait', comments: prefs.comments, commentsAt: prefs.commentsAt };
     case 'show':
       return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait' };
     // Difficult lines walk as the queue's: its difficult moves are asked whatever auto-play says.
     case 'difficult':
-      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait', comments: prefs.comments };
+      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait', comments: prefs.comments, commentsAt: prefs.commentsAt };
     case 'line':
-      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayLearn, lineStart: prefs.startLearn, comments: prefs.comments };
+      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayLearn, lineStart: prefs.startLearn, comments: prefs.comments, commentsAt: prefs.commentsAt };
     case 'learn':
       return { ...common, plyLimit: prefs.plyLimit, autoPlay: prefs.autoPlayLearn, lineStart: prefs.startLearn, holdLineEnd: prefs.lineEnd === 'wait', lineEndPaces: 4 };
     // Its reviews walk as the queue's, its new lines as Learn's (§5.267).
     case 'branch':
-      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait', comments: prefs.comments };
+      return { ...common, plyLimit: prefs.plyLimit, retryShown: true, autoPlay: prefs.autoPlayQueue, lineStart: prefs.startQueue, holdLineEnd: prefs.lineEnd === 'wait', comments: prefs.comments, commentsAt: prefs.commentsAt };
     default:
       return {};
   }

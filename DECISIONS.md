@@ -3289,3 +3289,7 @@ The technical calls, each with its reason:
   now count to the same review as the main line"): a choice is no fault; only two moves at one position that no one choice
   holds (two chapters or two move orders, D3) are still counted. `apply` refuses to take a branch out of a choice. The scan
   `audit.ts alternatives` proposes where one fits; nothing is added before his OK.
+- **2026-12-14: the comments' lines quizzed and browsed at a line's end are the end's, by default (PLAN.md §5.286).** Was:
+  "Quiz lines" and "Browse the comments' lines" took every comment along the line. Now, where the comments of the line's
+  last two moves hold lines, only those (the others still offered on the chip, off); the setting "From the comments of"
+  gives the whole line back. Why: the owner's word of 2026-12-14 ("should be set to the ending lines only by default").

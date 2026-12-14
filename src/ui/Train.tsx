@@ -811,7 +811,7 @@ function Session(props: { s: SessionView }) {
               </button>
             </>
           ) : (
-            <button type="button" class="secondary train-browse" onClick={() => browseStep(1)} title="Step through every clickable move in the comments of this line, those still to quiz too, by ← and →; nothing is quizzed">
+            <button type="button" class="secondary train-browse" onClick={() => browseStep(1)} title={trainPrefs.value.commentsAt === 'end' ? "Step through every clickable move in the comments at this line’s end (its whole line’s where its end has none), those still to quiz too, by ← and →; nothing is quizzed" : "Step through every clickable move in the comments of this line, those still to quiz too, by ← and →; nothing is quizzed"}>
               Browse the comments’ lines <span class="muted">(→)</span>
             </button>
           )}

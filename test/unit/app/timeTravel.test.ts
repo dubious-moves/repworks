@@ -90,13 +90,16 @@ test('the pace: defaults, the old preset kept, each field checked, the custom sp
 test('the per-device settings: defaults, each field checked', () => {
   assert.deepEqual(parsePrefs(null), DEFAULT_PREFS);
   assert.deepEqual(parsePrefs('not json'), DEFAULT_PREFS);
-  const stored = { newMoves: 'sequence', sequenceLength: 8, lineEnd: 'go', startQueue: 'start', startLearn: 'first', autoPlayQueue: 'session', autoPlayLearn: 'off', repetitions: 3, mistakeRetries: 0, comments: 'important', plyLimit: 14, reviewOrder: 'priority' };
+  const stored = { newMoves: 'sequence', sequenceLength: 8, lineEnd: 'go', startQueue: 'start', startLearn: 'first', autoPlayQueue: 'session', autoPlayLearn: 'off', repetitions: 3, mistakeRetries: 0, comments: 'important', commentsAt: 'line', plyLimit: 14, reviewOrder: 'priority' };
   assert.deepEqual(parsePrefs(JSON.stringify(stored)), stored);
   assert.deepEqual(parsePrefs(JSON.stringify({ autoPlayQueue: 'always', autoPlayLearn: 1, startQueue: 3, sequenceLength: 0, repetitions: 0, mistakeRetries: 1.5, comments: 'some' })), DEFAULT_PREFS);
   // Where a line branches from the last: the queue's only (§5.121).
   assert.deepEqual(parsePrefs(JSON.stringify({ startQueue: 'branch', startLearn: 'branch' })), { ...DEFAULT_PREFS, startQueue: 'branch' });
   // Lines from the comments quizzed in review by default (§5.98).
   assert.equal(DEFAULT_PREFS.comments, 'all');
+  // From the comments at the line's end by default (§5.286, the owner, 2026-12-14); anything else read so.
+  assert.equal(DEFAULT_PREFS.commentsAt, 'end');
+  assert.equal(parsePrefs(JSON.stringify({ commentsAt: 'middle' })).commentsAt, 'end');
   // Repetitions 2 and mistakes retried twice in a row by default (the owner's request, 2026-10-08).
   assert.equal(DEFAULT_PREFS.repetitions, 2);
   assert.equal(DEFAULT_PREFS.mistakeRetries, 2);
@@ -118,10 +121,10 @@ test('each session kind runs with its settings: the queue starts as set for it, 
   const common = { tryNew: true, sequence: 0, repetitions: 3, retryMistakes: 1, plyLimit: 0 };
   // The lines from the comments in review: the queue and a line picked (§5.98). Auto-play set apart
   // for the queue and for a line picked or learned (§5.113).
-  assert.deepEqual(optionsFor({ kind: 'queue' }, prefs), { ...common, retryShown: true, autoPlay: 'session', lineStart: 'start', holdLineEnd: true, comments: 'all' });
+  assert.deepEqual(optionsFor({ kind: 'queue' }, prefs), { ...common, retryShown: true, autoPlay: 'session', lineStart: 'start', holdLineEnd: true, comments: 'all', commentsAt: 'end' });
   assert.deepEqual(optionsFor({ kind: 'show', scope: 's' }, prefs), { ...common, retryShown: true, autoPlay: 'session', lineStart: 'start', holdLineEnd: true });
   assert.equal(optionsFor({ kind: 'queue' }, { ...prefs, lineEnd: 'go' }).holdLineEnd, false);
-  assert.deepEqual(optionsFor({ kind: 'line', sid: 's', cid: 'c', at: ['e4'] }, prefs), { ...common, retryShown: true, autoPlay: 'off', lineStart: 'start', comments: 'all' });
+  assert.deepEqual(optionsFor({ kind: 'line', sid: 's', cid: 'c', at: ['e4'] }, prefs), { ...common, retryShown: true, autoPlay: 'off', lineStart: 'start', comments: 'all', commentsAt: 'end' });
   // Show and grade retries a review's mistakes, not Learn's (the owner's request, 2026-10-19).
   assert.deepEqual(optionsFor({ kind: 'learn', sid: 's', cid: 'c' }, prefs), { ...common, autoPlay: 'off', lineStart: 'start', holdLineEnd: true, lineEndPaces: 4 });
   assert.deepEqual(optionsFor({ kind: 'learn', sid: 's', cid: 'c' }, { ...prefs, lineEnd: 'go' }).holdLineEnd, false);

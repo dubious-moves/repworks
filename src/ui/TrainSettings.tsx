@@ -18,7 +18,7 @@ import { MIN_PACE_MS } from '../core/train/trainer.ts';
 import { MAX_PLY_LIMIT, plyLimitMove, saveTrainPrefs, trainPrefs, type LearnStart, type ReviewOrder, type TrainPrefs } from '../app/trainPrefs.ts';
 import { FORECAST_DAYS, newMovesForecast } from '../core/train/newMoves.ts';
 import { DEFAULT_TRAIN, type TrainSettings } from '../core/train/settings.ts';
-import type { AutoPlay, CommentQuiz, LineStart } from '../core/train/trainer.ts';
+import type { AutoPlay, CommentQuiz, CommentsAt, LineStart } from '../core/train/trainer.ts';
 import { TimeControl } from './TimeTravel.tsx';
 
 const STARTS: Record<LearnStart, string> = { first: 'At its first new or due move', start: 'From the start' };
@@ -36,6 +36,11 @@ const COMMENTS: Record<CommentQuiz, string> = {
   important: 'The important ones (first move ! or !!) in “Quiz lines”',
   pick: 'Only the ones I pick in “Quiz lines”',
   off: 'Off',
+};
+
+const COMMENTS_AT_NAMES: Record<CommentsAt, string> = {
+  end: 'The line’s end, where it has some; else the whole line',
+  line: 'The whole line',
 };
 
 const whole = (n: number, one: string) => `${n.toLocaleString('en')} ${one}${n === 1 ? '' : 's'}`;
@@ -243,7 +248,17 @@ function Dialog() {
             ))}
           </select>
         </label>
-        <p class="muted">The clickable lines in the comments that start with your opponent's move, played on the board, nothing graded: one at a time with “Quiz now” on the Comment lines chip, or at the line's end with “Quiz lines” (or go on with “Next line”). A line where one of your moves is marked ?, ?! or ?? is never quizzed.</p>
+        <label>
+          From the comments of
+          <select name="comment-lines-at" value={prefs.commentsAt} onChange={(e) => set('commentsAt', e.currentTarget.value as CommentsAt)}>
+            {(Object.keys(COMMENTS_AT_NAMES) as CommentsAt[]).map((k) => (
+              <option key={k} value={k}>
+                {COMMENTS_AT_NAMES[k]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p class="muted">The clickable lines in the comments that start with your opponent's move, played on the board, nothing graded: one at a time with “Quiz now” on the Comment lines chip, or at the line's end with “Quiz lines” (or go on with “Next line”). A line where one of your moves is marked ?, ?! or ?? is never quizzed. The line's end is the comments of its last two moves: where they hold lines, “Quiz lines” and “Browse the comments’ lines” keep to them, and the lines met earlier can still be picked or quizzed from the chip.</p>
         <label>
           At a line's end
           <select name="line-end" value={prefs.lineEnd} onChange={(e) => set('lineEnd', e.currentTarget.value as TrainPrefs['lineEnd'])}>

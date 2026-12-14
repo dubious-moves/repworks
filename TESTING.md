@@ -2712,3 +2712,11 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   drilled line's from the meeting on), and "Study" should open the line of the study at that move.
 - Moves of the drilled way you had learnt should not come back as new or due on their own; switching "Transposition
   routes" Off trains them by their own schedules again.
+
+### The comments' lines at a line's end (PLAN.md §5.286, 2026-12-14)
+
+- Review a line whose comments hold clickable lines both early on and at its last moves: at the line's end "Quiz lines"
+  should count and play only the end's lines, and "Browse the comments' lines" (→) should start at the end's comment and
+  step through it alone. The early lines are on the chip, unticked: tick one, and "Quiz lines" plays it too.
+- A line with clickable lines only early on: quizzed and browsed as before.
+- Training settings, "From the comments of": "The whole line" brings back every comment's lines.

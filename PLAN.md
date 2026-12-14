@@ -17232,3 +17232,26 @@ storm's scope; the moves offered; picks with their lists, one picked again keepi
 reads it, cleared, a move not in SAN refused), `test/e2e/checklistLeaveOut.spec.ts` (desktop and phone: 2.Nf3 left out of
 1. e4 c5, its lines 0/3 to 0/1, the offers, typed and taken out, refused; reordered, Cancel, Save, kept after a reload,
 synced; its Easy drill's opponent plays 2. c3 where the explorer has 2. Nf3 at 70%). Live: TESTING.md.
+
+#### 5.286 The comments' lines at a line's end, by default (the owner, 2026-12-14, built)
+
+The owner, 2026-12-14: "When reviewing a variation with clickable lines both in the middle and at the end of the line -
+the quizzing and browsing of clickable lines should be set to the ending lines only by default."
+
+- **The end** is the comments of the walk's last move and of the move before it (the last move of each side), so a Black
+  line ending 2. Nf3 d6 has both 2. Nf3's comment (White's other tries there) and 2... d6's (how White goes on). With a ply
+  limit (§5.194) it is where the walk stopped. A line is placed by the move whose comment it is written in (`QuizLine.node`,
+  carried through a walk by another way, §5.262), not by where it starts.
+- **What it changes**: "Quiz lines" (§5.98) quizzes, of the lines the setting "Lines from the comments" puts on (all, or
+  the important ones), only those written at the end, wherever the end has a line to quiz; with none there, the whole
+  line's, as before. The lines met earlier are still offered on the chip, switched off, and can be picked ("At the end")
+  or quizzed with "Quiz now"; a line not to be quizzed shows in its comment's text. **Browse the comments' lines**
+  (§5.200) steps only through the end's comments where they have a clickable move, else every comment of the line. Show
+  and grade's lines mode (§5.198) read the last move's comments already.
+- **The setting**: "From the comments of" in the training settings, under "Lines from the comments": *The line's end,
+  where it has some; else the whole line* (the default, `commentsAt: 'end'`) or *The whole line* (`line`, as before).
+  Kept per device; a device with settings stored before reads the default.
+- Tests: `trainer.test.ts` (end only, the middle line offered off, a pick of it quizzed, no line at the end: the whole
+  line's), `timeTravel.test.ts` (the default, a value not known read as it, given to the sessions), `test/e2e/commentLines.spec.ts`
+  (desktop and phone: "Quiz lines (1)", the 1. e4 line unchecked and shown in its comment, → starting at 2. Nf3's
+  comment, ← before it back to the line's end; the earlier specs on "The whole line"). Live: TESTING.md.

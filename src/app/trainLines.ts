@@ -10,6 +10,7 @@ import { nodeAt, positionAt } from '../core/study/tree.ts';
 import type { Press } from '../core/train/showGrade.ts';
 import { commentId, endPreview, preview, showLine } from './preview.ts';
 import { linesMode, press, quizzedLater, releaseHeld, session, studyAt, type SessionView } from './train.ts';
+import { trainPrefs } from './trainPrefs.ts';
 
 /** A press of show and grade's keys, the lines mode's first. */
 export function pressKey(p: Press): void {
@@ -102,7 +103,9 @@ effect(() => {
 // request, 2026-11-18): every clickable move of every comment of the line walked, from the
 // chapter's start to its last move, one comment after another, by ← → or the panel's buttons. The
 // lines still to be quizzed (§5.98) are shown too: browsing is looking, not quizzing, and "Quiz
-// lines" stays offered. The session waits meanwhile, as in show and grade's mode.
+// lines" stays offered. The session waits meanwhile, as in show and grade's mode. By the setting
+// "From the comments of" (§5.286, the owner's request, 2026-12-14; the default): only the comments
+// of the line's last two moves, as "Quiz lines" quizzes, where they have a clickable move.
 
 /** A comment of a move of the line walked, with its lines played. */
 export interface BrowsedComment {
@@ -115,8 +118,16 @@ export interface BrowsedComment {
 /** Whether the session is at a line's end outside show and grade, or at its end, where browsing works. */
 export const atBrowseEnd = (s: SessionView | undefined): s is SessionView => !!s && !s.selfGrade && !s.aside && (!!s.done || s.phase === 'lineDone');
 
-/** Every comment of the line walked, its start's first, each with its lines played. */
+/** Every comment of the line walked browsed, its start's first, each with its lines played: those at its end alone by the setting (§5.286). */
 export function lineComments(s: SessionView): BrowsedComment[] {
+  const all = everyComment(s);
+  if (trainPrefs.value.commentsAt !== 'end') return all;
+  const end = all.filter((c) => c.path.length >= s.path.length - 1);
+  return stepComments(end.map((c) => c.lines), undefined, 1) ? end : all;
+}
+
+/** Every comment of the line walked, its start's first, each with its lines played. */
+function everyComment(s: SessionView): BrowsedComment[] {
   if (!s.chapter) return [];
   const out: BrowsedComment[] = [];
   for (let i = 0; i <= s.path.length; i++) {

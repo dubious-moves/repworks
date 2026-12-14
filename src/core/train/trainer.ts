@@ -62,7 +62,8 @@
 //   on request (`quizComments` with its key) from where it starts, the walk resuming where it was;
 //   at the walk's end, after its mistakes, the line waits for "Next line" or "Quiz lines"
 //   (`view.endQuiz`: the ones on by `comments`, all, the important ones or those picked, not yet
-//   quizzed), which plays them one after another, back at the line's end after them. For each,
+//   quizzed; by `commentsAt` `end`, §5.286, those of `comments` only from the comments of the walk's
+//   last two moves where those have any), which plays them one after another, back at the line's end after them. For each,
 //   the board goes back to where it starts, the opponent's moves are played and the user finds
 //   their own. Nothing is graded or recorded; the lines of a walk are offered once a session.
 // - A ply limit (`plyLimit`, the owner's request, 2026-11-16, §5.194): a walk stops after the line's
@@ -142,6 +143,15 @@ export const LINE_STARTS: readonly LineStart[] = ['first', 'start', 'branch'];
  */
 export type CommentQuiz = 'all' | 'important' | 'pick' | 'off';
 export const COMMENT_QUIZZES: readonly CommentQuiz[] = ['all', 'important', 'pick', 'off'];
+
+/**
+ * Where the lines a review walk's end quizzes by `comments` are written (the owner's request,
+ * 2026-12-14, PLAN.md §5.286): `end`, the comments of the walk's last move and of the move before
+ * it, where those hold a line to quiz (else the whole line's, as `line`); `line`, every comment the
+ * walk passes. A line picked from the offer is quizzed wherever it is written.
+ */
+export type CommentsAt = 'end' | 'line';
+export const COMMENTS_AT: readonly CommentsAt[] = ['end', 'line'];
 
 /** A card is difficult (§5.17's `difficult` mode) after two lapses, or with FSRS difficulty from 7. */
 export function isDifficult(state: CardState | undefined): boolean {
@@ -342,12 +352,14 @@ export interface TrainerSetup {
   commentLines?(line: Line): readonly QuizLine[];
   /** Which of them are quizzed (default `off`). */
   comments?: CommentQuiz;
+  /** From which comments (default `line`: all along the walk). */
+  commentsAt?: CommentsAt;
   /** A line's walk stops after this many of its moves, waiting for `continue` or `next` (§5.194); unset or 0: no limit. */
   plyLimit?: number;
 }
 
 /** The options a running session can change (the training settings, §5.17). */
-export type TrainerOptions = Pick<TrainerSetup, 'autoPlay' | 'tryNew' | 'sequence' | 'lineStart' | 'holdLineEnd' | 'lineEndPaces' | 'repetitions' | 'retryMistakes' | 'retryShown' | 'comments' | 'plyLimit'>;
+export type TrainerOptions = Pick<TrainerSetup, 'autoPlay' | 'tryNew' | 'sequence' | 'lineStart' | 'holdLineEnd' | 'lineEndPaces' | 'repetitions' | 'retryMistakes' | 'retryShown' | 'comments' | 'commentsAt' | 'plyLimit'>;
 
 interface Ply {
   san: string;
@@ -525,6 +537,8 @@ export class Trainer {
   private afterPause: 'retry' | 'pass' | 'aside' = 'retry';
   /** The lines from the comments this walk can meet, and how far it has gone (the first pass's furthest ply). */
   private quiz: QuizLine[] = [];
+  /** Those lines with the ones offered on the session's walks before (`commentsAt`'s end read from them). */
+  private walkQuiz: QuizLine[] = [];
   private reached = 0;
   /** Lines from the comments offered on the session's walks before this one, and quizzed in it (by key); the user's picks. */
   private readonly offered = new Set<string>();
@@ -541,8 +555,8 @@ export class Trainer {
 
   constructor(setup: TrainerSetup) {
     this.setup = setup;
-    const { autoPlay, tryNew, sequence, lineStart, holdLineEnd, lineEndPaces, repetitions, retryMistakes, retryShown, comments, plyLimit } = setup;
-    this.options = { autoPlay, tryNew, sequence, lineStart, holdLineEnd, lineEndPaces, repetitions, retryMistakes, retryShown, comments, plyLimit };
+    const { autoPlay, tryNew, sequence, lineStart, holdLineEnd, lineEndPaces, repetitions, retryMistakes, retryShown, comments, commentsAt, plyLimit } = setup;
+    this.options = { autoPlay, tryNew, sequence, lineStart, holdLineEnd, lineEndPaces, repetitions, retryMistakes, retryShown, comments, commentsAt, plyLimit };
     this.pace = Math.max(MIN_PACE_MS, setup.paceMs);
     this.pauses = clampPauses(setup.pauses);
     this.record = setup.record ?? true;
@@ -886,6 +900,7 @@ export class Trainer {
     // The lines from the comments met on the walk left are offered once a session.
     for (const q of this.met()) this.offered.add(q.key);
     this.quiz = [];
+    this.walkQuiz = [];
     // The last line's end is the session's: the board stays on it (§5.17).
     if (!found) return this.finish(out);
     const lines = this.lines;
@@ -920,7 +935,8 @@ export class Trainer {
     this.ply = ply;
     this.lineFrom = ply;
     this.reached = ply;
-    this.quiz = this.quizOf(planned);
+    this.walkQuiz = this.quizOf(planned);
+    this.quiz = this.walkQuiz.filter((q) => !this.offered.has(q.key));
     if (!this.redo.has(planned)) this.walked++;
     out.push({ type: 'line', line: planned.line, number: this.at + 1, total: lines.length, kind: planned.kind, path: planned.line.path.slice(0, this.ply), ...(planned.ways ? { ways: planned.ways } : {}) });
     this.advance(now, out);
@@ -970,15 +986,14 @@ export class Trainer {
 
   /**
    * The lines from the comments a walk can meet: on a review's walk (nothing on it taught), those
-   * starting from where the user is first asked (the opponent's move before it) to the walk's end,
-   * not offered earlier in the session.
+   * starting from where the user is first asked (the opponent's move before it) to the walk's end.
    */
   private quizOf(planned: PlannedLine): QuizLine[] {
     const lines = this.setup.commentLines;
     if (!lines || (this.options.comments ?? 'off') === 'off' || this.redo.has(planned)) return [];
     if (this.plies.some((p, i) => i < this.end && p.card !== undefined && this.needs(p.card) === 'teach')) return [];
     const from = Math.max(this.ply, this.prefix - 1);
-    return lines(planned.line).filter((q) => q.ply >= from && q.ply <= this.end && !this.offered.has(q.key));
+    return lines(planned.line).filter((q) => q.ply >= from && q.ply <= this.end);
   }
 
   /** The lines from the comments the walk has met. */
@@ -1007,7 +1022,17 @@ export class Trainer {
     const picked = this.picks.get(q.key);
     if (picked !== undefined) return picked;
     const mode = this.options.comments ?? 'off';
-    return mode === 'all' || (mode === 'important' && q.important);
+    return (mode === 'all' || (mode === 'important' && q.important)) && (!this.endOnly() || this.atEnd(q));
+  }
+
+  /** A line from the comments written at the walk's end: in a comment of its last move or of the move before it. */
+  private atEnd(q: QuizLine): boolean {
+    return q.node >= this.end - 1;
+  }
+
+  /** Whether the setting quizzes only the lines at the walk's end (`commentsAt`): there are some there. */
+  private endOnly(): boolean {
+    return this.options.commentsAt === 'end' && this.walkQuiz.some((q) => q.ply <= this.end && this.atEnd(q));
   }
 
   /** From the board's position: the next move, an ask, or the line's end. */

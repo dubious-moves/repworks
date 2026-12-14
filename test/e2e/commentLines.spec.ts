@@ -5,7 +5,8 @@
 // shown after a wrong move leaving the line out; at the line's end, "Quiz lines" playing both on
 // the board (or "Next line" going on), a wrong move taken back, nothing recorded for them; "Quiz
 // now" on the chip playing one mid-walk, the move asked waiting after it; the setting turning
-// them off.
+// them off. These read every comment of the line ("From the comments of": the whole line); the
+// last test, the default (§5.286): the line on 2. Nf3, at the line's end, alone.
 import { test, expect, type Page } from '@playwright/test';
 import type { FakeGit } from '../support/fakeGit.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
@@ -65,7 +66,7 @@ function pushed(git: FakeGit): Record<string, unknown>[] {
 }
 
 test('comment lines: offered in the counters\' row, left out of a comment shown, quizzed on the board at the line\'s end, nothing recorded', async ({ page }) => {
-  await walkOnce(page);
+  await walkOnce(page, { commentsAt: 'line' });
   const git = await setUp(page);
   await page.goto(`${site.url}#/train`);
   await expect(phase(page)).toHaveAttribute('data-phase', 'ask');
@@ -133,7 +134,7 @@ test('comment lines: offered in the counters\' row, left out of a comment shown,
 });
 
 test('comment lines: "Quiz now" mid-walk, the move asked waiting after it; "Next line" leaves the rest', async ({ page }) => {
-  await walkOnce(page);
+  await walkOnce(page, { commentsAt: 'line' });
   await setUp(page);
   await page.goto(`${site.url}#/train`);
   await expect(phase(page)).toHaveAttribute('data-phase', 'ask');
@@ -187,7 +188,7 @@ test('comment lines: on the desktop, a click on the chip is "Quiz now" on the li
 });
 
 test('comment lines: picked off from the chip, Skip, and the setting', async ({ page }) => {
-  await walkOnce(page);
+  await walkOnce(page, { commentsAt: 'line' });
   await setUp(page);
   await page.goto(`${site.url}#/train`);
   await expect(phase(page)).toHaveAttribute('data-phase', 'ask');
@@ -228,7 +229,7 @@ test('comment lines: off, nothing offered and nothing quizzed', async ({ page })
 });
 
 test('browsing the comments’ lines at a line’s end (§5.200): → and ← through every clickable move of the line’s comments, those still to quiz shown, nothing quizzed', async ({ page }) => {
-  await walkOnce(page);
+  await walkOnce(page, { commentsAt: 'line' });
   await setUp(page);
   await page.goto(`${site.url}#/train`);
   await expect(phase(page)).toHaveAttribute('data-phase', 'ask');
@@ -269,4 +270,40 @@ test('browsing the comments’ lines at a line’s end (§5.200): → and ← th
   await page.getByRole('button', { name: 'Back to the line’s end' }).click();
   await expect(bar).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Browse the comments’ lines/ })).toBeVisible();
+});
+
+test('the line’s end by default (§5.286): with lines in the middle and at the end, “Quiz lines” and browsing keep to the end’s', async ({ page }) => {
+  await walkOnce(page);
+  await setUp(page);
+  await page.goto(`${site.url}#/train`);
+  await expect(phase(page)).toHaveAttribute('data-phase', 'ask');
+  // The line on 1. e4 offered, not on: its comment shows it after a wrong move.
+  await openCard(page);
+  const card = page.getByRole('group', { name: 'Lines from the comments' });
+  await expect(card.getByRole('checkbox', { name: 'At the end' })).not.toBeChecked();
+  if (!desktop()) await chip(page).click();
+  await page.mouse.move(0, 0);
+  await expect(card).toHaveCount(0);
+  await play(page, 'e7', 'e5');
+  await expect(page.locator('.train-comments')).toContainText('1. d4! Nf6 2. c4 e6');
+  await play(page, 'c7', 'c5');
+
+  // The end: the line on 2. Nf3 alone, quizzed and browsed.
+  await expect(feedback(page)).toHaveText(/^Line done · Next: /);
+  await expect(page.getByRole('button', { name: 'Quiz lines (1)' })).toBeVisible();
+  const current = page.locator('.train-comments .line-move.current');
+  await page.keyboard.press('ArrowRight');
+  await expect(current).toHaveText('c3');
+  await expect(feedback(page)).toHaveText(/^The comments’ lines · After 2\. Nf3:/);
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByRole('group', { name: 'Line from the comment' })).toHaveCount(0);
+  await expect(feedback(page)).toHaveText(/^Line done · Next: /);
+  await page.getByRole('button', { name: 'Quiz lines (1)' }).click();
+  await expect(feedback(page)).toHaveText('Line from the comments');
+  await expect(page.locator('.train-line')).toContainText('(2. c3)');
+
+  // The setting, in the training settings.
+  await page.getByRole('button', { name: 'Training settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Training settings' });
+  await expect(dialog.locator('select[name="comment-lines-at"]')).toHaveValue('end');
 });
