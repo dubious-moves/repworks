@@ -1,0 +1,147 @@
+// Two or more systems compared on whole subtrees (PLAN.md §5.289): `audit.ts compare`. The table the batch
+// bf5-systems-2026-12-15 put together by hand with its own scripts: at each decision, our move in each system with
+// Practical, the prepared score and the games; the first positions of ours below it by reach, each with our move's
+// Practical value, prepared score and own score in the games, weighted by reach; the line ends that score badly; the
+// drilled replies the judge counts; and what switching costs. Pure: the inventories, the games and Practical's rows come in.
+import { Chess } from 'chessops/chess';
+import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
+import { lineText } from '../../src/core/study/search.ts';
+import type { Chapter } from '../../src/core/study/model.ts';
+import { oneIn, type Inventory } from './inventory.ts';
+import { nodeAtSans, visits } from './study.ts';
+
+const bare = (s: string) => s.replace(/[+#!?]/g, '');
+
+/** One position of ours below a decision: the line to it, our move there, and how often it is reached (every move order). */
+export interface OurPosition {
+  path: string[];
+  line: string;
+  ours: string;
+  reach: number;
+  key: string;
+}
+
+/**
+ * The positions of ours below a line (to and with our move at the decision), the most reached first, each position once
+ * whatever orders of the subtree reach it (its reach is the inventory's, over every order the study has).
+ */
+export function positionsBelow(chapter: Chapter, inv: Inventory, below: readonly string[]): OurPosition[] {
+  const seen = new Map<string, OurPosition>();
+  // A position's reach: every reply of the subtree that reaches it, the orders that end in a note there among them.
+  const reach = new Map<string, number>();
+  for (const row of inv.rows) {
+    for (const r of row.replies) {
+      const path = [...row.path, r.san];
+      if (path.length <= below.length || !below.every((s, i) => bare(s) === bare(path[i]!))) continue;
+      const at = nodeAtSans(chapter, path);
+      if (!at) continue;
+      const key = positionKeyOf(at.pos);
+      const own = Number.isFinite(r.reachAll) ? r.reachAll : r.reach;
+      if (Number.isFinite(own)) reach.set(key, (reach.get(key) ?? 0) + own);
+      if (r.ours.length && !seen.has(key)) seen.set(key, { path, line: `${row.line} ${r.san}`, ours: r.ours[0]!, reach: 0, key });
+    }
+  }
+  for (const p of seen.values()) p.reach = reach.get(p.key) ?? Number.NaN;
+  return [...seen.values()].sort((a, b) => (b.reach || 0) - (a.reach || 0));
+}
+
+/** A mean over positions weighted by their reach, of those that have the value; how many had it. */
+export function weighted<T extends { reach: number }>(list: readonly T[], value: (x: T) => number | undefined): { mean?: number; valued: number; of: number } {
+  let w = 0;
+  let sum = 0;
+  let valued = 0;
+  for (const x of list) {
+    const v = value(x);
+    if (v === undefined || !Number.isFinite(v) || !(x.reach > 0)) continue;
+    w += x.reach;
+    sum += x.reach * v;
+    valued++;
+  }
+  return { ...(w > 0 ? { mean: sum / w } : {}), valued, of: list.length };
+}
+
+/** Every position where a chapter has a move of ours, by position. */
+export function oursIn(chapter: Chapter): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const v of visits(chapter)) if (v.ours && !out.has(positionKeyOf(v.before))) out.set(positionKeyOf(v.before), v.path);
+  return out;
+}
+
+/** What a judge file (`round`'s judge-N.json) counts: the drilled replies, and of them those whose hardest of our next three moves is hard or mid. */
+export function judgeCounts(rows: readonly { stand?: string; hardest?: { cls?: string }; drill?: boolean }[]): { drilled: number; hard: number; mid: number; wants: number } {
+  const drilled = rows.filter((r) => r.stand === 'drilled');
+  return { drilled: drilled.length, hard: drilled.filter((r) => r.hardest?.cls === 'hard').length, mid: drilled.filter((r) => r.hardest?.cls === 'mid').length, wants: rows.filter((r) => r.stand !== 'drilled' && r.stand !== 'not there' && r.drill).length };
+}
+
+/** deeprep's `eval` score line ("Score 63.9% ±0.9 over 546,341 games"), as the report's row writes it. */
+export function deepScore(text: string): string | undefined {
+  const m = /Score\s+([\d.]+)%\s*(?:±\s*([\d.]+))?\s*over\s+([\d,]+)\s+games/.exec(text);
+  return m ? `${m[1]}%${m[2] ? ` ±${m[2]}` : ''} on ${m[3]}` : undefined;
+}
+
+/** One decision in one system, as far as it was measured. */
+export interface DecisionCell {
+  move?: string;
+  d5?: number;
+  d7?: number;
+  prepared?: number;
+  gamesScore?: number;
+  games?: number;
+  cdb?: number;
+  sf?: number;
+  positions: number;
+  first: { n: number; practical: ReturnType<typeof weighted>; prepared: ReturnType<typeof weighted>; games: ReturnType<typeof weighted> }[];
+  ends?: { bad: number; of: number };
+  judged?: ReturnType<typeof judgeCounts>;
+  deep?: string;
+}
+
+export interface SystemColumn {
+  name: string;
+  /** Positions of ours in the chapter. */
+  positions: number;
+  decisions: DecisionCell[];
+  /** Against the first system: the positions of ours that go, his among them, his original file's moves and comments that go, and the deck check's lines that differ. */
+  cost?: { gone: number; his: number; fileMoves?: number; fileComments?: number; deck?: string[] };
+}
+
+const n1 = (x: number | undefined, unit = '') => (x === undefined || !Number.isFinite(x) ? '-' : `${x.toFixed(1)}${unit}`);
+const pawns = (cp: number | undefined) => (cp === undefined ? '-' : `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`);
+const mean = (w: ReturnType<typeof weighted>, unit = '') => (w.mean === undefined ? '-' : `${w.mean.toFixed(1)}${unit}${w.valued < w.of ? ` (${w.valued} of ${w.of})` : ''}`);
+
+/** The comparison as the bf5 report's table: a column a system, a block a decision, then the cost to learn. */
+export function compareTable(decisions: readonly string[], systems: readonly SystemColumn[]): string {
+  const out: string[] = [];
+  const row = (label: string, cells: readonly string[]) => out.push(`| ${label} | ${cells.join(' | ')} |`);
+  out.push(`| | ${systems.map((s) => s.name).join(' | ')} |`, `|---|${systems.map(() => '---').join('|')}|`);
+  const base = systems[0]!;
+  row('Positions of ours in the chapter', systems.map((s) => `${s.positions.toLocaleString('en')}${s === base ? '' : ` (${s.positions - base.positions >= 0 ? '+' : ''}${s.positions - base.positions})`}`));
+  decisions.forEach((line, i) => {
+    const cell = (f: (d: DecisionCell) => string) => systems.map((s) => f(s.decisions[i]!));
+    row(`**At ${line}**`, cell((d) => d.move ?? '-'));
+    row('Practical d5 / d7', cell((d) => `${n1(d.d5)} / ${n1(d.d7)}`));
+    row('Prepared, our move in the games', cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}` : '-'}`));
+    row('Stockfish 19, ChessDB', cell((d) => `${pawns(d.sf)}, ${pawns(d.cdb)}`));
+    row('Positions of ours below it', cell((d) => String(d.positions)));
+    for (const k of [0, 1]) {
+      const n = base.decisions[i]!.first[k]?.n;
+      if (n === undefined) continue;
+      row(`First ${n}: Practical d5`, cell((d) => (d.first[k] ? mean(d.first[k]!.practical) : '-')));
+      row(`First ${n}: prepared`, cell((d) => (d.first[k] ? mean(d.first[k]!.prepared) : '-')));
+      row(`First ${n}: our move in the games`, cell((d) => (d.first[k] ? mean(d.first[k]!.games, '%') : '-')));
+    }
+    row('Line ends that score badly', cell((d) => (d.ends ? `${d.ends.bad} of ${d.ends.of}` : '-')));
+    row('Drilled replies, hard / mid (the judge)', cell((d) => (d.judged ? `${d.judged.drilled}: ${d.judged.hard} / ${d.judged.mid}${d.judged.wants ? `, and ${d.judged.wants} more the judge wants` : ''}` : 'not given (--judged)')));
+    row('Deep score', cell((d) => d.deep ?? 'not given (--deep)'));
+  });
+  row('**Cost to learn**', systems.map(() => ''));
+  row('Your positions that go', systems.map((s) => (s.cost ? `${s.cost.gone} (${s.cost.his} yours)` : 'none')));
+  row("Your original file's moves that go", systems.map((s) => (s.cost?.fileMoves === undefined ? (s.cost ? 'no original file' : 'none') : `${s.cost.fileMoves}${s.cost.fileComments ? ` (and ${s.cost.fileComments} of your comments)` : ''}`)));
+  row('Deck check: lines that differ', systems.map((s) => (s.cost?.deck === undefined ? (s.cost ? 'not given (--deck-check)' : 'none') : s.cost.deck.length ? `${s.cost.deck.length}: ${s.cost.deck.map((l) => l.replace(/\|/g, '/').slice(0, 160)).join(' // ')}` : 'none')));
+  return out.join('\n');
+}
+
+/** The positions as a list under the table: what "first N" weighed. */
+export function firstText(name: string, line: string, list: readonly (OurPosition & { practical?: number; prepared?: number; gamesScore?: number; games?: number })[]): string {
+  return [`${name}, below ${line}: ${list.length} position(s) shown, the most reached first`, ...list.map((p, i) => `  ${i + 1}. ${oneIn(p.reach)}  ${lineText(Chess.default(), [...p.path, p.ours])}: Practical d5 ${n1(p.practical)}, prepared ${n1(p.prepared)}, games ${p.games ? `${n1(p.gamesScore, '%')} on ${p.games.toLocaleString('en')}` : '-'}`)].join('\n');
+}

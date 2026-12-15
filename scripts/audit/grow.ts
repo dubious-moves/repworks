@@ -1,0 +1,997 @@
+// Growing a system's subtree under the audit's own rules (PLAN.md §5.289): `audit.ts grow`. Comparing two systems meant a
+// batch writing its own tree builder (bf5-systems-2026-12-15: both trees built twice, six rounds of apply and judge for one
+// of them, the close-call rules applied by hand as forced moves). Here the growing is one command:
+//
+// - our move at a position is chosen by `chooseMove`, which holds every rule of rules.md section 2 a tool can apply (below),
+//   and says what it still needs asked (a named candidate at depth 5, the contenders at depth 7, Stockfish) rather than
+//   deciding short of it;
+// - the opponent's replies come from the explorer's games after our move, with the judge's own shares, bars and width rule
+//   (`replyKind`), the most reached position first, so a budget stops it with the most reached part done;
+// - one position is one node, whatever move orders reach it: a second order adds its reach and is written as a note;
+// - the drilled replies are the judge's (`drilledBy` reads its rows), and the comments are written in the house style from
+//   its verdicts (`treeLines`): a clickable line, a sentence, a "transposes to" note.
+//
+// Pure: positions, rows and games come in, a tree, a choice or lines go out. The command (audit.ts) asks Practical, the
+// explorer, ChessDB and Stockfish, and runs the judge.
+import { Chess, type Position } from 'chessops/chess';
+import { makeFen } from 'chessops/fen';
+import { makeSan, parseSan } from 'chessops/san';
+import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
+import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
+import { UNVALUED_MAX } from '../../src/core/explorer/search.ts';
+import { lineText } from '../../src/core/study/search.ts';
+import { UNLIKELY } from './clickables.ts';
+import { GUIDE_REACH, GUIDE_SHARE, MID, lowestBar } from './difficulty.ts';
+import { oneIn } from './inventory.ts';
+import { LIKELY_ONE_IN, widthReason, WIDTH_DEFAULT, type WidthRule } from './judge.ts';
+import { FLAG_CP } from './judge.ts';
+import { WON_CP } from './engine.ts';
+import { WALK_SHARE } from './beyond.ts';
+import type { PositionKey } from '../../src/core/chess/positionKey.ts';
+import { writeChapter } from '../../src/core/pgn/write.ts';
+import type { Chapter, MoveNode, RootNode } from '../../src/core/study/model.ts';
+import { placesOf } from './notes.ts';
+import { applyOps, type Ops } from './ops.ts';
+import { chapterName, isTransposeNote, lineOf, nodeAtSans, sansOf, transposeNotes } from './study.ts';
+
+const bare = (s: string) => s.replace(/[+#!?]/g, '');
+const same = (a: string, b: string) => bare(a) === bare(b);
+
+/* ------------------------------------------------------------------ the numbers of a choice */
+
+/**
+ * The numbers of the choice (rules.md section 2; each the coordinator's or the tools' reading where he gave none, in
+ * audit.json's `grow` to change): Practical within `close` points is a close call (the 3 points of the system test and of
+ * the sibling rule); a named candidate (the siblings' move, a plan move, a transposition) up to `contend` behind at depth 5
+ * is still asked at depth 7 (the bf5 batch's depth 7 moved a gap by up to 2.2); an engine is clearly for a move from
+ * `engineGap` centipawns (ChessDB's sweep bar, 0.30); a pick on under `few` games gives way to one on `many` or more.
+ */
+export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, contenders: 5 };
+export type GrowNumbers = typeof GROW_DEFAULTS;
+
+/** One candidate at one depth, from our side: Practical's value where it may be read, what it said where not, and the results beside it. */
+export interface Row {
+  san: string;
+  /** Practical's value, read: a value, at the depth asked, not resting on unvalued replies. */
+  value?: number;
+  /** What Practical said where it is not read (UNVALUED, short of its depth). */
+  said?: number;
+  /** The share of its likely replies with no ChessDB value (§5.245); from UNVALUED_MAX the value is not read. */
+  unvalued?: number;
+  /** Why it is not read, in words. */
+  short?: string;
+  games: number;
+  /** The prepared score, in percent. */
+  prep?: number;
+  /** ChessDB's eval of the move, centipawns from our side. */
+  cdb?: number;
+}
+
+/** A candidate as scripts/practical-lib.ts reports it, as far as a row reads it. */
+export interface ReportCandidate {
+  san: string;
+  state?: string;
+  reason?: string;
+  value?: number;
+  depth?: number;
+  complete?: boolean;
+  stopped?: string;
+  unvalued?: number;
+  games?: number;
+  prepScore?: number;
+  cdb?: number;
+}
+
+/** A report's candidates as rows, from our side (`white`: we are White; ChessDB's eval is written from White's). */
+export function rowsOf(candidates: readonly ReportCandidate[], white: boolean, depth: number): Row[] {
+  return candidates.map((c) => {
+    const said = typeof c.value === 'number' ? c.value : undefined;
+    const short = c.state !== undefined && c.state !== 'value'
+      ? `${c.state}${c.reason ? ` (${c.reason})` : ''}`
+      : said === undefined
+        ? 'no value'
+        : c.stopped && c.stopped !== 'maxPly'
+          ? `not complete (stopped: ${c.stopped})`
+          : typeof c.depth === 'number' && c.depth < depth && !c.complete
+            ? `not complete (d${c.depth} of d${depth})`
+            : (c.unvalued ?? 0) >= UNVALUED_MAX
+              ? `UNVALUED ${Math.round(100 * c.unvalued!)}%`
+              : undefined;
+    return {
+      san: c.san,
+      ...(short === undefined && said !== undefined ? { value: said } : {}),
+      ...(said !== undefined ? { said } : {}),
+      ...((c.unvalued ?? 0) > 0 ? { unvalued: c.unvalued! } : {}),
+      ...(short ? { short } : {}),
+      games: c.games ?? 0,
+      ...(typeof c.prepScore === 'number' ? { prep: 100 * c.prepScore } : {}),
+      ...(typeof c.cdb === 'number' ? { cdb: white ? c.cdb : -c.cdb } : {}),
+    };
+  });
+}
+
+export type Rule =
+  | 'forced'
+  | 'Practical'
+  | 'the engines decide'
+  | 'the plan move'
+  | 'a transposition'
+  | "the siblings' move"
+  | 'the data-backed move'
+  | 'ChessDB decides'
+  | 'Stockfish decides'
+  | 'Stockfish, no row';
+
+/** The Stockfish screen's row at the position (audit.ts moves' own search: 1,000,000 nodes, three lines), centipawns from our side. */
+export interface ScreenTop {
+  san: string;
+  cp: number;
+}
+
+export interface ChooseIn {
+  /** Depth 5 over the panel's rows and every candidate named so far. */
+  rows5: readonly Row[];
+  /** Depth 7 on the contenders, once asked. */
+  rows7?: readonly Row[];
+  /** The system's move here, whatever the measures say: chosen, its numbers logged beside the reason. */
+  forced?: { move: string; reason: string };
+  /** A plan move of the system: kept against an edge under `close` where no engine is clearly against it. */
+  prefer?: { move: string; reason: string };
+  /** The candidates after which the position continues in the study or the tree already (less theory, rules.md section 1). */
+  transposes?: readonly { move: string; to: string }[];
+  /** The move the sibling replies are met with (two or more of them), and those replies in words. */
+  sibling?: { move: string; text: string };
+  /** Stockfish 19's score of a candidate, centipawns from our side, once asked. */
+  sf?: ReadonlyMap<string, number>;
+  /** The screen's best moves at the position; absent: not screened. */
+  screen?: readonly ScreenTop[];
+  /** Stockfish's best where Practical has no row at all. */
+  best?: string;
+  numbers?: Partial<GrowNumbers>;
+}
+
+export interface Chosen {
+  move: string;
+  rule: Rule;
+  /** The decision in words, with the numbers that decide. */
+  why: string;
+  /** Every number gathered, as calls.json keeps it. */
+  numbers: string;
+  /**
+   * CLOSE: decided inside `close` points (by fit, an engine, the siblings) or the top leads by less; ASK: a judgement the
+   * measures point two ways on, for the batch and his list; SIBLING DIFFERS: our move is not the siblings', so its comment
+   * says why; FLAG: the screen has our move 0.50 or more behind its best, settled at Practical.
+   */
+  flags: string[];
+  /** The move Practical would have picked alone, where another rule decided. */
+  practical?: string;
+}
+
+/** What `chooseMove` needs asked before it decides: nothing is decided short of it. */
+export interface Needs {
+  /** Candidates to add at depth 5 (named beside the panel's rows). */
+  d5?: string[];
+  /** The contenders at depth 7. */
+  d7?: string[];
+  /** Stockfish on these moves. */
+  sf?: string[];
+  /** Stockfish's best at the position (Practical has no row). */
+  best?: true;
+}
+
+const v1 = (x: number | undefined) => (x === undefined ? '-' : x.toFixed(1));
+const pawn = (cp: number | undefined) => (cp === undefined ? '?' : `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`);
+const find = (rows: readonly Row[] | undefined, san: string) => rows?.find((r) => same(r.san, san));
+
+/** Every number of a position in one line: Practical at each depth, the games, ChessDB, Stockfish. */
+export function numbersText(o: Pick<ChooseIn, 'rows5' | 'rows7' | 'sf' | 'screen'>): string {
+  const rowText = (r: Row) => `${r.san} ${v1(r.value ?? r.said)}${r.short ? ` (${r.short})` : ''}`;
+  const by = (rows: readonly Row[]) => [...rows].sort((a, b) => (b.value ?? b.said ?? -1) - (a.value ?? a.said ?? -1));
+  const out: string[] = [];
+  if (o.rows7?.length) out.push(`Practical d7 ${by(o.rows7).map(rowText).join(', ')}`);
+  out.push(`Practical d5 ${by(o.rows5).map(rowText).join(', ')}`);
+  const named = o.rows7?.length ? by(o.rows7) : by(o.rows5).slice(0, 5);
+  out.push(`games ${named.map((r) => `${r.san} ${r.games.toLocaleString('en')}${r.prep !== undefined ? ` (prepared ${v1(r.prep)})` : ''}`).join(', ')}`);
+  if (named.some((r) => r.cdb !== undefined)) out.push(`ChessDB ${named.map((r) => `${r.san} ${pawn(r.cdb)}`).join(', ')}`);
+  if (o.sf?.size) out.push(`Stockfish 19 ${[...o.sf].map(([san, cp]) => `${san} ${pawn(cp)}`).join(', ')}`);
+  else if (o.screen?.length) out.push(`Stockfish 19 (the screen) ${o.screen.map((t) => `${t.san} ${pawn(t.cp)}`).join(', ')}`);
+  return out.join('; ');
+}
+
+/**
+ * Our move at a position, by the rules of rules.md section 2 in the order a batch applied them by hand (the calls of
+ * bf5-systems-2026-12-15), or what must be asked first:
+ *
+ * 1. A forced move (the system's own, `--force`) is taken, with its reason and what the measures said beside it.
+ * 2. Where Practical's top rests 25%+ on replies ChessDB gives no value (UNVALUED), its gap is not read: of the rows
+ *    within `contend` of it, ChessDB's best; Stockfish's where it is clearly for another and ChessDB is not clearly
+ *    against that one (level, or shallow). An unvalued row under a readable top is simply not read.
+ * 3. Practical at depth 5 decides alone where its top leads every other row by `close` or more, the named candidates (the
+ *    siblings' move, a plan move, a transposition) by `contend` or more, and the screen has it under 0.50 behind.
+ * 4. Else the contenders go to depth 7 and to Stockfish, and at depth 7:
+ *    - a top on under `few` games gives way to the best row on `many` or more ("an edge resting on no games");
+ *    - a row within `close` of the top that both ChessDB and Stockfish have `engineGap` or more above it is taken (the
+ *      engines decide);
+ *    - a plan move, a move that transposes into lines we play, then the siblings' move is kept within `close` of the
+ *      top where neither engine has it `engineGap` or more below;
+ *    - else the top.
+ */
+export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
+  const n = { ...GROW_DEFAULTS, ...(o.numbers ?? {}) };
+  const numbers = () => numbersText(o);
+  // The candidates named: each must have a row at depth 5 before anything is read.
+  const named = [o.forced?.move, o.prefer?.move, o.sibling?.move, ...(o.transposes ?? []).map((t) => t.move)].filter((m): m is string => m !== undefined);
+  const lacking = [...new Set(named.map(bare))].filter((m) => !find(o.rows5, m));
+  if (lacking.length) return { needs: { d5: lacking } };
+
+  const said = o.rows5.filter((r) => r.said !== undefined);
+  const readable = o.rows5.filter((r) => r.value !== undefined);
+  const top5said = said.length ? said.reduce((a, b) => (b.said! > a.said! ? b : a)) : undefined;
+
+  if (o.forced) {
+    const f = find(o.rows5, o.forced.move)!;
+    const lead = top5said && f.said !== undefined && !same(top5said.san, f.san) ? top5said.said! - f.said : 0;
+    return { chosen: { move: f.san, rule: 'forced', why: `${o.forced.reason}${top5said && !same(top5said.san, f.san) ? ` Measured, not chosen: Practical d5 has ${top5said.san} ${v1(top5said.said)} against ${f.san} ${v1(f.said)}.` : ''}`, numbers: numbers(), flags: lead >= n.close ? ['ASK'] : [], ...(top5said && !same(top5said.san, f.san) ? { practical: top5said.san } : {}) } };
+  }
+  if (!top5said) {
+    // No row with a value: no games here and no move of ChessDB's. Stockfish's best, said as a judgement.
+    if (!o.best) return { needs: { best: true } };
+    return { chosen: { move: o.best, rule: 'Stockfish, no row', why: `Practical has no row here (no games at the position and no move of ChessDB's): Stockfish 19's best, ${o.best}. A judgement, not a measured choice.`, numbers: numbers(), flags: ['ASK'] } };
+  }
+  const cdbGap = (a: Row, b: Row) => (a.cdb !== undefined && b.cdb !== undefined ? a.cdb - b.cdb : undefined);
+  const sfOf = (san: string) => (o.sf ? [...o.sf].find(([k]) => same(k, san))?.[1] : undefined);
+  const sfGap = (a: Row, b: Row) => {
+    const x = sfOf(a.san);
+    const y = sfOf(b.san);
+    return x !== undefined && y !== undefined ? x - y : undefined;
+  };
+  const needSf = (rows: readonly Row[]) => rows.filter((r) => sfOf(r.san) === undefined).map((r) => r.san);
+
+  // 2. Practical's top rests 25%+ on replies ChessDB gives no value: its gap is not read, and the engines decide among the
+  // rows near it (rules.md section 2; the bf5 batch's rule: ChessDB's best, Stockfish where ChessDB is level or it clearly disagrees).
+  if (top5said.value === undefined) {
+    const set = said.filter((r) => top5said.said! - r.said! < n.contend).sort((a, b) => b.said! - a.said!).slice(0, Math.max(n.contenders, 6));
+    const ask = needSf(set);
+    if (ask.length) return { needs: { sf: ask } };
+    const head = `Practical's top is not read (${top5said.san} ${v1(top5said.said)} ${top5said.short}; PLAN.md §5.245)`;
+    const sf = (r: Row) => sfOf(r.san) ?? -Infinity;
+    const byCdb = [...set].sort((a, b) => (b.cdb ?? -Infinity) - (a.cdb ?? -Infinity) || sf(b) - sf(a) || b.said! - a.said!);
+    const first = byCdb[0]!;
+    const done = (r: Row, rule: Rule, why: string): { chosen: Chosen } => ({ chosen: { move: r.san, rule, why: `${head}: ${why}`, numbers: numbers(), flags: ['CLOSE', ...(o.sibling && !same(o.sibling.move, r.san) ? ['SIBLING DIFFERS'] : [])], ...(same(top5said.san, r.san) ? {} : { practical: top5said.san }) } });
+    // Stockfish clearly for another row that ChessDB does not clearly have under its best: ChessDB is level or shallow there.
+    const bySf = [...set].sort((a, b) => sf(b) - sf(a));
+    const other = bySf[0]!;
+    if (other !== first && sf(other) - sf(first) >= n.engineGap && (first.cdb === undefined || other.cdb === undefined || first.cdb - other.cdb < n.engineGap)) return done(other, 'Stockfish decides', `ChessDB is level or close (${first.san} ${pawn(first.cdb)}, ${other.san} ${pawn(other.cdb)}), and Stockfish 19 has ${other.san} ${pawn(sfOf(other.san))} against ${first.san} ${pawn(sfOf(first.san))}.`);
+    if (first.cdb === undefined) return done(bySf[0]!, 'Stockfish decides', `ChessDB has no eval of these rows: Stockfish 19's first, ${bySf[0]!.san} ${pawn(sfOf(bySf[0]!.san))}.`);
+    const second = byCdb[1];
+    return done(first, 'ChessDB decides', `ChessDB's best of the rows within ${n.contend} of it, ${first.san} ${pawn(first.cdb)}${second ? ` (then ${second.san} ${pawn(second.cdb)})` : ''}; Stockfish 19 ${set.map((r) => `${r.san} ${pawn(sfOf(r.san))}`).join(', ')}.`);
+  }
+
+  // 3. The readable rows at depth 5.
+  const top5 = readable.reduce((a, b) => (b.value! > a.value! ? b : a));
+  const isNamed = (r: Row) => named.some((m) => same(m, r.san)) && !(o.forced && same(o.forced.move, r.san));
+  const dataBacked5 = top5.games < n.few ? readable.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0] : undefined;
+  // The screen's best, where it has the provisional choice 0.50 or more behind (a FLAG, unless ours wins by two pawns): a candidate.
+  const screenBest = o.screen?.[0];
+  const topAtScreen = o.screen?.find((t) => same(t.san, top5.san));
+  const flagged = screenBest !== undefined && !same(screenBest.san, top5.san) && (topAtScreen === undefined || (screenBest.cp - topAtScreen.cp >= FLAG_CP && topAtScreen.cp < WON_CP));
+  if (flagged && topAtScreen !== undefined && !find(o.rows5, screenBest.san)) return { needs: { d5: [screenBest.san] } };
+  const flagRow = flagged && topAtScreen !== undefined ? find(o.rows5, screenBest.san) : undefined;
+  const contenders = [...new Set([
+    top5,
+    ...readable.filter((r) => top5.value! - r.value! < n.close),
+    ...readable.filter((r) => isNamed(r) && top5.value! - r.value! < n.contend),
+    ...(dataBacked5 ? [dataBacked5] : []),
+  ])].sort((a, b) => b.value! - a.value!).slice(0, n.contenders);
+  const flags: string[] = flagRow ? ['FLAG'] : [];
+  const flagWords = flagRow ? ` The screen has ${top5.san} ${((screenBest!.cp - topAtScreen!.cp) / 100).toFixed(2)} behind ${screenBest!.san}; Practical has ${screenBest!.san} ${v1(flagRow.value ?? flagRow.said)}.` : '';
+  if (contenders.length === 1) {
+    const second = readable.filter((r) => r !== top5).sort((a, b) => b.value! - a.value!)[0];
+    const differs = o.sibling && !same(o.sibling.move, top5.san);
+    return { chosen: { move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(top5.value)}${second ? `, ${v1(top5.value! - second.value!)} above ${second.san} ${v1(second.value)}` : ', the only row'}.${differs ? ` The siblings' move ${o.sibling!.move} (${o.sibling!.text}) is ${v1(top5.value! - (find(o.rows5, o.sibling!.move)?.value ?? Number.NaN))} behind.` : ''}${flagWords}`, numbers: numbers(), flags: [...flags, ...(differs ? ['SIBLING DIFFERS'] : [])] } };
+  }
+
+  // 4. Depth 7 and Stockfish on the contenders.
+  const lack7 = contenders.filter((r) => !find(o.rows7, r.san)).map((r) => r.san);
+  if (lack7.length) return { needs: { d7: contenders.map((r) => r.san) } };
+  const sfAsk = needSf(contenders);
+  if (sfAsk.length) return { needs: { sf: sfAsk } };
+  const at7 = contenders.map((r) => find(o.rows7, r.san)!).filter((r) => r.value !== undefined);
+  // Depth 7 read no contender (each UNVALUED or short there): depth 5 stands for them.
+  const rows = at7.length ? at7 : contenders;
+  const d = at7.length ? 7 : 5;
+  const top = rows.reduce((a, b) => (b.value! > a.value! ? b : a));
+  const gap = (r: Row) => top.value! - r.value!;
+  const within = rows.filter((r) => r !== top && gap(r) < n.close);
+  const forIt = (r: Row) => (cdbGap(r, top) ?? -Infinity) >= n.engineGap && (sfGap(r, top) ?? -Infinity) >= n.engineGap;
+  const against = (r: Row) => (cdbGap(top, r) ?? -Infinity) >= n.engineGap || (sfGap(top, r) ?? -Infinity) >= n.engineGap;
+  const engines = (r: Row) => `ChessDB ${r.san} ${pawn(r.cdb)} against ${top.san} ${pawn(top.cdb)}, Stockfish 19 ${pawn(sfOf(r.san))} against ${pawn(sfOf(top.san))}`;
+  const at = (r: Row) => `Practical d${d} ${top.san} ${v1(top.value)}, ${r.san} ${v1(r.value)} (${v1(gap(r))} under)`;
+  const out = (r: Row, rule: Rule, why: string, extra: string[] = []): { chosen: Chosen } => {
+    const differs = o.sibling && !same(o.sibling.move, r.san);
+    const close = r !== top || within.length > 0;
+    return { chosen: { move: r.san, rule, why: `${why}${flagWords}`, numbers: numbers(), flags: [...new Set([...flags, ...(close ? ['CLOSE'] : []), ...extra, ...(differs ? ['SIBLING DIFFERS'] : [])])], ...(r === top ? {} : { practical: top.san }) } };
+  };
+  // An edge resting on no games.
+  const backed = top.games < n.few ? rows.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0] : undefined;
+  if (backed) {
+    const both = (cdbGap(top, backed) ?? -Infinity) >= n.engineGap && (sfGap(top, backed) ?? -Infinity) >= n.engineGap;
+    return out(backed, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(backed)}; ${backed.san} has ${backed.games.toLocaleString('en')}): the data-backed move (rules.md section 2).${both && gap(backed) >= n.close ? ` Both engines are for ${top.san} too (${engines(top)}): his to weigh.` : ''}`, both && gap(backed) >= n.close ? ['ASK'] : []);
+  }
+  const lifted = within.filter(forIt).sort((a, b) => b.value! - a.value!)[0];
+  if (lifted) return out(lifted, 'the engines decide', `${at(lifted)}: an edge under ${n.close}, and both engines are clearly for ${lifted.san} (${engines(lifted)}).`);
+  const keep = (m: string | undefined) => {
+    const r = m === undefined ? undefined : rows.find((x) => same(x.san, m));
+    return r && r !== top && gap(r) < n.close && !against(r) ? r : undefined;
+  };
+  const plan = keep(o.prefer?.move);
+  if (plan) return out(plan, 'the plan move', `${o.prefer!.reason} ${at(plan)}: an edge under ${n.close}, and neither engine is clearly against it (${engines(plan)}).`);
+  const moved = (o.transposes ?? []).map((t) => ({ t, r: keep(t.move) })).filter((x): x is { t: { move: string; to: string }; r: Row } => x.r !== undefined).sort((a, b) => b.r.value! - a.r.value!)[0];
+  if (moved) return out(moved.r, 'a transposition', `${moved.r.san} transposes to ${moved.t.to}: lines we already play (low theory, rules.md section 1). ${at(moved.r)}: an edge under ${n.close}, and neither engine is clearly against it (${engines(moved.r)}).`);
+  const sib = keep(o.sibling?.move);
+  if (sib) return out(sib, "the siblings' move", `The siblings' move: ${o.sibling!.text} are met with ${sib.san}. ${at(sib)}: an edge under ${n.close}, too little by itself to break a pattern (rules.md section 2), and neither engine is clearly against it (${engines(sib)}).`);
+  const second = rows.filter((r) => r !== top).sort((a, b) => b.value! - a.value!)[0];
+  const lost = [o.prefer?.move, o.sibling?.move].filter((m): m is string => m !== undefined && !same(m, top.san)).map((m) => {
+    const r = rows.find((x) => same(x.san, m));
+    return r ? `${r.san} is ${v1(gap(r))} under${against(r) && gap(r) < n.close ? `, and an engine is clearly against it (${engines(r)})` : ''}` : `${m} was ${v1(top5.value! - (find(o.rows5, m)?.value ?? Number.NaN))} under at depth 5`;
+  });
+  return out(top, 'Practical', `Practical d${d}: ${top.san} ${v1(top.value)}${second ? ` against ${second.san} ${v1(second.value)}` : ''}${lost.length ? `; ${lost.join('; ')}` : ''}.`);
+}
+
+/* ------------------------------------------------------------------ the tree */
+
+/** A reply after our move at a node: its share of the games there, the reach it is met at, and where it leads. */
+export interface GrowReply {
+  san: string;
+  /** The position after it (the key of a node, when the tree has one there). */
+  key: string;
+  share: number;
+  games: number;
+  reach: number;
+  /** The tree has a node at `key` and this reply is one of the orders into it. */
+  to?: true;
+  /** It reaches a position the study continues from (another order, any chapter): where, as a note writes it. */
+  note?: string;
+}
+
+export type NodeKind = 'full' | 'shown';
+
+/**
+ * One position where we move, whatever orders reach it. `full`: reached at the lowest bar or more by a reply of 2% or
+ * more, and not below a reply the width rule makes a clickable line: its replies are grown. `shown`: our move alone, for
+ * a line or a sentence in the comment (a narrow reply; a likely reply under the bar; the depth asked).
+ */
+export interface GrowNode {
+  key: string;
+  /** The order it is written by (`assignPaths`: a drilled order first, then the most reached): the moves from move 1. */
+  path: string[];
+  line: string;
+  fen: string;
+  /** Every reply of the tree that reaches it: the parent's key and the reply. */
+  from: { key: string; san: string }[];
+  reach: number;
+  kind: NodeKind;
+  rows5?: Row[];
+  rows7?: Row[];
+  sf?: Record<string, number>;
+  screen?: ScreenTop[];
+  best?: string;
+  sibling?: { move: string; text: string };
+  transposes?: { move: string; to: string }[];
+  chosen?: Chosen;
+  /** The replies of 2% or more after our move, once it is chosen and the games there are read; absent: not read yet. */
+  replies?: GrowReply[];
+  /** Why its replies are not grown: the depth asked, no games after our move (past a local index's plies), the game over. */
+  stop?: string;
+}
+
+export interface GrowTree {
+  v: 1;
+  study: string;
+  chapter: string;
+  system: string;
+  /** The line to the root, where we move, and its reach over every move order the study has. */
+  root: string;
+  rootKey: string;
+  rootReach: number;
+  /** What the numbers rest on: another source or other settings are another tree, never resumed. */
+  stamp: string;
+  nodes: Record<string, GrowNode>;
+  /** Positions Practical was asked about so far, for the budget and the report. */
+  asked: number;
+}
+
+export interface GrowSettings {
+  /** The lowest reach at which the measure drills a reply (the bars: 1 in 5,000). */
+  floor: number;
+  width: WidthRule;
+  /** A likely reply (10% or more) under the bar is shown with our move where reached 1 in this many or more (audit.json's likely.oneIn). */
+  likelyOneIn: number;
+  /** Our moves below the root, at most. */
+  depth: number;
+  numbers: GrowNumbers;
+}
+
+export const growSettings = (o: Partial<GrowSettings> = {}): GrowSettings => ({ floor: lowestBar(), width: WIDTH_DEFAULT, likelyOneIn: LIKELY_ONE_IN, depth: 10, numbers: GROW_DEFAULTS, ...o });
+
+/**
+ * What a reply becomes in the tree, by the judge's own numbers: `full` where it is one the walk past the study's moves
+ * would follow (2% or more, reached at the lowest bar or more) and the width rule does not make it a clickable line;
+ * `shown` (our move only) where the width rule does, or where it is a likely reply (10% or more) under the bar reached
+ * 1 in `likelyOneIn` or more, which the comment shows with our move; else nothing.
+ */
+export function replyKind(share: number, reach: number, s: GrowSettings): NodeKind | undefined {
+  const common = reach >= GUIDE_REACH && share >= GUIDE_SHARE;
+  if (share >= WALK_SHARE && reach >= s.floor) return !common && widthReason(share, reach, s.width) !== undefined ? 'shown' : 'full';
+  if (share >= GUIDE_SHARE && reach >= 1 / s.likelyOneIn) return 'shown';
+  return undefined;
+}
+
+/** The position after a line from the standard start; undefined when a move does not play. */
+export function positionAt(sans: readonly string[]): Position | undefined {
+  const pos = Chess.default();
+  for (const san of sans) {
+    const m = parseSan(pos, san);
+    if (!m) return undefined;
+    pos.play(m);
+  }
+  return pos;
+}
+
+/** A line as the chapter writes it, each move canonical; undefined when one does not play. */
+export function canonical(sans: readonly string[]): string[] | undefined {
+  const pos = Chess.default();
+  const out: string[] = [];
+  for (const san of sans) {
+    const m = parseSan(pos, san);
+    if (!m) return undefined;
+    out.push(makeSan(pos, m));
+    pos.play(m);
+  }
+  return out;
+}
+
+const START = Chess.default();
+export const lineOfPath = (path: readonly string[]): string => lineText(START, [...path]);
+const fenOf = (p: Position) => makeFen(p.toSetup());
+
+/** A move with its number as a comment's line writes it: "5... a6" first, then "6. h4". */
+const numbered = (ply: number, san: string, first: boolean) => (ply % 2 === 0 ? `${ply / 2 + 1}. ${san}` : first ? `${(ply - 1) / 2 + 1}... ${san}` : san);
+
+export function newTree(o: { study: string; chapter: string; system: string; root: readonly string[]; reach: number; stamp: string }): GrowTree {
+  const path = canonical(o.root);
+  const pos = path && positionAt(path);
+  if (!path || !pos) throw new Error(`the root does not play from move 1: ${o.root.join(' ')}`);
+  const key = positionKeyOf(pos);
+  const node: GrowNode = { key, path, line: lineOfPath(path), fen: fenOf(pos), from: [], reach: o.reach, kind: 'full' };
+  return { v: 1, study: o.study, chapter: o.chapter, system: o.system, root: node.line, rootKey: key, rootReach: o.reach, stamp: o.stamp, nodes: { [key]: node }, asked: 0 };
+}
+
+/** A reply as the drilled set names it, whatever order its position is written by: the position before our move, and the reply. */
+export const edgeId = (parent: string, san: string): string => `${parent}|${bare(san)}`;
+
+/** Our moves from the root to a node, the node's own included. */
+export const depthOf = (tree: GrowTree, node: GrowNode): number => (node.path.length - tree.nodes[tree.rootKey]!.path.length) / 2 + 1;
+
+/** The reach of every node again, from the root down: a node's is the sum over the replies that reach it (every order of the tree). */
+export function reaches(tree: GrowTree): void {
+  const root = tree.nodes[tree.rootKey]!;
+  // Positions only get deeper along a line, so a pass in the order of the shortest way in is enough but for a node whose
+  // longer order feeds a shorter one's child; a few passes settle those.
+  for (let pass = 0; pass < 4; pass++) {
+    const into = new Map<string, number>();
+    for (const n of Object.values(tree.nodes)) for (const r of n.replies ?? []) if (r.to) into.set(r.key, (into.get(r.key) ?? 0) + n.reach * r.share);
+    let moved = false;
+    for (const n of Object.values(tree.nodes)) {
+      const reach = n === root ? tree.rootReach : (into.get(n.key) ?? 0);
+      if (Math.abs(reach - n.reach) > 1e-15) moved = true;
+      n.reach = reach;
+      for (const r of n.replies ?? []) r.reach = n.reach * r.share;
+    }
+    if (!moved) break;
+  }
+}
+
+/** The nodes still to choose a move at, the most reached first. */
+export const pending = (tree: GrowTree): GrowNode[] => Object.values(tree.nodes).filter((n) => !n.chosen).sort((a, b) => b.reach - a.reach);
+/** The nodes with a move whose replies are still to read (just chosen, or made `full` by another order). */
+export const unread = (tree: GrowTree): GrowNode[] => Object.values(tree.nodes).filter((n) => n.chosen && n.replies === undefined);
+
+/**
+ * The move the sibling replies are met with at a node (rules.md section 2, as siblings.ts reads a pattern: two replies or
+ * more with the same answer, more than any other answer has). `others`: the other replies at the position before the
+ * reply that already have an answer, in the tree (chosen before this one: the most reached first) and in the study.
+ * Undefined: no pattern, or its move is not legal here. `ply`: the reply's; `at`: the line before it.
+ */
+export function siblingOf(pos: Position, ply: number, at: string, others: readonly { san: string; ours: string }[]): { move: string; text: string } | undefined {
+  const by = new Map<string, string[]>();
+  for (const x of others) by.set(bare(x.ours), [...new Set([...(by.get(bare(x.ours)) ?? []), x.san])]);
+  const groups = [...by].sort((a, b) => b[1].length - a[1].length);
+  const top = groups[0];
+  if (!top || top[1].length < 2 || (groups[1] && groups[1][1].length === top[1].length)) return undefined;
+  const m = parseSan(pos, top[0]);
+  if (!m) return undefined;
+  const namedReplies = top[1].map((r) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '...' : '.'} ${r}`);
+  const words = namedReplies.length > 1 ? `${namedReplies.slice(0, -1).join(', ')} and ${namedReplies.at(-1)}` : namedReplies[0]!;
+  return { move: makeSan(pos, m), text: `${words} at ${at || 'the start'}` };
+}
+
+/**
+ * The replies after our move at a node, read from the games there: every reply of 2% or more (the inventory's floor), with
+ * the position it reaches. A `shown` node has none (our move alone is written); nor has one past the depth asked, with no
+ * games after our move, or with the game over (`stop` says which).
+ */
+export function readReplies(tree: GrowTree, node: GrowNode, games: CompactExplorer | undefined, s: GrowSettings): void {
+  const pos = positionAt(node.path);
+  const move = pos && node.chosen ? parseSan(pos, node.chosen.move) : undefined;
+  if (!pos || !move) throw new Error(`the move chosen does not play at ${node.line}: ${node.chosen?.move}`);
+  pos.play(move);
+  node.replies = [];
+  delete node.stop;
+  if (node.kind === 'shown') return;
+  if (pos.isEnd()) node.stop = 'the game is over';
+  else if (depthOf(tree, node) >= s.depth) node.stop = `the depth asked (${s.depth} of our moves from the root)`;
+  else if (!games || !games.total) node.stop = games ? 'no games after our move' : 'the games after our move are not known (past a local index\'s plies, or not answered)';
+  if (node.stop || !games) return;
+  for (const m of games.moves) {
+    const g = (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0);
+    const share = g / games.total;
+    const reply = parseSan(pos, m.san);
+    if (!reply || share < WALK_SHARE) continue;
+    const after = pos.clone();
+    after.play(reply);
+    if (after.isEnd()) continue;
+    node.replies.push({ san: makeSan(pos, reply), key: positionKeyOf(after), share, games: g, reach: node.reach * share });
+  }
+  node.replies.sort((a, b) => b.share - a.share);
+}
+
+/**
+ * Every reply read so far given its place, by the reach it is met at now (`reaches` first): into a position the study
+ * continues from, a note (`place`); into a node the tree has, one more order into it; else a new node by `replyKind`. A
+ * `shown` node a reply now reaches as `full` is grown (its replies read again). Returns whether anything changed: reach
+ * flows on through what was linked, so the caller runs `reaches` and this again until it does not.
+ */
+export function link(tree: GrowTree, s: GrowSettings, place: (key: string) => string | undefined): boolean {
+  let changed = false;
+  for (const node of Object.values(tree.nodes).sort((a, b) => b.reach - a.reach)) {
+    if (!node.chosen) continue;
+    for (const r of node.replies ?? []) {
+      const kind = replyKind(r.share, r.reach, s);
+      const had = tree.nodes[r.key];
+      if (r.to) {
+        if (kind === 'full' && had && had.kind === 'shown') {
+          had.kind = 'full';
+          delete had.replies;
+          changed = true;
+        }
+        continue;
+      }
+      if (r.note !== undefined) continue;
+      const there = place(r.key);
+      if (there !== undefined) {
+        if (kind !== undefined || r.share >= UNLIKELY) {
+          r.note = there;
+          changed = true;
+        }
+        continue;
+      }
+      if (had) {
+        if (kind === undefined && r.share < UNLIKELY) continue;
+        r.to = true;
+        if (!had.from.some((f) => f.key === node.key && same(f.san, r.san))) had.from.push({ key: node.key, san: r.san });
+        if (kind === 'full' && had.kind === 'shown') {
+          had.kind = 'full';
+          delete had.replies;
+        }
+        changed = true;
+        continue;
+      }
+      if (kind === undefined) continue;
+      const path = [...node.path, node.chosen.move, r.san];
+      const pos = positionAt(path);
+      if (!pos) continue;
+      tree.nodes[r.key] = { key: r.key, path, line: lineOfPath(path), fen: fenOf(pos), from: [{ key: node.key, san: r.san }], reach: r.reach, kind };
+      r.to = true;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** `reaches` and `link` until nothing moves (a second order into a node raises the reach of what is below it). */
+export function settle(tree: GrowTree, s: GrowSettings, place: (key: string) => string | undefined): void {
+  for (let i = 0; i < 20; i++) {
+    reaches(tree);
+    if (!link(tree, s, place)) break;
+  }
+  reaches(tree);
+}
+
+/**
+ * The order each node is written by, from the root down: of the replies that reach it from a node written in the tree, a
+ * drilled one first (so that a note never leads to a position only a comment has), then the most reached. With no
+ * `drilled`, the most reached. Returns the nodes written in the tree: the root, and those a drilled reply reaches.
+ */
+export function assignPaths(tree: GrowTree, drilled?: ReadonlySet<string>): Set<string> {
+  const root = tree.nodes[tree.rootKey]!;
+  const inTree = new Set<string>([root.key]);
+  const done = new Set<string>([root.key]);
+  const queue: GrowNode[] = [root];
+  // Breadth first, the most reached node first at each depth.
+  while (queue.length) {
+    const node = queue.shift()!;
+    if (!node.chosen) continue;
+    const kids = (node.replies ?? []).filter((r) => r.to && tree.nodes[r.key]).sort((a, b) => b.reach - a.reach);
+    for (const r of kids) {
+      const kid = tree.nodes[r.key]!;
+      const isDrilled = drilled ? drilled.has(edgeId(node.key, r.san)) && inTree.has(node.key) : inTree.has(node.key);
+      if (done.has(kid.key)) {
+        // A drilled order found after a comment's order had named it: the drilled one writes it.
+        if (isDrilled && !inTree.has(kid.key)) {
+          inTree.add(kid.key);
+          kid.path = [...node.path, node.chosen.move, r.san];
+          kid.line = lineOfPath(kid.path);
+          queue.push(kid);
+        }
+        continue;
+      }
+      done.add(kid.key);
+      if (isDrilled) inTree.add(kid.key);
+      kid.path = [...node.path, node.chosen.move, r.san];
+      kid.line = lineOfPath(kid.path);
+      queue.push(kid);
+    }
+  }
+  return inTree;
+}
+
+/* ------------------------------------------------------------------ the tree as lines for apply */
+
+/** Whether a reply is the order its node is written by. */
+const isHome = (tree: GrowTree, node: GrowNode, r: GrowReply): boolean => {
+  const to = tree.nodes[r.key];
+  return r.to === true && to !== undefined && to.path.length === node.path.length + 2 && same(to.path.at(-1)!, r.san) && same(to.path.at(-2)!, node.chosen?.move ?? '') && to.path.slice(0, -2).join(' ') === node.path.join(' ');
+};
+
+export interface LinesIn {
+  tree: GrowTree;
+  /** The replies drilled, by `edgeId`. */
+  drilled: ReadonlySet<string>;
+  /** `all`: every reply of the tree as a move and no comment (the chapter the judge first reads). */
+  all?: boolean;
+  /** What a non-drilled reply is in the comment: a clickable line, a sentence, or left out. */
+  shown?(node: GrowNode, r: GrowReply): 'line' | 'sentence' | 'none';
+  /** The cost of a wrong answer after a reply (the measure's expected loss of our move there), for the lines' order. */
+  cost?(node: GrowNode, r: GrowReply): number | undefined;
+  /** A sentence for our move at a node, by the line to and with it: the batch's own words in place of the tool's. */
+  sentences?: Readonly<Record<string, string>>;
+}
+
+/** The tool's own sentence where our move is not the siblings' (rules.md section 2: "we need to explain why"): the numbers, no claim beyond them. */
+export function siblingSentence(node: GrowNode): string | undefined {
+  const c = node.chosen;
+  if (!c || !node.sibling || !c.flags.includes('SIBLING DIFFERS') || c.rule === 'forced') return undefined;
+  const both = (rows: readonly Row[] | undefined) => (find(rows, c.move)?.value !== undefined && find(rows, node.sibling!.move)?.value !== undefined ? rows : undefined);
+  const rows = both(node.rows7) ?? both(node.rows5);
+  if (!rows) return `${bare(c.move)} here, not ${bare(node.sibling.move)} as against the sibling replies.`;
+  return `${bare(c.move)} here, not ${bare(node.sibling.move)} as against the sibling replies: Practical has ${find(rows, c.move)!.value!.toFixed(1)} against ${find(rows, node.sibling.move)!.value!.toFixed(1)}.`;
+}
+
+export interface TreeLines {
+  lines: string[];
+  /** Positions of ours written in the tree, the drilled replies and the notes among them. */
+  ours: number;
+  drilled: number;
+  notes: number;
+  sentences: { line: string; text: string; auto: boolean }[];
+}
+
+/**
+ * The tree as PGN movetext for `apply`'s `lines`, one line a leaf, from move 1, each with its comments (a move met by two
+ * lines carries the same comment in both). `assignPaths` first. The comment on our move: a sentence where the batch gave
+ * one or our move is not the siblings', then a sentence for each rare easy reply ("5... h5 is met by 6. Bd3."), then the
+ * clickable lines `(5... a6 6. h4)` by likelihood times what a wrong answer costs (clickables' ORDER rule: the cost never
+ * counted below the mid limit). A drilled reply into a position the study or another order of the tree continues from
+ * ends in a "transposes to" note (apply writes its text again).
+ */
+export function treeLines(o: LinesIn): TreeLines {
+  const { tree } = o;
+  const lines: string[] = [];
+  const said: TreeLines['sentences'] = [];
+  const seen = new Set<string>();
+  let drilled = 0;
+  let notes = 0;
+  const text = (moves: readonly { san: string; comment: string }[]) => moves.map((m, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ''}${m.san}${m.comment ? ` {${m.comment}}` : ''}`).join(' ');
+  const walk = (node: GrowNode, before: { san: string; comment: string }[]) => {
+    if (!node.chosen) return;
+    const first = !seen.has(node.key);
+    seen.add(node.key);
+    const move = node.chosen.move;
+    const ply = node.path.length;
+    const at = lineOfPath([...node.path, move]);
+    const kids: { r: GrowReply; kind: 'drill' | 'note' }[] = [];
+    const inLines: { r: GrowReply; text: string; weight: number }[] = [];
+    const inWords: string[] = [];
+    for (const r of node.replies ?? []) {
+      const to = r.to ? tree.nodes[r.key] : undefined;
+      const isDrilled = o.all ? true : o.drilled.has(edgeId(node.key, r.san));
+      const how = o.shown?.(node, r) ?? (r.share >= UNLIKELY ? 'line' : 'none');
+      const weight = r.share * Math.max(o.cost?.(node, r) ?? 0, MID);
+      if (r.note !== undefined) {
+        if (isDrilled) kids.push({ r, kind: 'note' });
+        else if (!o.all && how !== 'none' && r.share >= UNLIKELY) inWords.push(`${numbered(ply + 1, r.san, true)} transposes to ${r.note}.`);
+        continue;
+      }
+      if (!to?.chosen) continue;
+      if (isDrilled) kids.push({ r, kind: isHome(tree, node, r) ? 'drill' : 'note' });
+      else if (o.all) continue;
+      else if (how === 'line') inLines.push({ r, text: `(${numbered(ply + 1, r.san, true)} ${numbered(ply + 2, to.chosen.move, false)})`, weight });
+      else if (how === 'sentence') inWords.push(`${numbered(ply + 1, r.san, true)} is met by ${numbered(ply + 2, to.chosen.move, false)}.`);
+    }
+    const own = o.sentences?.[at];
+    const auto = own === undefined ? siblingSentence(node) : undefined;
+    const sentence = own ?? auto;
+    if (first && sentence && !o.all) said.push({ line: at, text: sentence, auto: own === undefined });
+    const comment = o.all ? '' : [sentence ?? '', ...inWords, inLines.sort((a, b) => b.weight - a.weight || b.r.share - a.r.share).map((l) => l.text).join(' ')].filter(Boolean).join(' ');
+    const me = [...before, { san: move, comment }];
+    if (!kids.length) {
+      lines.push(text(me));
+      return;
+    }
+    for (const k of kids) {
+      if (k.kind === 'note') {
+        notes++;
+        lines.push(text([...me, { san: k.r.san, comment: `transposes to ${k.r.note ?? lineOfPath(tree.nodes[k.r.key]!.path)}` }]));
+        continue;
+      }
+      drilled++;
+      walk(tree.nodes[k.r.key]!, [...me, { san: k.r.san, comment: '' }]);
+    }
+  };
+  const root = tree.nodes[tree.rootKey]!;
+  walk(root, root.path.map((san) => ({ san, comment: '' })));
+  return { lines, ours: seen.size, drilled, notes, sentences: said };
+}
+
+/** Every reply of the tree with the path it has as the tree stands (`assignPaths`): what the judge's rows are matched against. */
+export function treeReplies(tree: GrowTree): { node: GrowNode; reply: GrowReply; path: string[]; edge: string }[] {
+  const out: { node: GrowNode; reply: GrowReply; path: string[]; edge: string }[] = [];
+  for (const node of Object.values(tree.nodes)) {
+    if (!node.chosen) continue;
+    for (const reply of node.replies ?? []) if (reply.to || reply.note !== undefined) out.push({ node, reply, path: [...node.path, node.chosen.move, reply.san], edge: edgeId(node.key, reply.san) });
+  }
+  return out;
+}
+
+/** A judge's row as far as the drilled set and the comments read it (judge.ts JudgeRow). */
+export interface Judged {
+  path: readonly string[];
+  drill: boolean;
+  stand?: string;
+  share?: number;
+  next?: readonly { cls: string; expLoss: number; path: readonly string[] }[];
+  hardest?: { cls: string; expLoss: number; path?: readonly string[] };
+}
+
+const joined = (path: readonly string[]) => path.map(bare).join(' ');
+
+/**
+ * The replies of the tree the judge drills, from its rows (matched by their paths as the tree stands): every row it would
+ * drill that is a reply of the tree, and every reply above it on its line (a drilled line is whole from the root).
+ * `had`: those drilled before, kept (a reply once drilled is not taken back by a later reading).
+ */
+export function drilledBy(tree: GrowTree, rows: readonly Judged[], had: ReadonlySet<string> = new Set()): Set<string> {
+  const byPath = new Map(treeReplies(tree).map((x) => [joined(x.path), x.edge]));
+  const root = tree.nodes[tree.rootKey]!.path.length;
+  const out = new Set(had);
+  for (const r of rows) {
+    if (!r.drill || !byPath.has(joined(r.path))) continue;
+    for (let k = root + 2; k <= r.path.length; k += 2) {
+      const up = byPath.get(joined(r.path.slice(0, k)));
+      if (up) out.add(up);
+    }
+  }
+  return out;
+}
+
+/** The judge's rows by the tree's replies (`edgeId`), for the comments: how a reply not drilled is shown, and what a wrong answer after it costs. */
+export function rowsByEdge<T extends Judged>(tree: GrowTree, rows: readonly T[]): Map<string, T> {
+  const byPath = new Map(treeReplies(tree).map((x) => [joined(x.path), x.edge]));
+  const out = new Map<string, T>();
+  for (const r of rows) {
+    const e = byPath.get(joined(r.path));
+    if (e && !out.has(e)) out.set(e, r);
+  }
+  return out;
+}
+
+/** What a reply the judge does not drill is in the comment on our move before it (rules.md section 4): a line where likely (5%+) or one of our next moves is hard (critical by the measure), a sentence where rare and easy. */
+export function shownAs(r: GrowReply, row: Judged | undefined): 'line' | 'sentence' | 'none' {
+  const hard = (row?.next ?? []).some((m) => m.cls === 'hard') || row?.hardest?.cls === 'hard';
+  if (r.share >= UNLIKELY || hard) return 'line';
+  return r.share >= WALK_SHARE ? 'sentence' : 'none';
+}
+
+/** The measure's expected loss of our first move after a reply, from the judge's row (its next moves), for the lines' order. */
+export function costAfter(row: Judged | undefined): number | undefined {
+  const firstLen = row ? row.path.length + 1 : 0;
+  const first = row?.next?.find((m) => m.path.length === firstLen);
+  return first?.expLoss ?? (row?.hardest?.path?.length === firstLen ? row.hardest.expLoss : undefined);
+}
+
+/* ------------------------------------------------------------------ calls */
+
+export interface Call {
+  system: string;
+  /** The line to the position where we move, from move 1. */
+  line: string;
+  move: string;
+  /** In the drilled tree, in a comment's line or sentence, or grown and not written. */
+  where: 'tree' | 'comment' | 'not written';
+  rule: string;
+  numbers: string;
+  decision: string;
+  flags: string[];
+  reach: string;
+  /** The move Practical alone would have picked, where another rule decided. */
+  practical?: string;
+  source: string;
+}
+
+/** Where each node's move is written (`assignPaths`' result): in the tree, in the comment of a node in the tree, or nowhere. */
+export function writtenAt(tree: GrowTree, inTree: ReadonlySet<string>): Map<string, Call['where']> {
+  const out = new Map<string, Call['where']>();
+  for (const k of inTree) out.set(k, 'tree');
+  for (const node of Object.values(tree.nodes)) {
+    if (!inTree.has(node.key) || !node.chosen) continue;
+    for (const r of node.replies ?? []) if (r.to && !out.has(r.key)) out.set(r.key, 'comment');
+  }
+  return out;
+}
+
+/** Every choice of the tree, the most reached first: what calls.json keeps (the shape of the bf5 batch's, the rule and the numbers on every row). */
+export function callsOf(tree: GrowTree, where: ReadonlyMap<string, Call['where']>): Call[] {
+  return Object.values(tree.nodes)
+    .filter((n) => n.chosen)
+    .sort((a, b) => b.reach - a.reach)
+    .map((n) => ({ system: tree.system, line: n.line, move: n.chosen!.move, where: where.get(n.key) ?? 'not written', rule: n.chosen!.rule, numbers: n.chosen!.numbers, decision: n.chosen!.why, flags: n.chosen!.flags, reach: oneIn(n.reach), ...(n.chosen!.practical ? { practical: n.chosen!.practical } : {}), source: 'audit.ts grow' }));
+}
+
+/* ------------------------------------------------------------------ the subtree a system cuts, and the notes into it */
+
+/** A subtree moved whole: a note elsewhere led into the subtree the system cuts, so that note's line takes what stood below its position. */
+export interface Moved {
+  /** The note's line, from move 1, and its chapter's name: where the subtree stands now. */
+  to: string;
+  chapter: string;
+  /** Where it stood, in the subtree cut. */
+  from: string;
+  /** Moves moved with it. */
+  moves: number;
+  /** A comment on the move before the note that names a transposition: his words may no longer hold, for the batch to read. */
+  check?: string;
+}
+
+export interface Based {
+  /** The ops that make the base, by chapter id: the cuts, and each note's line cut and written again with its subtree. */
+  ops: Ops[];
+  /** The study with them applied and its notes written again: what the tree is grown against. */
+  chapters: Chapter[];
+  moved: Moved[];
+  /** Notes that would still be dropped (their position continues nowhere, and no subtree could be moved to them). */
+  lost: string[];
+  errors: string[];
+}
+
+const sizeOf = (n: { children: readonly MoveNode[] }): number => n.children.reduce((a, c) => a + 1 + sizeOf(c), 0);
+
+/** A subtree as PGN movetext under another line to its position: the moves and comments below `from`, re-rooted under `to`. */
+export function rerooted(chapter: Chapter, from: readonly string[], to: readonly string[]): string | undefined {
+  const hit = nodeAtSans(chapter, from);
+  if (!hit) return undefined;
+  const mk = (san: string): MoveNode => ({ san, children: [], comments: [], shapes: [], nags: [], startingComments: [] });
+  const root: RootNode = { children: [], comments: [], shapes: [], nags: [], startingComments: [] };
+  let cur: RootNode | MoveNode = root;
+  for (const san of to) {
+    const n = mk(san);
+    cur.children = [n];
+    cur = n;
+  }
+  cur.children = structuredClone(hit.node.children);
+  return writeChapter({ id: chapter.id, headers: [], root }).trim().replace(/\s*\*\s*$/, '');
+}
+
+/**
+ * The study as the system leaves it before anything is grown: `cuts` (moves of ours in `chapter`, with all below them)
+ * taken out, and every "transposes to" note of the study that led into what was cut given the subtree that stood below
+ * its position, whole, with its comments (bf5-systems-2026-12-15 did this by hand for the ...c6 lines; `apply` refuses a
+ * cut that drops a note). Of several notes into one position the first takes the subtree (the same chapter first, then the
+ * shortest line); `apply` writes the others to it. Repeated while a moved subtree's own notes led into what was cut.
+ */
+export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cuts: readonly (readonly string[])[]): Based {
+  const errors: string[] = [];
+  const opsBy = new Map<string, Ops>();
+  const opsOf = (c: Chapter) => {
+    if (!opsBy.has(c.id)) opsBy.set(c.id, { chapter: c.id, cut: [], lines: [] });
+    return opsBy.get(c.id)!;
+  };
+  for (const cut of cuts) opsOf(chapter).cut!.push({ at: lineOf(chapter, cut), mode: 'node' });
+  const deadBefore = new Set(transposeNotes(chapters).dead.map((n) => `${n.chapter}|${n.line}`));
+  const places = placesOf(chapters);
+  const moved: Moved[] = [];
+  const build = (): Chapter[] => chapters.map((c) => {
+    const ops = opsBy.get(c.id);
+    if (!ops) return c;
+    const done = applyOps(c, ops);
+    errors.push(...done.errors.map((e) => `${chapterName(c)}: ${e}`));
+    return done.chapter;
+  });
+  let now = build();
+  for (let pass = 0; pass < 6; pass++) {
+    const dead = transposeNotes(now).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`));
+    if (!dead.length) break;
+    // Each dead note: where its position stood in the study as it was.
+    const byKey = new Map<string, { c: Chapter; path: string[]; line: string }[]>();
+    for (const n of dead) {
+      const c = now.find((x) => chapterName(x) === n.chapter);
+      const at = c ? nodeAtSans(c, sansOf(n.line)) : undefined;
+      if (!c || !at) continue;
+      const key = positionKeyOf(at.pos);
+      byKey.set(key, [...(byKey.get(key) ?? []), { c, path: at.path, line: n.line }]);
+    }
+    let any = false;
+    for (const [key, notes] of byKey) {
+      const was = places.get(key as PositionKey);
+      if (!was) continue;
+      const home = [...notes].sort((a, b) => Number(b.c.id === chapter.id) - Number(a.c.id === chapter.id) || a.path.length - b.path.length)[0]!;
+      const original = chapters.find((x) => x.id === home.c.id)!;
+      const text = rerooted(was.chapter, was.path, home.path);
+      if (!text) continue;
+      const ops = opsOf(original);
+      ops.cut!.push({ at: lineOf(original, home.path), mode: 'node' });
+      ops.lines!.push(text);
+      const parent = nodeAtSans(original, home.path.slice(0, -1));
+      const says = parent && 'comments' in parent.node ? parent.node.comments.find((t) => isTransposeNote(t)) : undefined;
+      moved.push({ to: home.line, chapter: chapterName(original), from: lineOf(was.chapter, was.path), moves: sizeOf(nodeAtSans(was.chapter, was.path)!.node), ...(says ? { check: `${lineOf(original, home.path.slice(0, -1))}: "${says.replace(/\s+/g, ' ').slice(0, 200)}"` } : {}) });
+      any = true;
+    }
+    if (!any) break;
+    errors.length = 0;
+    now = build();
+  }
+  const fixed = structuredClone(now);
+  const after = transposeNotes(fixed, true);
+  const lost = after.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): "${n.was}"`);
+  return { ops: [...opsBy.values()].map((o) => ({ chapter: o.chapter, ...(o.cut?.length ? { cut: o.cut } : {}), ...(o.lines?.length ? { lines: o.lines } : {}) })), chapters: fixed, moved, lost, errors };
+}
+
+/** The base's ops with a tree's lines put into its chapter's: what `apply` takes for the whole system. */
+export function withLines(base: readonly Ops[], chapter: string, lines: readonly string[]): Ops[] {
+  const out = base.map((o) => ({ ...o, ...(o.lines ? { lines: [...o.lines] } : {}) }));
+  let mine = out.find((o) => o.chapter === chapter);
+  if (!mine) {
+    mine = { chapter };
+    out.unshift(mine);
+  }
+  mine.lines = [...(mine.lines ?? []), ...lines];
+  return out;
+}
+
+/** Ops applied to a study in memory as `apply` does it on one base: each chapter's ops, then the notes written again. */
+export function applied(chapters: readonly Chapter[], ops: readonly Ops[]): { chapters: Chapter[]; errors: string[]; dead: string[] } {
+  const errors: string[] = [];
+  const deadBefore = new Set(transposeNotes(chapters).dead.map((n) => `${n.chapter}|${n.line}`));
+  const out = chapters.map((c) => {
+    let now = c;
+    for (const o of ops.filter((x) => x.chapter === c.id)) {
+      const done = applyOps(now, o);
+      errors.push(...done.errors.map((e) => `${chapterName(c)}: ${e}`));
+      now = done.chapter;
+    }
+    return now === c ? c : now;
+  });
+  const fixed = structuredClone(out);
+  const notes = transposeNotes(fixed, true);
+  return { chapters: fixed, errors, dead: notes.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter})`) };
+}

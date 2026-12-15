@@ -17339,3 +17339,93 @@ in `src/app/practice.ts`; `DeepNote` and the review's hooks in `src/ui/Practice.
 refused, deeper, through the saved event); `practice.spec.ts` (desktop and phone: `go depth 24 movetime 300000` after
 the review opens, "Analysed to depth 24. d4 isn’t among its best 5.", the retry told "· depth 24", the saved event's
 `deep`, and the game card judged from it with no search of its position). Live: TESTING.md.
+
+#### 5.289 A system grown under the audit's own rules, and systems compared: `audit.ts grow` and `compare` (the owner, 2026-12-15, built)
+
+The owner, 2026-12-15, of the tool that grows a system's subtree: "We shouldn't just accept the existing scripts blindly -
+we need to be meticulous and make sure that we have the very best (and efficient) tool for the job."
+
+**What it was.** Comparing two systems meant a batch writing its own tree builder. `bf5-systems-2026-12-15` (5 h 35 min)
+grew its two trees level by level from Practical's depth 5 pick, then made them right by hand: both trees built twice once
+the close-call rules were added (the siblings' move and "the engines decide" stayed forced moves to the end); the drilled
+set found by six rounds of apply and `round` for one tree and five for the other (about 2 h); the moves of ours in comment
+lines overridden from the screen's flags; five line orders fixed by string replacement; a subtree a cut would orphan moved
+with a script of its own; the comparison table put together from four more scripts. Its report and scripts were read as
+data, and not ported.
+
+**`audit.ts grow`** (`scripts/audit/grow.ts`, pure; `growrun.ts`, the two loops with every asker a port; the command in
+`audit.ts`). From a position where we move (`--line`), a system's subtree, written nowhere but its work folder:
+
+- **Our move by one function, `chooseMove`**, that holds the rules of rules.md section 2 in the order the batch applied
+  them, and says what it still needs asked instead of deciding short of it:
+  1. a forced move (`--force "<line> => <move>: <reason>"`, the system's own) is taken, its reason and what the measures
+     said kept beside it;
+  2. Practical's top resting 25%+ on unvalued replies is not read: of the rows within 5 of it, ChessDB's best, or
+     Stockfish's where it is 0.30+ for another that ChessDB does not have 0.30+ under its best;
+  3. Practical at depth 5, over the panel's own rows and every candidate named, decides alone where its top leads every
+     row by 3 or more, each named candidate (the siblings' move, a plan move, a transposition) by 5 or more, and the
+     screen (the search of `moves`, Stockfish 19, 1,000,000 nodes, three lines) has it under 0.50 behind; a move the
+     screen has 0.50+ ahead that no row has is asked first, so a FLAG is settled before the choice;
+  4. else the contenders (5 at most) go to depth 7 and each to Stockfish, and there: a top on under 10 games gives way to
+     the best row on 50 or more; a row within 3 of the top that both ChessDB and Stockfish have 0.30+ above it is taken;
+     a plan move (`--prefer`, with its reason), then a move that transposes into lines the study or the tree already has,
+     then the siblings' move (two or more of the other replies at that position met with it, as `siblings` reads a
+     pattern) is kept within 3 of the top where neither engine has it 0.30+ below; else the top.
+  The numbers (3, 5, 0.30, 10, 50, 5) are `audit.json`'s `grow`, these when absent. Every choice carries its rule, its
+  numbers and its flags (`CLOSE`, `ASK`, `FLAG`, `SIBLING DIFFERS`) into `calls.json`.
+- **The replies by the judge's own numbers.** After our move, the games there (the explorer's, as the inventory counts a
+  share), each reply of 2% or more: `full` (grown on) where reached at the lowest bar or more and not narrow by the width
+  rule; `shown` (our move alone) where the width rule makes it a line, or where it is a likely reply (10%+) under the bar
+  reached 1 in 20,000 or more; a reply into a position the study continues from, by any chapter and order, is a note. The
+  bars, the width rule and the floor are read from `audit.json` as `judge` reads them. (The batch took the replies from
+  Practical's own list, which has none under its 3% threshold: 4... c5 at 2.6% was never grown.)
+- **One node a position.** A second order into a position of the tree adds its reach there and asks nothing; reach is
+  summed over every order of the tree, and what a higher reach now lets in is grown. The order a position is written by
+  is a drilled one first, so a note never leads to a position only a comment has.
+- **The most reached first, in batches** (16 positions a Practical run; the root alone first): a budget (`--minutes`,
+  `--positions`) stops it with the most reached part done and says how far it got; `tree.json` is kept after every batch
+  and the same command goes on from it. Practical is asked through `practical.ts` as `moves` asks it (the study's flags, a
+  report a depth that resumes, its inputs file beside it so a later screen can reuse it), so the local gate, ChessDB's
+  rule and rate limit, the exit watchdog and the caches' keys are the same.
+- **The judge itself decides the drilled set, in the same process.** `inventory`, `difficulty --inventory` and `judge`
+  became functions the commands and `grow` share (`inventoryFor`, `measureFor`, `judgeRowsFor`): the ops are applied to
+  the study in memory and read as `round` reads a checkout. First the whole tree, every reply a move (no reply kept for a
+  note yet); its drilled replies are written with the rest as lines and sentences; then the result as it would be written,
+  as often as the check names a reply (one of the tree's is drilled with the line up to it; one the tree lacks is grown
+  first), six rounds at most. So the batch's `round` afterwards is a confirmation: on the test fixture its check text is
+  the same, and its measure is answered from `--sf-cache`.
+- **A line end that scores badly is carried on** (his rules of 2026-12-01 and 2026-12-13): under `ends.bad` on
+  `ends.minGames`, its likeliest reply and each of 20% or more are drilled with our move, three levels at most, and named
+  for `width.keep`; with the prepared score under `ends.prepared` it says THE POSITION, his to weigh.
+- **What the system cuts** (`--cut`, a move of ours with all below it): a "transposes to" note anywhere in the study that
+  led into it takes the subtree that stood below its position, whole, with its comments (`cutAndReroot`); a comment of his
+  beside it that names the transposition is pointed out, never rewritten.
+- **Written**: `ops.json` (for `apply`; comments in the house style: a sentence where our move is not the siblings', the
+  batch's own from `--plan`'s `sentences` or the tool's, which says only the numbers; "5... h5 is met by 6. Bd3." for a
+  rare easy reply; the clickable lines by likelihood times the measure's cost, never under 3; `transposes to` notes),
+  `calls.json`, `tree.json`, `grow.md`, `grow.json`, `judge-check.txt`, `grow-parts.txt`, `practical/`. Exit 0; 1 with a
+  finding; 2 on a stop.
+
+**`audit.ts compare`** (`compare.ts`, pure, and the command): each system a checkout (the study as it stands first, a
+scratch clone with a system's ops applied for each other), each decision a position where we move. A column a system, as
+the bf5 report's table: our move with Practical d5 and d7, the prepared score, its own score in the games, ChessDB
+(Stockfish with `--sf`); the positions of ours below it and, over the first 10 and 20 by reach, our move's Practical d5,
+prepared score and games' score weighted by reach (a position two orders reach counted once, with the reach of both); the
+line ends under the bar; the judge's drilled replies, hard and mid, from a round's judge file; the deep score from
+deeprep's output (the owner's tool, on his PC: the command says how it is run); and against the first system the
+positions of ours that go, his among them, his original file's moves and comments that go, and the deck check's lines that
+differ. Practical comes from kept reports; `--ask --dir` asks what none has.
+
+**Checked.** By tests (`test/unit/scripts/auditGrow.test.ts`, `auditCompare.test.ts`; no network, no engine but in the
+command's own test): the bf5 batch's choices from its own numbers (its trees' depth 5 rows, its depth 7 reports, its
+calls' ChessDB and Stockfish numbers): the same move at each of nine positions, by the rule the batch named, with two
+differences of how and not of what (5. e3 after 4. f3 e6 and 5. e4 after 4. f3 h6 need no forced move; where the batch
+decided 4... Bd6 on depth 5 and was turned by the screen, depth 7 is asked before anything is chosen); what `chooseMove`
+asks for; the growing loop with made-up answers (order, budget, resume, one request a position, a note); the lines
+(lint finds nothing, apply takes them); the deciding loop with a made-up judge; the cut and the moved subtree; the
+command with a stand-in for `practical.ts` and a made-up local explorer. Five controls, each undone after it failed its
+test. Live, in a cloud container: the command with its real judge on that fixture (Maia, Stockfish 18 lite at 1,500,000
+nodes, the walk: 42 s, every target met), then the real `apply` on a scratch clone and `inventory`, `difficulty
+--inventory`, `judge --check` there: the same check text, the measure in 4 s from `--sf-cache`. Not checked here: a
+system grown on the owner's local index (a cloud container cannot reach it); the first batch on his PC that uses it runs
+the comparison with the bf5 trees (the skill's systems.md).

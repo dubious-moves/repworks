@@ -1,0 +1,433 @@
+// `audit.ts grow` as it runs (PLAN.md §5.289), apart from the command line so tests drive it with made-up answers: the
+// growing loop (the most reached positions first, a batch at a time, each move chosen by grow.ts `chooseMove` with whatever
+// it still needs asked), and the deciding loop (the judge on the tree, then on the result as it would be written, until it
+// names nothing; then the line ends that score badly carried on, his rules of 2026-12-01 and 2026-12-13).
+//
+// Everything that asks is a port: Practical, the games, Stockfish, the judge. Pure but for them.
+import { makeFen } from 'chessops/fen';
+import { makeSan, parseSan } from 'chessops/san';
+import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
+import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
+import { oneIn } from './inventory.ts';
+import {
+  assignPaths,
+  chooseMove,
+  costAfter,
+  drilledBy,
+  edgeId,
+  lineOfPath,
+  pending,
+  positionAt,
+  readReplies,
+  rowsByEdge,
+  rowsOf,
+  settle,
+  shownAs,
+  siblingOf,
+  treeLines,
+  treeReplies,
+  unread,
+  type GrowNode,
+  type GrowSettings,
+  type GrowTree,
+  type Judged,
+  type ReportCandidate,
+  type Row,
+  type ScreenTop,
+  type TreeLines,
+} from './grow.ts';
+
+const bare = (s: string) => s.replace(/[+#!?]/g, '');
+const same = (a: string, b: string) => bare(a) === bare(b);
+
+/** One position for Practical: the node, the candidates named, and whether the panel's own rows are asked too. */
+export interface PracticalAsk {
+  node: GrowNode;
+  candidates: string[];
+  rows: boolean;
+}
+
+export interface GrowPorts {
+  /** Practical at a depth, the study's flags: each node's candidates as the report has them (every row it holds for the position), by the node's key. */
+  practical(asks: readonly PracticalAsk[], depth: 5 | 7): Promise<Map<string, ReportCandidate[]>>;
+  /** The games at a position (the explorer under his filter); undefined when not known. */
+  games(fen: string): Promise<CompactExplorer | undefined>;
+  /** The Stockfish screen's best moves at a position, centipawns from our side. */
+  screen(fen: string): Promise<ScreenTop[]>;
+  /** Stockfish on named moves, centipawns from our side. */
+  sf(fen: string, sans: readonly string[]): Promise<Map<string, number>>;
+  /** Where the study (with what the system cuts taken out) continues a position, as a note writes it. */
+  place(key: string): string | undefined;
+  /** The replies the study answers at a position with the opponent to move, each with our move after it (the root's siblings). */
+  studyReplies(key: string): { san: string; ours: string }[];
+  /** The tree kept after each batch, so an interrupted run resumes. */
+  save(tree: GrowTree): void;
+  note(text: string): void;
+  now(): number;
+}
+
+export interface GrowOpts {
+  settings: GrowSettings;
+  /** By the position's key: the system's own move there, and a plan move kept against an edge under 3. */
+  forced: ReadonlyMap<string, { move: string; reason: string }>;
+  prefer: ReadonlyMap<string, { move: string; reason: string }>;
+  /** We are White. */
+  white: boolean;
+  /** Positions a Practical run at most (16): the most reached first, so a budget stops with the most reached part done. */
+  batch: number;
+  /** Stop asking after this time (the port's clock), or once this many positions were asked. */
+  deadline?: number;
+  maxAsked?: number;
+}
+
+/** The position after our move at a node, as a FEN. */
+function fenAfter(node: GrowNode, move: string): string | undefined {
+  const pos = positionAt(node.path);
+  const m = pos ? parseSan(pos, move) : undefined;
+  if (!pos || !m) return undefined;
+  pos.play(m);
+  return makeFen(pos.toSetup());
+}
+
+/** A report's rows put with the rows a node has: a row asked again replaces the old one. */
+function merged(had: readonly Row[] | undefined, got: readonly Row[]): Row[] {
+  return [...(had ?? []).filter((r) => !got.some((g) => same(g.san, r.san))), ...got];
+}
+
+/**
+ * The growing loop: while a position is left to choose a move at and the budget holds, the most reached `batch` of them
+ * are screened, asked at Practical (depth 5 over the panel's rows and the candidates named), chosen (with what
+ * `chooseMove` still needs asked: a candidate at depth 5, the contenders at depth 7, Stockfish), their replies read from
+ * the games after our move, and the tree settled (reach over every order of it). Returns why it stopped short, if it did.
+ */
+export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): Promise<{ stopped?: string; chosen: number }> {
+  let chosen = 0;
+  const afterKeys = new Map<string, string>();
+  const noteAfter = (n: GrowNode) => {
+    const pos = positionAt(n.path);
+    const m = pos && n.chosen ? parseSan(pos, n.chosen.move) : undefined;
+    if (!pos || !m) return;
+    pos.play(m);
+    afterKeys.set(positionKeyOf(pos), lineOfPath([...n.path, n.chosen!.move]));
+  };
+  for (const n of Object.values(tree.nodes)) if (n.chosen) noteAfter(n);
+  const dropped = new Map<string, Set<string>>();
+  const isDropped = (n: GrowNode, san: string | undefined) => san !== undefined && [...(dropped.get(n.key) ?? [])].some((d) => same(d, san));
+
+  const siblingFor = (n: GrowNode) => {
+    const pos = positionAt(n.path);
+    if (!pos || n.path.length < 2) return undefined;
+    const reply = n.path.at(-1)!;
+    const others: { san: string; ours: string }[] = [];
+    if (n.key === tree.rootKey) {
+      const before = positionAt(n.path.slice(0, -1));
+      if (before) others.push(...ports.studyReplies(positionKeyOf(before)).filter((x) => !same(x.san, reply)));
+    }
+    for (const f of n.from) {
+      const parent = tree.nodes[f.key];
+      for (const r of parent?.replies ?? []) {
+        const kid = r.to ? tree.nodes[r.key] : undefined;
+        if (kid?.chosen && kid.key !== n.key) others.push({ san: r.san, ours: kid.chosen.move });
+      }
+    }
+    return siblingOf(pos, n.path.length - 1, lineOfPath(n.path.slice(0, -1)), others);
+  };
+  const transposesFor = (n: GrowNode) => {
+    const pos = positionAt(n.path);
+    if (!pos) return [];
+    const out: { move: string; to: string }[] = [];
+    for (const r of n.rows5 ?? []) {
+      const m = parseSan(pos, r.san);
+      if (!m) continue;
+      const after = pos.clone();
+      after.play(m);
+      const key = positionKeyOf(after);
+      const to = ports.place(key) ?? afterKeys.get(key);
+      if (to !== undefined) out.push({ move: makeSan(pos, m), to });
+    }
+    return out;
+  };
+
+  const chooseBatch = async (nodes: GrowNode[]) => {
+    await Promise.all(nodes.map(async (n) => {
+      n.screen ??= await ports.screen(n.fen);
+    }));
+    const named = (n: GrowNode) => [o.forced.get(n.key)?.move, o.prefer.get(n.key)?.move, siblingFor(n)?.move].filter((m): m is string => m !== undefined && !isDropped(n, m));
+    const ask = async (list: readonly PracticalAsk[], depth: 5 | 7) => {
+      if (!list.length) return;
+      const got = await ports.practical(list, depth);
+      for (const a of list) {
+        const rows = rowsOf(got.get(a.node.key) ?? [], o.white, depth);
+        if (depth === 5) a.node.rows5 = merged(a.node.rows5, rows);
+        else a.node.rows7 = merged(a.node.rows7, rows.filter((r) => a.candidates.some((c) => same(c, r.san))));
+        // A candidate named that Practical gave no row for (it does not play there): not asked again.
+        for (const c of a.candidates) {
+          if ((depth === 5 ? a.node.rows5 : a.node.rows7)!.some((r) => same(r.san, c))) continue;
+          dropped.set(a.node.key, new Set([...(dropped.get(a.node.key) ?? []), c]));
+          if (depth === 7) a.node.rows7 = [...(a.node.rows7 ?? []), { san: c, games: 0, short: 'no row at depth 7' }];
+        }
+      }
+    };
+    await ask(nodes.filter((n) => !n.rows5).map((n) => ({ node: n, candidates: named(n), rows: true })), 5);
+    for (let round = 0; round < 10; round++) {
+      const need5: PracticalAsk[] = [];
+      const need7: PracticalAsk[] = [];
+      const needSf: { node: GrowNode; sans: string[] }[] = [];
+      for (const n of [...nodes].sort((a, b) => b.reach - a.reach)) {
+        if (n.chosen) continue;
+        const forced = o.forced.get(n.key);
+        if (forced && isDropped(n, forced.move)) throw new Error(`grow: the forced move ${forced.move} does not play at ${n.line} (Practical gave it no row)`);
+        const prefer = o.prefer.get(n.key);
+        const sibling = siblingFor(n);
+        if (sibling && !isDropped(n, sibling.move)) n.sibling = sibling;
+        else delete n.sibling;
+        n.transposes = transposesFor(n);
+        const res = chooseMove({
+          rows5: n.rows5 ?? [],
+          ...(n.rows7 ? { rows7: n.rows7 } : {}),
+          ...(forced ? { forced } : {}),
+          ...(prefer && !isDropped(n, prefer.move) ? { prefer } : {}),
+          ...(n.sibling ? { sibling: n.sibling } : {}),
+          transposes: n.transposes,
+          ...(n.sf ? { sf: new Map(Object.entries(n.sf)) } : {}),
+          ...(n.screen ? { screen: n.screen } : {}),
+          ...(n.best ? { best: n.best } : {}),
+          numbers: o.settings.numbers,
+        });
+        if ('chosen' in res) {
+          n.chosen = res.chosen;
+          chosen++;
+          noteAfter(n);
+          continue;
+        }
+        const live = (list: string[] | undefined) => (list ?? []).filter((m) => !isDropped(n, m));
+        if (live(res.needs.d5).length) need5.push({ node: n, candidates: live(res.needs.d5), rows: false });
+        else if (res.needs.d5?.length) continue;
+        if (res.needs.d7?.length) need7.push({ node: n, candidates: res.needs.d7, rows: false });
+        if (res.needs.sf?.length) needSf.push({ node: n, sans: res.needs.sf });
+        if (res.needs.best) n.best = n.screen?.[0]?.san ?? (await ports.screen(n.fen))[0]?.san ?? '';
+      }
+      if (nodes.every((n) => n.chosen)) break;
+      await ask(need5, 5);
+      await ask(need7, 7);
+      await Promise.all(needSf.map(async (x) => {
+        const got = await ports.sf(x.node.fen, x.sans);
+        x.node.sf = { ...(x.node.sf ?? {}), ...Object.fromEntries(x.sans.map((s) => [s, got.get(s) ?? [...got].find(([k]) => same(k, s))?.[1] ?? Number.NaN])) };
+      }));
+    }
+    const left = nodes.filter((n) => !n.chosen);
+    if (left.length) throw new Error(`grow: no move could be chosen at ${left.map((n) => n.line).join('; ')}: Practical, the games or Stockfish gave no answer for what was asked`);
+  };
+
+  for (;;) {
+    settle(tree, o.settings, ports.place);
+    const open = unread(tree);
+    if (open.length) {
+      await Promise.all(open.map(async (n) => {
+        const fen = fenAfter(n, n.chosen!.move);
+        readReplies(tree, n, fen && n.kind === 'full' ? await ports.games(fen) : undefined, o.settings);
+      }));
+      continue;
+    }
+    const todo = pending(tree);
+    if (!todo.length) return { chosen };
+    if (o.deadline !== undefined && ports.now() >= o.deadline) return { chosen, stopped: `the time given: ${todo.length} position(s) not grown, the most reached ${oneIn(todo[0]!.reach)} (${todo[0]!.line})` };
+    if (o.maxAsked !== undefined && tree.asked >= o.maxAsked) return { chosen, stopped: `the positions given (${o.maxAsked}): ${todo.length} position(s) not grown, the most reached ${oneIn(todo[0]!.reach)} (${todo[0]!.line})` };
+    const batch = todo.slice(0, Math.max(1, Math.min(o.batch, o.maxAsked !== undefined ? o.maxAsked - tree.asked : o.batch)));
+    ports.note(`grow: ${batch.length} position(s) of ${todo.length} to go, the most reached ${oneIn(batch[0]!.reach)} (${batch[0]!.line}); ${Object.values(tree.nodes).filter((n) => n.chosen).length} chosen so far`);
+    await chooseBatch(batch);
+    tree.asked += batch.length;
+    ports.save(tree);
+  }
+}
+
+/* ------------------------------------------------------------------ the judge on the tree */
+
+/** What one reading of the judge gives: its rows, and those of them a `judge --check` counts as a miss (a reply in a comment or not in the chapter that it would drill). */
+export interface Reading {
+  rows: Judged[];
+  misses: Judged[];
+  ok: boolean;
+  /** The check as the judge prints it. */
+  text: string;
+}
+
+export interface DecidePorts {
+  /** The judge on the lines given, applied to the study in memory: `all`, the tree whole with no comment; else the result as it would be written. */
+  judge(lines: TreeLines, all: boolean): Promise<Reading>;
+  /** The growing loop again, for the positions the deciding added. */
+  grow(): Promise<void>;
+  /** Our side's score in the games at a position (0 to 100) and how many, for the line ends. */
+  score(fen: string): Promise<{ score: number; games: number } | undefined>;
+  note(text: string): void;
+}
+
+export interface DecideOpts {
+  settings: GrowSettings;
+  /** The judge's rounds on the result, at most. */
+  rounds: number;
+  /** The batch's own sentences, by the line to and with our move. */
+  sentences?: Readonly<Record<string, string>>;
+  /** A line end is bad where we score under `bad`% on `minGames` games or more; a prepared score is decent from `prepared`%; a reply of `common` or more is carried on beside the likeliest. */
+  ends: { bad: number; minGames: number; prepared: number; common: number; levels: number };
+}
+
+export interface EndFound {
+  /** The line to and with our last move. */
+  line: string;
+  score: number;
+  games: number;
+  /** Practical's prepared score of our last move, when known. */
+  prepared?: number;
+  /** The replies carried on (drilled with our move after each), as lines from move 1; none: nothing to carry it on with. */
+  carried: string[];
+  why?: string;
+}
+
+export interface Decided {
+  drilled: Set<string>;
+  inTree: Set<string>;
+  lines: TreeLines;
+  rounds: number;
+  last: Reading;
+  /** The first reading: the judge on the whole tree. */
+  first: Reading;
+  /** The rows by the tree's replies, for the report and the comments. */
+  rows: Map<string, Judged>;
+  ends: EndFound[];
+  /** The lines the applying batch puts in audit.json's width.keep (the replies carried on at a bad end). */
+  keep: string[];
+  /** Replies the judge names that the tree could not take in (their position is not below a move of the tree). */
+  left: string[];
+}
+
+/**
+ * The drilled set and the lines: the judge reads the whole tree once (every reply as a move), its drilled replies are
+ * written with the rest as lines and sentences, and the judge reads that result as `round` would, as often as it names a
+ * reply to drill (one of the tree's is drilled; one the tree lacks is grown first). Then each line end that scores badly is
+ * carried on by its likeliest reply and every reply of `common` or more, and the judge reads again.
+ */
+export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts): Promise<Decided> {
+  assignPaths(tree);
+  const first = await ports.judge(treeLines({ tree, drilled: new Set(), all: true }), true);
+  let drilled = drilledBy(tree, first.rows);
+  const rows = rowsByEdge(tree, first.rows);
+  const keep = new Set<string>();
+  const left = new Set<string>();
+  const ends: EndFound[] = [];
+  let rounds = 0;
+  let last = first;
+  let inTree = new Set<string>();
+  let lines: TreeLines = { lines: [], ours: 0, drilled: 0, notes: 0, sentences: [] };
+
+  const write = () => {
+    inTree = assignPaths(tree, drilled);
+    lines = treeLines({
+      tree,
+      drilled,
+      shown: (node, r) => shownAs(r, rows.get(edgeId(node.key, r.san))),
+      cost: (node, r) => costAfter(rows.get(edgeId(node.key, r.san))),
+      ...(o.sentences ? { sentences: o.sentences } : {}),
+    });
+  };
+
+  /** A reply the judge names that the tree has no node for: its node made (or its `shown` parent made full), to be grown. */
+  const takeIn = (miss: Judged): boolean => {
+    const path = miss.path;
+    const parent = Object.values(tree.nodes).find((n) => n.chosen && n.path.length === path.length - 2 && n.path.every((s, i) => same(s, path[i]!)) && same(n.chosen.move, path.at(-2)!));
+    if (!parent) return false;
+    if (parent.kind === 'shown') {
+      parent.kind = 'full';
+      delete parent.replies;
+      return true;
+    }
+    const r = (parent.replies ?? []).find((x) => same(x.san, path.at(-1)!));
+    if (!r || r.to || r.note !== undefined) return false;
+    const full = [...parent.path, parent.chosen!.move, r.san];
+    const pos = positionAt(full);
+    if (!pos) return false;
+    tree.nodes[r.key] ??= { key: r.key, path: full, line: lineOfPath(full), fen: makeFen(pos.toSetup()), from: [], reach: r.reach, kind: 'full' };
+    const kid = tree.nodes[r.key]!;
+    if (!kid.from.some((f) => f.key === parent.key && same(f.san, r.san))) kid.from.push({ key: parent.key, san: r.san });
+    r.to = true;
+    return true;
+  };
+
+  const readResult = async (): Promise<void> => {
+    for (;;) {
+      write();
+      if (rounds >= o.rounds) return;
+      rounds++;
+      last = await ports.judge(lines, false);
+      for (const [e, r] of rowsByEdge(tree, last.rows)) if (!rows.has(e)) rows.set(e, r);
+      const before = drilled.size;
+      drilled = drilledBy(tree, last.misses, drilled);
+      const known = new Set(treeReplies(tree).map((x) => x.path.map(bare).join(' ')));
+      let grown = false;
+      for (const m of last.misses) {
+        if (known.has(m.path.map(bare).join(' '))) continue;
+        if (takeIn(m)) grown = true;
+        else left.add(lineOfPath([...m.path]));
+      }
+      if (grown) {
+        await ports.grow();
+        assignPaths(tree, drilled);
+        // What was grown is drilled where the judge named it.
+        drilled = drilledBy(tree, last.misses, drilled);
+      }
+      ports.note(`grow: the judge on the result, round ${rounds}: ${last.misses.length} repl(y/ies) it would drill that were not; ${drilled.size - before} more drilled${grown ? ', positions grown for the rest' : ''}`);
+      if (drilled.size === before && !grown) return;
+    }
+  };
+  await readResult();
+
+  // The line ends that score badly (his rules of 2026-12-01 and 2026-12-13): carried on by the likeliest reply and every common one.
+  for (let level = 0; level < o.ends.levels; level++) {
+    let moved = false;
+    for (const key of inTree) {
+      const node = tree.nodes[key]!;
+      if (!node.chosen) continue;
+      const kids = (node.replies ?? []).filter((r) => drilled.has(edgeId(node.key, r.san)));
+      if (kids.length) continue;
+      const fen = fenAfter(node, node.chosen.move);
+      const s = fen ? await ports.score(fen) : undefined;
+      if (!s || s.games < o.ends.minGames || s.score >= o.ends.bad) continue;
+      const line = lineOfPath([...node.path, node.chosen.move]);
+      if (ends.some((e) => e.line === line)) continue;
+      const prepared = (node.rows7 ?? []).find((r) => same(r.san, node.chosen!.move))?.prep ?? (node.rows5 ?? []).find((r) => same(r.san, node.chosen!.move))?.prep;
+      const found: EndFound = { line, score: s.score, games: s.games, ...(prepared !== undefined ? { prepared } : {}), carried: [] };
+      ends.push(found);
+      if (node.kind === 'shown') {
+        node.kind = 'full';
+        delete node.replies;
+        moved = true;
+        found.why = 'its replies are read first';
+        continue;
+      }
+      const list = (node.replies ?? []).filter((r, i) => i === 0 || r.share >= o.ends.common);
+      if (!list.length) {
+        found.why = node.stop ?? 'no reply of 2% or more in the games';
+        continue;
+      }
+      for (const r of list) {
+        if (r.note !== undefined) continue;
+        if (!r.to) takeIn({ path: [...node.path, node.chosen.move, r.san], drill: true });
+        const kid = tree.nodes[r.key];
+        if (kid?.kind === 'shown' && !kid.stop) {
+          kid.kind = 'full';
+          delete kid.replies;
+        }
+        drilled.add(edgeId(node.key, r.san));
+        keep.add(lineOfPath([...node.path, node.chosen.move, r.san]));
+        found.carried.push(lineOfPath([...node.path, node.chosen.move, r.san]));
+        moved = true;
+      }
+    }
+    if (!moved) break;
+    await ports.grow();
+    rounds = Math.max(0, rounds - 1);
+    await readResult();
+  }
+  write();
+  return { drilled, inTree, lines, rounds, last, first, rows, ends, keep: [...keep], left: [...left] };
+}

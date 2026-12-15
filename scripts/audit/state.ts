@@ -192,6 +192,13 @@ export interface AuditState {
    */
   alternatives?: { fromMove?: number; practicalGap?: number; sfGap?: number };
   /**
+   * The numbers `audit.ts grow` chooses a move by (PLAN.md §5.289, grow.ts GROW_DEFAULTS): Practical within `close` points is
+   * a close call (3); a named candidate up to `contend` behind at depth 5 is still asked at depth 7 (5); an engine is
+   * clearly for a move from `engineGap` centipawns (30); a pick on under `few` games gives way to one on `many` or more
+   * (10, 50); at most `contenders` go to depth 7 (5). Absent, those.
+   */
+  grow?: { close?: number; contend?: number; engineGap?: number; few?: number; many?: number; contenders?: number };
+  /**
    * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games
    * there on `minGames` games or more; the prepared score is decent from `prepared`%. Absent, 50, 100 and 52.
    */
@@ -285,6 +292,10 @@ export function parseAuditState(text: string): ReadState {
     const e = o.ends as Record<string, unknown>;
     const n = (k: string, lo: number, hi: number) => e[k] === undefined || (typeof e[k] === 'number' && (e[k] as number) >= lo && (e[k] as number) <= hi);
     if (!isMap(o.ends) || !n('bad', 0, 100) || !n('minGames', 0, Infinity) || !n('prepared', 0, 100)) errors.push('ends must be { bad (percent), minGames (games), prepared (percent) }, each optional');
+  }
+  if (o.grow !== undefined) {
+    const g = o.grow as Record<string, unknown>;
+    if (!isMap(o.grow) || !['close', 'contend', 'engineGap', 'few', 'many', 'contenders'].every((k) => g[k] === undefined || (typeof g[k] === 'number' && (g[k] as number) > 0))) errors.push('grow must be { close, contend (points), engineGap (centipawns), few, many (games), contenders }, each optional and above 0');
   }
   if (o.untouched !== undefined && (!Array.isArray(o.untouched) || !o.untouched.every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('untouched must be a list of lines from move 1');
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
