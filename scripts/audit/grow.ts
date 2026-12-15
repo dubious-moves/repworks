@@ -693,7 +693,7 @@ export interface TreeLines {
  * one or our move is not the siblings', then a sentence for each rare easy reply ("5... h5 is met by 6. Bd3."), then the
  * clickable lines `(5... a6 6. h4)` by likelihood times what a wrong answer costs (clickables' ORDER rule: the cost never
  * counted below the mid limit). A drilled reply into a position the study or another order of the tree continues from
- * ends in a "transposes to" note (apply writes its text again).
+ * ends in a "transposes to" note (apply writes its text again); so does a shown one where our move would end the line.
  */
 export function treeLines(o: LinesIn): TreeLines {
   const { tree } = o;
@@ -713,6 +713,7 @@ export function treeLines(o: LinesIn): TreeLines {
     const kids: { r: GrowReply; kind: 'drill' | 'note' }[] = [];
     const inLines: { r: GrowReply; text: string; weight: number }[] = [];
     const inWords: string[] = [];
+    const noted: GrowReply[] = [];
     for (const r of node.replies ?? []) {
       const to = r.to ? tree.nodes[r.key] : undefined;
       const isDrilled = o.all ? true : o.drilled.has(edgeId(node.key, r.san));
@@ -720,7 +721,7 @@ export function treeLines(o: LinesIn): TreeLines {
       const weight = r.share * Math.max(o.cost?.(node, r) ?? 0, MID);
       if (r.note !== undefined) {
         if (isDrilled) kids.push({ r, kind: 'note' });
-        else if (!o.all && how !== 'none' && r.share >= UNLIKELY) inWords.push(`${numbered(ply + 1, r.san, true)} transposes to ${r.note}.`);
+        else if (!o.all && how !== 'none' && r.share >= UNLIKELY) noted.push(r);
         continue;
       }
       if (!to?.chosen) continue;
@@ -729,6 +730,11 @@ export function treeLines(o: LinesIn): TreeLines {
       else if (how === 'line') inLines.push({ r, text: `(${numbered(ply + 1, r.san, true)} ${numbered(ply + 2, to.chosen.move, false)})`, weight });
       else if (how === 'sentence') inWords.push(`${numbered(ply + 1, r.san, true)} is met by ${numbered(ply + 2, to.chosen.move, false)}.`);
     }
+    // A reply into the study that is not drilled is a sentence in our move's comment ("3... Nf6 transposes to …"), but
+    // not where our move ends the line: the study reads a line end's "transposes to" as the note of that end (and apply
+    // would drop it, the position after our move continuing nowhere). There the reply is written, with its note.
+    if (kids.length) inWords.unshift(...noted.map((r) => `${numbered(ply + 1, r.san, true)} transposes to ${r.note}.`));
+    else kids.push(...noted.map((r) => ({ r, kind: 'note' as const })));
     const own = o.sentences?.[at];
     const auto = own === undefined ? siblingSentence(node) : undefined;
     const sentence = own ?? auto;

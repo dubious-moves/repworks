@@ -257,7 +257,7 @@
 //                  and changes nothing (Stockfish always runs). Exit 0, 2 on a stop
 //   grow         --chapter C --line "<the position where we move>" --dir W --cache DIR [--sf-cache DIR] [--ort-node DIR]
 //                  [--system NAME] [--cut "<a line to and with a move of ours>" …] [--force "<line> => <move>: <reason>" …]
-//                  [--prefer "<line> => <move>: <reason>" …] [--plan plan.json] [--minutes N] [--positions N] [--batch 16]
+//                  [--prefer "<line> => <move>: <reason>" …] [--plan plan.json] [--minutes N] [--positions N] [--batch 24]
 //                  [--depth 10] [--rounds 6] [--no-judge] [--fresh] [--explorer ADDRESS]
 //                  a system's subtree grown under the audit's own rules (PLAN.md §5.289), writing nothing to the study: from the
 //                  position where we move, our move by the close-call rules (Practical d5 over the panel's rows; the rows within
@@ -275,7 +275,7 @@
 //                  --positions: a budget (it stops with the most reached part done; run again to go on from W/tree.json).
 //                  Writes W/tree.json, ops.json (for apply), calls.json (every choice: its rule, numbers, flags CLOSE/ASK/FLAG/
 //                  SIBLING DIFFERS), grow.md, grow.json, judge-check.txt, grow-parts.txt (where the time went), W/practical/ (the
-//                  reports, kept for judge --practical and reuse). Exit 0; 1 with a finding (a target the judge still misses, a
+//                  reports, kept for judge --practical, ends --prepared, siblings and compare). Exit 0; 1 with a finding (a target the judge still misses, a
 //                  budget's stop, a note dropped, lint); 2 on a stop (the local explorer, ChessDB's rate limit, usage)
 //   compare      --chapter C --system "Name=<checkout>" … --at "<the line where we move>" … --cache DIR [--practical X.json|folder]
 //                  [--ask --dir W [--ort-node DIR]] [--judged "Name=judge.json"] [--deep "Name=eval.txt"] [--deck-check
@@ -395,7 +395,7 @@ import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, withLines, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
-import { decide, growLoop, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
+import { decide, growLoop, siblingsAfter, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
 import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
@@ -4945,7 +4945,7 @@ async function growCommand(): Promise<number> {
   const sfCount = () => ({ cache: E19?.counts().cached ?? 0, asked: E19?.counts().searched ?? 0 });
   // The screen's own node count (audit.ts moves: 1,000,000), so its answers are the ones `moves --since` reads from --sf-cache.
   const screenNodes = num('nodes', 1_000_000);
-  // Practical: one report a depth, resumed; every position asked so far in its inputs file, so the report can be reused (§5.266).
+  // Practical: one report a depth, resumed; every position asked so far in its inputs file beside it.
   const asked = { 5: new Map<string, { moves: string; candidates: string[]; rows?: true; label: string }>(), 7: new Map<string, { moves: string; candidates: string[]; rows?: true; label: string }>() };
   for (const d of [5, 7] as const) {
     const f = join(pdir, `grow-d${d}.json`);
@@ -5011,7 +5011,7 @@ async function growCommand(): Promise<number> {
     now: () => Date.now(),
   };
   const t0 = Date.now();
-  const opts: GrowOpts = { settings, forced, prefer, white, batch: num('batch', 16), ...(flags.has('minutes') ? { deadline: t0 + num('minutes', 60) * 60_000 } : {}), ...(flags.has('positions') ? { maxAsked: tree.asked + num('positions', 100) } : {}) };
+  const opts: GrowOpts = { settings, forced, prefer, white, batch: num('batch', 24), ...(flags.has('minutes') ? { deadline: t0 + num('minutes', 60) * 60_000 } : {}), ...(flags.has('positions') ? { maxAsked: tree.asked + num('positions', 100) } : {}) };
   note(`grow: ${system}, from ${tree.root} (reached ${oneIn(rootReach)} over every move order); replies grown from ${oneIn(settings.floor)} at 2%+ (the lowest bar), a likely reply (10%+) shown from 1 in ${settings.likelyOneIn.toLocaleString('en')}; ${widthWords(width.rule)}`);
   const grown = await growLoop(tree, ports, opts);
   ports.save(tree);
@@ -5063,6 +5063,12 @@ async function growCommand(): Promise<number> {
     ports.save(tree);
   }
   look.close();
+  // A pattern among siblings that formed after a node was chosen: marked, for its sentence and the batch's eye.
+  const late = siblingsAfter(tree, ports.studyReplies, numbers.close);
+  if (late.length) {
+    ports.save(tree);
+    note(`grow: ${late.length} position(s) whose siblings were chosen after them and are met with another move: SIBLING DIFFERS in calls.json`);
+  }
 
   // What is written.
   const inTree = decided?.inTree ?? assignPaths(tree);

@@ -73,7 +73,7 @@ export interface GrowOpts {
   prefer: ReadonlyMap<string, { move: string; reason: string }>;
   /** We are White. */
   white: boolean;
-  /** Positions a Practical run at most (16): the most reached first, so a budget stops with the most reached part done. */
+  /** Positions a Practical run at most (24 by default): the most reached first, so a budget stops with the most reached part done. */
   batch: number;
   /** Stop asking after this time (the port's clock), or once this many positions were asked. */
   deadline?: number;
@@ -92,6 +92,51 @@ function fenAfter(node: GrowNode, move: string): string | undefined {
 /** A report's rows put with the rows a node has: a row asked again replaces the old one. */
 function merged(had: readonly Row[] | undefined, got: readonly Row[]): Row[] {
   return [...(had ?? []).filter((r) => !got.some((g) => same(g.san, r.san))), ...got];
+}
+
+/** The move the sibling replies are met with at a node as the tree stands: the other replies at the position before its reply that have an answer, in the tree and (at the root) in the study. */
+export function siblingAt(tree: GrowTree, n: GrowNode, studyReplies: (key: string) => { san: string; ours: string }[]): { move: string; text: string } | undefined {
+  const pos = positionAt(n.path);
+  if (!pos || n.path.length < 2) return undefined;
+  const reply = n.path.at(-1)!;
+  const others: { san: string; ours: string }[] = [];
+  if (n.key === tree.rootKey) {
+    const before = positionAt(n.path.slice(0, -1));
+    if (before) others.push(...studyReplies(positionKeyOf(before)).filter((x) => !same(x.san, reply)));
+  }
+  for (const f of n.from) {
+    const parent = tree.nodes[f.key];
+    for (const r of parent?.replies ?? []) {
+      const kid = r.to ? tree.nodes[r.key] : undefined;
+      if (kid?.chosen && kid.key !== n.key) others.push({ san: r.san, ours: kid.chosen.move });
+    }
+  }
+  return siblingOf(pos, n.path.length - 1, lineOfPath(n.path.slice(0, -1)), others);
+}
+
+/**
+ * The siblings read once more when the tree is grown: the most reached reply is chosen before its siblings are, so a
+ * pattern (two or more of them met with one move) can form after it. Such a node is marked `SIBLING DIFFERS` (its comment
+ * says why, the tool's sentence or the batch's), and `CLOSE` where Practical had the siblings' move within `close` of ours:
+ * the rule would have kept it, so it is the batch's to settle (a `--prefer` and the tree grown again), never changed here.
+ */
+export function siblingsAfter(tree: GrowTree, studyReplies: (key: string) => { san: string; ours: string }[], close: number): GrowNode[] {
+  const out: GrowNode[] = [];
+  for (const n of Object.values(tree.nodes)) {
+    const c = n.chosen;
+    if (!c || c.rule === 'forced' || c.flags.includes('SIBLING DIFFERS')) continue;
+    const sib = siblingAt(tree, n, studyReplies);
+    if (!sib || same(sib.move, c.move) || (n.sibling && same(n.sibling.move, sib.move))) continue;
+    n.sibling = sib;
+    const rows = n.rows7?.some((r) => same(r.san, sib.move) && r.value !== undefined) ? n.rows7 : (n.rows5 ?? []);
+    const ours = rows.find((r) => same(r.san, c.move))?.value;
+    const theirs = rows.find((r) => same(r.san, sib.move))?.value;
+    const near = ours !== undefined && theirs !== undefined && ours - theirs < close;
+    c.flags = [...new Set([...c.flags, 'SIBLING DIFFERS', ...(near || theirs === undefined ? ['CLOSE'] : [])])];
+    c.why = `${c.why} The siblings (chosen after it: ${sib.text}) are met with ${sib.move}${theirs !== undefined && ours !== undefined ? `, ${(ours - theirs).toFixed(1)} under ours at Practical` : ', which Practical was not asked about here'}${near || theirs === undefined ? `: inside ${close}, the rule keeps the siblings' move; settle it with --prefer and grow again, or say why ours` : ''}.`;
+    out.push(n);
+  }
+  return out;
 }
 
 /**
@@ -114,24 +159,7 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
   const dropped = new Map<string, Set<string>>();
   const isDropped = (n: GrowNode, san: string | undefined) => san !== undefined && [...(dropped.get(n.key) ?? [])].some((d) => same(d, san));
 
-  const siblingFor = (n: GrowNode) => {
-    const pos = positionAt(n.path);
-    if (!pos || n.path.length < 2) return undefined;
-    const reply = n.path.at(-1)!;
-    const others: { san: string; ours: string }[] = [];
-    if (n.key === tree.rootKey) {
-      const before = positionAt(n.path.slice(0, -1));
-      if (before) others.push(...ports.studyReplies(positionKeyOf(before)).filter((x) => !same(x.san, reply)));
-    }
-    for (const f of n.from) {
-      const parent = tree.nodes[f.key];
-      for (const r of parent?.replies ?? []) {
-        const kid = r.to ? tree.nodes[r.key] : undefined;
-        if (kid?.chosen && kid.key !== n.key) others.push({ san: r.san, ours: kid.chosen.move });
-      }
-    }
-    return siblingOf(pos, n.path.length - 1, lineOfPath(n.path.slice(0, -1)), others);
-  };
+  const siblingFor = (n: GrowNode) => siblingAt(tree, n, ports.studyReplies);
   const transposesFor = (n: GrowNode) => {
     const pos = positionAt(n.path);
     if (!pos) return [];

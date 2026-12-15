@@ -11,13 +11,16 @@
 // - The deciding loop with a made-up judge: what it names is drilled with the line up to it, a reply the tree lacks is
 //   grown, a line end that scores badly is carried on.
 // - A subtree the system cuts: the note that led into it takes it whole, with its comments.
+// - A pattern among the siblings that formed after a position was chosen (the most reached is chosen first): marked
+//   `SIBLING DIFFERS`, `CLOSE` inside 3 points, the move left for the batch.
 //
 // Controls run on this file (2026-12-15), each undone after it failed the test named:
 // - chooseMove deciding at depth 5 with a contender inside 3 points → "what it asks for";
 // - the sibling rule keeping the siblings' move whatever the gap → "the bf5 batch's choices" (4... Bd6 5. g4);
 // - growLoop asking a position again for its second order → "the growing loop";
 // - assignPaths ignoring the drilled set → "the lines for apply" (the note to a position only a comment has);
-// - drilledBy leaving out the replies above a drilled one → "the deciding loop".
+// - drilledBy leaving out the replies above a drilled one → "the deciding loop";
+// - siblingsAfter never reading a gap as inside 3 → "a pattern among the siblings".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -63,7 +66,7 @@ import {
   type ReportCandidate,
   type Row,
 } from '../../../scripts/audit/grow.ts';
-import { decide, growLoop, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from '../../../scripts/audit/growrun.ts';
+import { decide, growLoop, siblingsAfter, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from '../../../scripts/audit/growrun.ts';
 
 /** Rows as the bf5 batch's files hold them: [san, value, games, ChessDB (centipawns, White's side), unvalued]. */
 type R = [string, number, number, number?, number?];
@@ -314,6 +317,38 @@ test('the growing loop: the most reached first, one request a position, a note i
   assert.equal(Object.values(tree.nodes).filter((n) => n.chosen).length, 10);
 });
 
+test("a pattern among the siblings that formed after a position was chosen: marked, never changed", () => {
+  // 3... e6 is the most reached and was chosen first (Nb5, with e3 1.5 under it); 3... c5 and 3... a6 then both got e3.
+  const tree = newTree({ study: 'TestTest', chapter: 'ch', system: 'T', root: sansOf('1. Nc3 d5 2. d4 Nf6'), reach: 0.5, stamp: 's' });
+  const root = tree.nodes[tree.rootKey]!;
+  const chosen = (move: string) => ({ move, rule: 'Practical' as const, why: `Practical d5: ${move}.`, numbers: '', flags: [] as string[] });
+  root.chosen = { ...chosen('Bf4'), rule: 'forced' };
+  root.replies = [];
+  const add = (reply: string, share: number, ours: string, rows5: Row[]) => {
+    const path = [...root.path, 'Bf4', reply];
+    const k = key(lineOfPath(path));
+    tree.nodes[k] = { key: k, path, line: lineOfPath(path), fen: '', from: [{ key: root.key, san: reply }], reach: 0.5 * share, kind: 'full', rows5, chosen: chosen(ours), replies: [] };
+    root.replies!.push({ san: reply, key: k, share, games: 1000, reach: 0.5 * share, to: true });
+    return tree.nodes[k]!;
+  };
+  const e6 = add('e6', 0.4, 'Nb5', rows([['Nb5', 53, 400], ['e3', 51.5, 900]]));
+  const c5 = add('c5', 0.2, 'e3', rows([['e3', 54, 300]]));
+  const a6 = add('a6', 0.1, 'e3', rows([['e3', 52, 100]]));
+  assert.deepEqual(siblingsAfter(tree, () => [], 3).map((n) => n.line), [e6.line]);
+  assert.equal(e6.chosen!.move, 'Nb5', 'the move stands: the batch settles it');
+  assert.deepEqual(e6.chosen!.flags, ['SIBLING DIFFERS', 'CLOSE']);
+  assert.match(e6.chosen!.why, /The siblings \(chosen after it: 3\.\.\. c5 and 3\.\.\. a6 at 1\. Nc3 d5 2\. d4 Nf6 3\. Bf4\) are met with e3, 1\.5 under ours at Practical: inside 3, the rule keeps the siblings' move/);
+  assert.deepEqual([c5.chosen!.flags, a6.chosen!.flags], [[], []], 'the siblings themselves play the pattern');
+  assert.deepEqual(siblingsAfter(tree, () => [], 3), [], 'read once: a second run marks nothing more');
+  // 5 apart: the difference is said (its comment gets the sentence), but it is no close call.
+  e6.chosen = chosen('Nb5');
+  delete e6.sibling;
+  e6.rows5 = rows([['Nb5', 56.5, 400], ['e3', 51.5, 900]]);
+  siblingsAfter(tree, () => [], 3);
+  assert.deepEqual(e6.chosen.flags, ['SIBLING DIFFERS']);
+  assert.match(e6.chosen.why, /are met with e3, 5\.0 under ours at Practical\.$/);
+});
+
 const PGN = (movetext: string) => `[Event "T"]\n[StudyName "T"]\n[ChapterName "Main"]\n[Orientation "white"]\n\n${movetext} *\n`;
 function chapterOf(movetext: string, id = 'ch'): Chapter {
   const p = parseChapterFile(PGN(movetext), id);
@@ -352,6 +387,18 @@ test('the lines for apply: comments in the house style, a drilled order first, n
   for (const v of visits(result)) for (const t of v.node.comments) assert.deepEqual(lintComment(t), [], `${lineOf(result, v.path)}: ${t}`);
   assert.deepEqual(theirLeaves([result]), []);
   assert.equal(nodeAtSans(result, sansOf('1. d4 d5 2. c4 dxc4'))!.node.comments[0], 'transposes to 1. c4 d5 2. d4 dxc4 (chapter Main)'.replace(' (chapter Main)', ` ${'(chapter Main)'}`));
+  // The reply into the study, not drilled: a sentence in our move's comment while the line goes on below our move ...
+  const less = new Set([...drilled].filter((x) => x !== e('1. d4 d5', 'dxc4')));
+  const said = treeLines({ tree, drilled: less });
+  assert.ok(said.lines.every((l) => l.startsWith('1. d4 d5 2. c4 {2... dxc4 transposes to 1. c4 d5 2. d4 dxc4.} ')), said.lines[0]);
+  assert.equal(said.notes, 0);
+  assert.deepEqual(applied(study, withLines([], 'ch', said.lines)).dead, []);
+  // ... but where our move would end the line the reply is written with its note: the study reads a "transposes to" in a
+  // line end's comment as that end's own note, and apply would drop it (found on the live run of 2026-12-15).
+  const bare = treeLines({ tree, drilled: new Set() });
+  assert.deepEqual(bare.lines, ['1. d4 d5 2. c4 {(2... e6 3. Nc3) (2... c6 3. Nc3)} dxc4 {transposes to 1. c4 d5 2. d4 dxc4}']);
+  const end = applied(study, withLines([], 'ch', bare.lines));
+  assert.deepEqual([end.errors, end.dead], [[], []]);
   // Where each move is written, and the calls.
   const where = writtenAt(tree, inTree);
   const calls = callsOf(tree, where);

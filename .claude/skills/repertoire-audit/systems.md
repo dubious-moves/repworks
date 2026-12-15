@@ -39,7 +39,7 @@ t grow-F $A grow $D --study $S --chapter $C --system F --line "<the root>" --pla
 cat $W/grow-F/grow-steps.log >> $B/steps.log
 ```
 
-- Defaults: `--batch 16` (positions a Practical run), `--depth 10` (our moves from the root), `--rounds 6`
+- Defaults: `--batch 24` (positions a Practical run; each run of practical.ts reads the cache folder once), `--depth 10` (our moves from the root), `--rounds 6`
   (the judge's readings of the result). A budget: `--minutes N` or `--positions N`; it stops with the most
   reached part done (exit 1, `NOT COMPLETE`), and the same command goes on from `$W/grow-F/tree.json`.
 - One process that asks ChessDB at a time: do not run two `grow`s side by side (or set
@@ -56,13 +56,17 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   that both engines back; no row at all). Each is his: a question in the list, with your recommendation.
 - `CLOSE`: decided inside 3 points. Read the rule and the numbers; where the fit says otherwise (a twin line,
   a deck rule, the games), give it as `--prefer` with the reason and grow again.
+- `SIBLING DIFFERS` with `CLOSE` and "chosen after it" in the reason: the most reached reply was chosen before
+  its siblings, which then formed a pattern with another move inside 3 points of ours. The rule keeps the
+  siblings' move: give it as `--prefer` and grow again (`--fresh`), or keep ours and write why.
 - `Sentences the tool wrote`: where our move is not the siblings', the tool writes the numbers only. Write
   the reason in words (what in this position makes the other move wrong), check it (rule 2: every claim rests
   on a tool's output), and give it in the plan's `sentences`.
 - `Line ends that scored badly`: carried on by the tool; the lines under "For audit.json's width.keep" go
   into `width.keep` when the system is applied. `THE POSITION` is his to weigh (an earlier deviation).
 - Keep in the batch folder: `calls.json`, `grow.md`, `grow.json`, `judge-check.txt`, `ops.json`, `tree.json`
-  (gzip it when large), the plan, and `practical/` (the next batch's screen reuses it).
+  (gzip it when large), the plan, and `practical/` (`judge --practical`, `ends --prepared`, `siblings` and
+  `compare` read the kept reports).
 
 ## 3. Apply on a scratch clone, and confirm
 
