@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { readGamesFile } from '../../../../src/core/games/record.ts';
 import { extractGame } from '../../../../src/core/games/extract.ts';
 import type { GameItem, MistakeItem, TacticItem } from '../../../../src/core/games/extract.ts';
-import { classifyWpDrop, judgeMove, mistakeGrade, needsRecheck, recheckMoves, rejudge, tacticGrade } from '../../../../src/core/games/grade.ts';
+import { cardCheckMoves, cardNeedsCheck, classifyWpDrop, judgeMove, mistakeGrade, needsRecheck, recheckMoves, rejudge, tacticGrade } from '../../../../src/core/games/grade.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.parse('2026-10-07T10:00:00.000Z');
@@ -268,4 +268,30 @@ test('a move judged worse than good is searched again with the lines’ moves, a
   assert.equal(needsRecheck(judgeMove(lines, 'h7h5', undefined)!), true);
   assert.equal(needsRecheck(judgeMove([{ move: 'c8a6', cp: 239 }, { move: 'h7h5', cp: 215 }], 'h7h5', undefined)!), false);
   assert.equal(needsRecheck(judgeMove(lines, 'c8a6', undefined)!), false);
+});
+
+test('a game card’s move is checked deeper unless it is the clear best (§5.287)', () => {
+  // The owner's 26. Qf4 (2026-12-15): told Good, −4% behind Ne1 by the depth-18 lines.
+  const lines = [
+    { move: 'f3e1', cp: 75 },
+    { move: 'g3f4', cp: 50 },
+    { move: 'h4h3', cp: 31 },
+  ];
+  const first = judgeMove(lines, 'g3f4', undefined)!;
+  assert.equal(first.classification, 'good');
+  // Under practice's rule it would have been told as it was; a card checks it.
+  assert.equal(needsRecheck(first), false);
+  assert.equal(cardNeedsCheck(lines, 'g3f4'), true);
+  // A move outside the lines, and the best by a hair, are checked too.
+  assert.equal(cardNeedsCheck(lines, 'a2a3'), true);
+  assert.equal(cardNeedsCheck(lines, 'f3e1'), true);
+  // The clear best (the second line 5 points of win% or more below), or the only line, is told as it is.
+  assert.equal(cardNeedsCheck([{ move: 'f3e1', cp: 75 }, { move: 'g3f4', cp: -10 }], 'f3e1'), false);
+  assert.equal(cardNeedsCheck([{ move: 'f3e1', cp: 75 }], 'f3e1'), false);
+  assert.equal(cardNeedsCheck([], 'f3e1'), false);
+  // The moves compared: the lines', the move played and the game's own, each once.
+  assert.deepEqual(cardCheckMoves(lines, 'a2a3', 'f3h2'), ['f3e1', 'g3f4', 'h4h3', 'a2a3', 'f3h2']);
+  assert.deepEqual(cardCheckMoves(lines, 'g3f4', 'g3f4'), ['f3e1', 'g3f4', 'h4h3']);
+  // The deeper search puts Qf4 first: the best move.
+  assert.equal(rejudge([{ move: 'g3f4', cp: 140 }, { move: 'f3e1', cp: 36 }, { move: 'h4h3', cp: 0 }], 'g3f4')!.classification, 'best');
 });

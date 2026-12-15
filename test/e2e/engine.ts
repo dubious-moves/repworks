@@ -5,7 +5,8 @@
 // 21 to 30, else 20) after `SLOW` ms, then `bestmove`; a `go … searchmoves` gives the lines
 // scripted for the position and those moves (keyed `<key>|<moves>`), else its lines of those moves
 // (a search wanting a line for each move waits out its time when one has none);
-// `stop` ends a search at once. Every command it receives is requested from the site as
+// `stop` ends a search at once. A search's time (`slowAt`) is keyed by its position, or by
+// `<key>|<moves>` for one of some moves only. Every command it receives is requested from the site as
 // `__engine/<command>`, so a test reads them from the server's request log. Scores are the side
 // to move's, as the engine writes them.
 
@@ -83,7 +84,7 @@ onmessage = (e) => {
     now = !moves ? LINES[fen] || [] : LINES[fen + '|' + only] || (LINES[fen] || []).filter((l) => moves.includes(l[2].split(' ')[0])).map((l, i) => [i + 1, l[1], l[2]]);
     const asked = Number((/depth (\\d+)/.exec(c) || [])[1]);
     const target = asked > 20 && asked <= 30 ? asked : 20;
-    const ms = SLOW_AT[fen] ?? ${slow};
+    const ms = (only ? SLOW_AT[fen + '|' + only] : undefined) ?? SLOW_AT[fen] ?? ${slow};
     timers.push(setTimeout(() => emit(8), 20));
     if (BEFORE) timers.push(setTimeout(() => emit(target - 1, BEFORE), ms / 2));
     timers.push(setTimeout(() => emit(target), ms));

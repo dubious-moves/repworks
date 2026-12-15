@@ -2720,3 +2720,13 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   step through it alone. The early lines are on the chip, unticked: tick one, and "Quiz lines" plays it too.
 - A line with clickable lines only early on: quizzed and browsed as before.
 - Training settings, "From the comments of": "The whole line" brings back every comment's lines.
+
+### A game card's move checked deeper (PLAN.md §5.287, 2026-12-15)
+
+- The two cards of 2026-12-15 (26. Qf4 against Ne1, 27. a3 against cxb3), or any card: play a move that isn't the
+  engine's clear first choice. The feedback should read "Checking deeper…", then the grade, with "· checked at depth
+  22" beside "Best" (20 on the phone). How long the check takes on the desktop and on the phone is worth noting.
+- Qf4 should now come out Best or within a point or two of it, not "Good · −4%" (the position is close for Stockfish
+  at these depths, so Excellent is possible). On the a3 card, "this card may not be a mistake" should show if the
+  check rates cxb3 near the best.
+- A clear best move is still told at once.

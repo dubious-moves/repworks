@@ -21,7 +21,7 @@ import { lineFen, moveAt, type EngineLine } from '../core/games/engineLine.ts';
 import { plansInDeck, setPlanCard } from '../app/plans.ts';
 import { cpFor, type GameItem } from '../core/games/extract.ts';
 import { dropsOf, withoutTimeTrouble } from '../core/games/deck.ts';
-import { CLASSIFICATION } from '../core/games/grade.ts';
+import { CLASSIFICATION, goodEnough } from '../core/games/grade.ts';
 import { replay } from '../core/games/positions.ts';
 import { resultFor, type GameRecord } from '../core/games/record.ts';
 import { gameCard } from '../core/progress/cards.ts';
@@ -778,7 +778,9 @@ function Card(props: { s: GameSession; r: CardRun }) {
               Best move!
             </span>
           ) : s.phase === 'judging'
-            ? 'Stockfish is judging…'
+            ? r.checking
+              ? 'Checking deeper…'
+              : 'Stockfish is judging…'
             : s.phase === 'reply'
               ? 'The opponent answers…'
               : s.phase === 'unjudged'
@@ -802,6 +804,12 @@ function Card(props: { s: GameSession; r: CardRun }) {
             Best: {r.bestSan}
             {r.bestLine && r.bestLine.length > 1 ? ` (${r.bestLine.join(' ')})` : ''}
             {item.san ? ` · played ${item.gameId.startsWith('_storm_') ? 'in the storm' : 'in the game'}: ${item.san}` : ''}
+            {r.checked ? ` · checked at depth ${r.checked.depth}` : ''}
+          </p>
+        )}
+        {(r.revealed || s.phase === 'right' || (s.phase === 'wrong' && r.found)) && item.kind === 'mistake' && item.san && r.checked?.game && goodEnough(r.checked.game.wpDrop, r.checked.game.exactBest) && (
+          <p class="muted" data-testid="game-move-fine">
+            The deeper search rates {item.san} {r.checked.game.exactBest ? 'as good as the best' : `only ${r.checked.game.wpDrop}% behind the best`}: this card may not be a mistake (Drop takes it out).
           </p>
         )}
         {answered && <NoteText card={r.card.card} fen={r.fen} />}

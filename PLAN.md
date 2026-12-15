@@ -17255,3 +17255,41 @@ the quizzing and browsing of clickable lines should be set to the ending lines o
   line's), `timeTravel.test.ts` (the default, a value not known read as it, given to the sessions), `test/e2e/commentLines.spec.ts`
   (desktop and phone: "Quiz lines (1)", the 1. e4 line unchecked and shown in its comment, → starting at 2. Nf3's
   comment, ← before it back to the line's end; the earlier specs on "The whole line"). Live: TESTING.md.
+
+#### 5.287 A game card's move checked deeper before it is told (the owner, 2026-12-15, built)
+
+The owner, 2026-12-15, on a card from a practice game (26. Qg3, "Find a better move than Nh2"): "I played Qf4 and got
+the grade "Good" -4%. When I analysed the position - it showed Qf4 as the best move by far", and on the next card, his
+27. a3 told "Good · −3.5%" against cxb3, the game's own move: "Same exact situation … I'd rather wait a couple seconds
+than be given a false evaluation." "We need to make sure that move gradings are trustworthy before presenting them."
+
+- **What it was**: the card's judge (§5.55, §5.209) is one depth-18 search of three lines (16 on a phone), cut 3.5 s
+  after the move, and for a move outside them a search of the position after it. In this position that depth is noise:
+  Stockfish 19's full net (Node, one thread) puts Ne1 10 to 25 cp ahead of Qf4 at every depth to 20, then Qf4 +1.17 at
+  depth 21 and +1.40 at 22 against Ne1's +0.36; the analysis board (4 threads, depth 24) +1.51 against +0.10. Compared in
+  one search (`searchmoves`) the two stay within 0.3 of each other from depth 18 to 23, the lead changing hands. In the
+  second position the same engine ranks a3 first at depths 17 to 20 (−0.54 against cxb3's −0.75). Not a bug in the
+  scoring: the storm's deepening (depth 24) never sees these positions, which come from practice games, not the
+  repertoire.
+- **Now**: every move but the clear best (the first line's move with the second line 5 points of win% or more below it,
+  `CARD_CHECK.clearWp`) is checked before anything is told or recorded: the lines' moves, the move played and the game's
+  own move compared in one deeper search (practice's recheck, §5.136: depth 22, 20 on a phone, 15 s at most), urgent
+  ahead of the line's searches. The feedback reads "Checking deeper…" meanwhile. That search judges the move, its line
+  is the move's engine line, and its best line becomes the card's "Best" (and the hint's move); "· checked at depth N"
+  follows. Taken only when it reached the judges' own depth (18, 16) and has a line for the move played; else the first
+  search judges, as before, with the search of the position after a move outside the lines. A move that mates or
+  stalemates is not checked. The clear best is told at once, as before.
+- **The game's own move, judged by the same search**: where it comes out good enough (within 5 points, the card's own
+  "found" bar), the answer says so: "The deeper search rates cxb3 only 0.7% behind the best: this card may not be a
+  mistake (Drop takes it out)."
+- **The time**: the six seconds of §5.209 still hold for the first search; the check adds up to 15 s, a few on a desktop
+  (measured in Node: depth 22 over three moves in 20 s on one thread of the full net, so about 5 to 8 s on four).
+- Not changed: practice's own judge (§5.136, rechecks above 5 points), the storm's grading (its lists are deep already),
+  the tactics.
+
+**As built** (2026-12-15): `CARD_CHECK`, `cardNeedsCheck`, `cardCheckMoves` in `src/core/games/grade.ts`; `mistakeMove`
+in `src/app/gameTrainer.ts` (`CardRun.checking`, `checked`); the feedback and the note in `src/ui/Games.tsx`. The fake
+engine's search time may be keyed by `<key>|<moves>`. Tests: `deck.test.ts` (the owner's Qf4: Good by the first lines,
+checked, best by the deeper ones), `games.spec.ts` (desktop and phone: a3 and g4 checked with the lines' moves and the
+game's, the `go … searchmoves` sent and the position after never searched alone; "Checking deeper…" with nothing
+recorded until it answers; the game's Bg5 rated 0.7% behind the best). Live: TESTING.md.

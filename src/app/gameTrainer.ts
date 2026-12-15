@@ -15,7 +15,7 @@ import type { DeckCard } from '../core/games/deck.ts';
 import { dropsOf, liveLines, lineFingerprint } from '../core/games/deck.ts';
 import { addBranch, branch, buildEngineLine, endFen, extend, goTo, goToAlt, goToMain, step, type EngineLine } from '../core/games/engineLine.ts';
 import type { MistakeItem } from '../core/games/extract.ts';
-import { goodEnough, judgeMove, mistakeGrade, moverScore, tacticGrade, type Judged, type MoverLine } from '../core/games/grade.ts';
+import { cardCheckMoves, cardNeedsCheck, goodEnough, judgeMove, mistakeGrade, moverScore, RECHECK, rejudge, tacticGrade, type Judged, type MoverLine } from '../core/games/grade.ts';
 import { expected, nextLine, playReply, playUser, repliesDue, startTactic, type TacticRun } from '../core/games/tactic.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { positionOf } from '../core/storm/walk.ts';
@@ -66,6 +66,13 @@ export interface CardRun {
   found?: boolean;
   tactic?: TacticRun;
   tacticWrong: number;
+  /** The move played is being checked by the deeper search (§5.287). */
+  checking?: boolean;
+  /**
+   * The last move's judge came from the deeper search (§5.287): the depth it reached, its best
+   * line (UCI), and the game's own move as that search judges it (when another move was played).
+   */
+  checked?: { depth: number; best: string[]; game?: Judged };
   /** The last move judged, with the engine's line after it (UCI) and the score after it (White's view). */
   played?: { uci: string; cont: string[]; cpWhite: number | null };
   /** The engine's line shown on the board. */
@@ -113,6 +120,8 @@ const setRun = (patch: Partial<CardRun>, phase?: TrainerPhase) => {
 const searches = new Map<string, Promise<EngineAnswer | null>>();
 /** The depth a card's searches go to. */
 const judgeDepth = (): number => (narrow() ? 16 : 18);
+/** The depth of the check of a move that isn't the clear best (§5.287): practice's recheck's (§5.136). */
+const checkDepth = (): number => (narrow() ? RECHECK.phoneDepth : RECHECK.depth);
 /**
  * A position's search (depth 18, 16 on a phone, `movetime` ms at most), kept for the card. `judge`:
  * the card's own judge (its lines and a move's search), ahead of the line's searches waiting, and
@@ -299,32 +308,58 @@ async function mistakeMove(item: MistakeItem, uci: string): Promise<void> {
   finishStormBy(r.fen, 3, deadline - AFTER_MS);
   const answer = await analyse(r.fen, 3, true);
   const lines = moverLines(r.fen, answer);
-  let afterCp: number | undefined;
+  const afterPos = positionOf(after);
+  const ended = !!afterPos?.isEnd();
   // The engine's line after the move: its own line when the move is one of the position's, else the search after it.
   const matched = answer?.lines.find((l) => l.pv[0] === uci);
   let played: CardRun['played'] = { uci, cont: matched ? matched.pv.slice(1) : [], cpWhite: whiteCp(matched) };
-  if (!lines.some((l) => l.move === uci)) {
-    const pos = positionOf(after);
-    if (pos?.isEnd()) afterCp = pos.isCheckmate() ? 10000 : 0;
-    else {
+  let judged: Judged | undefined;
+  let checked: CardRun['checked'];
+  // Any move but the clear best: the moves compared in one deeper search before anything is told (§5.287).
+  if (!ended && cardNeedsCheck(lines, uci) && gameSession.value?.run?.card.item === item) {
+    setRun({ checking: true });
+    const moves = cardCheckMoves(lines, uci, item.uci);
+    const deep = await analyseForStorm(r.fen, moves.length, checkDepth(), RECHECK.movetime, moves, true);
+    const reached = deep?.lines.length ? Math.min(...deep.lines.map((l) => l.depth)) : 0;
+    const deepLines = moverLines(r.fen, deep);
+    // Taken only at the judges' own depth or deeper; else the first search judges, as before.
+    const k = reached >= judgeDepth() ? rejudge(deepLines, uci) : undefined;
+    if (k) {
+      judged = k;
+      const line = deep!.lines.find((l) => l.pv[0] === uci)!;
+      played = { uci, cont: line.pv.slice(1), cpWhite: whiteCp(line) };
+      const game = item.uci !== uci ? rejudge(deepLines, item.uci) : undefined;
+      checked = { depth: reached, best: deep!.lines[0]!.pv, ...(game ? { game } : {}) };
+    }
+  }
+  if (!judged) {
+    let afterCp: number | undefined;
+    if (ended) afterCp = afterPos!.isCheckmate() ? 10000 : 0;
+    else if (!lines.some((l) => l.move === uci)) {
       const a = await analyse(after, 1, true, Math.max(AFTER_MIN_MS, deadline - performance.now()));
       const m = moverLines(after, a)[0];
       if (m) afterCp = -m.cp;
       played = { uci, cont: a?.lines[0]?.pv ?? [], cpWhite: whiteCp(a?.lines[0]) };
     }
+    judged = judgeMove(lines, uci, afterCp);
   }
   const s = gameSession.value;
   if (!s?.run || s.run.card.item !== item) return;
-  const judged = judgeMove(lines, uci, afterCp);
-  if (!judged) return void setRun({}, 'unjudged');
+  if (!judged) return void setRun({ checking: false }, 'unjudged');
   const tries = s.run.tries + 1;
   const ok = goodEnough(judged.wpDrop, judged.exactBest);
   const first = tries === 1;
   // The first try decides the grade (mistake-lab locks it): a later right answer changes nothing.
   if (first) record(s.run.card.card, mistakeGrade({ wpDrop: judged.wpDrop, exactBest: judged.exactBest, hint: s.run.hint > 0 }));
   const best = lines[0]?.move;
-  const patch: Partial<CardRun> = { tries, judged, played };
-  if (best && !s.run.bestSan) {
+  const patch: Partial<CardRun> = { tries, judged, played, checking: false, checked };
+  if (checked) {
+    // The deeper search's best is the card's best from now on (the hint's too).
+    const bestLine = sanLine(r.fen, checked.best);
+    patch.bestUci = checked.best[0];
+    patch.bestSan = bestLine[0] ?? checked.best[0];
+    patch.bestLine = bestLine;
+  } else if (best && !s.run.bestSan) {
     patch.bestUci = best;
     patch.bestSan = sanLine(r.fen, [best])[0] ?? best;
   }
@@ -430,7 +465,7 @@ export function tryAgain(): void {
     gameSession.value = { ...s, phase: 'asking', run: { ...kept, board: fen, ...(last ? { lastUci: last } : {}) } };
     return;
   }
-  const { lastUci: _tried, line: _line, lineBusy: _busy, pendingFen: _pending, judged: _judged, played: _played, ...rest } = r;
+  const { lastUci: _tried, line: _line, lineBusy: _busy, pendingFen: _pending, judged: _judged, played: _played, checked: _checked, checking: _checking, ...rest } = r;
   gameSession.value = { ...s, phase: 'asking', run: { ...rest, board: r.fen } };
 }
 

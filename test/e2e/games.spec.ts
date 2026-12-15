@@ -66,6 +66,33 @@ const ENGINE_LINES: Record<string, [number, number, string][]> = {
     [3, -50, 'c2c3 d4c3'],
   ],
   [G2_A3.key]: [[1, -20, 'f8e7 g1f3']],
+  // A move that isn't the clear best is checked by one deeper search of the lines' moves, the move
+  // played and the game's own (§5.287).
+  [`${G1_AT.key}|f3d4 e1g1 c2c3 f3e5`]: [
+    [1, 60, 'f3d4 e5d4'],
+    [2, 20, 'e1g1 g8f6'],
+    [3, 10, 'c2c3 d4f3'],
+    [4, -600, 'f3e5 d8g5'],
+  ],
+  [`${G1_AT.key}|f3d4 e1g1 c2c3 h2h3 f3e5`]: [
+    [1, 60, 'f3d4 e5d4'],
+    [2, 20, 'e1g1 g8f6'],
+    [3, 10, 'c2c3 d4f3'],
+    [4, -20, 'h2h3 g8f6 e1g1'],
+    [5, -600, 'f3e5 d8g5'],
+  ],
+  [`${G2_AT.key}|g1f3 c1g5 e2e3 g2g4`]: [
+    [1, 40, 'g1f3 f8e7'],
+    [2, 35, 'c1g5 f8e7'],
+    [3, 30, 'e2e3 f8e7'],
+    [4, -350, 'g2g4 f6g4 e2e3'],
+  ],
+  [`${G2_AT.key}|g1f3 c1g5 e2e3 a2a3`]: [
+    [1, 40, 'g1f3 f8e7'],
+    [2, 35, 'c1g5 f8e7'],
+    [3, 30, 'e2e3 f8e7'],
+    [4, 20, 'a2a3 f8e7 g1f3'],
+  ],
   [G1_H3.key]: [[1, -20, 'g8f6 e1g1']],
 };
 
@@ -233,6 +260,10 @@ test('games read from the Gist and Lichess, a game opened, the day’s cards ans
   await play(page, 'g1f3');
   await expect(page.getByTestId('game-feedback')).toHaveText(/Best move/);
   await expect(card).toContainText('Recorded: Again');
+  // Nf3, the best by a hair (Bg5, the game's move, 5 cp behind), checked deeper with the game's
+  // move (§5.287): Bg5 within the card's own bar, so the card may be no mistake.
+  await expect(page.getByTestId('game-best')).toContainText('checked at depth');
+  await expect(page.getByTestId('game-move-fine')).toHaveText('The deeper search rates Bg5 only 0.7% behind the best: this card may not be a mistake (Drop takes it out).');
   await page.getByRole('button', { name: 'Next' }).click();
 
   // The tactic: the main line through the opponent's reply, then the other line from where it differs.
@@ -319,30 +350,36 @@ test('a move tried again is judged ahead of the engine line’s search, which st
     await expect(card).toHaveAttribute('data-phase', 'asking');
     await play(page, 'a2a3');
     await expect(page.getByTestId('game-feedback')).toHaveText('Good · −2.9%', { timeout: 3000 });
-    // The line's end was being searched: stopped for the move, the move's position searched (at the
-    // judges' depth), then the line's end searched again.
+    // The line's end was being searched: stopped for the move, the move checked with the card's
+    // lines' moves and the game's own in one deeper search (§5.287), then the line's end searched again.
     const go = `go depth ${isMobile ? 16 : 18} movetime 8000`;
-    const at = (cmds: string[]) => cmds.findIndex((c) => c.startsWith(`position fen ${G2_A3.key} `));
-    // The move's search has what is left of the judge's six seconds (§5.209): all of it here.
-    const budget = (c: string) => (c.startsWith('go ') && Number(/movetime (\d+)/.exec(c)![1]) < 8000 && Number(/movetime (\d+)/.exec(c)![1]) > 5000 ? 'judge budget' : c);
-    await expect.poll(() => commands(slow.requests).slice(at(commands(slow.requests)) - 3).map(budget)).toEqual([
+    const check = `go depth ${isMobile ? 20 : 22} movetime 15000 searchmoves g1f3 c1g5 e2e3 a2a3`;
+    const at = (cmds: string[]) => cmds.lastIndexOf(check);
+    await expect.poll(() => commands(slow.requests).slice(at(commands(slow.requests)) - 5)).toEqual([
       `position fen ${G2_LINE_END.fen}`,
       go,
       'stop',
-      `position fen ${G2_A3.fen}`,
-      'judge budget',
+      'setoption name MultiPV value 4',
+      `position fen ${G2_AT.fen}`,
+      check,
+      'setoption name MultiPV value 1',
       `position fen ${G2_LINE_END.fen}`,
       go,
     ]);
+    // The position after a3 is never searched on its own: the check judged it.
+    expect(commands(slow.requests).some((c) => c.startsWith(`position fen ${G2_A3.key} `))).toBe(false);
+    await expect(card).toContainText('checked at depth');
   } finally {
     await slow.close();
   }
 });
 
-test('a move played while the card’s lines are still searched is judged within six seconds (§5.209)', async ({ page, isMobile }) => {
+test('a move played while the card’s lines are still searched: the lines taken within the six seconds, then the check (§5.209, §5.287)', async ({ page, isMobile }) => {
   // The first card's lines would take 20 s here: h3, played at once, is judged from them as they
-  // stand 3.5 s after it, and its own position searched in the time left; the lines searched on after.
-  const slow = await serveSite({ engine: fakeEngine(SLOW, ENGINE_LINES, false, undefined, { [G1_AT.key]: 20_000 }) });
+  // stand 3.5 s after it: not among them, it is checked with their moves in one deeper search
+  // (§5.287), which judges it; the lines searched on after.
+  const checkMoves = 'f3d4 e1g1 c2c3 h2h3 f3e5';
+  const slow = await serveSite({ engine: fakeEngine(SLOW, ENGINE_LINES, false, undefined, { [G1_AT.key]: 20_000, [`${G1_AT.key}|${checkMoves}`]: SLOW }) });
   try {
     await setUp(page, slow);
     await page.getByRole('link', { name: 'Games', exact: true }).click();
@@ -355,30 +392,28 @@ test('a move played while the card’s lines are still searched is judged within
     await play(page, 'h2h3');
     await expect(page.getByTestId('game-feedback')).toHaveText('Stockfish is judging…');
     const t0 = Date.now();
-    await expect(page.getByTestId('game-feedback')).toHaveText(/ · −\d/, { timeout: 6000 });
-    const took = Date.now() - t0;
-    expect(took).toBeGreaterThan(3000);
-    expect(took).toBeLessThan(6000);
+    await expect(page.getByTestId('game-feedback')).toHaveText('Checking deeper…', { timeout: 5000 });
+    expect(Date.now() - t0).toBeGreaterThan(3000);
+    // Nothing told or recorded before the check answers.
+    await expect(card).not.toContainText('Recorded:');
+    await expect(page.getByTestId('game-feedback')).toHaveText('Mistake · −11.4%', { timeout: 6000 });
+    await expect(card).toContainText('Recorded: Again');
     const depth = isMobile ? 16 : 18;
-    const at = (cmds: string[]) => cmds.findIndex((c) => c.startsWith(`position fen ${G1_H3.key} `));
-    // The lines' search stopped for h3's position, searched in what is left; then the lines on.
-    const after = () => commands(slow.requests).slice(at(commands(slow.requests)) - 4).map((c) => c.replace(/^(go depth \d+ movetime )\d+$/, (m, go: string) => (c.includes('movetime 8000') ? m : `${go}N`)));
-    await expect.poll(after).toEqual([
+    const check = `go depth ${isMobile ? 20 : 22} movetime 15000 searchmoves ${checkMoves}`;
+    const at = (cmds: string[]) => cmds.indexOf(check);
+    // The lines' search stopped, the check run, then the lines on.
+    await expect.poll(() => commands(slow.requests).slice(at(commands(slow.requests)) - 5)).toEqual([
       `position fen ${G1_AT.fen}`,
       `go depth ${depth} movetime 8000`,
       'stop',
-      'setoption name MultiPV value 1',
-      `position fen ${G1_H3.fen}`,
-      `go depth ${depth} movetime N`,
+      'setoption name MultiPV value 5',
+      `position fen ${G1_AT.fen}`,
+      check,
       'setoption name MultiPV value 3',
       `position fen ${G1_AT.fen}`,
       `go depth ${depth} movetime 8000`,
     ]);
-    // The time left for h3's position, from the six seconds: 2.5 s or a little less.
-    const goAfter = commands(slow.requests)[at(commands(slow.requests)) + 1]!;
-    const ms = Number(/movetime (\d+)/.exec(goAfter)![1]);
-    expect(ms).toBeGreaterThanOrEqual(1500);
-    expect(ms).toBeLessThanOrEqual(2500);
+    expect(commands(slow.requests).some((c) => c.startsWith(`position fen ${G1_H3.key} `))).toBe(false);
   } finally {
     await slow.close();
   }

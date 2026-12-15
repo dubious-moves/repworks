@@ -107,6 +107,27 @@ export function rejudge(lines: readonly MoverLine[], uci: string): Judged | unde
 }
 
 /**
+ * A game card's move is checked by a deeper search before it is told (PLAN.md §5.287; the owner,
+ * 2026-12-15: "I'd rather wait a couple seconds than be given a false evaluation"): every move but
+ * the clear best, the first line's move with the second `clearWp` points of win% or more below it.
+ * A move outside the lines, or close to the best, or the best by a hair, is where depth 18 is
+ * noise: the owner's 26. Qf4, put 4% behind Ne1 there, is level with it or ahead from depth 21.
+ */
+export const CARD_CHECK = { clearWp: 5 } as const;
+
+export function cardNeedsCheck(lines: readonly MoverLine[], uci: string): boolean {
+  const [first, second] = lines;
+  if (!first) return false;
+  if (first.move !== uci) return true;
+  return !!second && winPct(first.cp) - winPct(second.cp) < CARD_CHECK.clearWp;
+}
+
+/** The moves the card's check compares in one search: the lines' moves, the move played and the game's own move, each once. */
+export function cardCheckMoves(lines: readonly MoverLine[], uci: string, gameUci?: string): string[] {
+  return [...new Set([...lines.map((l) => l.move), uci, ...(gameUci ? [gameUci] : [])])];
+}
+
+/**
  * A mistake card's grade, mistake-lab's: a hint, or a first try that failed, is Again; else by the
  * win% given up: best or within 2 Easy, 5 Good, 10 Hard, more Again.
  */

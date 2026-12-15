@@ -3293,3 +3293,10 @@ The technical calls, each with its reason:
   "Quiz lines" and "Browse the comments' lines" took every comment along the line. Now, where the comments of the line's
   last two moves hold lines, only those (the others still offered on the chip, off); the setting "From the comments of"
   gives the whole line back. Why: the owner's word of 2026-12-14 ("should be set to the ending lines only by default").
+
+## Revision of 2026-12-15 (a game card's move checked deeper before it is told: PLAN.md §5.287)
+- **A game card's move that isn't the clear best is checked by a deeper search before it is told or recorded**: the
+  lines' moves, the move played and the game's own in one search, depth 22 (20 on a phone), up to 15 s. The six-second
+  judge of 2026-11-20 stays for the first search and for the clear best; the check comes after it.
+- Why: the owner, 2026-12-15, after two cards in a row told "Good" (−4%, −3.5%) for moves the analysis board put first:
+  "I'd rather wait a couple seconds than be given a false evaluation." Depth 18 was measured as noise in both positions.
