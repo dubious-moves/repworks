@@ -16,7 +16,7 @@ import { recordEvent } from '../app/state.ts';
 import { openingNameOf, practiceHistory, recordSaved, savedDeck } from '../app/games.ts';
 import type { CardRank } from '../core/progress/events.ts';
 import { SaveRankSelect } from './Rank.tsx';
-import { checklistLinkOf, leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canTakeBack, claimVictory, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, judge, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
+import { checklistLinkOf, leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canTakeBack, claimVictory, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, judge, judgeRetry, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import { makeFen } from 'chessops/fen';
 import { CLASSIFICATION, moverScore, type Classification } from '../core/games/grade.ts';
@@ -27,7 +27,10 @@ import { whiteShare } from '../core/engine/winning.ts';
 import { makeSan } from 'chessops/san';
 import { closeReviewLine, reviewLine, reviewLineMove, reviewLineStep, reviewLineToAlt, reviewLineToMain, showBestLine, showRefutation } from '../app/reviewLine.ts';
 import { EngineLinePanel, formatCp } from './EngineLinePanel.tsx';
-import { practiceMistakeItem, practiceMistakeOf, practiceMistakeSaved } from '../core/games/saved.ts';
+import { PRACTICE_MISTAKE_WP, practiceMistakeItem, practiceMistakeOf, practiceMistakeSaved } from '../core/games/saved.ts';
+import { deepLines, DEEP } from '../core/games/deep.ts';
+import { judgeMove } from '../core/games/grade.ts';
+import { deepening, deepenAll, deepFor, preferDeep, stopDeepening, withDeep } from '../app/deepEval.ts';
 import { NoteButton } from './CardNote.tsx';
 import { practiceTacticItem, savedTacticOf, tacticSaved, type DetectedTactic } from '../core/games/detect.ts';
 import { nextLine, playReply, playUser, repliesDue, startTactic, type TacticRun } from '../core/games/tactic.ts';
@@ -536,6 +539,24 @@ interface Retry {
   failed?: boolean;
 }
 
+/**
+ * A mistake's position as the background search has it (§5.288): its depth so far, and the move
+ * played judged by it where its lines have it (the lines' fifth or better).
+ */
+function DeepNote(props: { fen: string; uci: string; san: string }) {
+  const st = deepening.value.get(props.fen);
+  if (!st) return null;
+  const d = st.deep;
+  const j = d && d.l.some((l) => l.u === props.uci) ? judgeMove(deepLines(d), props.uci, undefined) : undefined;
+  const verdict = !d ? '' : !j ? ` ${props.san} isn’t among its best ${d.l.length}.` : j.exactBest ? ` ${props.san} comes out as the best move.` : j.wpDrop <= PRACTICE_MISTAKE_WP ? ` ${props.san} gives up only ${j.wpDrop}%: maybe no mistake.` : ` ${props.san} gives up ${j.wpDrop}%.`;
+  return (
+    <p class="muted" data-testid="review-deep">
+      {st.busy ? `Stockfish deepening: depth ${d?.d ?? 0} of ${DEEP.depth}…` : `Analysed to depth ${d?.d ?? 0}.`}
+      {d && d.d >= 18 ? verdict : ''}
+    </p>
+  );
+}
+
 /** The move a review was left at for the analysis board, by game: coming back finds it there. */
 const reviewLeftAt = new Map<string, number>();
 
@@ -570,6 +591,16 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
   const keySet = new Set(keys);
   const white = (userCp: number | undefined) => (userCp === undefined ? undefined : s.color === 'white' ? userCp : -userCp);
   useEffect(() => () => closeReviewLine(), []);
+  // The mistakes' positions deepened while the review is read (§5.288), the most given up first;
+  // kept with a mistake only when it is saved.
+  const mistakeFens = useMemo(
+    () => (g.judged ? g.moves.filter((m) => m.isUser && (m.wpDrop ?? 0) > PRACTICE_MISTAKE_WP).sort((a, b) => (b.wpDrop ?? 0) - (a.wpDrop ?? 0)).map((m) => m.fenBefore) : []),
+    [g],
+  );
+  useEffect(() => {
+    if (mistakeFens.length) deepenAll(mistakeFens);
+  }, [mistakeFens]);
+  useEffect(() => () => stopDeepening(), []);
 
   /** To a move of the game (−1 the start): any line, retry or best arrow put away. */
   const go = (i: number) => {
@@ -577,7 +608,9 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
     setRetry(undefined);
     setBest(false);
     setSavedNote(undefined);
-    setAtState(Math.max(-1, Math.min(g.moves.length - 1, i)));
+    const to = Math.max(-1, Math.min(g.moves.length - 1, i));
+    setAtState(to);
+    if (to >= 0) preferDeep(g.moves[to]!.fenBefore);
   };
   const nextKey = keys.find((k) => k > at);
   const prevKey = [...keys].reverse().find((k) => k < at);
@@ -665,7 +698,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
     const san = sanOf(m.fenBefore, uci);
     const i = retry.i;
     setRetry({ i, tried: uci, ...(san ? { san } : {}), fen, judging: true });
-    const j = await judge(m.fenBefore, uci, fen);
+    const j = await judgeRetry(m.fenBefore, uci, fen, deepFor(m.fenBefore));
     setRetry((r) => (r && r.i === i && r.tried === uci ? { i, tried: uci, ...(san ? { san } : {}), fen, ...(j ? { judged: j } : { failed: true }) } : r));
   };
   const startRetry = (i: number) => {
@@ -673,6 +706,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
     setBest(false);
     setSavedNote(undefined);
     setRetry({ i });
+    preferDeep(g.moves[i]!.fenBefore);
   };
   // A game drilled for a checklist line: what is saved from it belongs to that line (§5.273).
   const link = checklistLinkOf(g);
@@ -682,7 +716,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
     if (practiceMistakeSaved(savedDeck.value, m.fenBefore, m.san)) return setSavedNote('Already saved.');
     const item = practiceMistakeItem({ move: { fenBefore: m.fenBefore, san: m.san, uci: m.uci, wpDrop: m.wpDrop, cpLoss: m.cpLoss, bestCp: m.bestCp }, color: s.color, now: Date.now(), ...(g.historyId ? { from: `h|${g.historyId}` } : {}), ...(link ? { checklist: link } : {}) });
     if (!item) return setSavedNote(`Only a move that gives up more than 2% is saved.`);
-    void recordSaved(gameCard(item.pid), { ...item }, saveRank?.at === i ? saveRank.r : 'normal');
+    void recordSaved(gameCard(item.pid), { ...withDeep(item) }, saveRank?.at === i ? saveRank.r : 'normal');
     setSavedNote('Saved: it is in your game cards.');
   };
   const saveTactic = (i: number, f: FoundTactic) => {
@@ -775,6 +809,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
             {j && (
               <p>
                 <code>{retry.san}</code> {exact ? 'is the engine’s top choice.' : (j.wpDrop ?? 0) <= 2 ? 'is nearly as good as the best move.' : `gives up ${j.wpDrop}% winning chances.`}
+                {'checked' in j && j.checked ? <span class="muted"> · depth {j.checked}</span> : null}
               </p>
             )}
             {j && !exact && improved && (
@@ -830,6 +865,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
             Gave up {mv.wpDrop}% winning chances{mv.cpLoss ? ` (−${mv.cpLoss} cp)` : ''}.
           </p>
         )}
+        {loss && <DeepNote fen={mv.fenBefore} uci={mv.uci} san={mv.san} />}
         {dev && (
           <p class="rep-dev">
             {tried ? `📖 You first tried ${tried} here before correcting to the repertoire move.` : '📖 Your repertoire plays a different move here.'}

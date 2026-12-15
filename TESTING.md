@@ -2730,3 +2730,15 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   at these depths, so Excellent is possible). On the a3 card, "this card may not be a mistake" should show if the
   check rates cxb3 near the best.
 - A clear best move is still told at once.
+
+### A mistake's position deepened in the review (PLAN.md §5.288, 2026-12-15)
+
+- Play a practice game with a mistake, stop and review: the mistake's card should show "Stockfish deepening: depth N
+  of 24…", rising, then "Analysed to depth 24." with what it says of your move. How long it takes on the desktop and the
+  phone is worth noting, and whether the review's other searches (the eval bar, Show line) stay quick meanwhile.
+- Retry the mistake: once the card says depth 22 or more, a move among its best five is judged at once ("· depth 24").
+- Save it, then review it as a game card (on the phone too, after a sync): its Best and its judgement should come at once,
+  "checked at depth 24".
+- Save one early (at depth 18 or so) and stay on the review: once it reaches 24 the card is saved again (one more
+  `saved` event for it in the progress log).
+- Save a storm position as a mistake: its card should judge from the storm's list ("checked at depth" its list's depth).

@@ -2,6 +2,7 @@
 // `extractMistakesForGame` and the advantage pass of its `extractAllMistakes` (`c525403`), with
 // its numbers. Each item keeps mistake-lab's pid, so a card means the same game move here and
 // there. Pure.
+import type { DeepEval } from './deep.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
 import { replay } from './positions.ts';
 import type { Color, Eval, GameRecord, TacticMove } from './record.ts';
@@ -38,6 +39,8 @@ interface ItemBase {
 export interface MistakeItem extends ItemBase {
   kind: 'mistake';
   key: PositionKey;
+  /** Its position analysed deeply in the background (§5.288), kept with a saved mistake. */
+  deep?: DeepEval;
   san: string;
   uci: string;
   cpBefore: number;

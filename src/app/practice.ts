@@ -26,7 +26,8 @@ import { keyFen, type PositionKey } from '../core/chess/positionKey.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import type { FromWorker, ToWorker } from '../core/explorer/service.ts';
 import { winPct } from '../core/games/extract.ts';
-import { judgeMove, moverScore, needsRecheck, RECHECK, recheckMoves, rejudge, type MoverLine } from '../core/games/grade.ts';
+import { cardCheckMoves, cardNeedsCheck, judgeMove, moverScore, needsRecheck, RECHECK, recheckMoves, rejudge, type Judged, type MoverLine } from '../core/games/grade.ts';
+import { deepLines, type DeepEval } from '../core/games/deep.ts';
 import { advantageGrade, BLEND, blendMoves, databaseShare, drawAccepted, explorerTotal, guardCandidates, guardedChoice, guardNeedsBefore, historyEntry, historyOf, maiaPick, temperedOdds, pickExplorerMove, PRACTICE, plyOf, repertoireCheck, repertoireVerdict, resultOf, reviewOf, ruleDraw, startTrack, trackAdvantage, type AdvantageOutcome, type AdvantageTrack, type HistoryEntry, type HistorySource, type PlayedMove, type RepertoireVerdict, type Review } from '../core/games/practice.ts';
 import { readSaved, resumable, type Saved } from '../core/games/resume.ts';
 import { drawByWeight, forcedPlies, handledReplies, retryMove, variedWeights, VARIETY } from '../core/games/variety.ts';
@@ -633,6 +634,53 @@ export async function judge(fenBefore: string, uci: string, fenAfter: string, re
   }
   const best = a!.lines[0]!;
   return { classification: j.classification, wpDrop: j.wpDrop, cpLoss: j.cpLoss, bestCp: j.bestCp, afterCp: afterCp ?? j.bestCp - j.cpLoss, bestMoveUci: keeping(j.bestMove) ?? '', ...(tb ? { tb } : {}), bestLine: sanLine(fenBefore, best.pv), pvs: lines.map((l) => ({ cp: l.cp, firstMove: l.move })) };
+}
+
+/**
+ * A retry in a game's review (§5.288): judged from the position's deep analysis when it has the
+ * move at the check's depth or deeper (at once); else, like a game card's move (§5.287), every
+ * move but the clear best compared with the lines' moves (the deep ones when deep enough, else the
+ * judges' three) in one deeper search; else as any move (`judge`). `checked`: the depth that judged it.
+ */
+export async function judgeRetry(fenBefore: string, uci: string, fenAfter: string, deep: DeepEval | undefined): Promise<(Partial<PracticeMove> & { checked?: number }) | undefined> {
+  const pos = positionOf(fenBefore);
+  const after = positionOf(fenAfter);
+  if (!pos || !after) return undefined;
+  if (after.isEnd()) return judge(fenBefore, uci, fenAfter);
+  const judgeD = narrow() ? 16 : 18;
+  const checkD = narrow() ? RECHECK.phoneDepth : RECHECK.depth;
+  const of = (lines: readonly MoverLine[], j: Judged, depth: number, pv: readonly string[]): Partial<PracticeMove> & { checked: number } => ({
+    classification: j.classification,
+    wpDrop: j.wpDrop,
+    cpLoss: j.cpLoss,
+    bestCp: j.bestCp,
+    afterCp: j.bestCp - j.cpLoss,
+    bestMoveUci: j.bestMove ?? '',
+    bestLine: sanLine(fenBefore, pv),
+    pvs: lines.map((l) => ({ cp: l.cp, firstMove: l.move })),
+    checked: depth,
+  });
+  if (deep && deep.d >= checkD && deep.l.some((l) => l.u === uci)) {
+    const lines = deepLines(deep);
+    const j = judgeMove(lines, uci, undefined);
+    if (j) return of(lines, j, deep.d, deep.l[0]!.pv);
+  }
+  const useDeep = deep && deep.d >= judgeD;
+  const first = useDeep ? undefined : await analyse(fenBefore, 3);
+  const lines: MoverLine[] = useDeep ? deepLines(deep) : (first?.lines ?? []).filter((l) => l.pv.length).map((l) => ({ move: l.pv[0]!, cp: moverScore(l.score, pos.turn) }));
+  if (lines.length && cardNeedsCheck(lines, uci)) {
+    const moves = cardCheckMoves(lines, uci);
+    const a = await search(fenBefore, moves.length, checkD, RECHECK.movetime, moves, true);
+    const reached = a?.lines.length ? Math.min(...a.lines.map((l) => l.depth)) : 0;
+    const deepL = (a?.lines ?? []).filter((l) => l.pv.length).map((l) => ({ move: l.pv[0]!, cp: moverScore(l.score, pos.turn) }));
+    const k = reached >= judgeD ? rejudge(deepL, uci) : undefined;
+    if (k) return of(deepL, k, reached, a!.lines[0]!.pv);
+  }
+  if (lines.length && lines[0]!.move === uci) {
+    const j = judgeMove(lines, uci, undefined);
+    if (j) return of(lines, j, useDeep ? deep.d : (first?.depth ?? judgeD), useDeep ? deep.l[0]!.pv : (first?.lines[0]?.pv ?? []));
+  }
+  return judge(fenBefore, uci, fenAfter);
 }
 
 /** Judges still out, by game (a takeback or a resume starts a new one while the old judges finish). */

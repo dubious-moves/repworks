@@ -3300,3 +3300,8 @@ The technical calls, each with its reason:
   judge of 2026-11-20 stays for the first search and for the clear best; the check comes after it.
 - Why: the owner, 2026-12-15, after two cards in a row told "Good" (−4%, −3.5%) for moves the analysis board put first:
   "I'd rather wait a couple seconds than be given a false evaluation." Depth 18 was measured as noise in both positions.
+- **2026-12-15: a saved mistake carries its position's deep analysis (PLAN.md §5.288)**: the `saved` event's item takes an
+  optional `deep` (depth, engine, MultiPV 5 lines with scores and first moves), made in the background from the moment a
+  practice game's review opens, written only when the mistake is saved, and saved again once deeper. Why: the owner's
+  words, "have this evaluation saved to the mistake" and "only save it if the user saves the mistake"; kept in the
+  synced log so a phone judges its cards from a desktop's depth 24. The review's retry is judged as a game card's move.

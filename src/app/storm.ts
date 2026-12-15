@@ -1823,7 +1823,11 @@ export function stormMistakeCard(item: StormItem): { card: string; fen: string; 
 export async function saveStormMistake(item: StormItem, rank: CardRank = 'normal'): Promise<boolean> {
   const m = stormMistake(item);
   if (!m.item || practiceMistakeSaved(savedDeck.value, m.fen, m.item.san)) return false;
-  await recordSaved(gameCard(m.item.pid), { ...m.item }, rank);
+  // The position's Stockfish list, deep already (§5.288): kept with the mistake, its card judged from it.
+  const c = item.card;
+  const list = !item.puzzle && c.src === 'sf' && c.depth >= STORM.judgeDepth ? [...c.scored].sort((a, b) => b.s - a.s) : [];
+  const deep = list.length ? { d: c.depth, e: 'storm', l: list.map((x) => ({ u: x.u, s: x.s, pv: [x.u] })) } : undefined;
+  await recordSaved(gameCard(m.item.pid), { ...m.item, ...(deep ? { deep } : {}) }, rank);
   return true;
 }
 

@@ -17293,3 +17293,49 @@ engine's search time may be keyed by `<key>|<moves>`. Tests: `deck.test.ts` (the
 checked, best by the deeper ones), `games.spec.ts` (desktop and phone: a3 and g4 checked with the lines' moves and the
 game's, the `go … searchmoves` sent and the position after never searched alone; "Checking deeper…" with nothing
 recorded until it answers; the game's Bg5 rated 0.7% behind the best). Live: TESTING.md.
+
+#### 5.288 A mistake's position deepened in the background, and kept with it when saved (the owner, 2026-12-15, built)
+
+The owner, 2026-12-15: "When we save a mistake, couldn't we also have an engine analysing in the background (MultiPV)
+during idle time until depth 24 is reached? And have this evaluation saved to the mistake." Then: "In game review, when
+the user hits "try again" - is it the same shallow depth? Maybe we need to start the analysis deepening earlier, but only
+save it if the user saves the mistake." It was: a review's retry was judged by practice's `judge` (depth 18, 16 on a
+phone, three lines, a second search only above 5 points), the same noise as §5.287.
+
+- **The deepening**: once a practice game's review is open (its judges done), each position where the user gave up
+  more than 2 points (the moves that can be saved) is searched to depth 24 at MultiPV 5 (`DEEP`, five minutes at most,
+  taken at the depth reached), one at a time, the most given up first; the one the review moves to, or a retry starts
+  at, goes first (the one under way waits its turn again, what it reached kept). It runs on the review's engine as a
+  background search (`analyseForStorm`'s `'background'`): behind every other search, and stopped for any that comes
+  while it runs (the review's lines, the eval bar, a retry's judge), then started again over the warm hash. The move's
+  card says how far it is ("Stockfish deepening: depth 21 of 24…", then "Analysed to depth 24."), and once at the
+  judges' depth what it says of the move played: the best, "gives up only N%: maybe no mistake", "gives up N%", or not
+  among its best five.
+- **Nothing is written until the mistake is saved.** "Save as a mistake" puts the analysis as it stands into the saved
+  item (`deep`); one still running goes on after the review closes (while the page is open) and, ended deeper, the item
+  is saved again with it (a later `saved` event of the same card, which replaces the item). Positions not saved are
+  dropped when the review closes.
+- **A retry** (`judgeRetry`): judged at once from the analysis when it reached the check's depth (22, 20 on a phone) and
+  has the move; else, as a game card's move (§5.287), any move but the clear best is compared with the lines' moves (the
+  analysis's when it reached the judges' depth, else the judges' three) in one deeper search; else as before. The answer
+  names the depth that judged it ("· depth 24").
+- **A game card** with the analysis at the judges' depth or deeper: its "Best" and hint from it, no search while the user
+  thinks; a move among its lines told at once when it reached the check's depth (with the game's own move judged by it
+  too, §5.287's note); any other checked as in §5.287, with its lines' moves.
+- **A storm position saved as a mistake** (§5.74) keeps its Stockfish list (`e: "storm"`, the list's depth and every
+  scored move, no line beyond the move), when it is Stockfish's at the storm's judging depth or deeper.
+- **The format** (in the `saved` event's item, so on every device): `"deep": { "d": 24, "e": "SF19F", "l": [{ "u":
+  "g3f4", "s": 140, "pv": ["g3f4", "b4b3", …] }, …] }`: the depth every line reached, the engine (`stockfishShort`),
+  and the lines, the best first, each with its move (standard UCI), its score for the side to move (a mate ±10,000) and
+  its first ten moves. Read by `readDeep`; an item whose `deep` can't be read keeps the rest. About 300 bytes a mistake.
+- Not built: deepening the game cards that have no analysis (cards from games, and those saved before), in idle time
+  on the home: the owner's first idea, waiting on whether he still wants it now that new mistakes carry their own.
+
+**As built** (2026-12-15): `src/core/games/deep.ts` (`DEEP`, `deepOf`, `readDeep`, `deepLines`, `deeper`); `MistakeItem.deep`
+and `readSavedItem`; `src/app/deepEval.ts` (`deepenAll`, `preferDeep`, `stopDeepening`, `withDeep`, `deepFor`, the saved item
+saved again); `analyseForStorm(…, 'background')`, `backgroundSoFar`, `dropBackground` in `src/app/stormEngine.ts`; `judgeRetry`
+in `src/app/practice.ts`; `DeepNote` and the review's hooks in `src/ui/Practice.tsx`; `usableDeep` in `src/app/gameTrainer.ts`;
+`saveStormMistake` in `src/app/storm.ts`. Tests: `deep.test.ts` (made from an answer, Black's side, read back and
+refused, deeper, through the saved event); `practice.spec.ts` (desktop and phone: `go depth 24 movetime 300000` after
+the review opens, "Analysed to depth 24. d4 isn’t among its best 5.", the retry told "· depth 24", the saved event's
+`deep`, and the game card judged from it with no search of its position). Live: TESTING.md.

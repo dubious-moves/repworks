@@ -35,6 +35,13 @@ interface Job {
   urgent?: boolean;
   /** Ahead of the background searches, behind the urgent ones, and no search under way is stopped for it (an endgame's judges). */
   ahead?: boolean;
+  /**
+   * Behind every other search, and stopped for any that comes while it runs (§5.288: a mistake's
+   * position deepened while the review is read): started again after, over the warm hash.
+   */
+  background?: boolean;
+  /** A background search's answer as it stood when it was last stopped for another. */
+  partial?: EngineAnswer;
   /** Taken as it stands at this time (`performance.now`), whatever its depth (`finishStormBy`). */
   cutAt?: number;
   /** Sent to its worker. */
@@ -121,6 +128,20 @@ function onUpdate(lane: Lane, a: Analysis): void {
   if (a.done || a.noMove) finish(lane, answerOf(a));
 }
 
+/** A lane's search taken off it, to run again later (its partial answer kept for a background one). */
+function putBack(lane: Lane, running: Job): void {
+  clearTimeout(lane.timer);
+  if (running.background) {
+    const now = lane.search?.current();
+    if (now && now.fen === running.fen && now.lines.length) {
+      const a = answerOf(now, Math.min(...now.lines.map((l) => l.depth)));
+      if (!running.partial || a.depth >= running.partial.depth) running.partial = a;
+    }
+  }
+  lane.job = undefined;
+  running.searching = false;
+}
+
 /** The lane's search stopped and taken at the depth it reached (§14.23); nothing when it has no line yet. */
 function cut(lane: Lane, job: Job): void {
   if (lane.job !== job) return;
@@ -174,6 +195,31 @@ export function stormSearchSoFar(fen: string): EngineAnswer | null {
   return answerOf(now, Math.min(...now.lines.map((l) => l.depth)));
 }
 
+/**
+ * A background search of `fen` as it stands (§5.288): under way, at its shallowest line's depth; or
+ * waiting, as it stood when last stopped for another search. Null when none is asked or it has no line.
+ */
+export function backgroundSoFar(fen: string): EngineAnswer | null {
+  const lane = lanes.find((l) => l.job?.fen === fen && l.job.background);
+  const now = lane?.search?.current();
+  const running = now && now.fen === fen && now.lines.length ? answerOf(now, Math.min(...now.lines.map((l) => l.depth))) : null;
+  const kept = (lane?.job ?? queue.find((j) => j.fen === fen && j.background))?.partial ?? null;
+  return running && (!kept || running.depth >= kept.depth) ? running : kept;
+}
+
+/** Takes a background search of `fen` off the queue (answered with nothing), or stops it under way. */
+export function dropBackground(fen: string): void {
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const j = queue[i]!;
+    if (j.fen === fen && j.background) {
+      queue.splice(i, 1);
+      j.resolve(j.partial ?? null);
+    }
+  }
+  const lane = lanes.find((l) => l.job?.fen === fen && l.job.background);
+  if (lane) cut(lane, lane.job!);
+}
+
 /** A worker's search as it stands (§5.104): what the deepening's progress shows. */
 export interface LaneProgress {
   fen: string;
@@ -196,10 +242,15 @@ export function stormEngineProgress(): (LaneProgress | null)[] {
 }
 
 /** Stockfish's MultiPV lines for a position, to `depth` or `movetime` ms, of `moves` only when given; null when it can't. */
-export function analyseForStorm(fen: string, lines: number, depth: number, movetime: number, moves?: readonly string[], urgent: boolean | 'ahead' = false): Promise<EngineAnswer | null> {
+export function analyseForStorm(fen: string, lines: number, depth: number, movetime: number, moves?: readonly string[], urgent: boolean | 'ahead' | 'background' = false): Promise<EngineAnswer | null> {
   return new Promise((resolve) => {
-    const job: Job = { fen, lines, depth, movetime, ...(moves?.length ? { moves } : {}), ...(urgent === true ? { urgent } : urgent === 'ahead' ? { ahead: true } : {}), resolve };
-    if (!urgent) queue.push(job);
+    const job: Job = { fen, lines, depth, movetime, ...(moves?.length ? { moves } : {}), ...(urgent === true ? { urgent } : urgent === 'ahead' ? { ahead: true } : urgent === 'background' ? { background: true } : {}), resolve };
+    const firstBackground = () => {
+      const at = queue.findIndex((j) => j.background);
+      return at < 0 ? queue.length : at;
+    };
+    if (job.background) queue.push(job);
+    else if (!urgent) queue.splice(firstBackground(), 0, job);
     else if (urgent === 'ahead') {
       const at = queue.findIndex((j) => !j.urgent && !j.ahead);
       queue.splice(at < 0 ? queue.length : at, 0, job);
@@ -209,12 +260,19 @@ export function analyseForStorm(fen: string, lines: number, depth: number, movet
       const at = queue.findIndex((j) => !j.urgent);
       queue.splice(at < 0 ? queue.length : at, 0, job);
       const lane = lanes.length === 1 ? lanes[0]! : undefined;
-      const running = lane?.job;
-      if (lane?.search && running && !running.urgent) {
-        clearTimeout(lane.timer);
-        lane.job = undefined;
-        running.searching = false;
+      const running = lane?.search && lane.job;
+      if (running && !running.urgent && !running.background) {
+        putBack(lane, running);
         queue.splice(queue.indexOf(job) + 1, 0, running);
+      }
+    }
+    // Any search but another background one stops a background search under way: first again among them.
+    if (!job.background) {
+      const lane = lanes.length === 1 ? lanes[0]! : undefined;
+      const running = lane?.search && lane.job;
+      if (running && running.background) {
+        putBack(lane, running);
+        queue.splice(firstBackground(), 0, running);
       }
     }
     void next();

@@ -59,10 +59,13 @@ let site: SiteServer;
 test.beforeAll(async () => {
   site = await serveSite({
     engine: fakeEngine(SLOW, {
+      // Five lines, for the review's deepening at MultiPV 5 (§5.288); the judges' searches read the first three.
       [BEFORE_D4.key]: [
         [1, 80, 'f1b5 c8d7'],
         [2, 70, 'c2c3 g8f6'],
         [3, 60, 'b1c3 g8f6'],
+        [4, 50, 'd2d3 g8f6'],
+        [5, 40, 'h2h3 g8f6'],
       ],
       // Black to move after 3.d4: +1.5 for Black.
       [AFTER_D4.key]: [[1, 150, 'c5d4 f3d4']],
@@ -225,6 +228,9 @@ test('a practice game: played against the explorer, stopped, reviewed, kept in t
   const card = review.getByTestId('review-move');
   await expect(card).toContainText('Blunder · 3. d4');
   await expect(review.getByTestId('board-badge')).toHaveAttribute('title', 'Blunder');
+  // Its position deepened in the background since the review opened (§5.288): depth 24, five lines.
+  await expect(card.getByTestId('review-deep')).toHaveText('Analysed to depth 24. d4 isn’t among its best 5.');
+  expect(commands(site.requests)).toContain('go depth 24 movetime 300000');
   await expect(review.getByTestId('review-eval')).toHaveAttribute('aria-label', 'Eval −1.5');
   // Show best: the best move named, its arrow on the position before.
   await card.getByRole('button', { name: 'Show best' }).click();
@@ -252,6 +258,8 @@ test('a practice game: played against the explorer, stopped, reviewed, kept in t
   await clickSquare(page, 'b5', 'white');
   await expect(review.getByTestId('practice-retry')).toHaveText('★ Best move!');
   await expect(review.getByTestId('board-badge')).toHaveAttribute('title', 'Best move');
+  // Judged from the deep analysis, at once.
+  await expect(review.getByTestId('review-retry')).toContainText('is the engine’s top choice. · depth 24');
   await review.getByRole('button', { name: 'Done' }).click();
   // Saved at the priority chosen beside it (§5.172), which stays beside "✓ Saved".
   await expect(card.getByRole('combobox', { name: 'Priority' })).toHaveValue('normal');
@@ -261,6 +269,18 @@ test('a practice game: played against the explorer, stopped, reviewed, kept in t
   await expect(card.getByRole('button', { name: '✓ Saved' })).toBeDisabled();
   await expect(card.getByRole('combobox', { name: 'Priority' })).toHaveValue('high');
   await expect(review).toContainText('Kept in the history.');
+
+  // The game card judged from the analysis saved with it: no search of its position.
+  const sent = commands(site.requests).length;
+  await page.evaluate(() => (location.hash = '#/games/review'));
+  const gameCardEl = page.locator('.game-card');
+  await expect(gameCardEl).toHaveAttribute('data-card', /^m\|_practice_\d+_4$/);
+  await clickSquare(page, 'f1', 'white');
+  await clickSquare(page, 'b5', 'white');
+  await expect(page.getByTestId('game-feedback')).toHaveText('★ Best move!');
+  await expect(page.getByTestId('game-best')).toContainText('Best: Bb5+ (Bb5+ Bd7)');
+  await expect(page.getByTestId('game-best')).toContainText('checked at depth 24');
+  expect(commands(site.requests).slice(sent).filter((c) => c.startsWith(`position fen ${BEFORE_D4.fen}`))).toEqual([]);
 
   // After a reload: the game in the list, its review reopened.
   await page.evaluate(() => (location.hash = '#/games'));
@@ -277,6 +297,7 @@ test('a practice game: played against the explorer, stopped, reviewed, kept in t
   const log = progressLog(git);
   expect(log).toContain('"k":"practice","card":"x|rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -","res":"loss"');
   expect(log).toMatch(/"k":"saved","card":"m\|_practice_\d+_4","item":\{"kind":"mistake"/);
+  expect(log).toMatch(/"k":"saved","card":"m\|_practice_\d+_4","item":\{"kind":"mistake".*"deep":\{"d":24,"e":"SF\d+F?","l":\[\{"u":"f1b5","s":80,"pv":\["f1b5","c8d7"\]\}/);
   expect(log).toMatch(/"k":"rank","card":"m\|_practice_\d+_4","p":"high"/);
 });
 

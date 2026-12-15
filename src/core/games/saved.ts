@@ -17,6 +17,7 @@ import { parseUciMove, standardUci } from '../chess/uci.ts';
 import { gameCard } from '../progress/cards.ts';
 import type { MoveNode } from '../study/model.ts';
 import type { DeviceEvent } from '../progress/replay.ts';
+import { readDeep } from './deep.ts';
 import { winPct, type MistakeItem, type TacticItem } from './extract.ts';
 import type { MoverLine } from './grade.ts';
 import type { Color, TacticMove } from './record.ts';
@@ -81,6 +82,8 @@ export function readSavedItem(o: unknown): SavedItem | undefined {
       timeTrouble: o['timeTrouble'] === true,
       ...extra,
     };
+    const deep = readDeep(o['deep']);
+    if (deep) item.deep = deep;
     return item;
   }
   if (o['kind'] === 'tactic') {

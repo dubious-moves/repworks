@@ -16,6 +16,7 @@ import { dropsOf, liveLines, lineFingerprint } from '../core/games/deck.ts';
 import { addBranch, branch, buildEngineLine, endFen, extend, goTo, goToAlt, goToMain, step, type EngineLine } from '../core/games/engineLine.ts';
 import type { MistakeItem } from '../core/games/extract.ts';
 import { cardCheckMoves, cardNeedsCheck, goodEnough, judgeMove, mistakeGrade, moverScore, RECHECK, rejudge, tacticGrade, type Judged, type MoverLine } from '../core/games/grade.ts';
+import { deepLines, type DeepEval } from '../core/games/deep.ts';
 import { expected, nextLine, playReply, playUser, repliesDue, startTactic, type TacticRun } from '../core/games/tactic.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { positionOf } from '../core/storm/walk.ts';
@@ -271,6 +272,11 @@ function nextCard(): void {
   } else if (item.kind === 'tactic') {
     const drops = dropsOf(trainData.value?.eventsOf(card.card) ?? []);
     run.tactic = startTactic(liveLines(item, drops));
+  } else if (usableDeep(item)) {
+    // Its own deep analysis kept (§5.288): the best line from it, no search.
+    const pv = usableDeep(item)!.l[0]!.pv;
+    const line = sanLine(item.fenBefore, pv);
+    Object.assign(run, { bestUci: pv[0], bestSan: line[0] ?? pv[0], bestLine: line });
   } else {
     // The position's lines, searched while the user thinks (mistake-lab's pre-analysis).
     void analyse(item.fenBefore, 3, true).then((a) => {
@@ -299,24 +305,43 @@ export function playMove(uci: string): void {
   if (r.card.item.kind === 'mistake') void mistakeMove(r.card.item, uci);
 }
 
+/** A mistake's kept deep analysis (§5.288), when it reached the judges' depth. */
+const usableDeep = (item: MistakeItem): DeepEval | undefined => (item.deep && item.deep.d >= judgeDepth() ? item.deep : undefined);
+
+/** A kept line as an engine line (White's view), for the move's line and its score. */
+function deepMatch(fen: string, deep: DeepEval, uci: string): { score: { cp: number }; pv: string[] } | undefined {
+  const l = deep.l.find((x) => x.u === uci);
+  const pos = positionOf(fen);
+  if (!l || !pos) return undefined;
+  return { score: { cp: pos.turn === 'white' ? l.s : -l.s }, pv: l.pv };
+}
+
 async function mistakeMove(item: MistakeItem, uci: string): Promise<void> {
   const r = gameSession.value!.run!;
   const after = playOn(r.fen, uci);
   if (!after) return;
   setRun({ board: after, lastUci: uci }, 'judging');
   const deadline = performance.now() + JUDGE_MS;
-  finishStormBy(r.fen, 3, deadline - AFTER_MS);
-  const answer = await analyse(r.fen, 3, true);
-  const lines = moverLines(r.fen, answer);
+  // A saved mistake's own deep analysis (§5.288), at the judges' depth or deeper, stands for the position's lines.
+  const deep = usableDeep(item);
+  if (!deep) finishStormBy(r.fen, 3, deadline - AFTER_MS);
+  const answer = deep ? null : await analyse(r.fen, 3, true);
+  const lines = deep ? deepLines(deep) : moverLines(r.fen, answer);
   const afterPos = positionOf(after);
   const ended = !!afterPos?.isEnd();
   // The engine's line after the move: its own line when the move is one of the position's, else the search after it.
-  const matched = answer?.lines.find((l) => l.pv[0] === uci);
+  const matched = deep ? deepMatch(r.fen, deep, uci) : answer?.lines.find((l) => l.pv[0] === uci);
   let played: CardRun['played'] = { uci, cont: matched ? matched.pv.slice(1) : [], cpWhite: whiteCp(matched) };
   let judged: Judged | undefined;
   let checked: CardRun['checked'];
+  // Deep enough to judge alone, and the move among its lines: told at once.
+  if (deep && deep.d >= checkDepth() && deep.l.some((l) => l.u === uci)) {
+    judged = judgeMove(lines, uci, undefined);
+    const game = item.uci && item.uci !== uci && deep.l.some((l) => l.u === item.uci) ? judgeMove(lines, item.uci, undefined) : undefined;
+    if (judged) checked = { depth: deep.d, best: deep.l[0]!.pv, ...(game ? { game } : {}) };
+  }
   // Any move but the clear best: the moves compared in one deeper search before anything is told (§5.287).
-  if (!ended && cardNeedsCheck(lines, uci) && gameSession.value?.run?.card.item === item) {
+  else if (!ended && cardNeedsCheck(lines, uci) && gameSession.value?.run?.card.item === item) {
     setRun({ checking: true });
     const moves = cardCheckMoves(lines, uci, item.uci);
     const deep = await analyseForStorm(r.fen, moves.length, checkDepth(), RECHECK.movetime, moves, true);
@@ -375,7 +400,7 @@ async function mistakeMove(item: MistakeItem, uci: string): Promise<void> {
   }
   setRun(patch, ok ? 'right' : 'wrong');
   // The position's lines cut by the deadline: searched on now, for the next try.
-  if (short(answer)) void analyse(r.fen, 3, true);
+  if (!deep && short(answer)) void analyse(r.fen, 3, true);
   if (patch.line) prepareExtension(patch.line);
 }
 
