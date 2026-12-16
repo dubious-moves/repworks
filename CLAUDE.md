@@ -338,7 +338,14 @@ them ENGINE ONLY, or SHARP by a stated test (`grow.sharp`; `--explore-out` for c
 on; `apply` and `check` read "transposes to" notes into the data repo's other studies there, never dropping or rewriting them. CONFLICT (his rule of 2026-12-16): the engines' gap in win points (Lichess's curve, the smaller
 engine's) against Practical's lead, one to one: `grow` takes the engines' move where the gap is as large, else flags it from
 4 win points; `moves` reads it CHANGE? or ASK (never KEEP) and lists every CONFLICT; `compare` and `alternatives` flag it;
-`audit.json`'s `grow.conflict` (`rate`, `flag`).
+`audit.json`'s `grow.conflict` (`rate`, `flag`). Since h2-apply-2026-12-16: `grow` takes a root no game reaches (a line of
+his ending on the opponent's move past the games) at the reach the games give the line above it times Maia 3's likelihood
+of each opponent's move after it, said in grow.md's head; a stop inside any audit command (exit 2) ends in its sentence
+after letting go, in order, of its Practical runs, lookups, engines, Maia and fetch's sockets (no process.exit with them
+open; untested on Windows); every write of practical.ts and audit.ts is tried again on UNKNOWN, EBUSY, EPERM or EACCES
+(`scripts/fsretry.ts`); a note's home is a place not all paused, then its own chapter, then the most moves below, then
+study order, and `apply` writes only the chapters its ops name (an entry with only `"chapter"` names one), refusing ops
+that would change a note elsewhere; paused lines block no route pool (the app and `pools`).
 
 ## Rules the code keeps
 
