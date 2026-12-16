@@ -17574,4 +17574,5 @@ run from a cloud container, so none of it was checked live).
   schedule at a run's measured rates: F 88.6 min with the parts one after another, 71.2 min with Stockfish beside
   Practical (20% less); N 42.1 and 34.3 (18%); at H1-d2's rates 21% and 20%. The replay chose the same move as the
   record at every position but those the rule changes above turn (F's 6. Nge2, N's three data-backed rows). The
-  estimate in systems.md is now from these rates: about 25 to 30 s a position grown, all told, with a cold cache.
+  estimate in systems.md is now from the batch's own runs: 30 to 40 s a position grown, all told, with a cold cache (F
+  30 s, N 39 s, Bg5 40 s), the growing part about a fifth less since, the judge's part unchanged.

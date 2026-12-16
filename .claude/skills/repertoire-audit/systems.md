@@ -52,10 +52,11 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   folders they read; each says what it dropped. A store past Node's longest string (537 MB, the batch
   h4-plan-2026-12-16) is read line by line.
 - **Time**: with a cold cache, about 16 s a position at Practical depth 5 and 20 s at depth 7 (ChessDB's lookups, three
-  in flight, are most of it), about 3 s when the caches hold it; Stockfish runs beside Practical; the judge about 10 s a
-  position on a first reading. All told, plan on 25 to 30 s a position grown: F (236 positions, 78 at depth 7) took 2 h
-  in h4-plan-2026-12-16, N (87) 57 min, Bg5 (70) 48 min; about a fifth less since Stockfish runs beside Practical
-  (measured by `node scripts/audit/growreplay.ts <tree.json.gz>` on F's and N's kept trees). The tree grows every reply
+  in flight, are most of it), about 3 s when the caches hold it; Stockfish runs beside Practical; the judge about 12 s a
+  position on its first reading. All told, with a cold cache, 30 to 40 s a position grown: F (236 positions, 78 at
+  depth 7) took 2 h in h4-plan-2026-12-16 (30 s), N (87) 57 min (39 s), Bg5 (70) 48 min (40 s); the growing part about
+  a fifth less since Stockfish runs beside Practical (measured by `node scripts/audit/growreplay.ts <tree.json.gz>` on
+  F's and N's kept trees), the judge's part unchanged. With the caches warm (a system grown again), a few minutes. The tree grows every reply
   the judge's bars reach, so it is about twice a hand-built one. `grow-parts.txt` adds up a stopped run and the run that
   resumed it, with the wall time.
 - One process that asks ChessDB at a time: do not run two `grow`s side by side (or set
