@@ -197,8 +197,8 @@ export interface AuditState {
    * clearly for a move from `engineGap` centipawns (30); a pick on under `few` games gives way to one on `many` or more
    * (10, 50); at most `contenders` go to depth 7 (5). Absent, those. `risk` (risk.ts RISK_DEFAULTS; the owner, 2026-12-15):
    * a reply of `share` (0.1) or more is common, or of `minShare` (0.05) where reached at the lowest bar; a move is clearly
-   * safer when its worst common reply is `margin` (3) points above another's that is under `good` (53); `bad` (50) is what
-   * `compare` counts under; trap-driven where one reply carries more than `part` (0.5) of the edge and is `spread` (10) above another common reply under `good`.
+   * safer when its worst common reply is `margin` (3) points above another's that is under `bad` (50), which is also what
+   * `compare` counts under; `good` (53) is only counted in grow.md; trap-driven where one reply carries more than `part` (0.5) of the edge and is `spread` (10) above another common reply under `bad`.
    */
   grow?: { close?: number; contend?: number; engineGap?: number; few?: number; many?: number; contenders?: number; risk?: { share?: number; minShare?: number; margin?: number; good?: number; bad?: number; spread?: number; part?: number } };
   /**

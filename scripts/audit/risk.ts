@@ -1,23 +1,32 @@
 // The risk of a move of ours (PLAN.md §5.289; the owner, 2026-12-15: "In most cases, I'd rather have a branch where all
-// common moves are good for us (53-58%), than to have a branch with a mix of great and mediocre 65% & 47%~."). Practical's
-// value is an expectation over the replies: it cannot tell a move whose common replies all stay good from one whose edge
-// rests on a trap while the other common replies are mediocre. So each candidate is also read reply by reply, on what a
-// Practical report already holds (`--replies`: each reply's share, and Practical's value of the position after it with our
-// move chosen there, the same measure as the choice), which costs no request more:
+// common moves are good for us (53-58%), than to have a branch with a mix of great and mediocre 65% & 47%~."; and on
+// 2026-12-16, of his own example: "the trap is the most common continuation (40%) ... although the raw score of the other
+// moves are lower - they might increase with depth. So I'd have to see the deep scores before making a final decision.
+// And I'd have to know the worst-case line(s)."). Practical's value is an expectation over the replies: it cannot tell a
+// move whose common replies all stay good from one with a common reply where we end under 50%. So a move is also read
+// reply by reply, at two depths, neither of them the raw score of the games after one move:
 //
-// - the common replies: 10% of the replies or more, or 5%+ where the reply is still reached at the judge's lowest bar (a
-//   reply met as often as a likely one deeper in the tree; under 5% the comment rules call a reply unlikely, and its value
-//   rests on too few games to carry a choice);
-// - the worst common reply, the best, and the spread between them; how many are under 50%;
-// - trap-driven: one common reply carries more than half of the move's edge over 50% and is 10 points or more above
-//   another common reply that is not good (under 53%, the low end of his "53-58%"). Under 53 and not under 50: on the
-//   numbers kept for his own example (4. Bg5 at 1. Nc3 d5 2. d4 Bf5 3. f3 Nf6: 4... e6 at 78, the other common replies
-//   at 50.6 to 52.3) no reply is under 50, and it is the trap he named.
+// - **At the choice** (`riskOf` on a Practical report's replies, which costs no request more): each reply's share and
+//   Practical's value after it, which is itself a search with our move chosen at every turn of ours to the report's
+//   depth. A choice turns on it only at depth 7 (grow.ts).
+// - **After preparation** (`prepared`): once the lines below are there (a grown tree, or the study), each reply's score is
+//   backed up through them: after a reply we have a move for, the score of that move, which is in turn the mean of its
+//   own replies' scores by their shares, down to the last move prepared, where Practical's value of it stands (it looks
+//   its own depth further). A reply nothing is prepared for keeps the report's value. `worstLine` follows the common
+//   reply where we score lowest, level by level: the worst-case line, with its numbers.
 //
-// `clearlySafer(a, b)`: b's worst common reply is not good, and a's is `margin` (3) points or more above it. Three, because
-// the audit reads a Practical difference under 3 as no difference everywhere else (the close-call margin), and a reply's
-// value is that same measure one move on, on a share of the games: it cannot be read finer than the move's own.
-// Pure: a report's replies in, the measure out.
+// The common replies: 10% of the replies or more, or 5%+ where the reply is still reached at the judge's lowest bar (met
+// as often as a likely one deeper in the tree; under 5% the comment rules call a reply unlikely, and its value rests on
+// too few games to carry a choice). The worst of them, the best, the spread, and how many are under 50%.
+//
+// The weakness is a common reply under 50% (`bad`): rules.md section 1, "one whose edge rests on a trap while another
+// common reply is under 50%"; a trap carried by the most common reply is none in itself. `clearlySafer(a, b)`: b's worst
+// common reply is under 50, and a's is `margin` (3) points or more above it. Three, because the audit reads a Practical
+// difference under 3 as no difference everywhere else (the close-call margin), and a reply's value is that same measure
+// one move on, on a share of the games: it cannot be read finer than the move's own. `trap` names an edge that rests on
+// one reply (it carries more than half of the edge over 50% and is 10 or more above another common reply that is under
+// 50): a description for the call, never a rule by itself.
+// Pure: replies and prepared positions in, the measure out.
 
 export interface RiskNumbers {
   /** A reply of this share or more is common. */
@@ -26,9 +35,9 @@ export interface RiskNumbers {
   minShare: number;
   /** Points a worst common reply must be above another's to be clearly better. */
   margin: number;
-  /** A common reply at this value or more is good (his "53-58%"). */
+  /** A common reply at this value or more is good (his "53-58%"): counted in the reports, no rule. */
   good: number;
-  /** Under this a common reply is bad (counted by `compare`). */
+  /** Under this a common reply is a weakness: what a clearly safer move is safer than, and what `compare` counts. */
   bad: number;
   /** Points the reply that carries the edge must be above the worst other common reply for the edge to be trap-driven. */
   spread: number;
@@ -79,16 +88,16 @@ export function riskOf(replies: readonly ReplyValue[] | undefined, o: { reach?: 
   if (edge > 0 && others.length) {
     const part = (carrier.share * (carrier.v - 50)) / edge;
     const other = others.reduce((a, b) => (b.v < a.v ? b : a));
-    // The reply that carries the edge is itself the great one: a main reply at 55 beside one at 52 is no trap.
-    if (part > n.part && carrier.v - other.v >= n.spread && other.v < n.good) out.trap = { reply: carrier, part, other };
+    // The reply that carries the edge is itself the great one, and another common reply is a weakness (under 50).
+    if (part > n.part && carrier.v - other.v >= n.spread && other.v < n.bad) out.trap = { reply: carrier, part, other };
   }
   return out;
 }
 
-/** Whether `a` is clearly safer than `b`: b's worst common reply is not good, and a's is `margin` or more above it. */
+/** Whether `a` is clearly safer than `b`: b's worst common reply is under `bad` (50), and a's is `margin` or more above it. */
 export function clearlySafer(a: Risk | undefined, b: Risk | undefined, numbers: Partial<RiskNumbers> = {}): boolean {
   const n = { ...RISK_DEFAULTS, ...numbers };
-  return a !== undefined && b !== undefined && b.worst.v < n.good && a.worst.v - b.worst.v >= n.margin;
+  return a !== undefined && b !== undefined && b.worst.v < n.bad && a.worst.v - b.worst.v >= n.margin;
 }
 
 const pct = (x: number) => `${Math.round(100 * x)}%`;
@@ -102,5 +111,150 @@ export function riskText(risk: Risk | undefined, ply?: number, numbers: Partial<
   const n = { ...RISK_DEFAULTS, ...numbers };
   if (!risk) return 'not measured (the report lists no common reply with a value)';
   const one = risk.common.length === 1;
-  return `worst common reply ${replyName(ply, risk.worst.san)} ${v1(risk.worst.v)} (${pct(risk.worst.share)})${one ? ', the only one' : `, spread ${v1(risk.spread)} over ${risk.common.length}`}, ${risk.under} under ${n.bad}${risk.trap ? `; TRAP: ${replyName(ply, risk.trap.reply.san)} (${pct(risk.trap.reply.share)}, ${v1(risk.trap.reply.v)}) carries ${risk.trap.part >= 1 ? 'all' : pct(risk.trap.part)} of its edge over 50` : ''}`;
+  const met = risk.worst.move ? `, met by ${replyName(ply === undefined ? undefined : ply + 1, risk.worst.move)}` : '';
+  return `worst common reply ${replyName(ply, risk.worst.san)} ${v1(risk.worst.v)} (${pct(risk.worst.share)}${met})${one ? ', the only one' : `, spread ${v1(risk.spread)} over ${risk.common.length}`}, ${risk.under} under ${n.bad}${risk.trap ? `; TRAP: ${replyName(ply, risk.trap.reply.san)} (${pct(risk.trap.reply.share)}, ${v1(risk.trap.reply.v)}) carries ${risk.trap.part >= 1 ? 'all' : pct(risk.trap.part)} of its edge over 50` : ''}`;
+}
+
+/* ------------------------------------------------------------------ after preparation: the scores at depth */
+
+/** A position of ours with a move prepared: the move, Practical's value of it, the report's replies after it, and where each leads in what is prepared. */
+export interface PreparedNode {
+  key: string;
+  /** Our move there. */
+  move: string;
+  /** Practical's value of our move (its own depth from here), where a report has it. */
+  value?: number;
+  /**
+   * The replies after our move as a report lists them; `child`: the position after the reply, where we have a move
+   * prepared; `elsewhere`: the reply leads into lines prepared outside what is read here (a note into the study from a
+   * grown tree), so the report's value stands for it and the line says so.
+   */
+  replies: readonly (ReplyValue & { child?: string; elsewhere?: boolean })[];
+  /** The ply of the reply after our move (0 is White's first move). */
+  ply: number;
+}
+
+/** A reply with our score after it once the lines below are counted. */
+export interface PreparedReply extends ReplyValue {
+  /** The report's own value after the reply, where it had one. */
+  shallow?: number;
+  /** Whether `v` is backed up from a move prepared after the reply. */
+  below: boolean;
+  child?: string;
+  /** The reply leads into lines prepared outside what is read here. */
+  elsewhere?: boolean;
+}
+
+export interface Prepared {
+  /** Our move's score at depth: the mean of its replies' scores by their shares, or Practical's value where no reply is listed. */
+  value: number;
+  /** The replies, each with our score after it at depth (`v`). */
+  replies: PreparedReply[];
+  /** Positions of ours below this one that the score counts in. */
+  positions: number;
+}
+
+/**
+ * The scores at depth, bottom up: a reply we have a move for takes that move's score, one we have none for keeps the
+ * report's value; a move's score is the mean of its replies' by their shares (Practical's own value where the report
+ * lists no reply). A position that leads back into itself counts as not prepared there.
+ */
+export function prepared(nodes: ReadonlyMap<string, PreparedNode>): Map<string, Prepared> {
+  const out = new Map<string, Prepared | undefined>();
+  const open = new Set<string>();
+  const below = new Map<string, Set<string>>();
+  const visit = (key: string): Prepared | undefined => {
+    if (out.has(key)) return out.get(key);
+    const node = nodes.get(key);
+    if (!node || open.has(key)) return undefined;
+    open.add(key);
+    const replies: PreparedReply[] = [];
+    const under = new Set<string>();
+    for (const r of node.replies) {
+      const kid = r.child !== undefined ? visit(r.child) : undefined;
+      const shallow = Number.isFinite(r.v) ? r.v : undefined;
+      const v = kid?.value ?? shallow;
+      if (v === undefined || !(r.share > 0)) continue;
+      if (kid) {
+        under.add(r.child!);
+        for (const k of below.get(r.child!) ?? []) under.add(k);
+      }
+      replies.push({ san: r.san, share: r.share, v, ...(r.move ? { move: r.move } : {}), ...(shallow !== undefined ? { shallow } : {}), below: kid !== undefined, ...(kid ? { child: r.child! } : {}), ...(!kid && r.elsewhere ? { elsewhere: true } : {}) });
+    }
+    open.delete(key);
+    const weight = replies.reduce((s, r) => s + r.share, 0);
+    // The last move prepared: Practical's own value of it stands, where a report has it.
+    const mean = weight > 0 ? replies.reduce((s, r) => s + r.share * r.v, 0) / weight : undefined;
+    const value = replies.some((r) => r.below) ? mean : (node.value ?? mean);
+    below.set(key, under);
+    const res = value === undefined || !Number.isFinite(value) ? undefined : { value, replies, positions: under.size };
+    out.set(key, res);
+    return res;
+  };
+  for (const key of nodes.keys()) visit(key);
+  return new Map([...out].filter((e): e is [string, Prepared] => e[1] !== undefined));
+}
+
+/** One step of a worst-case line: our move, the common reply where we score lowest after it, and our score after that reply at depth. */
+export interface LineStep {
+  ours: string;
+  reply: string;
+  share: number;
+  /** Our score after the reply, at depth. */
+  v: number;
+  /** Whether a move of ours is prepared after the reply (the line goes on). */
+  below: boolean;
+  /** The reply leads into lines prepared outside what is read here. */
+  elsewhere?: boolean;
+  /** The reply's ply. */
+  ply: number;
+}
+
+export interface WorstLine {
+  steps: LineStep[];
+  /** Our last move of the line, where the line prepared ends on a move of ours with no common reply listed, and its value. */
+  end?: { ours: string; ply: number; value: number };
+  /** The lowest score on the way down, and the reply it is after. */
+  low?: { v: number; reply: string; ply: number };
+}
+
+/**
+ * The worst-case line from a position of ours: after our move the common reply where we score lowest at depth, then our
+ * move there and its worst common reply, as far as moves are prepared. `reach`: how often the first position is reached.
+ */
+export function worstLine(key: string, nodes: ReadonlyMap<string, PreparedNode>, deep: ReadonlyMap<string, Prepared>, o: { reach?: number; bar?: number; numbers?: Partial<RiskNumbers> } = {}): WorstLine {
+  const steps: LineStep[] = [];
+  let at: string | undefined = key;
+  let reach = o.reach;
+  let end: WorstLine['end'];
+  const seen = new Set<string>();
+  while (at !== undefined && !seen.has(at)) {
+    seen.add(at);
+    const node = nodes.get(at);
+    const d = deep.get(at);
+    if (!node || !d) break;
+    const risk = riskOf(d.replies, { ...(reach !== undefined && o.bar !== undefined ? { reach, bar: o.bar } : {}), ...(o.numbers ? { numbers: o.numbers } : {}) });
+    if (!risk) {
+      if (steps.length) end = { ours: node.move, ply: node.ply - 1, value: d.value };
+      break;
+    }
+    const w = d.replies.find((r) => r.san === risk.worst.san)!;
+    steps.push({ ours: node.move, reply: w.san, share: w.share, v: w.v, below: w.below, ply: node.ply, ...(w.elsewhere ? { elsewhere: true } : {}) });
+    if (reach !== undefined) reach *= w.share;
+    at = w.below ? w.child : undefined;
+  }
+  const lowStep = steps.length ? steps.reduce((a, b) => (b.v < a.v ? b : a)) : undefined;
+  return { steps, ...(end ? { end } : {}), ...(lowStep ? { low: { v: lowStep.v, reply: lowStep.reply, ply: lowStep.ply } } : {}) };
+}
+
+/** A worst-case line as text: "4. g4 Bg6 [93%: 59.2] 5. h4 h6 [31%: 52.1] 6. Bd3 [52.4]"; each bracket our score after that reply at depth. */
+export function worstLineText(line: WorstLine): string {
+  const out: string[] = [];
+  for (const s of line.steps) {
+    const ours = s.ply - 1;
+    out.push(`${ours % 2 === 0 ? `${ours / 2 + 1}. ` : out.length ? '' : `${Math.floor(ours / 2) + 1}... `}${s.ours}`);
+    out.push(`${s.ply % 2 === 0 ? `${s.ply / 2 + 1}. ` : ''}${s.reply} [${pct(s.share)}: ${v1(s.v)}${s.below ? '' : s.elsewhere ? ', into lines the study has, not counted here' : ', nothing prepared below'}]`);
+  }
+  if (line.end) out.push(`${line.end.ply % 2 === 0 ? `${line.end.ply / 2 + 1}. ` : ''}${line.end.ours} [${v1(line.end.value)}]`);
+  return out.join(' ');
 }

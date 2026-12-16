@@ -273,14 +273,17 @@
 //                  move, kept within 3; each with its reason, kept in calls.json. --plan: the same as a file ({ "cut", "force",
 //                  "prefer": [{ "at", "move", "reason" }], "sentences": { "<line with our move>": "text" } }). --minutes,
 //                  --positions: a budget (it stops with the most reached part done; run again to go on from W/tree.json).
-//                  Risk (risk.ts; the owner, 2026-12-15): each candidate read reply by reply on what the reports hold (the
-//                  common replies: 10%+, or 5%+ reached at the lowest bar; the worst, the spread); within 3 of Practical's
-//                  pick a move whose worst common reply is 3+ above the pick's, itself under 53, is taken (the safer move,
-//                  RISK); a plan move, a transposition or the siblings' move clearly riskier than a row near the top is
-//                  not kept; a pick whose edge rests on one reply is named TRAP, with ASK where a candidate within 5 is
-//                  clearly safer. The numbers: audit.json's grow.risk.
-//                  Writes W/tree.json, ops.json (for apply), calls.json (every choice: its rule, numbers, risk, flags CLOSE/ASK/
-//                  FLAG/SIBLING DIFFERS/RISK/TRAP), grow.md, grow.json, judge-check.txt, grow-parts.txt (where the time went), W/practical/ (the
+//                  Risk (risk.ts; the owner, 2026-12-15 and 2026-12-16): each move read reply by reply (the common replies:
+//                  10%+, or 5%+ reached at the lowest bar; the worst, the spread, how many under 50%), never on the games' raw
+//                  score after one move. At the choice, on Practical's depth 7 after each reply: within 3 of Practical's pick
+//                  a move whose worst common reply is 3+ above the pick's, itself under 50, is taken (the safer move, RISK);
+//                  a plan move, a transposition or the siblings' move clearly riskier than a row near the top is not kept;
+//                  outside 3, ASK where a candidate within 5 is clearly safer; TRAP names an edge resting on one reply.
+//                  Once grown: each reply's score backed up through the lines below it (each node's deep), the worst-case
+//                  line, UNDER 50 (a common reply under 50 after preparation), RISK UNPROVEN. The numbers: audit.json's
+//                  grow.risk.
+//                  Writes W/tree.json, ops.json (for apply), calls.json (every choice: its rule, numbers, risk at the choice
+//                  and at depth, the worst-case line, flags CLOSE/ASK/FLAG/SIBLING DIFFERS/RISK/RISK UNPROVEN/UNDER 50/TRAP), grow.md, grow.json, judge-check.txt, grow-parts.txt (where the time went), W/practical/ (the
 //                  reports, kept for judge --practical, ends --prepared, siblings and compare). Exit 0; 1 with a finding (a target the judge still misses, a
 //                  budget's stop, a note dropped, lint); 2 on a stop (the local explorer, ChessDB's rate limit, usage)
 //   compare      --chapter C --system "Name=<checkout>" … --at "<the line where we move>" … --cache DIR [--practical X.json|folder]
@@ -289,10 +292,11 @@
 //                  systems on whole subtrees (PLAN.md §5.289), writing nothing to the study: each system a checkout (the study
 //                  as it stands first; a scratch clone with a system's ops applied for each other), each decision a position
 //                  where we move. A column a system: our move there with Practical d5/d7, the prepared score, its own score in
-//                  the games, ChessDB (Stockfish with --sf), its common replies (the worst, the spread, how many under 50%,
-//                  TRAP); the positions of ours below it, and over the first 10 and 20 by reach (every order, each position
-//                  once) our move's Practical d5, prepared score and games' score weighted by reach, the common replies under
-//                  50% and the worst common reply and the spread weighted by reach; the line ends under the bar (audit.json's ends); the judge's drilled replies, hard / mid (--judged: a
+//                  the games, ChessDB (Stockfish with --sf); after preparation (each reply's score backed up through the
+//                  system's moves below it, on the reports kept) its score at depth, its common replies (the worst, the
+//                  spread, how many under 50%) and the worst-case line; the positions of ours below it, and over the first 10
+//                  and 20 by reach (every order, each position once) our move's Practical d5, prepared score and games' score
+//                  weighted by reach, the common replies under 50% and the worst common reply and the spread; the line ends under the bar (audit.json's ends); the judge's drilled replies, hard / mid (--judged: a
 //                  round's judge file); the deep score (--deep: deeprep eval's output); and against the first system the
 //                  positions of ours that go (his among them), his original file's moves and comments that go, and the deck
 //                  check's lines that differ (--deck-check: each system's `check --deck` output). Practical from kept reports;
@@ -401,9 +405,9 @@ import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves,
 import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, withLines, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
-import { RISK_DEFAULTS, riskOf, type ReplyValue } from './risk.ts';
+import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
-import { decide, growLoop, siblingsAfter, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
+import { decide, growLoop, riskAfter, siblingsAfter, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
 import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
@@ -5078,6 +5082,10 @@ async function growCommand(): Promise<number> {
     note(`grow: ${late.length} position(s) whose siblings were chosen after them and are met with another move: SIBLING DIFFERS in calls.json`);
   }
 
+  // The risk read again on the grown lines: each move's score at depth, its worst common reply there, the worst-case line.
+  const after = riskAfter(tree, settings);
+  ports.save(tree);
+  if (after.under.length || after.unproven.length) note(`grow: after preparation ${after.under.length} move(s) of ours have a common reply under ${numbers.risk.bad}% (UNDER 50), and ${after.unproven.length} move(s) taken as the safer one are not borne out at depth (RISK UNPROVEN): the Risk section of grow.md`);
   // What is written.
   const inTree = decided?.inTree ?? assignPaths(tree);
   const lines = decided?.lines ?? treeLines({ tree, drilled: new Set(), ...(plan.sentences ? { sentences: plan.sentences } : {}) });
@@ -5101,14 +5109,15 @@ async function growCommand(): Promise<number> {
   const count = (f: (c: (typeof calls)[number]) => boolean) => calls.filter(f).length;
   const byRule = [...new Set(calls.map((c) => c.rule))].map((r) => `${count((c) => c.rule === r)} ${r}`).join(', ');
   const flagged = (flag: string) => calls.filter((c) => c.flags.includes(flag) && c.where !== 'not written');
-  // The risk over what is written: our move's worst common reply and the spread (risk.ts), on what Practical's reports hold.
-  const riskOfNode = (n: (typeof all)[number]) => (n.chosen ? riskOf((n.rows7?.find((r) => bareSan(r.san) === bareSan(n.chosen!.move))?.replies) ?? n.rows5?.find((r) => bareSan(r.san) === bareSan(n.chosen!.move))?.replies, { reach: n.reach, bar: settings.floor, numbers: numbers.risk }) : undefined);
+  // The risk over what is written, after preparation (growrun.ts riskAfter): each move's worst common reply with the lines below counted in.
   const writtenNodes = all.filter((n) => n.chosen && (writtenAt(tree, inTree).get(n.key) ?? 'not written') !== 'not written');
-  const risks = writtenNodes.map((n) => ({ n, risk: riskOfNode(n) })).filter((x): x is { n: (typeof all)[number]; risk: NonNullable<ReturnType<typeof riskOf>> } => x.risk !== undefined);
-  const reachSum = risks.reduce((s, x) => s + x.n.reach, 0);
+  const risks = writtenNodes.filter((n) => n.deep?.worst);
+  const reachSum = risks.reduce((s, n) => s + n.reach, 0);
+  const rootDeep = tree.nodes[tree.rootKey]?.deep;
   const riskLine = risks.length
-    ? `- **Measured** at ${risks.length} of ${writtenNodes.length} move(s) written (each common reply after our move: 10%+, or 5%+ where reached at the lowest bar, with Practical's value after it): a common reply under ${numbers.risk.bad}% after ${risks.filter((x) => x.risk.under > 0).length} of them (${risks.reduce((s, x) => s + x.risk.under, 0)} repl(y/ies)), one under ${numbers.risk.good}% after ${risks.filter((x) => x.risk.worst.v < numbers.risk.good).length}; the spread between the best and the worst common reply, weighted by reach: ${reachSum > 0 ? (risks.reduce((s, x) => s + x.n.reach * x.risk.spread, 0) / reachSum).toFixed(1) : '-'}.`
+    ? `- **Measured** at ${risks.length} of ${writtenNodes.length} move(s) written, after preparation (each common reply after our move, 10%+ or 5%+ where reached at the lowest bar, with our score after it backed up through the lines grown below; Practical's value after the reply where nothing is grown): a common reply under ${numbers.risk.bad}% after ${risks.filter((n) => (n.deep!.under ?? 0) > 0).length} of them (${risks.reduce((s, n) => s + (n.deep!.under ?? 0), 0)} repl(y/ies)), one under ${numbers.risk.good}% after ${risks.filter((n) => n.deep!.worst!.v < numbers.risk.good).length}; the spread between the best and the worst common reply, weighted by reach: ${reachSum > 0 ? (risks.reduce((s, n) => s + n.reach * (n.deep!.spread ?? 0), 0) / reachSum).toFixed(1) : '-'}.`
     : `- **Not measured**: no Practical report here lists a move's replies with their values.`;
+  const rootLine = rootDeep ? [`- **The system's move at depth**: ${tree.nodes[tree.rootKey]!.chosen!.move} scores ${rootDeep.value.toFixed(1)} over ${rootDeep.positions} position(s) of ours below it.${rootDeep.line ? ` Its worst-case line (after each of our moves the common reply where we score lowest, each bracket the reply's share and our score after it at depth): ${rootDeep.line}` : ''}`] : [];
   const timing = partsText([...parts.values()], `Where the time went (grow ${system}; ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`);
   const out: string[] = [
     `# grow: ${system}`,
@@ -5127,11 +5136,13 @@ async function growCommand(): Promise<number> {
     ...flagged('ASK').map((c) => `- ASK ${c.line} **${c.move}** (${c.reach}, ${c.where}): ${c.decision}`),
     ...flagged('CLOSE').filter((c) => !c.flags.includes('ASK')).map((c) => `- CLOSE ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision}`),
     '',
-    `## Risk (${flagged('RISK').length} RISK, ${flagged('TRAP').length} TRAP; rules.md section 1: common replies that all stay good, over a mix of great and mediocre)`,
+    `## Risk (${flagged('RISK').length} RISK, ${flagged('RISK UNPROVEN').length} of them UNPROVEN; ${flagged('UNDER 50').length} UNDER 50; ${flagged('TRAP').length} TRAP; rules.md section 1: common replies that all stay good, judged on the scores at depth and the worst-case lines)`,
     '',
     riskLine,
-    ...flagged('RISK').map((c) => `- RISK ${c.line} **${c.move}** over ${c.practical ?? '?'} (${c.reach}, ${c.where}): ${c.risk ?? ''}`),
-    ...flagged('TRAP').map((c) => `- TRAP ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}${c.flags.includes('ASK') ? '; ASK: a candidate near it is clearly safer' : ''}): ${c.risk ?? ''}`),
+    ...rootLine,
+    ...flagged('RISK').map((c) => `- RISK${c.flags.includes('RISK UNPROVEN') ? ' UNPROVEN' : ''} ${c.line} **${c.move}** over ${c.practical ?? '?'} (${c.reach}, ${c.where}). At the choice: ${c.risk ?? '-'}. After preparation: ${c.deep ?? '-'}.${c.worstLine ? ` Worst-case line: ${c.worstLine}.` : ''}${c.flags.includes('RISK UNPROVEN') ? ` Not borne out at depth: ${c.practical}'s own lines are not grown; grow it as a system (--force) and compare the two before it stands.` : ''}`),
+    ...flagged('UNDER 50').map((c) => `- UNDER 50 ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.deep ?? '-'}.${c.worstLine ? ` Worst-case line: ${c.worstLine}.` : ''}`),
+    ...flagged('TRAP').map((c) => `- TRAP ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.risk ?? ''}`),
     '',
     `## Sentences the tool wrote (${lines.sentences.filter((x) => x.auto).length}): each says only the numbers; put the reason in words with --plan's "sentences"`,
     '',
@@ -5200,7 +5211,22 @@ async function compareCommand(): Promise<number> {
       return 0;
     }
   };
-  const practicalAt = (fen: string, san: string, depth: number) => reports.filter((p) => fenKey(p.fen) === fenKey(fen) && depthOfKey(p.key) === depth).sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? ''))).flatMap((p) => p.candidates.filter((c) => bareSan(c.san) === bareSan(san) && practicalValued(c)))[0];
+  // The reports by position and depth, the newest first (built again when --ask adds some).
+  let reportIndex: Map<string, typeof reports> | undefined;
+  const reportsAt = (fen: string, depth: number) => {
+    if (!reportIndex) {
+      reportIndex = new Map();
+      for (const p of reports) {
+        const k = `${fenKey(p.fen)}|${depthOfKey(p.key)}`;
+        const list = reportIndex.get(k);
+        if (list) list.push(p);
+        else reportIndex.set(k, [p]);
+      }
+      for (const list of reportIndex.values()) list.sort((a, b) => String(b.at ?? '').localeCompare(String(a.at ?? '')));
+    }
+    return reportIndex.get(`${fenKey(fen)}|${depth}`) ?? [];
+  };
+  const practicalAt = (fen: string, san: string, depth: number) => reportsAt(fen, depth).flatMap((p) => p.candidates.filter((c) => bareSan(c.san) === bareSan(san) && practicalValued(c)))[0];
   const opened = systems.map(([name, where]) => {
     const s = openSide(where) ?? fail(`--system ${name}: ${where} is not a data repo checkout`);
     const study = readStudy(s.tree, s.where, o0.sid);
@@ -5213,7 +5239,7 @@ async function compareCommand(): Promise<number> {
   const toAsk = new Map<string, { moves: string; candidates: string[] }>();
   type Shown = OurPosition & { fen: string; practical?: number; prepared?: number; gamesScore?: number; games?: number; risk?: NonNullable<ReturnType<typeof riskOf>> };
   const riskNumbers = { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) };
-  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; ends?: { bad: number; of: number }; reach?: number }[] }[] = [];
+  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; allList?: OurPosition[]; ends?: { bad: number; of: number }; reach?: number }[] }[] = [];
   for (const sys of opened) {
     const cells = [];
     for (const d of decisions) {
@@ -5242,7 +5268,7 @@ async function compareCommand(): Promise<number> {
       const via = reachVia(sys.chapters, (f) => games.get(f));
       const rule = endsRuleOf(state).rule;
       const rows = endRows({ chapter: sys.chapter, ends, games: (f) => games.get(f), reach: (p) => via(sys.chapter, p), rootOf: () => below, past: pastOf(look), untouched: [], rule });
-      cells.push({ d, move, fen, inv, firstList, all: all.length, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d) });
+      cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d) });
       for (const depth of [5, 7]) if (!practicalAt(fen, move, depth)) toAsk.set(`${fenKey(fen)}|${bareSan(move)}|${depth}`, { moves: lineOfPath(d), candidates: [move] });
     }
     work.push({ sys, cells });
@@ -5261,8 +5287,20 @@ async function compareCommand(): Promise<number> {
       if (status !== 0) fail(`compare: Practical ended with status ${status}: run the same command again (it resumes from its report)`);
     }
     reports = reportsOf();
+    reportIndex = undefined;
   }
   const baseSys = opened[0]!;
+  // Every position where a system has a move of ours, in any of its chapters: the line to it and with it.
+  const oursBySys = new Map<string, Map<string, string[]>>();
+  const oursOf = (sys: (typeof opened)[number]) => {
+    let m = oursBySys.get(sys.name);
+    if (!m) {
+      m = new Map();
+      for (const ch of [sys.chapter, ...sys.chapters.filter((x) => x.id !== sys.chapter.id)]) for (const [k, path] of oursIn(ch)) if (!m.has(k)) m.set(k, path);
+      oursBySys.set(sys.name, m);
+    }
+    return m;
+  };
   const baseOurs = oursIn(baseSys.chapter);
   const owners = ownerFiles(o0, state).filter((f) => f.cid === chapter0.id);
   const who = whoseMoveOf(baseSys.o, state, baseSys.chapter);
@@ -5287,11 +5325,58 @@ async function compareCommand(): Promise<number> {
         const got = practicalAt(p.fen, p.ours, 5);
         if (got?.value !== undefined) p.practical = got.value;
         if (got?.prepScore !== undefined) p.prepared = 100 * got.prepScore;
-        const risk = riskOf(got?.replies, { reach: p.reach, bar: lowestBar(), numbers: riskNumbers });
-        if (risk) p.risk = risk;
       }
+      // After preparation (risk.ts): every position of ours below the decision with its report's replies, a reply leading
+      // on where the system has our move after it; each score backed up from the lines below.
       const dReach = c.reach !== undefined && Number.isFinite(c.reach) ? c.reach : undefined;
-      const dRisk = riskOf((p7 ?? p5)?.replies ?? p5?.replies, { ...(dReach !== undefined ? { reach: dReach, bar: lowestBar() } : {}), numbers: riskNumbers });
+      const nodes = new Map<string, PreparedNode>();
+      let reported = 0;
+      if (c.move) {
+        // From the decision down, by position: a reply leads on wherever the system has a move of ours at the position
+        // it reaches, in this subtree or (a transposition) anywhere else in its chapters.
+        const rootKey = positionKeyOf(positionAt(c.d)!) as string;
+        const oursAt = oursOf(sys);
+        const queue: { path: readonly string[]; ours: string; key: string }[] = [{ path: c.d, ours: c.move, key: rootKey }];
+        const seen = new Set([rootKey]);
+        while (queue.length && nodes.size < 20_000) {
+          const p = queue.shift()!;
+          const pos = positionAt(p.path);
+          const mv = pos ? parseSan(pos, p.ours) : undefined;
+          if (!pos || !mv) continue;
+          const f = makeFen(pos.toSetup());
+          const cand = p.key === rootKey ? (p7 ?? p5) : practicalAt(f, p.ours, 5);
+          if (cand && p.key !== rootKey) reported++;
+          pos.play(mv);
+          const replies = (cand?.replies ?? []).map((r) => {
+            const after = pos.clone();
+            const m = parseSan(after, r.san);
+            if (!m) return r;
+            after.play(m);
+            const k = positionKeyOf(after) as string;
+            const next = oursAt.get(k);
+            if (!next || k === p.key) return r;
+            if (!seen.has(k)) {
+              seen.add(k);
+              queue.push({ path: next.slice(0, -1), ours: next.at(-1)!, key: k });
+            }
+            return { ...r, child: k };
+          });
+          nodes.set(p.key, { key: p.key, move: p.ours, ...(cand?.value !== undefined ? { value: cand.value } : {}), replies, ply: p.path.length + 1 });
+        }
+        const deep = prepared(nodes);
+        for (const p of c.firstList) {
+          const risk = riskOf(deep.get(p.key)?.replies, { reach: p.reach, bar: lowestBar(), numbers: riskNumbers });
+          if (risk) p.risk = risk;
+        }
+        const at = { ...(dReach !== undefined ? { reach: dReach, bar: lowestBar() } : {}), numbers: riskNumbers };
+        const d = deep.get(rootKey);
+        if (d) {
+          const line = worstLineText(worstLine(rootKey, nodes, deep, at));
+          Object.assign(c, { deepValue: { value: d.value, positions: d.positions, reported: Math.min(reported, d.positions) }, dRisk: riskOf(d.replies, at), ...(line ? { line } : {}) });
+        }
+      }
+      const cd = c as typeof c & { deepValue?: { value: number; positions: number; reported: number }; dRisk?: ReturnType<typeof riskOf>; line?: string };
+      const dRisk = cd.dRisk;
       if (c.firstList.length) lists.push(firstText(sys.name, lineOfPath([...c.d, c.move!]), c.firstList));
       const jf = judgedFiles.get(sys.name);
       const jrows = jf ? (JSON.parse(readFileSync(jf, 'utf8')) as { rows?: Parameters<typeof judgeCounts>[0] }).rows ?? [] : undefined;
@@ -5306,6 +5391,8 @@ async function compareCommand(): Promise<number> {
         ...(sf !== undefined ? { sf } : {}),
         positions: c.all,
         ...(dRisk ? { risk: dRisk, replyPly: c.d.length + 1 } : {}),
+        ...(cd.deepValue ? { atDepth: cd.deepValue } : {}),
+        ...(cd.line ? { worstLine: cd.line } : {}),
         first: sizes.map((n) => {
           const list = c.firstList.slice(0, n);
           return { n, practical: weighted(list, (x) => x.practical), prepared: weighted(list, (x) => x.prepared), games: weighted(list, (x) => x.gamesScore), risk: riskOver(list) };
@@ -5337,7 +5424,7 @@ async function compareCommand(): Promise<number> {
   const text = [
     `# compare: ${systems.map(([n]) => n).join(', ')}`,
     '',
-    `Chapter "${chapterName(chapter0)}" (${o0.study.meta.name}). Games: ${look.sourceText}. Practical from the kept reports (the study's flags, over what each report asked). "First N": the positions of ours below the decision, the most reached first (every move order, each position once), our move's Practical d5 value, prepared score and own score in the games, weighted by reach. Common replies (risk.ts; his words of 2026-12-15, rules.md section 1): after our move, each reply of ${Math.round(100 * riskNumbers.share)}% or more, or of ${Math.round(100 * riskNumbers.minShare)}%+ where still reached at the judge's lowest bar, with Practical's value after it (the report's own, depth 5; the decision's from depth 7 where asked); "worst" and "spread" are the lowest of them and the best less the lowest, over the first N weighted by reach; TRAP: one reply carries more than half of the move's edge over 50% while another common reply is under ${riskNumbers.good}%. A line end scores badly under ${endsRuleOf(state).rule.bad}% on ${endsRuleOf(state).rule.minGames}+ games.`,
+    `Chapter "${chapterName(chapter0)}" (${o0.study.meta.name}). Games: ${look.sourceText}. Practical from the kept reports (the study's flags, over what each report asked). "First N": the positions of ours below the decision, the most reached first (every move order, each position once), our move's Practical d5 value, prepared score and own score in the games, weighted by reach. Common replies (risk.ts; his words of 2026-12-15, rules.md section 1): after our move, each reply of ${Math.round(100 * riskNumbers.share)}% or more, or of ${Math.round(100 * riskNumbers.minShare)}%+ where still reached at the judge's lowest bar, with our score after it at depth: where the system has our move after the reply, that move's score, which is the mean of its own replies' scores by their shares, down to the last move prepared (Practical's value there, depth 5; the decision's from depth 7 where asked); Practical's value after the reply where nothing is prepared or no report has the position. "worst" and "spread" are the lowest of them and the best less the lowest, over the first N weighted by reach; the worst-case line follows that lowest reply level by level, each bracket the reply's share and our score after it; TRAP: one reply carries more than half of the move's edge over 50% while another common reply is under ${riskNumbers.bad}%. Not the games' raw score after one move, and not deeprep's deep score (given with --deep). A line end scores badly under ${endsRuleOf(state).rule.bad}% on ${endsRuleOf(state).rule.minGames}+ games.`,
     '',
     compareTable(decisions.map((d) => lineOfPath(d)), columns),
     '',

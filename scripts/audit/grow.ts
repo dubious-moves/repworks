@@ -170,8 +170,10 @@ export interface Chosen {
    * CLOSE: decided inside `close` points (by fit, an engine, the siblings) or the top leads by less; ASK: a judgement the
    * measures point two ways on, for the batch and his list; SIBLING DIFFERS: our move is not the siblings', so its comment
    * says why; FLAG: the screen has our move 0.50 or more behind its best, settled at Practical; RISK: chosen as the safer
-   * move over Practical's pick; TRAP: our move's edge rests on one reply while another common reply is not good (named
-   * even where it is kept; with ASK where a candidate near it is clearly safer).
+   * move over Practical's pick, at depth 7; ASK also where our move has a common reply under 50 and a candidate within
+   * `contend` is clearly safer; TRAP: our move's edge rests on one reply while another common reply is under 50 (a name
+   * for the call). After the tree is grown (growrun.ts `riskAfter`): UNDER 50, a common reply where we score under 50
+   * once the lines below are counted; RISK UNPROVEN, a RISK choice the scores at depth do not bear out.
    */
   flags: string[];
   /** The risk of our move and of the candidates beside it (risk.ts): the worst common reply and the spread, in words and as numbers. */
@@ -227,12 +229,15 @@ export function numbersText(o: Pick<ChooseIn, 'rows5' | 'rows7' | 'sf' | 'screen
  *      engines decide);
  *    - a plan move, a move that transposes into lines we play, then the siblings' move is kept within `close` of the
  *      top where neither engine has it `engineGap` or more below and no row near the top is clearly safer than it;
- *    - a row within `close` of the top that is clearly safer than it (risk.ts: the top's worst common reply is not good,
- *      and this row's is 3 or more above it) is taken where neither engine is clearly against it (the safer move);
+ *    - a row within `close` of the top that is clearly safer than it (risk.ts: the top's worst common reply is under 50,
+ *      and this row's is 3 or more above it) is taken where neither engine is clearly against it (the safer move). Both
+ *      read at depth 7 only: Practical's value after each reply with our moves chosen to that depth, never the games'
+ *      raw score after one move; `riskAfter` reads the choice again on the grown lines;
  *    - else the top.
- * 5. The risk of the move chosen is kept with it, whatever the rule; a trap-driven one is flagged TRAP, and ASK where a
- *    candidate within `contend` of it is clearly safer. At depth 5 a row within `contend` of a top it is clearly safer
- *    than is a contender (asked at depth 7), as a named candidate is.
+ * 5. The risk of the move chosen is kept with it, whatever the rule: ASK where it has a common reply under 50 and a
+ *    candidate within `contend` of it is clearly safer (outside `close` the choice is his), TRAP where its edge rests on
+ *    one reply. At depth 5 a row within `contend` of a top it is clearly safer than is a contender (asked at depth 7), as
+ *    a named candidate is.
  */
 export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const n = { ...GROW_DEFAULTS, ...(o.numbers ?? {}) };
@@ -251,14 +256,15 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     const out: Chosen = { ...c, risk: { text: [riskWords(c.move), ...others.map((m) => riskWords(m))].join('; '), ...(mine ? { worst: mine.worst.v, spread: mine.spread, under: mine.under } : {}) } };
     const v5 = (san: string) => find(o.rows5, san)?.value;
     const safer = c.rule === 'the safer move' ? [] : o.rows5.filter((r) => r.value !== undefined && !same(r.san, c.move) && (v5(c.move) ?? -Infinity) - r.value < n.contend && saferThan(r.san, c.move)).sort((a, b) => riskAt(b.san)!.worst.v - riskAt(a.san)!.worst.v);
+    if (safer.length) out.flags = [...new Set([...out.flags, 'ASK'])];
     if (mine?.trap) {
       const t = mine.trap;
-      out.flags = [...new Set([...out.flags, 'TRAP', ...(safer.length ? ['ASK'] : [])])];
-      out.why += ` Trap-driven: ${replyName(o.at?.ply, t.reply.san)} (${Math.round(100 * t.reply.share)}%, ${v1(t.reply.v)}) carries ${t.part >= 1 ? 'all' : `${Math.round(100 * t.part)}%`} of its edge over 50, and ${replyName(o.at?.ply, t.other.san)} (${Math.round(100 * t.other.share)}%) is at ${v1(t.other.v)}.`;
+      out.flags = [...new Set([...out.flags, 'TRAP'])];
+      out.why += ` Its edge rests on one reply: ${replyName(o.at?.ply, t.reply.san)} (${Math.round(100 * t.reply.share)}%, ${v1(t.reply.v)}) carries ${t.part >= 1 ? 'all' : `${Math.round(100 * t.part)}%`} of its edge over 50, and ${replyName(o.at?.ply, t.other.san)} (${Math.round(100 * t.other.share)}%) is at ${v1(t.other.v)}.`;
     }
     if (safer.length) {
       const s = safer[0]!;
-      out.why += ` ${s.san} is clearly safer (its worst common reply ${v1(riskAt(s.san)!.worst.v)} against ${v1(mine!.worst.v)})${v5(c.move) === undefined ? '' : v5(c.move)! >= s.value! ? `, ${v1(v5(c.move)! - s.value!)} under it at Practical d5` : `, ${v1(s.value! - v5(c.move)!)} above it at Practical d5`}${mine?.trap ? ': his to weigh (rules.md section 1)' : ''}.`;
+      out.why += ` ${s.san} is clearly safer (its worst common reply ${v1(riskAt(s.san)!.worst.v)} against ${v1(mine!.worst.v)})${v5(c.move) === undefined ? '' : v5(c.move)! >= s.value! ? `, ${v1(v5(c.move)! - s.value!)} under it at Practical d5` : `, ${v1(s.value! - v5(c.move)!)} above it at Practical d5`}: his to weigh on the scores at depth and the worst-case lines (rules.md section 1).`;
     }
     return { chosen: out };
   };
@@ -324,7 +330,7 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     top5,
     ...readable.filter((r) => top5.value! - r.value! < n.close),
     ...readable.filter((r) => isNamed(r) && top5.value! - r.value! < n.contend),
-    // A row clearly safer than the top (its worst common reply against the top's, which is not good): depth 7 may bring it within reach.
+    // A row clearly safer than the top (its worst common reply against the top's, which is under 50): depth 7 reads both.
     ...readable.filter((r) => r !== top5 && top5.value! - r.value! < n.contend && saferThan(r.san, top5.san, false)),
     ...(dataBacked5 ? [dataBacked5] : []),
   ])].sort((a, b) => b.value! - a.value!).slice(0, n.contenders);
@@ -359,7 +365,10 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   };
   // Risk among the rows near the top (the top and those within `close` of it): a row no engine is clearly against that is clearly safer than `r`.
   const field = [top, ...within];
-  const saferOf = (r: Row) => field.filter((x) => x !== r && !against(x) && saferThan(x.san, r.san)).sort((a, b) => riskAt(b.san)!.worst.v - riskAt(a.san)!.worst.v || b.value! - a.value!)[0];
+  // Read at depth 7 only: both rows' replies from the depth 7 report.
+  const risk7 = (san: string) => (d === 7 ? riskOf(find(o.rows7, san)?.replies, riskIn) : undefined);
+  const safer7 = (a: string, b: string) => clearlySafer(risk7(a), risk7(b), rn);
+  const saferOf = (r: Row) => field.filter((x) => x !== r && !against(x) && safer7(x.san, r.san)).sort((a, b) => riskAt(b.san)!.worst.v - riskAt(a.san)!.worst.v || b.value! - a.value!)[0];
   const worstOf = (r: Row) => riskAt(r.san)?.worst.v;
   // An edge resting on no games.
   const backed = top.games < n.few ? rows.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0] : undefined;
@@ -385,11 +394,11 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     const safer = r && gap(r) < n.close && !against(r) ? saferOf(r) : undefined;
     return r ? `${r.san} is ${v1(gap(r))} under${against(r) && gap(r) < n.close ? `, and an engine is clearly against it (${engines(r)})` : ''}${safer ? `, and ${safer.san} is clearly safer (worst common reply ${v1(worstOf(safer))} against ${v1(worstOf(r))})` : ''}` : `${m} was ${v1(top5.value! - (find(o.rows5, m)?.value ?? Number.NaN))} under at depth 5`;
   });
-  // The safer move: within `close` of the top, its worst common reply clearly above the top's, which is not good.
-  const safe = within.filter((r) => !against(r) && saferThan(r.san, top.san)).sort((a, b) => worstOf(b)! - worstOf(a)! || b.value! - a.value!)[0];
+  // The safer move: within `close` of the top, its worst common reply clearly above the top's, which is under 50.
+  const safe = within.filter((r) => !against(r) && safer7(r.san, top.san)).sort((a, b) => worstOf(b)! - worstOf(a)! || b.value! - a.value!)[0];
   if (safe) {
     const planLost = o.prefer && same(o.prefer.move, top.san) ? ` The plan move ${top.san} gives way (--force keeps it).` : '';
-    return out(safe, 'the safer move', `Risk (rules.md section 1; his words of 2026-12-15: a branch where all common replies are good over a mix of great and mediocre). ${at(safe)}: an edge under ${n.close}. ${riskWords(top.san)}. ${riskWords(safe.san)}: ${v1(worstOf(safe)! - worstOf(top)!)} better, clearly (${rn.margin}+), and ${top.san}'s is under ${rn.good}. Neither engine is clearly against ${safe.san} (${engines(safe)}).${lost.length ? ` ${lost.join('; ')}.` : ''}${planLost}`, ['RISK']);
+    return out(safe, 'the safer move', `Risk (rules.md section 1; his words of 2026-12-15: a branch where all common replies are good over a mix of great and mediocre). ${at(safe)}: an edge under ${n.close}. ${riskWords(top.san)}. ${riskWords(safe.san)}: ${v1(worstOf(safe)! - worstOf(top)!)} better, clearly (${rn.margin}+), and ${top.san}'s is under ${rn.bad}. Read on Practical's depth 7 after each reply; the scores at depth follow once the lines below are grown. Neither engine is clearly against ${safe.san} (${engines(safe)}).${lost.length ? ` ${lost.join('; ')}.` : ''}${planLost}`, ['RISK']);
   }
   return out(top, 'Practical', `Practical d${d}: ${top.san} ${v1(top.value)}${second ? ` against ${second.san} ${v1(second.value)}` : ''}${lost.length ? `; ${lost.join('; ')}` : ''}.`);
 }
@@ -439,6 +448,12 @@ export interface GrowNode {
   replies?: GrowReply[];
   /** Why its replies are not grown: the depth asked, no games after our move (past a local index's plies), the game over. */
   stop?: string;
+  /**
+   * Our move's scores at depth, once the lines below are grown (growrun.ts `riskAfter`, risk.ts `prepared`): its score
+   * backed up through the tree, the positions of ours counted in, the common reply where we score lowest after preparation,
+   * the spread and how many are under 50, and the worst-case line with its numbers.
+   */
+  deep?: { value: number; positions: number; worst?: { san: string; share: number; v: number; below: boolean; elsewhere?: boolean }; spread?: number; under?: number; line?: string };
 }
 
 export interface GrowTree {
@@ -898,11 +913,29 @@ export interface Call {
   reach: string;
   /** The move Practical alone would have picked, where another rule decided. */
   practical?: string;
-  /** Our move's risk and that of the candidates beside it (risk.ts), in words; our move's worst common reply and the spread over them. */
+  /** Our move's risk at the choice and that of the candidates beside it (risk.ts; Practical after each reply), in words; our move's worst common reply and the spread over them. */
   risk?: string;
   worst?: number;
   spread?: number;
+  /** After preparation (the tree below counted in): our move's score at depth, its worst common reply there, and the worst-case line with its numbers. */
+  deep?: string;
+  deepScore?: number;
+  deepWorst?: number;
+  worstLine?: string;
   source: string;
+}
+
+const r1 = (x: number) => Math.round(10 * x) / 10;
+/** A node's scores at depth as a call keeps them. */
+function deepCall(n: GrowNode): Pick<Call, 'deep' | 'deepScore' | 'deepWorst' | 'worstLine'> {
+  const d = n.deep!;
+  const w = d.worst;
+  return {
+    deep: `score at depth ${d.value.toFixed(1)} over ${d.positions} position(s) of ours below${w ? `; worst common reply after preparation ${replyName(n.path.length + 1, w.san)} ${w.v.toFixed(1)} (${Math.round(100 * w.share)}%${w.below ? '' : w.elsewhere ? ', into lines the study has' : ', nothing prepared below it'}), spread ${(d.spread ?? 0).toFixed(1)}, ${d.under ?? 0} under 50` : '; no common reply listed'}`,
+    deepScore: r1(d.value),
+    ...(w ? { deepWorst: r1(w.v) } : {}),
+    ...(d.line ? { worstLine: d.line } : {}),
+  };
 }
 
 /** Where each node's move is written (`assignPaths`' result): in the tree, in the comment of a node in the tree, or nowhere. */
@@ -921,7 +954,7 @@ export function callsOf(tree: GrowTree, where: ReadonlyMap<string, Call['where']
   return Object.values(tree.nodes)
     .filter((n) => n.chosen)
     .sort((a, b) => b.reach - a.reach)
-    .map((n) => ({ system: tree.system, line: n.line, move: n.chosen!.move, where: where.get(n.key) ?? 'not written', rule: n.chosen!.rule, numbers: n.chosen!.numbers, decision: n.chosen!.why, flags: n.chosen!.flags, reach: oneIn(n.reach), ...(n.chosen!.practical ? { practical: n.chosen!.practical } : {}), ...(n.chosen!.risk ? { risk: n.chosen!.risk.text, ...(n.chosen!.risk.worst !== undefined ? { worst: Math.round(10 * n.chosen!.risk.worst) / 10, spread: Math.round(10 * (n.chosen!.risk.spread ?? 0)) / 10 } : {}) } : {}), source: 'audit.ts grow' }));
+    .map((n) => ({ system: tree.system, line: n.line, move: n.chosen!.move, where: where.get(n.key) ?? 'not written', rule: n.chosen!.rule, numbers: n.chosen!.numbers, decision: n.chosen!.why, flags: n.chosen!.flags, reach: oneIn(n.reach), ...(n.chosen!.practical ? { practical: n.chosen!.practical } : {}), ...(n.chosen!.risk ? { risk: n.chosen!.risk.text, ...(n.chosen!.risk.worst !== undefined ? { worst: Math.round(10 * n.chosen!.risk.worst) / 10, spread: Math.round(10 * (n.chosen!.risk.spread ?? 0)) / 10 } : {}) } : {}), ...(n.deep ? deepCall(n) : {}), source: 'audit.ts grow' }));
 }
 
 /* ------------------------------------------------------------------ the subtree a system cuts, and the notes into it */

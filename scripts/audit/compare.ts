@@ -110,9 +110,13 @@ export interface DecisionCell {
   cdb?: number;
   sf?: number;
   positions: number;
-  /** Our move's risk at the decision (depth 7's replies where asked, else depth 5's), and the ply of the reply after it. */
+  /** Our move's risk at the decision, after preparation (each reply's score backed up through the lines below it), and the ply of the reply after it. */
   risk?: Risk;
   replyPly?: number;
+  /** Our move's score at depth: backed up through the positions of ours below it (`positions`, `reported` of them with a Practical report). */
+  atDepth?: { value: number; positions: number; reported: number };
+  /** The worst-case line below our move, with its numbers (risk.ts worstLineText). */
+  worstLine?: string;
   first: { n: number; practical: ReturnType<typeof weighted>; prepared: ReturnType<typeof weighted>; games: ReturnType<typeof weighted>; risk?: ReturnType<typeof riskOver> }[];
   ends?: { bad: number; of: number };
   judged?: ReturnType<typeof judgeCounts>;
@@ -145,7 +149,8 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
     row('Practical d5 / d7', cell((d) => `${n1(d.d5)} / ${n1(d.d7)}`));
     row('Prepared, our move in the games', cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}` : '-'}`));
     row('Stockfish 19, ChessDB', cell((d) => `${pawns(d.sf)}, ${pawns(d.cdb)}`));
-    row(`Common replies: worst, spread, under ${RISK_DEFAULTS.bad}%`, cell((d) => (d.risk ? `${replyName(d.replyPly, d.risk.worst.san)} ${n1(d.risk.worst.v)} (${Math.round(100 * d.risk.worst.share)}%), ${d.risk.common.length > 1 ? n1(d.risk.spread) : 'the only one'}, ${d.risk.under} of ${d.risk.common.length}${d.risk.trap ? `; TRAP: ${replyName(d.replyPly, d.risk.trap.reply.san)} ${n1(d.risk.trap.reply.v)} carries ${d.risk.trap.part >= 1 ? 'all' : `${Math.round(100 * d.risk.trap.part)}%`} of the edge` : ''}` : '-')));
+    row('Our move after preparation (Practical, backed up the lines below)', cell((d) => (d.atDepth ? `${n1(d.atDepth.value)} over ${d.atDepth.positions} position(s) of ours${d.atDepth.reported < d.atDepth.positions ? ` (${d.atDepth.reported} with a report)` : ''}` : '-')));
+    row(`Common replies after preparation: worst, spread, under ${RISK_DEFAULTS.bad}%`, cell((d) => (d.risk ? `${replyName(d.replyPly, d.risk.worst.san)} ${n1(d.risk.worst.v)} (${Math.round(100 * d.risk.worst.share)}%), ${d.risk.common.length > 1 ? n1(d.risk.spread) : 'the only one'}, ${d.risk.under} of ${d.risk.common.length}${d.risk.trap ? `; TRAP: ${replyName(d.replyPly, d.risk.trap.reply.san)} ${n1(d.risk.trap.reply.v)} carries ${d.risk.trap.part >= 1 ? 'all' : `${Math.round(100 * d.risk.trap.part)}%`} of the edge` : ''}` : '-')));
     row('Positions of ours below it', cell((d) => String(d.positions)));
     for (const k of [0, 1]) {
       const n = base.decisions[i]!.first[k]?.n;
@@ -159,6 +164,7 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
       }));
       row(`First ${n}: worst common reply, spread`, cell((d) => (d.first[k]?.risk?.valued ? `${mean(d.first[k]!.risk!.worst)}, ${mean(d.first[k]!.risk!.spread)}` : '-')));
     }
+    row('Worst-case line (the common reply where we score lowest, level by level)', cell((d) => d.worstLine ?? '-'));
     row('Line ends that score badly', cell((d) => (d.ends ? `${d.ends.bad} of ${d.ends.of}` : '-')));
     row('Drilled replies, hard / mid (the judge)', cell((d) => (d.judged ? `${d.judged.drilled}: ${d.judged.hard} / ${d.judged.mid}${d.judged.wants ? `, and ${d.judged.wants} more the judge wants` : ''}` : 'not given (--judged)')));
     row('Deep score', cell((d) => d.deep ?? 'not given (--deep)'));

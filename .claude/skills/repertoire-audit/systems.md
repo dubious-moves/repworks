@@ -59,17 +59,26 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
 - `SIBLING DIFFERS` with `CLOSE` and "chosen after it" in the reason: the most reached reply was chosen before
   its siblings, which then formed a pattern with another move inside 3 points of ours. The rule keeps the
   siblings' move: give it as `--prefer` and grow again (`--fresh`), or keep ours and write why.
-- `RISK` (the section `Risk` in `grow.md`; his words of 2026-12-15, rules.md section 1: "a branch where all
-  common moves are good for us (53-58%)" over "a mix of great and mediocre 65% & 47%"): the move was taken
-  over Practical's pick, inside 3 points, because its worst common reply is 3 or more above the pick's, which
-  is under 53. `calls.json`'s `risk` has both moves reply by reply. Nothing to do unless the fit says
-  otherwise (then `--force`, with the reason: a `--prefer` gives way to a clearly safer move).
-- `TRAP`: our move's edge rests on one reply (it carries more than half of the edge over 50% and is 10+
-  above another common reply that is under 53). Kept, because no candidate inside 3 points is clearly safer;
-  with `ASK`, one within 5 is: his to weigh, a question in the list with both moves' replies.
-- The measure is Practical's own, read reply by reply from the reports (no request more): a reply is
-  common at 10% or more, or at 5%+ where it is still reached at the judge's lowest bar. The numbers are
-  `audit.json`'s `grow.risk` (`share`, `minShare`, `margin`, `good`, `bad`, `spread`, `part`).
+- The section `Risk` in `grow.md` (rules.md section 1, his words of 2026-12-15 and 2026-12-16: common replies
+  that all stay good, "judged on the deep scores ... and the worst-case lines, never on the raw score alone").
+  The tool reads every move reply by reply, twice: at the choice on Practical's depth 7 after each reply, and
+  after the tree is grown with each reply's score backed up through the lines below it (`deep` and
+  `worstLine` in `calls.json`). A reply is common at 10% or more, or at 5%+ where still reached at the
+  judge's lowest bar; the weakness is a common reply under 50%.
+  - `RISK`: the move was taken over Practical's pick, inside 3 points, because the pick has a common reply
+    under 50 and this move's worst common reply is 3 or more above it. `RISK UNPROVEN`: the scores at depth do
+    not bear it out. Then, and whenever the choice matters to the system, grow the pick as a system of its own
+    (`--force`) and `compare` the two: only that gives the pick's own scores at depth and worst-case lines.
+  - `UNDER 50`: after preparation a common reply still scores under 50. Read its worst-case line: a better
+    move below it (a `--prefer`), or a weakness of the system to name in the report.
+  - `ASK` with "clearly safer": outside 3 points Practical's pick stands; a candidate within 5 is clearly
+    safer. His to weigh: a question with both moves' replies, and both grown and compared where it is close.
+  - `TRAP`: the edge rests on one reply while another common reply is under 50. A word for the report, no
+    rule: an edge carried by the most common reply is no weakness in itself.
+  - No decision of his is built in: 4. Bg5 against 4. g4 at 1. Nc3 d5 2. d4 Bf5 3. f3 Nf6 is undecided
+    (rules.md), to be measured by growing both.
+  - The numbers are `audit.json`'s `grow.risk` (`share`, `minShare`, `margin`, `good`, `bad`, `spread`,
+    `part`).
 - `Sentences the tool wrote`: where our move is not the siblings', the tool writes the numbers only. Write
   the reason in words (what in this position makes the other move wrong), check it (rule 2: every claim rests
   on a tool's output), and give it in the plan's `sentences`.
@@ -118,10 +127,16 @@ t compare $A compare $D --study $S --chapter $C --system "Now=$D" --system "F=..
   --deep "Now=$B/engine/deep/eval-now.txt" --deep "F=$B/engine/deep/eval-F.txt" --out $B/compare.md --json
 ```
 
-The risk rows (`Common replies: worst, spread, under 50%` at the decision; `First N: common replies under
-50%` and `First N: worst common reply, spread`, weighted by reach) come from the same reports: a system
-whose averages are level but whose spread is wider, or which has common replies under 50%, is the riskier
-one, and the recommendation says so.
+The risk rows are read after preparation: from the decision down, each reply's score is backed up through
+the system's own moves below it (by position, a transposition followed anywhere in its chapters), on the
+reports kept. `Our move after preparation` is that score with the positions counted (and how many had a
+report: the rest stand on Practical's value after the reply; `--first 40` widens what `--ask` asks),
+`Common replies after preparation: worst, spread, under 50%` and `Worst-case line` (the common reply where
+we score lowest, level by level, each bracket its share and our score after it) are the decision's, and
+`First N: common replies under 50%` and `First N: worst common reply, spread` weigh the positions below by
+reach. A system whose averages are level but which has common replies under 50% after preparation, or a
+worst-case line that ends low, is the riskier one; the recommendation quotes the worst-case line of each.
+This is not deeprep's deep score (the games that followed our lines; `--deep`): give both.
 
 The first system is the study as it stands. `--ask --dir` runs Practical (depth 5; the decisions at depth 7
 too) on the positions no kept report has; without it they read `-` and the command exits 1. The deep score is
@@ -162,7 +177,7 @@ git -C $D worktree remove ../bf5-base
 ```
 
 Report: the wall time of each (`grow-parts.txt`: which part dominates), the positions asked, the judge's
-rounds; what the risk rules did (`grow.md`'s `Risk`: each `RISK` and `TRAP`, and 4. g4 against 4. Bg5 at
-`$P 3. f3 Nf6` in the base's own tree, his example); each move that differs from the batch's tree with `calls.json`'s rule and numbers beside the batch's
+rounds; what the risk rules did (`grow.md`'s `Risk`: each `RISK`, `RISK UNPROVEN`, `UNDER 50` and `TRAP`,
+the system's score at depth and its worst-case line); each move that differs from the batch's tree with `calls.json`'s rule and numbers beside the batch's
 `calls.json` (the same choice, or the reason for the difference); and whether `round` on each applied
 scratch finds what `grow`'s own judge found.

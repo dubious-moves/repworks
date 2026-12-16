@@ -36,6 +36,7 @@ import {
   type ScreenTop,
   type TreeLines,
 } from './grow.ts';
+import { prepared, riskOf, worstLine, worstLineText, type PreparedNode } from './risk.ts';
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
 const same = (a: string, b: string) => bare(a) === bare(b);
@@ -137,6 +138,66 @@ export function siblingsAfter(tree: GrowTree, studyReplies: (key: string) => { s
     out.push(n);
   }
   return out;
+}
+
+/** The tree as positions with a move prepared (risk.ts): each chosen move with Practical's value and the report's replies (depth 7's where asked), a reply leading on where the tree has our move after it. */
+export function preparedNodes(tree: GrowTree): Map<string, PreparedNode> {
+  const out = new Map<string, PreparedNode>();
+  for (const n of Object.values(tree.nodes)) {
+    const c = n.chosen;
+    if (!c) continue;
+    const row7 = n.rows7?.find((r) => same(r.san, c.move));
+    const row5 = n.rows5?.find((r) => same(r.san, c.move));
+    const value = row7?.value ?? row5?.value;
+    const replies = (row7?.replies ?? row5?.replies ?? []).map((r) => {
+      const t = n.replies?.find((x) => same(x.san, r.san));
+      const child = t?.to && tree.nodes[t.key]?.chosen ? t.key : undefined;
+      return { ...r, ...(child ? { child } : {}), ...(!child && t?.note !== undefined ? { elsewhere: true } : {}) };
+    });
+    out.set(n.key, { key: n.key, move: c.move, ...(value !== undefined ? { value } : {}), replies, ply: n.path.length + 1 });
+  }
+  return out;
+}
+
+/**
+ * The risk read again on the grown lines (the owner, 2026-12-16: "they might increase with depth. So I'd have to see the
+ * deep scores ... And I'd have to know the worst-case line(s)"): every move's score backed up through the tree below it
+ * (risk.ts `prepared`), kept in `node.deep` with the common reply where we score lowest after preparation and the
+ * worst-case line. Flags, set anew on every run: `UNDER 50`, a common reply where we score under 50 with the lines below
+ * counted; `RISK UNPROVEN`, a move taken as the safer one whose worst common reply at depth is no longer 3 above the
+ * worst the pick had at the choice (the pick's own lines are not grown: its scores at depth need its own tree).
+ */
+export function riskAfter(tree: GrowTree, s: GrowSettings): { under: GrowNode[]; unproven: GrowNode[] } {
+  const numbers = s.numbers.risk;
+  const nodes = preparedNodes(tree);
+  const deep = prepared(nodes);
+  const under: GrowNode[] = [];
+  const unproven: GrowNode[] = [];
+  for (const n of Object.values(tree.nodes)) {
+    const c = n.chosen;
+    if (!c) continue;
+    c.flags = c.flags.filter((f) => f !== 'UNDER 50' && f !== 'RISK UNPROVEN');
+    delete n.deep;
+    const d = deep.get(n.key);
+    if (!d) continue;
+    const at = { reach: n.reach, bar: s.floor, numbers };
+    const risk = riskOf(d.replies, at);
+    const worst = risk ? d.replies.find((r) => r.san === risk.worst.san)! : undefined;
+    const line = risk ? worstLineText(worstLine(n.key, nodes, deep, at)) : undefined;
+    n.deep = { value: d.value, positions: d.positions, ...(risk && worst ? { worst: { san: worst.san, share: worst.share, v: worst.v, below: worst.below, ...(worst.elsewhere ? { elsewhere: true } : {}) }, spread: risk.spread, under: risk.under } : {}), ...(line ? { line } : {}) };
+    if (risk && risk.under > 0) {
+      c.flags.push('UNDER 50');
+      under.push(n);
+    }
+    if (c.rule === 'the safer move' && c.practical) {
+      const pick = riskOf(n.rows7?.find((r) => same(r.san, c.practical!))?.replies, at);
+      if (!risk || !pick || risk.worst.v - pick.worst.v < numbers.margin) {
+        c.flags.push('RISK UNPROVEN');
+        unproven.push(n);
+      }
+    }
+  }
+  return { under, unproven };
 }
 
 /**

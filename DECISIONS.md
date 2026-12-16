@@ -3308,10 +3308,15 @@ The technical calls, each with its reason:
 - **2026-12-15: a system is grown by `audit.ts grow` under the audit's own rules, compared by `audit.ts compare`, and a
   choice weighs risk (PLAN.md §5.289).** Was: a batch that compared systems wrote its own tree builder (the ...Bf5 systems
   batch built both trees twice), and the choice of a move read Practical's value alone inside the close-call rules. Now
-  the growing step is a tested command, and each candidate is also read reply by reply: within 3 points of Practical's
-  pick, a move whose worst common reply is 3 or more above the pick's, itself under 53, is taken; a pick whose edge rests
-  on one reply is named. Why: the owner's words, "we need to be meticulous and make sure that we have the very best (and
-  efficient) tool for the job" and "In most cases, I'd rather have a branch where all common moves are good for us
-  (53-58%), than to have a branch with a mix of great and mediocre 65% & 47%~." The margin of 3 and the lines at 53 and
-  50 are the tool's reading of those words (`audit.json`'s `grow.risk` changes them); outside 3 points the choice stays
-  with Practical and, where a clearly safer move is within 5, is asked of him.
+  the growing step is a tested command, and each move is also read reply by reply, never on the games' raw score after
+  one move: at the choice on Practical's depth 7 after each reply (within 3 points of Practical's pick, a move whose
+  worst common reply is 3 or more above the pick's, itself under 50, is taken), and after the tree is grown with each
+  reply's score backed up through the lines below it, with the worst-case line (a common reply under 50 after
+  preparation is named; a safer move the scores at depth do not bear out is named). Why: the owner's words, "we need to
+  be meticulous and make sure that we have the very best (and efficient) tool for the job"; "In most cases, I'd rather
+  have a branch where all common moves are good for us (53-58%), than to have a branch with a mix of great and mediocre
+  65% & 47%~."; and, 2026-12-16, "they might increase with depth. So I'd have to see the deep scores before making a
+  final decision. And I'd have to know the worst-case line(s)." The margin of 3 and the line at 50 are the tool's
+  reading of those words and of rules.md (`audit.json`'s `grow.risk` changes them); outside 3 points the choice stays
+  with Practical and, where a clearly safer move is within 5, is asked of him. No decision of his is built in: 4. Bg5
+  against 4. g4 at 1. Nc3 d5 2. d4 Bf5 3. f3 Nf6 is undecided, by his word.
