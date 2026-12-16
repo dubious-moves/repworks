@@ -3379,3 +3379,17 @@ The technical calls, each with its reason:
   positions for cdbexplore. `check` counts a repertoire study's ENGINE ONLY moves (from the batch folders' calls.json)
   against `targets.engineOnly` (absent: 0; a study of another kind none); `moves` names them; `apply` warns when ops bring
   one in. Was: ChessDB or Stockfish decided wherever Practical could not, unmarked.
+- **CONFLICT: Practical and the engines weighed by one exchange rate** (the owner, 2026-12-16, about 14:30 UTC, through the
+  coordinator, on two choices of H2 in the trial study: "This decision should've at least been flagged (high prio). exf4 is
+  a full pawn better in evaluation. Even though Qxf4 is the "system"/repertoire move - we still need to consider the best
+  move. I've said that practical eval should weigh more than stockfish/chessdb - however, the difference between 75% vs
+  69% practical eval is not bigger than +0.7 vs 0.0 chessdb. I believe we have some way of prioritizing this in the
+  auditing process. The "grow" tool needs to have it too."). Each engine's eval of our move and of another goes through
+  Lichess's win-chance curve; the engines' gap in win points is the smaller of ChessDB's and Stockfish's (one alone where
+  the other has none); set one to one against Practical's lead of our move over that one (depth 7 where both were asked).
+  Where the gap is as large or larger, the engines' move is taken (`grow`) or read CHANGE? (`moves`); where it is smaller
+  but 4 win points or more (the bar in win points, not pawns, so it weighs the same at any eval), ours stays but is never a
+  silent keep: CONFLICT, a high item for his list. A plan or siblings' move gets no exemption and is named as such; a
+  forced move is flagged, not changed; a sharp position (the engines decide there) and REFUTED stay as they were; a
+  refuted move kept for want of one within 5 is weighed too. `compare` and `alternatives` flag it. The numbers in
+  `audit.json`'s `grow.conflict` (`rate` 1, `flag` 4). Was: Practical's top at a 3+ lead stood whatever the engines said.

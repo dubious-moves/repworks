@@ -116,6 +116,8 @@ export interface DecisionCell {
   sf?: number;
   /** REFUTED (his rule of 2026-12-16): both engines (ChessDB, Stockfish with --sf) have our move 0.50+ behind their best and at 0.00 or under; the words. */
   refuted?: string;
+  /** CONFLICT (his rule of 2026-12-16, about 14:30 UTC): the engines' move 4+ win points better, against Practical's lead; TAKE where the gap is as large. */
+  conflict?: string;
   positions: number;
   /** Our move's risk at the decision, after preparation (each reply's score backed up through the lines below it), and the ply of the reply after it. */
   risk?: Risk;
@@ -173,6 +175,7 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
     });
     row('Stockfish 19, ChessDB', cell((d) => `${pawns(d.sf)}, ${pawns(d.cdb)}`));
     row('REFUTED (his rule of 2026-12-16: both engines 0.50+ behind their best and at 0.00 or under; ChessDB alone without --sf)', cell((d) => (d.move === undefined ? '-' : d.refuted ? `REFUTED: ${d.refuted}` : 'no')));
+    row('CONFLICT (his rule of 2026-12-16: the engines\' gap in win points against Practical\'s lead, one to one; TAKE where the gap is as large)', cell((d) => (d.move === undefined ? '-' : d.conflict ? `CONFLICT: ${d.conflict}` : 'no')));
     row('Our move, backed-up score (Practical through our own lines below: reads above the deep score and Practical, compare it only across systems)', cell((d) => (d.atDepth ? `${n1(d.atDepth.value)} over ${d.atDepth.positions} position(s) of ours${d.atDepth.reported < d.atDepth.positions ? ` (${d.atDepth.reported} with a report)` : ''}` : '-')));
     row(`Common replies after preparation: worst, spread, under ${RISK_DEFAULTS.bad}%`, cell((d) => (d.risk ? `${replyName(d.replyPly, d.risk.worst.san)} ${n1(d.risk.worst.v)} (${Math.round(100 * d.risk.worst.share)}%), ${d.risk.common.length > 1 ? n1(d.risk.spread) : 'the only one'}, ${d.risk.under} of ${d.risk.common.length}${d.risk.trap ? `; TRAP: ${replyName(d.replyPly, d.risk.trap.reply.san)} ${n1(d.risk.trap.reply.v)} carries ${d.risk.trap.part >= 1 ? 'all' : `${Math.round(100 * d.risk.trap.part)}%`} of the edge` : ''}` : '-')));
     row('Positions of ours below it', cell((d) => String(d.positions)));

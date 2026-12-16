@@ -33,7 +33,7 @@ import type { Chapter, MoveNode, RootNode } from '../../src/core/study/model.ts'
 import { placesOf } from './notes.ts';
 import { applyOps, type Ops } from './ops.ts';
 import { chapterName, isTransposeNote, lineOf, nodeAtSans, sansOf, transposeNotes, visits } from './study.ts';
-import { clearlySafer, replyName, riskOf, riskText, RISK_DEFAULTS, type ReplyValue } from './risk.ts';
+import { clearlySafer, conflictOf, CONFLICT_DEFAULTS, enginesGap, replyName, riskOf, riskText, RISK_DEFAULTS, type ReplyValue } from './risk.ts';
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
 const same = (a: string, b: string) => bare(a) === bare(b);
@@ -48,7 +48,7 @@ const same = (a: string, b: string) => bare(a) === bare(b);
  * `engineGap` centipawns (ChessDB's sweep bar, 0.30); a pick on under `few` games gives way to one on `many` or more;
  * `risk`: risk.ts's numbers (the common replies, the margin of a clearly safer move, what is good and bad).
  */
-export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, thin: 20, contenders: 5, risk: RISK_DEFAULTS, sharp: { only: 100, tactic: 50 } };
+export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, thin: 20, contenders: 5, risk: RISK_DEFAULTS, sharp: { only: 100, tactic: 50 }, conflict: CONFLICT_DEFAULTS };
 export type GrowNumbers = typeof GROW_DEFAULTS;
 
 /** One candidate at one depth, from our side: Practical's value where it may be read, what it said where not, and the results beside it. */
@@ -128,7 +128,8 @@ export type Rule =
   | 'ChessDB decides'
   | 'Stockfish decides'
   | 'Stockfish, no row'
-  | 'Practical with Maia';
+  | 'Practical with Maia'
+  | 'the engines outweigh Practical';
 
 /** The Stockfish screen's row at the position (audit.ts moves' own search: 1,000,000 nodes, three lines), centipawns from our side. */
 export interface ScreenTop {
@@ -329,6 +330,64 @@ export function refutation(san: string, o: { rows5: readonly Row[]; sf?: Readonl
  *    a named candidate is.
  */
 export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
+  const got = chooseMoveBase(o);
+  return 'chosen' in got ? weighEngines(o, got.chosen) : got;
+}
+
+/**
+ * CONFLICT (the owner, 2026-12-16, about 14:30 UTC: "This decision should've at least been flagged (high prio). exf4 is a
+ * full pawn better in evaluation ... the difference between 75% vs 69% practical eval is not bigger than +0.7 vs 0.0
+ * chessdb"): the choice set against the engines' moves by one exchange rate (risk.ts `enginesGap`, `conflictOf`). A
+ * row's gap over ours in win points is the smaller engine's (each engine's eval of it against its eval of ours). Where
+ * that gap is as large as Practical's lead of ours over it (depth 7 where both were asked there, else depth 5), the
+ * engines' move is taken; where it is smaller but `flag` or more, ours is kept: CONFLICT either way, a high item for his
+ * list. A forced move is only flagged; a plan or siblings' move is named as the system's and weighed like any other. A
+ * choice the engines made, a REFUTED, SHARP or ENGINE ONLY one, is left as it is. Every other row the engines read is
+ * weighed (ChessDB's best and Stockfish's best may differ): of those whose gap is as large as Practical's lead, the best
+ * at Practical is taken.
+ */
+function weighEngines(o: ChooseIn, c: Chosen): { chosen: Chosen } | { needs: Needs } {
+  // A refuted move kept for want of one within 5 (REFUTED with ASK) is weighed here too: the exchange rate may settle it.
+  const refutedKept = c.flags.includes('REFUTED') && c.flags.includes('ASK');
+  if (['ChessDB decides', 'Stockfish decides', 'Stockfish, no row', 'the engines decide'].includes(c.rule) || c.flags.some((f) => ['SHARP', 'ENGINE ONLY'].includes(f)) || (c.flags.includes('REFUTED') && !refutedKept)) return { chosen: c };
+  const n = { ...GROW_DEFAULTS.conflict, ...(o.numbers?.conflict ?? {}) };
+  const sfOf = (m: string) => (o.sf ? [...o.sf].find(([k]) => same(k, m))?.[1] : undefined) ?? o.screen?.find((t) => same(t.san, m))?.cp;
+  const mine = find(o.rows5, c.move);
+  // Stockfish on our move by name where the screen's lines lack it and some row has a Stockfish eval to set it against.
+  if (sfOf(c.move) === undefined && o.rows5.some((r) => !same(r.san, c.move) && sfOf(r.san) !== undefined)) return { needs: { sf: [c.move] } };
+  const sfMine = sfOf(c.move);
+  const practicalOf = (rows: readonly Row[] | undefined, a: string, b: string) => {
+    const x = find(rows, a)?.value;
+    const y = find(rows, b)?.value;
+    return x !== undefined && y !== undefined ? { a: x, b: y } : undefined;
+  };
+  // Every other row the engines read, weighed against ours: its gap in win points (each engine's eval of that move against
+  // its eval of ours, the smaller engine's) and Practical's lead of ours over it (depth 7 where both were asked there).
+  const weighed = o.rows5.filter((r) => !same(r.san, c.move)).flatMap((r) => {
+    const sfR = sfOf(r.san);
+    const gap = enginesGap({
+      ...(mine?.cdb !== undefined && r.cdb !== undefined ? { cdb: { ours: mine.cdb, best: r.cdb, bestSan: r.san } } : {}),
+      ...(sfMine !== undefined && Number.isFinite(sfMine) && sfR !== undefined && Number.isFinite(sfR) ? { sf: { ours: sfMine, best: sfR, bestSan: r.san } } : {}),
+    });
+    if (!gap) return [];
+    const d7 = practicalOf(o.rows7, c.move, r.san);
+    const read = d7 ?? practicalOf(o.rows5, c.move, r.san);
+    return [{ r, gap, read, d: d7 ? 7 : 5, lead: read ? read.a - read.b : undefined }];
+  });
+  const flagged = weighed.filter((w) => conflictOf(w.gap.points, w.lead, n).flag).sort((a, b) => b.gap.points - a.gap.points);
+  if (!flagged.length) return { chosen: c };
+  const takeable = flagged.filter((w) => conflictOf(w.gap.points, w.lead, n).take).sort((a, b) => (b.r.value ?? -Infinity) - (a.r.value ?? -Infinity) || b.gap.points - a.gap.points);
+  const system = c.rule === 'forced' ? 'the system move (--force)' : c.rule === 'the plan move' ? 'the plan move' : c.rule === "the siblings' move" ? "the siblings' move" : undefined;
+  const one = (w: (typeof flagged)[number]) => `the engines have ${w.r.san} ${w.gap.points.toFixed(1)} win points better (${w.gap.text}), Practical ${w.lead === undefined ? `has no value for ${w.r.san}` : `has ${bare(c.move)} ${w.lead >= 0 ? `${w.lead.toFixed(1)} ahead` : `${(-w.lead).toFixed(1)} behind`} at depth ${w.d} (${w.read!.a.toFixed(1)} against ${w.read!.b.toFixed(1)})`}`;
+  const head = `CONFLICT (his rule of 2026-12-16: one Practical point for ${n.rate === 1 ? 'one win point' : `${n.rate} win point(s)`}): ${system ? `${bare(c.move)} is ${system}; ` : ''}`;
+  const take = takeable[0];
+  if (take && c.rule !== 'forced') {
+    return { chosen: { move: take.r.san, rule: 'the engines outweigh Practical', why: `${head}${one(take)}: the engines' gap is as large as Practical's lead or larger, so ${take.r.san} is taken.${flagged.length > 1 ? ` Also: ${flagged.filter((w) => w !== take).map(one).join('; ')}.` : ''} ${bare(c.move)} had been chosen by ${c.rule}: ${c.why}`, numbers: c.numbers, flags: [...new Set(['CONFLICT', 'CLOSE', ...c.flags.filter((f) => !['CLOSE', 'SIBLING DIFFERS', ...(refutedKept ? ['ASK'] : [])].includes(f))])], practical: refutedKept ? c.move : (c.practical ?? c.move) } };
+  }
+  return { chosen: { ...c, why: `${c.why} ${head}${flagged.map(one).join('; ')}: ${take ? "the engines' gap is as large or larger, but the move is forced" : flagged.every((w) => w.lead !== undefined) ? "Practical's lead is larger" : 'Practical has no value for the engines\' move: his to weigh'}, so ${bare(c.move)} stays; a high item for his list.`, flags: [...new Set([...c.flags, 'CONFLICT'])] } };
+}
+
+function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const n = { ...GROW_DEFAULTS, ...(o.numbers ?? {}) };
   const rn = { ...RISK_DEFAULTS, ...(n.risk ?? {}) };
   const numbers = () => numbersText(o);

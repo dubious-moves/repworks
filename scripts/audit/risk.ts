@@ -74,6 +74,40 @@ export function refutedBy(san: string, e: { cdb?: EngineRead; sf?: EngineRead },
   return [one('ChessDB', e.cdb, 'ChessDB no eval'), one('Stockfish 19', e.sf, 'Stockfish not asked')].join(', ');
 }
 
+/**
+ * CONFLICT (the owner, 2026-12-16, about 14:30 UTC: "the difference between 75% vs 69% practical eval is not bigger than
+ * +0.7 vs 0.0 chessdb"): the engines and Practical weighed by one exchange rate. Each engine's eval of our move and of its
+ * best move goes through Lichess's win-chance curve (`winFromCp`, the app's); the engines' gap is the smaller of ChessDB's
+ * and Stockfish 19's (both must agree), or one alone where the other has none. `rate`: Practical points one win point is
+ * worth (1, one to one); `flag`: the engines' gap in win points from which a choice is never silent (4, about 0.45 pawns
+ * from 0.00: the win points, not the pawns, so the same weight at any eval).
+ */
+export const CONFLICT_DEFAULTS = { rate: 1, flag: 4 };
+export type ConflictNumbers = typeof CONFLICT_DEFAULTS;
+
+const winOf = (cp: number) => (cp >= 29000 ? 100 : cp <= -29000 ? 0 : 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1));
+
+/** The engines' gap between their best move and ours, in win points (the smaller engine's), with their move and the evals in words. */
+export function enginesGap(e: { cdb?: EngineRead; sf?: EngineRead }): { points: number; move: string | undefined; text: string } | undefined {
+  const each = [e.cdb ? { name: 'ChessDB', x: e.cdb } : undefined, e.sf ? { name: 'Stockfish 19', x: e.sf } : undefined].filter((v): v is { name: string; x: EngineRead } => v !== undefined);
+  if (!each.length) return undefined;
+  const p = (cp: number) => `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`;
+  const gaps = each.map((v) => ({ ...v, points: Math.max(0, winOf(v.x.best) - winOf(v.x.ours)) }));
+  const points = Math.min(...gaps.map((g) => g.points));
+  const move = e.cdb?.bestSan ?? e.sf?.bestSan;
+  return { points, move, text: gaps.map((g) => `${g.name} ${g.x.bestSan ?? 'its best'} ${p(g.x.best)} against ${p(g.x.ours)} (${g.points.toFixed(1)} win points)`).join(', ') };
+}
+
+/**
+ * Practical's lead of our move over the engines' move (`lead`, points; undefined when Practical has no value for theirs)
+ * against the engines' gap: `take` where the gap in win points, at `rate`, is as large as the lead or larger (and at least
+ * `flag`); `flag` where it is `flag` or more whatever the lead (CONFLICT, a high item for his list, never a silent keep).
+ */
+export function conflictOf(gap: number, lead: number | undefined, n: ConflictNumbers = CONFLICT_DEFAULTS): { take: boolean; flag: boolean } {
+  const flag = gap >= n.flag;
+  return { flag, take: flag && lead !== undefined && gap * n.rate >= lead };
+}
+
 export const RISK_DEFAULTS: RiskNumbers = { share: 0.1, minShare: 0.05, margin: 3, good: 53, bad: 50, spread: 10, part: 0.5, refuteGap: 50, refuteAt: 0, refuteWithin: 5 };
 
 /** A reply after a candidate of ours, as a Practical report lists it: its share, and Practical's value after it (percent, ours). */

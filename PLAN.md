@@ -17771,3 +17771,23 @@ critical / sharp lines would we let pure chessdb/stockfish dictate the moves com
   it takes the data repo's other studies (`otherStudies`, as `exploredAreas` reads them): a note that names a chapter of
   another study where its position goes on, or whose position goes on only in another study, is left as it stands and
   counted apart (`apply` says how many; `check`'s "transposition notes" too).
+
+**CONFLICT: one exchange rate between Practical and the engines (the owner, 2026-12-16, about 14:30 UTC; DECISIONS.md).**
+His words: "the difference between 75% vs 69% practical eval is not bigger than +0.7 vs 0.0 chessdb ... The "grow" tool
+needs to have it too." His cases (H2, the trial study): 8. Qxf4 against 8. exf4 after 7. g4 Bxf4 (Practical d7 73.7
+against 70.5; ChessDB +0.73 against +1.53, Stockfish +0.56 against +1.51), and 9. Qf3 against 9. Qxd6 after 8... Qd6
+(Practical d5 74.3 against 69.0; ChessDB 0.00 against +0.58, Stockfish 0.00 against +0.83), both kept by grow, the second a
+KEEP in `moves`.
+- *The rate* (risk.ts `enginesGap`, `conflictOf`): each engine's eval through Lichess's win-chance curve (`winFromCp`, 0.00
+  to +0.70 is 6.4 win points); the engines' gap is the smaller engine's; one win point against one Practical point
+  (`grow.conflict.rate`); from 4 win points (`grow.conflict.flag`) a choice is never silent.
+- *grow* (`weighEngines`, after every choice but the engines' own, REFUTED with a move kept, SHARP and ENGINE ONLY): every
+  other row the engines read is weighed against ours; of those whose gap is as large as Practical's lead, the best at
+  Practical is taken (`the engines outweigh Practical`, CONFLICT, CLOSE, Practical's pick named); else ours stays with
+  CONFLICT. Case (a): exf4 taken (7.0 win points against a 3.2 lead). Case (b): 9. Qf3 is REFUTED (both engines 0.58+
+  behind at 0.00) with no move kept within 5 (Qxd6 5.3 under), and the rate takes Qxd6 (5.3 win points, ChessDB's, against
+  Practical's 5.3; g5's 6.7 against 8.2 is not). grow.md lists CONFLICT first under "To look at", as high.
+- *moves* (`conflictAt`): a row with a candidate 4+ win points better reads CHANGE? where its gap is as large as the lead
+  (ASK where the move is his decision), else ASK, never KEEP or CLOSE; `[CONFLICT]`, and the head lists every CONFLICT row,
+  so a batch finds them all in the existing chapters. *compare*: a CONFLICT row at each decision (ChessDB's best, and
+  Stockfish's with `--sf`; TAKE where the gap is as large). *alternatives*: the main move's CONFLICT line.

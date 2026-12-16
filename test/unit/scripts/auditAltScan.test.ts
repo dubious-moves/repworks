@@ -278,3 +278,14 @@ test('alternatives: an alternative both engines refute is NO: REFUTED, never pro
   assert.notEqual(kept.verdict, 'NO: REFUTED');
   assert.equal(kept.refuted, undefined);
 });
+
+test('alternatives: the main move CONFLICT where the engines\' best is 4+ win points better (his rule of 2026-12-16, about 14:30 UTC)', async () => {
+  // Made up: Stockfish has 8. Bd3 +2.00 against the main 8. Nf3 +1.16 (about 7 win points). Bd3 is no candidate (not within
+  // 0.15 of Nf3), so Practical is not asked for it: his to weigh.
+  const ports = portsOf(exampleFakes({ sf: { [H6]: [['Bd3', 200], ['h4', 117], ['Nf3', 116]] } }));
+  const scan = await scanAlternatives(EXAMPLE, [], ports);
+  const c = scan.candidates.find((x) => x.alt === 'h4')!;
+  assert.equal(c.conflict, 'Bd3 7.1 win points better than Nf3 (Stockfish 19 Bd3 +2.00 against +1.16 (7.1 win points)); Practical has no value for Bd3: his to weigh');
+  const text = altScanText(scan, EXAMPLE, 'Main', (p) => posAfter(p.join(' ')));
+  assert.match(text, /CONFLICT: the main move 8\. Nf3 \(his rule of 2026-12-16, a high item\)/);
+});

@@ -430,7 +430,7 @@ import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves,
 import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
-import { prepared, RISK_DEFAULTS, refutedBy, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
+import { CONFLICT_DEFAULTS, conflictOf, enginesGap, prepared, RISK_DEFAULTS, refutedBy, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
@@ -1993,7 +1993,7 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     const x = screened.find((r) => r.before === f.before && bareSan(r.san) === bareSan(f.ours));
     return x ? { ours: x.oursCp, best: x.bestCp, bestSan: x.bestSan } : undefined;
   };
-  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`), sf: sfOfFlag, refute: { gap: riskN.refuteGap, at: riskN.refuteAt, within: riskN.refuteWithin } });
+  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`), sf: sfOfFlag, refute: { gap: riskN.refuteGap, at: riskN.refuteAt, within: riskN.refuteWithin }, conflict: { ...CONFLICT_DEFAULTS, ...(state?.grow?.conflict ?? {}) } });
   const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})${scope ? `: the moves of ours added or changed since ${scope.since}, ${jobs.filter((v) => !fromComment(v.path)).length} in the tree and ${jobs.filter((v) => fromComment(v.path)).length} in comment lines (§5.266)` : ''}`, moves: jobs.length, settings: [
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
     screenWords,
@@ -2004,6 +2004,7 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), and the games behind it; the readings stay on Practical.`,
     gamesHeadText(rows, disagree, ratings),
     engineWords,
+    `CONFLICT (his rule of 2026-12-16, about 14:30 UTC: "the difference between 75% vs 69% practical eval is not bigger than +0.7 vs 0.0 chessdb"): the engines' gap in win points (Lichess's curve, the smaller of ChessDB's and Stockfish's) against Practical's lead, one to one; a CHANGE? where the gap is as large, else an ASK from ${CONFLICT_DEFAULTS.flag} win points, never a KEEP: ${rows.filter((r) => r.conflict).length} row(s)${rows.some((r) => r.conflict) ? `: ${rows.filter((r) => r.conflict).map((r) => `${r.line ?? `${r.before} ${r.ours}`} (${r.reading})`).join('; ')}` : ''}.`,
     `REFUTED (his rule of 2026-12-16): our move both engines put ${(riskN.refuteGap / 100).toFixed(2)}+ behind their best and at ${(riskN.refuteAt / 100).toFixed(2)} or under (the one that has an eval where the other has none; Stockfish from the screen, ours searched by name where its lines lack it): ${rows.filter((r) => r.refuted).length} row(s), each a CHANGE? where a move the engines keep is within ${riskN.refuteWithin} at Practical, else an ASK; never a KEEP (audit.json's grow.risk refuteGap, refuteAt, refuteWithin).`,
     `Whose a move is (§5.236): his original file (its moves and its comments' lines), his decisions (corrections.md, audit.json's exceptions), else the commit that brought it (a session's starts "session:"; his device's is his; none known: unknown writer, read as his). Of the ${rows.filter((r) => r.where === 'tree').length} flagged move(s) of the tree: ${rows.filter((r) => r.where === 'tree' && r.his && !r.his.startsWith('a move of no known writer')).length} his, ${rows.filter((r) => r.where === 'tree' && r.his?.startsWith('a move of no known writer')).length} of no known writer (read as his), ${rows.filter((r) => r.where === 'tree' && !r.his).length} a session's.`,
     `Games: ${look.sourceText}.`,
@@ -4969,7 +4970,7 @@ async function alternativesCommand(): Promise<number> {
   const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
   const state = stateOf(o);
   const cfg = state.alternatives ?? {};
-  const settings = { fromMove: num('from-move', cfg.fromMove ?? ALT_DEFAULTS.fromMove), practicalGap: num('practical-gap', cfg.practicalGap ?? ALT_DEFAULTS.practicalGap), sfGap: num('sf-gap', cfg.sfGap ?? ALT_DEFAULTS.sfGap), refuteGap: state.grow?.risk?.refuteGap ?? ALT_DEFAULTS.refuteGap, refuteAt: state.grow?.risk?.refuteAt ?? ALT_DEFAULTS.refuteAt };
+  const settings = { fromMove: num('from-move', cfg.fromMove ?? ALT_DEFAULTS.fromMove), practicalGap: num('practical-gap', cfg.practicalGap ?? ALT_DEFAULTS.practicalGap), sfGap: num('sf-gap', cfg.sfGap ?? ALT_DEFAULTS.sfGap), refuteGap: state.grow?.risk?.refuteGap ?? ALT_DEFAULTS.refuteGap, refuteAt: state.grow?.risk?.refuteAt ?? ALT_DEFAULTS.refuteAt, ...(state.grow?.conflict ? { conflict: state.grow.conflict } : {}) };
   if (!(settings.fromMove >= 1) || !(settings.practicalGap >= 0) || !(settings.sfGap >= 0)) fail('--from-move takes a move number (1 or more), --practical-gap points and --sf-gap pawns (0 or more)');
   const depth = num('practical-depth', 5);
   if (![1, 3, 5, 7].includes(depth)) fail("--practical-depth is 1, 3, 5 or 7 (the panel's depths)");
@@ -5146,7 +5147,7 @@ async function growCommand(): Promise<number> {
   const forced = new Map(forces.map((f) => [keyOfLine(f.at, 'force'), { move: f.move, reason: f.reason }] as const));
   const prefer = new Map(prefers.map((f) => [keyOfLine(f.at, 'prefer'), { move: f.move, reason: f.reason }] as const));
   const width = widthOf(state);
-  const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) }, sharp: { ...GROW_DEFAULTS.sharp, ...(state.grow?.sharp ?? {}) } };
+  const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) }, sharp: { ...GROW_DEFAULTS.sharp, ...(state.grow?.sharp ?? {}) }, conflict: { ...GROW_DEFAULTS.conflict, ...(state.grow?.conflict ?? {}) } };
   // The thin bar (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information isn't very trustworthy"):
   // no data-backed move rests on fewer games, and in deep mode a reply's share under it is Maia's.
   numbers.thin = num('thin', numbers.thin);
@@ -5580,9 +5581,11 @@ async function growCommand(): Promise<number> {
     ...choiceCut.map((b) => `- **apply needs --drop-alternatives**: the cut takes ${b.move} (${b.main ? 'the main move' : 'an alternative'} of the choice after ${b.line || 'the start'}, ${b.chapter}) out while the position stays; apply refuses that without --drop-alternatives, which is his word to give (PLAN.md §5.284): name it in the report's question.`),
     ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: ${m.by === 'position' ? 'that order met it by position, with no note (its line ended where the cut subtree went on)' : 'a "transposes to" note led there'}.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),
     '',
-    `## To look at (${flagged('ASK').length} ASK, ${flagged('ENGINE ONLY').length} ENGINE ONLY, ${flagged('SHARP').length} SHARP, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
+    `## To look at (${flagged('ASK').length} ASK, ${flagged('CONFLICT').length} CONFLICT, ${flagged('ENGINE ONLY').length} ENGINE ONLY, ${flagged('SHARP').length} SHARP, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
     '',
     ...flagged('ASK').map((c) => `- ASK ${c.line} **${c.move}** (${c.reach}, ${c.where}): ${c.decision}`),
+    // His rule of 2026-12-16, about 14:30 UTC: the engines' gap against Practical's lead, one to one; a high item either way.
+    ...flagged('CONFLICT').map((c) => `- CONFLICT (high) ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}${c.practical ? `, over ${c.practical}` : ''}): ${c.decision.slice(c.decision.indexOf('CONFLICT'))}`),
     // His rule of 2026-12-16: a move resting on the engines alone is for a trial, never the repertoire; SHARP where the position passes the test.
     ...flagged('ENGINE ONLY').map((c) => `- ENGINE ONLY ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): the engines alone decided; explore it or decide it by hand before it goes into the repertoire.`),
     ...flagged('SHARP').map((c) => `- SHARP ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision.replace(/^.*SHARP \(/, '(')}${exploreOut ? ` In ${shownPath(exploreOut)} for cdbexplore.` : ' Give --explore-out to write these positions for cdbexplore.'}`),
@@ -5835,6 +5838,25 @@ async function compareCommand(): Promise<number> {
         ...(cdbMove && cdbFirst && Number.isFinite(cdbMove.score) ? { cdb: { ours: cdbMove.score, best: cdbFirst.score, bestSan: cdbFirst.san } } : {}),
         ...(sf !== undefined && sfBest ? { sf: { ours: sf, best: Math.max(sfBest.cp, sf), bestSan: sfBest.san } } : {}),
       }, riskNumbers.refuteGap, riskNumbers.refuteAt) : undefined;
+      // CONFLICT (his rule of 2026-12-16, about 14:30 UTC): ChessDB's best and Stockfish's (with --sf) against ours, the gap in
+      // win points against Practical's lead of ours over it (the kept reports, depth 7 where both have it).
+      const cn = { ...CONFLICT_DEFAULTS, ...(state.grow?.conflict ?? {}) };
+      const conflictHere = c.move && !refutedHere ? [...new Set([cdbFirst?.san, sfBest?.san].filter((x): x is string => x !== undefined && bareSan(x) !== bareSan(c.move!)))].flatMap((x) => {
+        const cx = cdbAns?.moves?.find((m) => bareSan(m.san) === bareSan(x));
+        const gap = enginesGap({
+          ...(cdbMove && cx && Number.isFinite(cdbMove.score) ? { cdb: { ours: cdbMove.score, best: cx.score, bestSan: x } } : {}),
+          ...(sf !== undefined && sfBest && bareSan(sfBest.san) === bareSan(x) ? { sf: { ours: sf, best: sfBest.cp, bestSan: x } } : {}),
+        });
+        if (!gap) return [];
+        const both = (depth: number) => {
+          const a = practicalAt(c.fen, c.move!, depth)?.value;
+          const b = practicalAt(c.fen, x, depth)?.value;
+          return a !== undefined && b !== undefined ? { a, b, depth } : undefined;
+        };
+        const pr = both(7) ?? both(5);
+        const dec = conflictOf(gap.points, pr ? pr.a - pr.b : undefined, cn);
+        return dec.flag ? [`${dec.take ? 'TAKE ' : ''}${x} ${gap.points.toFixed(1)} win points better (${gap.text}); Practical ${pr ? `${c.move} ${(pr.a - pr.b).toFixed(1)} ahead at d${pr.depth}` : `has no value for ${x}`}`] : [];
+      }).join('; ') || undefined : undefined;
       for (const p of c.firstList) {
         const got = practicalAt(p.fen, p.ours, 5);
         if (got?.value !== undefined) p.practical = got.value;
@@ -5905,6 +5927,7 @@ async function compareCommand(): Promise<number> {
         ...(c.bands ? { bands: c.bands } : {}),
         ...(cdbMove && Number.isFinite(cdbMove.score) ? { cdb: cdbMove.score } : {}),
         ...(refutedHere ? { refuted: refutedHere } : {}),
+        ...(conflictHere ? { conflict: conflictHere } : {}),
         ...(sf !== undefined ? { sf } : {}),
         positions: c.all,
         ...(dRisk ? { risk: dRisk, replyPly: c.d.length + 1 } : {}),

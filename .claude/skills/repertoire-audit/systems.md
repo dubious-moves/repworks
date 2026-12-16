@@ -119,6 +119,10 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
     (rules.md), to be measured by growing both.
   - The numbers are `audit.json`'s `grow.risk` (`share`, `minShare`, `margin`, `good`, `bad`, `spread`,
     `part`).
+- `CONFLICT` (his rule of 2026-12-16, about 14:30 UTC; DECISIONS.md): the engines' gap in win points against Practical's
+  lead, one to one. With rule `the engines outweigh Practical` the tool took the engines' move (Practical's pick named);
+  without, ours stayed with the engines' move 4+ win points better. Either way a high item for his list, both numbers in
+  it; a plan or system move named as such ("Qxf4 is the plan move; the engines have exf4 7.0 win points better").
 - `ENGINE ONLY` and `SHARP` (his rule of 2026-12-16, rules.md section 1): where Practical had no row or its top was
   UNVALUED, the tool asked Practical with Maia's replies first; a move that still rests on the engines alone is ENGINE
   ONLY (fine in a trial, never in the repertoire: explore it, or decide it by hand and say so in the report), or SHARP

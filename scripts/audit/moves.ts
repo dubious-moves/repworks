@@ -17,7 +17,7 @@
 // plus half the draws), the share of it resting on the Practical value (prior) and the games behind
 // it. The readings stay on the Practical value (rules.md section 2). The mean of the Practical value
 // and the prepared score, shown here from §5.232, was taken out by the owner's word (§5.237).
-import { refutedBy } from './risk.ts';
+import { CONFLICT_DEFAULTS, conflictOf, enginesGap, refutedBy, type ConflictNumbers } from './risk.ts';
 import { SYSTEM_GAIN, SYSTEM_REACH, type SystemTest } from './systemtest.ts';
 import { practicalGap, type PracticalPosition } from './judge.ts';
 import type { DepthRow } from './explore.ts';
@@ -418,6 +418,8 @@ export interface MoveRow extends MoveFlag {
   disagree?: GamesDisagree;
   /** REFUTED (his rule of 2026-12-16): both engines have our move 0.50+ behind their best and at 0.00 or under; the words. */
   refuted?: string;
+  /** CONFLICT (his rule of 2026-12-16, about 14:30 UTC): the engines' gap in win points against Practical's lead; the words. */
+  conflict?: string;
   reading: Reading;
   why: string;
 }
@@ -433,6 +435,36 @@ export function refutedAt(o: { ours: string; white: boolean; chessdb?: readonly 
   const best = o.chessdb?.find((r) => r.san === '')?.cp;
   const mine = o.chessdb?.find((r) => r.san !== '' && bare(r.san) === bare(o.ours))?.cp;
   return refutedBy(o.ours, { ...(best !== undefined && mine !== undefined ? { cdb: { ours: sign * mine, best: sign * best } } : {}), ...(o.sf ? { sf: o.sf } : {}) }, gap, at);
+}
+
+/**
+ * CONFLICT (his rule of 2026-12-16, about 14:30 UTC; risk.ts `enginesGap`, `conflictOf`; grow.ts `weighEngines` for the
+ * same in grow): each other candidate ChessDB has an eval of (and Stockfish, where it is the screen's best), its gap over
+ * ours in win points against Practical's lead of ours over it. Undefined: no candidate's gap reaches `flag`. Else the words
+ * and whether one is to be taken (its gap as large as the lead or larger).
+ */
+export function conflictAt(r: Pick<MoveRow, 'ours' | 'p5' | 'p7' | 'chessdb'>, white: boolean, sf: { ours: number; best: number; bestSan: string } | undefined, n: ConflictNumbers = CONFLICT_DEFAULTS): { words: string; take?: string } | undefined {
+  const sign = white ? 1 : -1;
+  const x = r.p7 ?? r.p5;
+  const d = r.p7 ? 7 : 5;
+  const mine = r.chessdb?.find((c) => c.san !== '' && bare(c.san) === bare(r.ours))?.cp;
+  const valueOf = (san: string) => x?.candidates?.find((c) => bare(c.san) === bare(san))?.value;
+  const ov = valueOf(r.ours) ?? x?.ours;
+  const out = (r.chessdb ?? []).filter((c) => c.san !== '' && bare(c.san) !== bare(r.ours) && c.cp !== undefined).flatMap((c) => {
+    const gap = enginesGap({
+      ...(mine !== undefined ? { cdb: { ours: sign * mine, best: sign * c.cp!, bestSan: c.san } } : {}),
+      ...(sf && bare(sf.bestSan) === bare(c.san) ? { sf: { ours: sf.ours, best: sf.best, bestSan: sf.bestSan } } : {}),
+    });
+    if (!gap) return [];
+    const v = valueOf(c.san);
+    const lead = ov !== undefined && Number.isFinite(ov) && v !== undefined && Number.isFinite(v) ? ov - v : undefined;
+    const dec = conflictOf(gap.points, lead, n);
+    return dec.flag ? [{ san: c.san, gap, lead, v, take: dec.take }] : [];
+  }).sort((a, b) => b.gap.points - a.gap.points);
+  if (!out.length) return undefined;
+  const take = out.filter((w) => w.take).sort((a, b) => (b.v ?? -Infinity) - (a.v ?? -Infinity))[0];
+  const words = `CONFLICT (his rule of 2026-12-16: one Practical point for ${n.rate === 1 ? 'one win point' : `${n.rate} win point(s)`}): ${out.map((w) => `the engines have ${w.san} ${w.gap.points.toFixed(1)} win points better (${w.gap.text}), Practical ${w.lead === undefined ? `has no value for ${w.san}` : `has ${r.ours} ${w.lead >= 0 ? `${w.lead.toFixed(1)} ahead` : `${(-w.lead).toFixed(1)} behind`} at depth ${d}`}`).join('; ')}`;
+  return { words, ...(take ? { take: take.san } : {}) };
 }
 
 /**
@@ -656,7 +688,7 @@ function readingOf(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { readi
  * The flags with what was gathered for each, read. `games` (§5.259): the explorer's answer at a flag's position, for the
  * games' own result of each candidate and GAMES DISAGREE (`disagree`, its bars; `ratings` false for a local index).
  */
-export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]>; games?: (f: MoveFlag) => CompactExplorer | undefined; ratings?: boolean; disagree?: DisagreeBars; equal?: (f: MoveFlag, san: string) => EloRead | undefined; sf?: (f: MoveFlag) => { ours: number; best: number; bestSan: string } | undefined; refute?: { gap: number; at: number; within: number } }): MoveRow[] {
+export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]>; games?: (f: MoveFlag) => CompactExplorer | undefined; ratings?: boolean; disagree?: DisagreeBars; equal?: (f: MoveFlag, san: string) => EloRead | undefined; sf?: (f: MoveFlag) => { ours: number; best: number; bestSan: string } | undefined; refute?: { gap: number; at: number; within: number }; conflict?: ConflictNumbers }): MoveRow[] {
   return list.map((f) => {
     const p5 = o.report5 ? practicalRead(f, o.report5) : undefined;
     const p7 = o.report7 ? practicalRead(f, o.report7) : undefined;
@@ -666,7 +698,15 @@ export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly Prac
     const sfHere = o.sf?.(f);
     const refutedWords = toSettle(f) ? refutedAt({ ours: f.ours, white, ...(cdb ? { chessdb: cdb } : {}), ...(sfHere ? { sf: sfHere } : {}) }, rf.gap, rf.at) : undefined;
     const read0r = reading(f, p5, p7);
-    const read = refutedWords ? { ...refutedReading({ p5, p7, chessdb: cdb, his: f.his } as Pick<MoveRow, 'p5' | 'p7' | 'chessdb' | 'his'>, refutedWords, white, rf.within, rf.gap, rf.at), refuted: refutedWords } : read0r;
+    // CONFLICT (his rule of 2026-12-16, about 14:30 UTC): never a silent KEEP where the engines' gap is 4+ win points; a
+    // CHANGE? where it is as large as Practical's lead (an ASK where the move is his decision).
+    const conflict = toSettle(f) && !refutedWords ? conflictAt({ ours: f.ours, ...(p5 ? { p5 } : {}), ...(p7 ? { p7 } : {}), ...(cdb ? { chessdb: cdb } : {}) }, white, sfHere, o.conflict) : undefined;
+    const conflictRead = conflict
+      ? conflict.take
+        ? { reading: (decidedBy(f.his) ? 'ASK' : 'CHANGE?') as Reading, why: `${conflict.words}: the engines' gap is as large as Practical's lead or larger: ${conflict.take} in its place${decidedBy(f.his) ? ` (it is ${f.his}: a question to him)` : ''}, a high item for his list. ${read0r.why}` }
+        : { reading: (read0r.reading === 'KEEP' || read0r.reading === 'CLOSE' ? 'ASK' : read0r.reading) as Reading, why: `${conflict.words}: Practical's lead is larger, so ours may stay, but never silently: a high item for his list. ${read0r.why}` }
+      : undefined;
+    const read = refutedWords ? { ...refutedReading({ p5, p7, chessdb: cdb, his: f.his } as Pick<MoveRow, 'p5' | 'p7' | 'chessdb' | 'his'>, refutedWords, white, rf.within, rf.gap, rf.at), refuted: refutedWords } : conflictRead ? { ...conflictRead, conflict: conflict!.words } : read0r;
     const sans = [f.ours, ...f.others, ...((p7 ?? p5)?.candidates ?? []).map((c) => c.san)];
     const read0 = o.games && toSettle(f) ? gamesRead(o.games(f), f.before, sans, o.ratings ?? true) : undefined;
     const games = read0 && o.equal ? { ...read0, candidates: read0.candidates.map((c) => {
@@ -758,7 +798,7 @@ export function movesText(rows: readonly MoveRow[], head: MovesHead): string {
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
   for (const r of sorted) {
     const model = modelOnlyText(r);
-    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${r.refuted ? '  [REFUTED]' : ''}${model ? '  [MODEL ONLY]' : ''}${r.disagree ? '  [GAMES DISAGREE]' : ''}`);
+    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${r.refuted ? '  [REFUTED]' : ''}${r.conflict ? '  [CONFLICT]' : ''}${model ? '  [MODEL ONLY]' : ''}${r.disagree ? '  [GAMES DISAGREE]' : ''}`);
     out.push(`        flagged: ${r.sources.map((s) => `${s.kind} ${s.text}`).join('; ')}`);
     if (r.others.length) out.push(`        Practical: depth 5 ${pr(r.p5)}; depth 7 ${pr(r.p7)}`);
     if (model) out.push(`        ${model}`);
@@ -787,7 +827,7 @@ export function movesMarkdown(rows: readonly MoveRow[], head: MovesHead): string
   for (const r of sorted) {
     const cdb = (r.chessdb ?? []).map((c) => `${c.san || 'best'} ${c.cp === undefined ? '?' : (c.cp / 100).toFixed(2)}${c.shallow ? ' SHALLOW' : ''}`).join(', ');
     const model = modelOnlyText(r);
-    out.push(`| ${r.reading}${r.refuted ? ' **REFUTED**' : ''}${model ? ' **MODEL ONLY**' : ''}${r.disagree ? ' **GAMES DISAGREE**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} | ${cell(gamesText(r.games)?.replace(/^games:? ?/, '') ?? '-')} |`);
+    out.push(`| ${r.reading}${r.refuted ? ' **REFUTED**' : ''}${r.conflict ? ' **CONFLICT**' : ''}${model ? ' **MODEL ONLY**' : ''}${r.disagree ? ' **GAMES DISAGREE**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} | ${cell(gamesText(r.games)?.replace(/^games:? ?/, '') ?? '-')} |`);
   }
   if (head.named?.length) out.push('', `## Named by the Practical screen, not flagged on their own (${head.named.length})`, '', ...head.named.map((n) => `- ${cell(n.line)}: ${cell(n.text)}`));
   return `${out.join('\n')}\n`;

@@ -335,7 +335,10 @@ with Maia's replies where it has no row or an UNVALUED top before the engines de
 them ENGINE ONLY, or SHARP by a stated test (`grow.sharp`; `--explore-out` for cdbexplore); `check` counts them against
 `targets.engineOnly` (0 in a repertoire study), `moves` names them, `apply` warns. Since polish-h2-2026-12-16: practical.ts
 `--revisit` (passed by every audit command) queues positions ChessDB does not know and values their rows again two minutes
-on; `apply` and `check` read "transposes to" notes into the data repo's other studies there, never dropping or rewriting them.
+on; `apply` and `check` read "transposes to" notes into the data repo's other studies there, never dropping or rewriting them. CONFLICT (his rule of 2026-12-16): the engines' gap in win points (Lichess's curve, the smaller
+engine's) against Practical's lead, one to one: `grow` takes the engines' move where the gap is as large, else flags it from
+4 win points; `moves` reads it CHANGE? or ASK (never KEEP) and lists every CONFLICT; `compare` and `alternatives` flag it;
+`audit.json`'s `grow.conflict` (`rate`, `flag`).
 
 ## Rules the code keeps
 

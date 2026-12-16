@@ -417,3 +417,81 @@ test('--revisit: a row that read none (ChessDB knew nothing after the move) is a
   assert.deepEqual([...reportedSans(report, fen, 'k')].sort(), ['Bf4', 'Nc3']);
   assert.deepEqual([...reportedSans(report, fen, 'k', { noneAgain: true })], ['Nc3']);
 });
+
+/* ---------------------------------------------------------------- CONFLICT (his rule of 2026-12-16, about 14:30 UTC) */
+
+import { conflictOf, enginesGap, RISK_DEFAULTS as RISK_DEFAULTS_T } from '../../../scripts/audit/risk.ts';
+
+test('the engines\' gap in win points, the smaller engine\'s, by Lichess\'s curve', () => {
+  // 0.00 to +0.70: about 6.4 win points; +0.68 to +1.82: about 10 (the coordinator's figures).
+  assert.ok(Math.abs(enginesGap({ cdb: { ours: 0, best: 70 } })!.points - 6.4) < 0.05);
+  assert.ok(Math.abs(enginesGap({ sf: { ours: 68, best: 182 } })!.points - 9.85) < 0.1);
+  // Both engines: the smaller gap.
+  assert.ok(Math.abs(enginesGap({ cdb: { ours: 73, best: 153 }, sf: { ours: 56, best: 151 } })!.points - 7.0) < 0.1);
+  assert.deepEqual(conflictOf(7.0, 3.2), { flag: true, take: true });
+  assert.deepEqual(conflictOf(6.7, 8.2), { flag: true, take: false });
+  assert.deepEqual(conflictOf(3.0, 1.0), { flag: false, take: false }, 'under 4 win points: no conflict');
+  assert.deepEqual(conflictOf(5, undefined), { flag: true, take: false }, 'no Practical value for theirs: flagged, his to weigh');
+});
+
+test('CONFLICT, his case (a): 8. Qxf4 at Practical d7 73.7 against 8. exf4 70.5, the engines 7.0 win points for exf4: exf4 is taken', () => {
+  // The numbers as grow's calls.json kept them (h4-deep-2026-12-16, H2-d2).
+  const o: ChooseIn = {
+    rows5: [{ san: 'Qxf4', value: 72.9, said: 72.9, games: 52, cdb: 73 }, { san: 'exf4', value: 70.0, said: 70.0, games: 34, cdb: 153 }],
+    screen: [{ san: 'exf4', cp: 151 }, { san: 'Qxf4', cp: 65 }, { san: 'Nh3', cp: 20 }],
+  };
+  const got = drive(o, { rows7: [{ san: 'Qxf4', value: 73.7, said: 73.7, games: 52, cdb: 73 }, { san: 'exf4', value: 70.5, said: 70.5, games: 34, cdb: 153 }], sf: { Qxf4: 56, exf4: 151 } });
+  assert.equal(got.chosen.move, 'exf4');
+  assert.equal(got.chosen.rule, 'the engines outweigh Practical');
+  assert.ok(got.chosen.flags.includes('CONFLICT'));
+  assert.equal(got.chosen.practical, 'Qxf4');
+  assert.match(got.chosen.why, /the engines have exf4 7\.0 win points better \(ChessDB exf4 \+1\.53 against \+0\.73 \(7\.0 win points\), Stockfish 19 exf4 \+1\.51 against \+0\.56 \(8\.4 win points\)\), Practical has Qxf4 3\.2 ahead at depth 7 \(73\.7 against 70\.5\): the engines' gap is as large as Practical's lead or larger, so exf4 is taken/);
+  // His system move forced: kept, flagged, named as the system's.
+  const forced = drive({ ...o, forced: { move: 'Qxf4', reason: 'H2: the queen recaptures.' } }, { rows7: [], sf: { Qxf4: 56, exf4: 151 } });
+  assert.equal(forced.chosen.move, 'Qxf4');
+  assert.ok(forced.chosen.flags.includes('CONFLICT'));
+  assert.match(forced.chosen.why, /Qxf4 is the system move \(--force\); the engines have exf4/);
+  // A plan move gets no exemption: weighed like any other, exf4 taken, the plan named.
+  const plan = drive({ ...o, prefer: { move: 'Qxf4', reason: 'H2: the queen recaptures.' } }, { rows7: [{ san: 'Qxf4', value: 73.7, said: 73.7, games: 52, cdb: 73 }, { san: 'exf4', value: 70.5, said: 70.5, games: 34, cdb: 153 }], sf: { Qxf4: 56, exf4: 151 } });
+  assert.equal(plan.chosen.move, 'exf4');
+  assert.match(plan.chosen.why, /Qxf4 had been chosen by the plan move/);
+});
+
+test('his case (b): 9. Qf3 (0.00) against 9. Qxd6 (+0.58, +0.83) and 9. g5: refuted with none kept within 5, the exchange rate takes Qxd6; with REFUTED out of the way it takes it too', () => {
+  // grow's calls.json (h4-deep-2026-12-16): Practical d5 Qf3 74.3, Qxd6 69.0, g5 66.1, Be2 55.2; ChessDB 0.00, +0.58, +0.73,
+  // +0.30; the screen Qxd6 +0.83, g5 +0.70, Be2 +0.39 (no Qf3). Stockfish on Qf3 by name: 0.00, as the app's panel had it.
+  const o: ChooseIn = {
+    rows5: [{ san: 'Qf3', value: 74.3, said: 74.3, games: 35, cdb: 0 }, { san: 'Qxd6', value: 69.0, said: 69.0, games: 20, cdb: 58 }, { san: 'g5', value: 66.1, said: 66.1, games: 8, cdb: 73 }, { san: 'Be2', value: 55.2, said: 55.2, games: 0, cdb: 30 }],
+    screen: [{ san: 'Qxd6', cp: 83 }, { san: 'g5', cp: 70 }, { san: 'Be2', cp: 39 }],
+  };
+  const give = { rows7: [{ san: 'Qf3', value: 74.3, said: 74.3, games: 35, cdb: 0 }, { san: 'Qxd6', value: 69.0, said: 69.0, games: 20, cdb: 58 }], sf: { Qf3: 0, Qxd6: 83, g5: 70 } };
+  const got = drive(o, give);
+  assert.equal(got.chosen.move, 'Qxd6');
+  // Both engines 0.58+ behind and at 0.00: refuted (his rule of the morning), but Qxd6 is 5.3 under at Practical, outside
+  // the 5 the refutation rule takes a move within: it would ask. The exchange rate settles it: Qxd6's 5.3 win points
+  // against Practical's 5.3 lead.
+  assert.deepEqual(got.chosen.flags.filter((f) => ['REFUTED', 'CONFLICT', 'ASK'].includes(f)).sort(), ['CONFLICT', 'REFUTED']);
+  assert.equal(got.chosen.practical, 'Qf3');
+  // REFUTED set aside (at -0.01 or under only): the exchange rate decides, Qxd6's gap 5.3 win points (ChessDB's, the smaller)
+  // against Practical's lead of 5.3: taken; g5's 6.4 against 8.2 is not.
+  const conflict = drive({ ...o, numbers: { risk: { ...RISK_DEFAULTS_T, refuteAt: -1 } } }, give);
+  assert.equal(conflict.chosen.move, 'Qxd6');
+  assert.equal(conflict.chosen.rule, 'the engines outweigh Practical');
+  assert.match(conflict.chosen.why, /the engines have Qxd6 5\.3 win points better .*Practical has Qf3 5\.3 ahead at depth 5 .*so Qxd6 is taken\. Also: the engines have g5 6\.4 win points better/);
+});
+
+import { conflictAt } from '../../../scripts/audit/moves.ts';
+
+test('moves: CONFLICT lists the engines\' moves 4+ win points better, and takes one whose gap is as large as Practical\'s lead (his case b)', () => {
+  const dr = (san: string, cp: number): DepthRow => ({ san, cp, plies: 20, shallow: false, why: [] });
+  const p5 = { ours: 74.3, other: 'Qxd6', otherValue: 69.0, gap: 5.3, candidates: [{ san: 'Qf3', value: 74.3 }, { san: 'Qxd6', value: 69.0 }, { san: 'g5', value: 66.1 }, { san: 'Be2', value: 55.2 }] };
+  const got = conflictAt({ ours: 'Qf3', p5, chessdb: [dr('', 73), dr('Qf3', 0), dr('Qxd6', 58), dr('g5', 73), dr('Be2', 30)] }, true, { ours: 0, best: 83, bestSan: 'Qxd6' })!;
+  assert.equal(got.take, 'Qxd6');
+  assert.match(got.words, /the engines have g5 6\.7 win points better .*Practical has Qf3 8\.2 ahead at depth 5; the engines have Qxd6 5\.3 win points better/);
+  // Be2 (+0.30, 3.5 win points) is under the bar of 4: not named.
+  assert.doesNotMatch(got.words, /Be2/);
+  // His case (a) as moves reads it at depth 7: exf4 taken.
+  const a = conflictAt({ ours: 'Qxf4', p7: { ours: 73.7, other: 'exf4', otherValue: 70.5, gap: 3.2, candidates: [{ san: 'Qxf4', value: 73.7 }, { san: 'exf4', value: 70.5 }] }, chessdb: [dr('', 153), dr('Qxf4', 73), dr('exf4', 153)] }, true, { ours: 56, best: 151, bestSan: 'exf4' })!;
+  assert.equal(a.take, 'exf4');
+  assert.equal(conflictAt({ ours: 'Qxf4', chessdb: [dr('', 80), dr('Qxf4', 73), dr('exf4', 80)] }, true, undefined), undefined, 'under 4 win points: nothing');
+});

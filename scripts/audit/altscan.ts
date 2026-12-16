@@ -26,7 +26,7 @@ import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKe
 import type { Chapter } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { lineOf, sideOf, visits, type TreeNode } from './study.ts';
-import { RISK_DEFAULTS, refutedBy } from './risk.ts';
+import { CONFLICT_DEFAULTS, conflictOf, enginesGap, RISK_DEFAULTS, refutedBy } from './risk.ts';
 
 export interface AltSettings {
   /** The first move number looked at (`audit.json`'s `alternatives.fromMove`). */
@@ -46,6 +46,8 @@ export interface AltSettings {
   /** The refutation rule's numbers (audit.json's grow.risk refuteGap, refuteAt; his rule of 2026-12-16). */
   refuteGap: number;
   refuteAt: number;
+  /** The exchange rate's numbers (audit.json's grow.conflict; his rule of 2026-12-16). */
+  conflict?: { rate?: number; flag?: number };
 }
 
 export const ALT_DEFAULTS: AltSettings = { fromMove: 7, practicalGap: 2, sfGap: 0.15, oneIn: 5000, share: 0.1, cost: 0.3, lines: 4, refuteGap: RISK_DEFAULTS.refuteGap, refuteAt: RISK_DEFAULTS.refuteAt };
@@ -135,6 +137,8 @@ export interface AltCandidate {
   hisMiss?: number;
   /** REFUTED (his rule of 2026-12-16), in words: the main move, the alternative. */
   refuted?: { main?: string; alt?: string };
+  /** CONFLICT (his rule of 2026-12-16, about 14:30 UTC): the engines' best 4+ win points better than the main move, in words. */
+  conflict?: string;
   plan?: PlanTest;
   replies?: ReplyCheck[];
   verdict: AltVerdict;
@@ -339,6 +343,23 @@ export async function scanAlternatives(chapter: Chapter, prefix: readonly string
       return { sp, main, cands, top, cdb };
     }),
   );
+  // CONFLICT (his rule of 2026-12-16, about 14:30 UTC): the engines' best (ChessDB's, Stockfish's) against the main move, in
+  // win points, set against Practical's lead where Practical valued both (a candidate); else his to weigh.
+  const conflictOfMain = (f: (typeof first)[number], pr: Map<string, number | undefined> | undefined): string | undefined => {
+    const out: string[] = [];
+    for (const x of [...new Set([f.cdb?.[0]?.san, f.top[0]?.san].filter((v): v is string => v !== undefined && bare(v) !== bare(f.sp.main)))]) {
+      const cm = f.cdb?.find((m) => bare(m.san) === bare(f.sp.main));
+      const cx = f.cdb?.find((m) => bare(m.san) === bare(x));
+      const sx = f.top.find((t) => bare(t.san) === bare(x))?.cp;
+      const gap = enginesGap({ ...(cm && cx ? { cdb: { ours: cm.cp, best: cx.cp, bestSan: x } } : {}), ...(f.main !== undefined && sx !== undefined ? { sf: { ours: f.main, best: sx, bestSan: x } } : {}) });
+      if (!gap) continue;
+      const a = pr?.get(f.sp.main);
+      const b = pr?.get(x);
+      const dec = conflictOf(gap.points, a !== undefined && b !== undefined ? a - b : undefined, { ...CONFLICT_DEFAULTS, ...(s.conflict ?? {}) });
+      if (dec.flag) out.push(`${dec.take ? 'the engines\' move to take: ' : ''}${x} ${gap.points.toFixed(1)} win points better than ${f.sp.main} (${gap.text}); Practical ${a !== undefined && b !== undefined ? `${(a - b).toFixed(1)} for ${f.sp.main}` : `has no value for ${x}: his to weigh`}`);
+    }
+    return out.length ? out.join('; ') : undefined;
+  };
   const refutedOf = (f: (typeof first)[number], san: string, cp: number | undefined): string | undefined => {
     const c = f.cdb?.find((x) => bare(x.san) === bare(san));
     const best = f.top[0];
@@ -369,6 +390,8 @@ export async function scanAlternatives(chapter: Chapter, prefix: readonly string
         ...(c.miss ? { hisMiss: c.miss } : {}),
       };
       const mainRef = refutedOf(f, f.sp.main, f.main);
+      const mainConflict = mainRef ? undefined : conflictOfMain(f, pr);
+      if (mainConflict) Object.assign(base, { conflict: mainConflict });
       const altRef = refutedOf(f, c.san, c.cp);
       if (mainRef || altRef) Object.assign(base, { refuted: { ...(mainRef ? { main: mainRef } : {}), ...(altRef ? { alt: altRef } : {}) } });
       if (altRef) {
@@ -444,6 +467,7 @@ export function altScanText(scan: AltScan, chapter: Chapter, chapterLabel: strin
     out.push(`    Stockfish ${pawns(c.sf.main * 100)} / ${pawns(c.sf.alt * 100)}; Practical ${c.practical.main?.toFixed(1) ?? '–'} / ${c.practical.alt?.toFixed(1) ?? '–'} (${c.mainLabel} / ${c.altLabel})`);
     if (c.hisMiss) out.push(`    his training: played ${c.altLabel} for ${c.mainLabel} ${c.hisMiss} time(s)`);
     if (c.refuted?.main) out.push(`    REFUTED: the main move ${c.mainLabel} (his rule of 2026-12-16): ${c.refuted.main}`);
+    if (c.conflict) out.push(`    CONFLICT: the main move ${c.mainLabel} (his rule of 2026-12-16, a high item): ${c.conflict}`);
     if (c.plan) {
       out.push(`    ${c.plan.same ? 'SAME PLAN' : 'OTHER PLAN'}: ${c.plan.shared.length} of 3 of our moves shared (${c.plan.shared.join(', ') || 'none'})${c.plan.transposes ? `; transposes to ${c.plan.transposes.line}` : ''}`);
       out.push(`      main: ${plyText(c.plan.mainPlies, pos)}`);
