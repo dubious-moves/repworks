@@ -72,7 +72,7 @@ test('the measure at the choice: the common replies, the worst, the spread, and 
 test("the choice: at depth 7 and within 3 points of Practical's pick, the clearly safer move is taken", () => {
   const rows5 = [row('Bg5', 60, SHARP), row('e3', 58.5, STEADY), row('a3', 52, [{ san: 'e6', share: 0.9, v: 52 }])];
   // Nothing turns on risk at depth 5: both go to depth 7.
-  assert.deepEqual(chooseMove({ at: AT, rows5 }), { needs: { d7: ['Bg5', 'e3'] } });
+  assert.deepEqual(chooseMove({ at: AT, rows5 }), { needs: { d7: ['Bg5', 'e3'], sf: ['Bg5', 'e3'] } });
   const rows7 = [row('Bg5', 61, SHARP), row('e3', 59.5, STEADY)];
   const c = chosen({ rows5, rows7, sf: sf({ Bg5: 20, e3: 15 }) });
   assert.deepEqual([c.move, c.rule, c.practical, c.flags], ['e3', 'the safer move', 'Bg5', ['CLOSE', 'RISK']]);
@@ -97,7 +97,7 @@ test("the choice: at depth 7 and within 3 points of Practical's pick, the clearl
 test('further ahead the pick is kept; a clearly safer candidate within 5 goes to depth 7 and is his to weigh', () => {
   // 4 ahead at depth 5: outside the close-call margin, but the steady move is clearly safer, so both go to depth 7.
   const rows5 = [row('Bg5', 62.5, SHARP), row('e3', 58.5, STEADY)];
-  assert.deepEqual(chooseMove({ at: AT, rows5 }), { needs: { d7: ['Bg5', 'e3'] } });
+  assert.deepEqual(chooseMove({ at: AT, rows5 }), { needs: { d7: ['Bg5', 'e3'], sf: ['Bg5', 'e3'] } });
   // Still 4 ahead there: Practical's pick is kept (risk aversion is "some": it decides inside 3 points), and asked.
   const c = chosen({ rows5, rows7: [row('Bg5', 63.5, SHARP), row('e3', 59.5, STEADY)], sf: sf({ Bg5: 20, e3: 15 }) });
   assert.deepEqual([c.move, c.rule, c.flags], ['Bg5', 'Practical', ['ASK', 'TRAP']]);

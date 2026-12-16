@@ -432,7 +432,7 @@ const plain: string[] = [];
  */
 const LISTS = new Set(['practical', 'screen', 'ops', 'clickables', 'judge', 'candidates', 'stands']);
 /** Flags given several times whose values hold commas (a line with its reason, PLAN.md §5.289): kept apart by a line break (`manyOf`). */
-const MANY = new Set(['cut', 'force', 'prefer', 'system', 'at', 'judged', 'deep', 'deck-check']);
+const MANY = new Set(['cut', 'force', 'prefer', 'system', 'at', 'judged', 'deep', 'deck-check', 'reuse-from']);
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
   if (!a.startsWith('--')) plain.push(a);
@@ -1365,10 +1365,9 @@ function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) =>
  * The d<depth> screen's kept reports under a study's batch folders (§5.266): every `p<depth>-screen_out.json` (or `.json.gz`)
  * with its inputs beside it, newest folder first; none under `exclude` (this run's own folders: those resume as before).
  */
-function keptScreens(root: string, depth: number, exclude: readonly string[]): string[] {
+function keptScreens(root: string, depth: number, exclude: readonly string[], name = new RegExp(`^p${depth}-screen_out\\.json(\\.gz)?$`)): string[] {
   if (!existsSync(root)) return [];
   const away = exclude.map((d) => resolve(d));
-  const name = new RegExp(`^p${depth}-screen_out\\.json(\\.gz)?$`);
   const out: string[] = [];
   const walk = (d: string) => {
     if (away.some((x) => resolve(d) === x || resolve(d).startsWith(`${x}${sep}`))) return;
@@ -4996,6 +4995,18 @@ async function growCommand(): Promise<number> {
     if (existsSync(f)) for (const x of JSON.parse(readFileSync(f, 'utf8')) as { moves: string; candidates: string[]; rows?: true; label: string }[]) asked[d].set(lineFenKey(x.moves) ?? x.moves, x);
   }
   let runs = 0;
+  // Other systems' kept reports (§5.266's reuse, the same rule: the position, the settings, the moves asked, every row done,
+  // at most --reuse-days old): grow's reports in the study's batch folders and in --reuse-from folders (a batch's other
+  // work folders), so a position another system of the batch asked the same way is not searched again. --no-reuse: none.
+  const reuseDays = num('reuse-days', state.screen?.reuseDays ?? REUSE_DAYS);
+  if (!(reuseDays >= 0)) fail('--reuse-days takes 0 or more (0: no age limit)');
+  const reuseRoots = [join(o.side.dir, 'notes', o.sid, 'batches'), ...manyOf('reuse-from')];
+  const reuseArgs = (depth: 5 | 7): string[] => {
+    if (flags.has('no-reuse')) return [];
+    const files = [...new Set(reuseRoots.flatMap((r) => keptScreens(r, depth, [pdir], new RegExp(`^grow-d${depth}_out\\.json(\\.gz)?$`))))].filter((f) => existsSync(f.replace(/_out\.json(\.gz)?$/, '.json')));
+    return files.length ? [...files.flatMap((f) => ['--reuse', f]), '--reuse-days', String(reuseDays)] : [];
+  };
+  let reusedPositions = 0;
   const practicalPort = async (asks: readonly PracticalAsk[], depth: 5 | 7): Promise<Map<string, ReportCandidate[]>> => {
     const pin = join(pdir, `grow-d${depth}.json`);
     const pout = join(pdir, `grow-d${depth}_out.json`);
@@ -5008,7 +5019,7 @@ async function growCommand(): Promise<number> {
       asked[depth].set(k, had);
     }
     writeFileSync(pin, `${JSON.stringify([...asked[depth].values()], null, 1)}\n`);
-    const a0 = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort }) ?? fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
+    const a0 = [...(practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort }) ?? fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`)), ...reuseArgs(depth)];
     const summary = join(pdir, `grow-d${depth}_summary.json`);
     // This run's positions the kept report already answers (with every candidate named): what came from it.
     const keptBefore = existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: { fen: string; candidates: { san: string }[] }[] }).positions : [];
@@ -5021,7 +5032,8 @@ async function growCommand(): Promise<number> {
     const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as PracticalSummary) : undefined;
     const name = `Practical d${depth}`;
     const had = parts.get(name) ?? { name, ms: 0, cache: 0, asked: 0, note: `practical.ts, the study's flags (${depth === 5 ? "the panel's rows and the candidates named" : 'the contenders'}); positions: from the kept report, and searched (an earlier one left short included); its own start-up and the reading of the cache folder included` };
-    parts.set(name, { ...had, ms: had.ms + Date.now() - t0, cache: had.cache + fromReport, asked: had.asked + (sum?.asked ?? 0) });
+    reusedPositions += sum?.reused ?? 0;
+    parts.set(name, { ...had, ms: had.ms + Date.now() - t0, cache: had.cache + fromReport + (sum?.reused ?? 0), asked: had.asked + (sum?.asked ?? 0) });
     if (status === 4) fail(`grow: Practical stopped (${sum?.stoppedBy === 'chessdb' ? 'ChessDB kept refusing for its rate limit' : `the local explorer at ${explorer} does not answer`}; its words above). The tree as far as it was grown is in ${shownPath(treeFile)}: run the same command, it resumes.`);
     if (status !== 0) fail(`grow: Practical exited ${status} (its words above): run the same command, it resumes from ${shownPath(treeFile)} and ${shownPath(pout)}.`);
     const report = existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: { fen: string; candidates: ReportCandidate[] }[] }).positions : [];
@@ -5158,13 +5170,13 @@ async function growCommand(): Promise<number> {
   const rootLine = rootDeep ? [`- **The system's move, backed up**: ${tree.nodes[tree.rootKey]!.chosen!.move} has a backed-up score of ${rootDeep.value.toFixed(1)} over ${rootDeep.positions} position(s) of ours below it. The backed-up score is Practical's values backed up through our own choices: it reads above deeprep's deep score and above Practical at the decisions (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep, 54.1 Practical d7), so compare it only with another system's backed-up score, never with either.${rootDeep.line ? ` Its worst-case line (after each of our moves the common reply where we score lowest, each bracket the reply's share and our backed-up score after it): ${rootDeep.line}` : ''}`] : [];
   const allRuns = [...earlierRuns, thisRun('done')];
   const clockOf = (ms: number) => `${Math.round(ms / 60_000)} min`;
-  const timing = `${partsText(sumParts(allRuns.map((r) => r.parts)), `Where the time went (grow ${system}; ${allRuns.length > 1 ? `${allRuns.length} runs of grow added up` : 'one run'}; this run: ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`)}${allRuns.length > 1 ? `\n  runs: ${allRuns.map((r, i) => `${i + 1}. ${r.started} ${clockOf(r.ms)} (${r.ended === 'done' ? 'ended' : 'stopped, resumed by the next'})`).join('; ')}` : ''}`;
+  const timing = `${partsText(sumParts(allRuns.map((r) => r.parts)), `Where the time went (grow ${system}; ${allRuns.length > 1 ? `${allRuns.length} runs of grow added up` : 'one run'}; this run: ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`)}\n  wall time ${clockOf(allRuns.reduce((a, r) => a + r.ms, 0))} (Stockfish's parts run beside Practical's, so the parts add up to more)${allRuns.length > 1 ? `\n  runs: ${allRuns.map((r, i) => `${i + 1}. ${r.started} ${clockOf(r.ms)} (${r.ended === 'done' ? 'ended' : 'stopped, resumed by the next'})`).join('; ')}` : ''}`;
   const out: string[] = [
     `# grow: ${system}`,
     '',
     `From ${tree.root} (reached ${oneIn(rootReach)} over every move order), chapter "${chapterName(chapter)}" (${o.study.meta.name}, ${shownPath(o.side.where)}). Games: ${look.sourceText}.`,
     '',
-    `- **Grown**: ${all.filter((n) => n.chosen).length} position(s) of ours (${all.filter((n) => n.kind === 'full' && n.chosen).length} with their replies read, ${all.filter((n) => n.kind === 'shown' && n.chosen).length} with our move alone), ${tree.asked} asked at Practical.`,
+    `- **Grown**: ${all.filter((n) => n.chosen).length} position(s) of ours (${all.filter((n) => n.kind === 'full' && n.chosen).length} with their replies read, ${all.filter((n) => n.kind === 'shown' && n.chosen).length} with our move alone), ${tree.asked} asked at Practical${reusedPositions ? ` (this run took ${reusedPositions} from other systems' kept reports, asked the same way: --reuse-from and the batch folders)` : ''}.`,
     `- **Written**: ${lines.ours} position(s) of ours in the tree, ${lines.drilled} drilled repl(y/ies), ${lines.notes} "transposes to" note(s); ${count((c) => c.where === 'comment')} more of our moves in comment lines and sentences.`,
     `- **Chosen by**: ${byRule}.`,
     `- **The judge** (its own inventory, measure, walk and check, in this process): ${decided ? `${decided.rounds} round(s) on the result; ${decided.last.ok ? 'every target met' : 'A TARGET MISSED'}` : 'NOT RUN (--no-judge, or no move at the root)'}.`,

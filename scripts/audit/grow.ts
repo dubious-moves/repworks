@@ -356,10 +356,11 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     return withRisk({ move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(top5.value)}${second ? `, ${v1(top5.value! - second.value!)} above ${second.san} ${v1(second.value)}` : ', the only row'}.${differs ? ` The siblings' move ${o.sibling!.move} (${o.sibling!.text}) is ${underText(top5.value!, find(o.rows5, o.sibling!.move))}.` : ''}${flagWords}`, numbers: numbers(), flags: [...flags, ...(differs ? ['SIBLING DIFFERS'] : [])] }, second ? [second.san] : []);
   }
 
-  // 4. Depth 7 and Stockfish on the contenders.
+  // 4. Depth 7 and Stockfish on the contenders, asked together (the command runs them side by side: the same searches,
+  // Stockfish's no longer waiting for Practical's).
   const lack7 = contenders.filter((r) => !find(o.rows7, r.san)).map((r) => r.san);
-  if (lack7.length) return { needs: { d7: contenders.map((r) => r.san) } };
   const sfAsk = needSf(contenders);
+  if (lack7.length) return { needs: { d7: contenders.map((r) => r.san), ...(sfAsk.length ? { sf: sfAsk } : {}) } };
   if (sfAsk.length) return { needs: { sf: sfAsk } };
   const at7 = contenders.map((r) => find(o.rows7, r.san)!).filter((r) => r.value !== undefined);
   // Depth 7 read no contender (each UNVALUED or short there): depth 5 stands for them.

@@ -68,6 +68,7 @@ import {
   type Row,
 } from '../../../scripts/audit/grow.ts';
 import { decide, growLoop, siblingsAfter, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from '../../../scripts/audit/growrun.ts';
+import { replay, wallTimes } from '../../../scripts/audit/growreplay.ts';
 
 /** Rows as the bf5 batch's files hold them: [san, value, games, ChessDB (centipawns, White's side), unvalued]. */
 type R = [string, number, number, number?, number?];
@@ -184,7 +185,8 @@ test('what it asks for before it decides, and the rules between close rows', () 
   const first = chooseMove({ rows5: base, sibling: { move: 'Qf3', text: '4... Bd6 and 4... Be7 at 1. Nc3 d5' } });
   assert.deepEqual(first, { needs: { d5: ['Qf3'] } });
   // Two rows inside 3 points: depth 7, never a choice at depth 5.
-  assert.deepEqual(chooseMove({ rows5: base }), { needs: { d7: ['Nf3', 'Bd3'] } });
+  // Depth 7 and Stockfish on the contenders asked together (the command runs them side by side).
+  assert.deepEqual(chooseMove({ rows5: base }), { needs: { d7: ['Nf3', 'Bd3'], sf: ['Nf3', 'Bd3'] } });
   const at7 = rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 25]]);
   assert.deepEqual(chooseMove({ rows5: base, rows7: at7 }), { needs: { sf: ['Nf3', 'Bd3'] } });
   // Both engines clearly for the row 1.5 under: the engines decide.
@@ -349,6 +351,57 @@ test('a move of ours into a position the study continues from: one note on it, i
   await growLoop(old.tree, old.ports, old.opts);
   assert.deepEqual(nodeAt(old.tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6').replies, []);
   assert.equal(nodeAt(old.tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6').into, other);
+});
+
+test('Stockfish beside Practical: the screen runs during the batch\'s depth 5 run and the contenders\' searches during depth 7, the same choices (h4-plan-2026-12-16, speed)', async () => {
+  const plain = world();
+  await growLoop(plain.tree, plain.ports, plain.opts);
+  const w = world();
+  const running = { 5: 0, 7: 0 };
+  const seen = { screenIn5: 0, sfIn7: 0, screen: 0, sf: 0 };
+  const practical = w.ports.practical;
+  w.ports.practical = async (list, depth) => {
+    running[depth]++;
+    await new Promise((r) => setTimeout(r, 15));
+    try {
+      return await practical(list, depth);
+    } finally {
+      running[depth]--;
+    }
+  };
+  w.ports.screen = async () => {
+    seen.screen++;
+    await new Promise((r) => setTimeout(r, 1));
+    if (running[5]) seen.screenIn5++;
+    return [];
+  };
+  const sfPort = w.ports.sf;
+  w.ports.sf = async (fen, sans) => {
+    seen.sf++;
+    await new Promise((r) => setTimeout(r, 1));
+    if (running[7]) seen.sfIn7++;
+    return sfPort(fen, sans);
+  };
+  await growLoop(w.tree, w.ports, w.opts);
+  assert.ok(seen.screenIn5 > 0 && seen.screenIn5 === seen.screen, `every screen while depth 5 ran: ${JSON.stringify(seen)}`);
+  assert.ok(seen.sfIn7 > 0, `Stockfish on contenders while depth 7 ran: ${JSON.stringify(seen)}`);
+  const moves = (t: GrowTree) => Object.fromEntries(Object.values(t.nodes).filter((n) => n.chosen).map((n) => [n.line, n.chosen!.move]));
+  assert.deepEqual(moves(w.tree), moves(plain.tree), 'the same move at every position');
+  assert.equal(w.asks.length, plain.asks.length, 'the same requests');
+});
+
+test('a grown tree replayed from what it recorded: the same move everywhere, what each part asked, the wall time with Stockfish beside Practical (growreplay.ts)', async () => {
+  const w = world();
+  await growLoop(w.tree, w.ports, w.opts);
+  const got = await replay(w.tree, { white: true, batch: 2 });
+  assert.deepEqual(got.differs, []);
+  assert.equal(got.same, Object.values(w.tree.nodes).filter((n) => n.chosen).length);
+  const t = wallTimes(got.events, { d5: 16, d7: 20, screen: 2, sf: 2 });
+  assert.equal(t.byKind.d5.units, Object.values(w.tree.nodes).filter((n) => n.chosen).length, 'each position asked once at depth 5');
+  assert.ok(t.byKind.screen.units > 0 && t.byKind.sf.units > 0);
+  assert.equal(t.sequential, t.byKind.d5.seconds + t.byKind.d7.seconds + t.byKind.screen.seconds + t.byKind.sf.seconds);
+  assert.ok(t.overlapped < t.sequential, `${t.overlapped} < ${t.sequential}`);
+  assert.ok(t.overlapped >= t.byKind.d5.seconds + t.byKind.d7.seconds, 'never less than Practical alone');
 });
 
 test("a pattern among the siblings that formed after a position was chosen: marked, never changed", () => {
@@ -581,7 +634,7 @@ for (const input of inputs) {
 }
 writeFileSync(out, JSON.stringify(report));
 writeFileSync(get('--summary'), JSON.stringify({ positions: inputs.length, resumed: inputs.length - asked, asked, local: 0, explorer: 0, chessdb: 0, chessdbLimited: 0, code: 0 }));
-appendFileSync(process.env.STUB_LOG, JSON.stringify({ depth, asked, inputs }) + '\\n');
+appendFileSync(process.env.STUB_LOG, JSON.stringify({ depth, asked, inputs, reuse: args.flatMap((a, i) => (a === '--reuse' ? [args[i + 1]] : [])) }) + '\\n');
 `;
 
 function runAsync(args: string[], env: NodeJS.ProcessEnv, ms = 150_000): Promise<{ status: number | null; stdout: string; stderr: string }> {
@@ -715,6 +768,16 @@ test('the command: grown from a position with the system\'s cut, its files writt
     assert.match(timing, /\n  Practical d5 +\S+ s +0 +7 /, timing);
     assert.match(timing, /runs: 1\. \S+ \d+ min \(ended\); 2\. \S+ \d+ min \(ended\)/);
     assert.doesNotMatch(timing, / -\d/);
+    // Another system's work folder of the same batch: its kept reports are given to practical.ts to reuse (§5.266's rule).
+    const work2 = join(dir, 'work2');
+    const n0 = readFileSync(fx.log, 'utf8').trim().split('\n').length;
+    const other2 = await runAsync([...args.map((a) => (a === work ? work2 : a)), '--reuse-from', work], fx.env);
+    assert.equal(other2.status, 0, other2.stderr);
+    const runs2 = readFileSync(fx.log, 'utf8').trim().split('\n').slice(n0).map((l) => JSON.parse(l) as { depth: number; reuse: string[] });
+    assert.ok(runs2.length > 0 && runs2.every((r) => r.reuse.includes(join(work, 'practical', `grow-d${r.depth}_out.json`))), JSON.stringify(runs2.map((r) => r.reuse)));
+    const noReuse = await runAsync([...args.map((a) => (a === work ? join(dir, 'work3') : a)), '--reuse-from', work, '--no-reuse'], fx.env);
+    assert.equal(noReuse.status, 0);
+    assert.ok(readFileSync(fx.log, 'utf8').trim().split('\n').slice(n0 + runs2.length).every((l) => !(JSON.parse(l) as { reuse: string[] }).reuse.length));
     // Another forced move is another tree: refused until --fresh.
     const other = await runAsync([...args, '--force', '1. d4 d5 => c4: the system'], fx.env);
     assert.equal(other.status, 2);

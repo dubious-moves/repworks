@@ -241,7 +241,8 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
   };
 
   const chooseBatch = async (nodes: GrowNode[]) => {
-    await Promise.all(nodes.map(async (n) => {
+    // The screen (Stockfish) runs beside Practical's first run of the batch: nothing that run asks depends on it.
+    const screened = Promise.all(nodes.map(async (n) => {
       n.screen ??= await ports.screen(n.fen);
     }));
     const named = (n: GrowNode) => [o.forced.get(n.key)?.move, o.prefer.get(n.key)?.move, siblingFor(n)?.move].filter((m): m is string => m !== undefined && !isDropped(n, m));
@@ -260,7 +261,7 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
         }
       }
     };
-    await ask(nodes.filter((n) => !n.rows5).map((n) => ({ node: n, candidates: named(n), rows: true })), 5);
+    await Promise.all([screened, ask(nodes.filter((n) => !n.rows5).map((n) => ({ node: n, candidates: named(n), rows: true })), 5)]);
     for (let round = 0; round < 10; round++) {
       const need5: PracticalAsk[] = [];
       const need7: PracticalAsk[] = [];
@@ -302,11 +303,14 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
       }
       if (nodes.every((n) => n.chosen)) break;
       await ask(need5, 5);
-      await ask(need7, 7);
-      await Promise.all(needSf.map(async (x) => {
-        const got = await ports.sf(x.node.fen, x.sans);
-        x.node.sf = { ...(x.node.sf ?? {}), ...Object.fromEntries(x.sans.map((s) => [s, got.get(s) ?? [...got].find(([k]) => same(k, s))?.[1] ?? Number.NaN])) };
-      }));
+      // Depth 7 and Stockfish on the contenders side by side (chooseMove asks for both at once).
+      await Promise.all([
+        ask(need7, 7),
+        ...needSf.map(async (x) => {
+          const got = await ports.sf(x.node.fen, x.sans);
+          x.node.sf = { ...(x.node.sf ?? {}), ...Object.fromEntries(x.sans.map((s) => [s, got.get(s) ?? [...got].find(([k]) => same(k, s))?.[1] ?? Number.NaN])) };
+        }),
+      ]);
     }
     const left = nodes.filter((n) => !n.chosen);
     if (left.length) throw new Error(`grow: no move could be chosen at ${left.map((n) => n.line).join('; ')}: Practical, the games or Stockfish gave no answer for what was asked`);
