@@ -14,6 +14,7 @@ import { chooseMove, growSettings, newTree, positionAt, readReplies, type Choose
 import { lineEnds, spreadOf, spreadText } from '../../../scripts/audit/growrun.ts';
 import { sansOf } from '../../../scripts/audit/study.ts';
 import { compareTable, THIN_GAMES, type DecisionCell } from '../../../scripts/audit/compare.ts';
+import { eloRead, eloText } from '../../../scripts/audit/equalelo.ts';
 
 function chapterFrom(movetext: string): Chapter {
   const parsed = parseChapterFile(`[Event "T: C"]\n[StudyName "T"]\n[ChapterName "C"]\n[Orientation "white"]\n\n${movetext}\n`, 'ch');
@@ -214,7 +215,46 @@ test('deep mode: the line ends of an existing system by the same measure, and th
 test('compare: a win rate on under 20 games is marked THIN and read by nothing (the owner, 2026-12-16)', () => {
   const cell = (games: number, thinLeft?: number): DecisionCell => ({ move: 'h4', d5: 62, d7: 63, prepared: 62, gamesScore: 70, games, positions: 5, first: [{ n: 10, practical: { mean: 60, valued: 10, of: 10 }, prepared: { mean: 61, valued: 10, of: 10 }, games: { mean: 55, valued: 7, of: 10 }, ...(thinLeft ? { thinLeft } : {}) }] });
   const table = compareTable(['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. Nf3 b6'], [{ name: 'Now', positions: 10, decisions: [cell(500)] }, { name: 'H1', positions: 12, decisions: [cell(14, 3)] }]);
-  assert.match(table, /\| Prepared, our move in the games \| 62\.0, 70\.0% on 500 \| 62\.0, 70\.0% on 14 \(THIN: under 20 games, not read\) \|/);
+  assert.match(table, /\| Prepared, our move in the games \(the explorer\) \| 62\.0, 70\.0% on 500 \| 62\.0, 70\.0% on 14 \(THIN: under 20 games, not read\) \|/);
   assert.match(table, /\| First 10: our move in the games \(positions on 20\+ games\) \| 55\.0% \(7 of 10\) \| 55\.0% \(7 of 10\); 3 THIN left out \|/);
   assert.equal(THIN_GAMES, 20);
+});
+
+/* ------------------------------------------------------------------ equal Elo (the owner, 2026-12-16, about 08:45 UTC) */
+
+test('equal Elo: the score with the rating gap taken out, ELO where it leans on the gap, the source named', () => {
+  // A move whose players outrate their opponents by 60: Lichess 58% on 1,000 games; the replies after it rated 1990.
+  const child = (rating: number, total = 1000) => ({ total, white: 500, draws: 100, black: 400, moves: [{ uci: '', san: 'x', white: 500, draws: 100, black: 400, games: total, rating }] }) as unknown as CompactExplorer;
+  const m = { uci: '', san: 'g4', white: 530, draws: 100, black: 370, games: 1000, rating: 2050 };
+  const r = eloRead(m, child(1990), 'w')!;
+  assert.ok(Math.abs(r.raw - 58) < 1e-9);
+  assert.ok(r.equal! < 56 && r.equal! > 50, String(r.equal));
+  assert.equal(Math.round(r.gap!), 60);
+  assert.equal(r.elo, true, 'a 60-point gap on 1,000 games leans on the rating');
+  assert.match(eloText(r), /^Lichess 58\.0% on 1,000, at equal Elo 5\d\.\d% \(its players \+60\) ELO$/);
+  // Rated alike: no ELO; the same score.
+  const even = eloRead(m, child(2050), 'w')!;
+  assert.ok(Math.abs(even.equal! - 58) < 0.01 && !even.elo);
+  // A small gap on few games: within the noise, no ELO.
+  const few = eloRead({ ...m, white: 11, draws: 2, black: 7, games: 20 }, child(2010, 20), 'w')!;
+  assert.ok(few.equal !== undefined && !few.elo, JSON.stringify(few));
+  // No rating (a local index's answer): no number, said so.
+  const local = eloRead({ uci: '', san: 'g4', white: 530, draws: 100, black: 370, games: 1000 }, child(1990), 'w')!;
+  assert.equal(local.equal, undefined);
+  assert.match(eloText(local), /equal Elo not available \(no rating\)/);
+  assert.match(eloText(undefined, 'no LICHESS_TOKEN, nothing cached'), /^equal Elo not available \(no LICHESS_TOKEN, nothing cached\)$/);
+  // For Black: the mover's own score.
+  const b = eloRead({ uci: '', san: 'c5', white: 400, draws: 100, black: 500, games: 1000, rating: 1950 }, child(2010), 'b')!;
+  assert.ok(Math.abs(b.raw - 55) < 1e-9);
+  assert.ok(b.equal! > 55, 'Black outrated by 60: better at equal Elo');
+});
+
+test('compare: our move at equal Elo beside the games, each source named; the first N at equal Elo with its ELO count; deeprep not rating-adjusted', () => {
+  const eq = { raw: 58, games: 1996, equal: 54.5, gap: 45, se: 1.1, elo: true };
+  const cell: DecisionCell = { move: 'g4', d5: 57, d7: 58, gamesScore: 58, games: 1996, equal: eq, positions: 3, first: [{ n: 10, practical: { mean: 60, valued: 10, of: 10 }, prepared: { mean: 61, valued: 10, of: 10 }, games: { mean: 56, valued: 10, of: 10 }, equal: { mean: 53.2, valued: 8, of: 10 }, eloFlags: 4 }] };
+  const table = compareTable(['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O'], [{ name: 'Now', positions: 10, decisions: [cell] }, { name: 'H2', positions: 9, decisions: [{ ...cell, move: 'h4', equal: { raw: 57.4, games: 431, equal: 57.0, gap: 5, se: 2.3 } }] }], 20, { games: 'the local index', ratings: "Lichess's explorer" });
+  assert.match(table, /\| Prepared, our move in the games \(the local index\) \|/);
+  assert.match(table, /\| Our move at equal Elo \(Lichess's explorer: its games and ratings; ELO where the score leans on the rating gap\) \| Lichess 58\.0% on 1,996, at equal Elo 54\.5% \(its players \+45\) ELO \| Lichess 57\.4% on 431, at equal Elo 57\.0% \(its players \+5\) \|/);
+  assert.match(table, /\| First 10: our move at equal Elo \(Lichess, positions on 20\+ of its games\) \| 53\.2% \(8 of 10\); 4 ELO \|/);
+  assert.match(table, /\| Deep score \(deeprep on held-out games: not rating-adjusted\) \|/);
 });

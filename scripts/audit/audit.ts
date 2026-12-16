@@ -416,6 +416,7 @@ import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type P
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
+import { beforeOf, eloRead, type EloRead } from './equalelo.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
 import { decide, growLoop, lineEnds as systemLineEnds, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
@@ -676,6 +677,47 @@ async function lookups(): Promise<Lookups> {
   for (const c of look.compacted()) note(`cache: compacted, as it passed ${COMPACT_BYTES / 2 ** 20} MB: ${compactedText(c, need('cache'))}`);
   opened.push(look);
   return look;
+}
+
+/**
+ * Lichess's explorer for the ratings a score at equal Elo needs (equalelo.ts; the owner, 2026-12-16): a local index records
+ * none, so this asks Lichess (LICHESS_TOKEN, the app's 16 a minute, its answers cached under keys of their own) whatever
+ * explorer the games come from; with no token, only what the cache folder already holds. The same lookups when the games
+ * are Lichess's already.
+ */
+let ratingsOpened: { look: Lookups; token: boolean } | undefined;
+async function ratingsLookups(games?: Lookups): Promise<{ look: Lookups; token: boolean }> {
+  if (ratingsOpened) return ratingsOpened;
+  const token = process.env['LICHESS_TOKEN'] ?? '';
+  if (games && games.source.kind !== 'local') ratingsOpened = { look: games, token: !!token || !flags.has('offline') };
+  else {
+    const look = createLookups({ cacheDir: need('cache'), token, offline: !token || flags.has('offline'), explorerDays: num('max-age', 90) });
+    opened.push(look);
+    ratingsOpened = { look, token: !!token && !flags.has('offline') };
+  }
+  return ratingsOpened;
+}
+
+/** Our move `san` after `path` at equal Elo, from Lichess's answers (equalelo.ts); undefined: not in Lichess's games (or not cached, with no token). */
+async function equalAt(L: Lookups, path: readonly string[], san: string): Promise<EloRead | undefined> {
+  const pos = positionAt(path);
+  const mv = pos ? parseSan(pos, san) : undefined;
+  if (!pos || !mv) return undefined;
+  const fen = makeFen(pos.toSetup());
+  const here = await L.explorer(fen);
+  const m = here?.moves.find((x) => bareSan(x.san) === bareSan(san));
+  if (!here || !m) return undefined;
+  const after = pos.clone();
+  after.play(mv);
+  const child = await L.explorer(makeFen(after.toSetup()));
+  const turn = pos.turn === 'white' ? 'w' : 'b';
+  const r = eloRead(m, child, turn);
+  if (r?.missing !== 'inflow' || !path.length) return r;
+  // Most games after the move came by another order: the position before stands in (equal.ts opponentsBefore).
+  const parentPos = positionAt(path.slice(0, -1));
+  const parent = parentPos ? await L.explorer(makeFen(parentPos.toSetup())) : undefined;
+  const before = beforeOf(here, parent, path.at(-1)!, FILTER.ratings ?? []);
+  return before ? (eloRead(m, child, turn, before) ?? r) : r;
 }
 
 /** The answers for a list of positions (parts.ts fetchAll): progress lines on stderr. */
@@ -5388,9 +5430,13 @@ async function compareCommand(): Promise<number> {
   const columns: SystemColumn[] = [];
   const lists: string[] = [];
   const toAsk = new Map<string, { moves: string; candidates: string[] }>();
-  type Shown = OurPosition & { fen: string; practical?: number; prepared?: number; gamesScore?: number; games?: number; risk?: NonNullable<ReturnType<typeof riskOf>> };
+  type Shown = OurPosition & { fen: string; practical?: number; prepared?: number; gamesScore?: number; games?: number; eq?: EloRead; risk?: NonNullable<ReturnType<typeof riskOf>> };
+  // Equal Elo (the owner, 2026-12-16): Lichess's games and ratings, whatever explorer the games above come from.
+  const R = await ratingsLookups(look);
+  const ratingsWord = R.token ? "Lichess's explorer" : "Lichess's explorer, from the cache folder alone (no LICHESS_TOKEN)";
+  note(`compare: equal Elo from ${ratingsWord}: the ratings${look.source.kind === 'local' ? ' (the local index records none)' : ''}`);
   const riskNumbers = { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) };
-  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; allList?: OurPosition[]; ends?: { bad: number; of: number }; reach?: number }[] }[] = [];
+  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; allList?: OurPosition[]; ends?: { bad: number; of: number }; reach?: number; eq?: EloRead }[] }[] = [];
   for (const sys of opened) {
     const cells = [];
     for (const d of decisions) {
@@ -5413,13 +5459,15 @@ async function compareCommand(): Promise<number> {
         const ex = await look.explorer(f);
         const m = ex?.moves.find((x) => bareSan(x.san) === bareSan(p.ours));
         const score = m ? scoreOf(m, side) : undefined;
-        firstList.push({ ...p, fen: f, ...(m && score !== undefined ? { gamesScore: score, games: (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0) } : {}) });
+        const eq = await equalAt(R.look, p.path, p.ours);
+        firstList.push({ ...p, fen: f, ...(m && score !== undefined ? { gamesScore: score, games: (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0) } : {}), ...(eq ? { eq } : {}) });
         if (!practicalAt(f, p.ours, 5)) toAsk.set(`${fenKey(f)}|${bareSan(p.ours)}`, { moves: p.line, candidates: [p.ours] });
       }
       const via = reachVia(sys.chapters, (f) => games.get(f));
       const rule = endsRuleOf(state).rule;
       const rows = endRows({ chapter: sys.chapter, ends, games: (f) => games.get(f), reach: (p) => via(sys.chapter, p), rootOf: () => below, past: pastOf(look), untouched: [], rule });
-      cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d) });
+      const eqHere = await equalAt(R.look, d, move);
+      cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d), ...(eqHere ? { eq: eqHere } : {}) });
       for (const depth of [5, 7]) if (!practicalAt(fen, move, depth)) toAsk.set(`${fenKey(fen)}|${bareSan(move)}|${depth}`, { moves: lineOfPath(d), candidates: [move] });
     }
     work.push({ sys, cells });
@@ -5538,6 +5586,7 @@ async function compareCommand(): Promise<number> {
         ...(p7?.value !== undefined ? { d7: p7.value } : {}),
         ...((p7 ?? p5)?.prepScore !== undefined ? { prepared: 100 * (p7 ?? p5)!.prepScore! } : {}),
         ...(m && score !== undefined ? { gamesScore: score, games: (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0) } : {}),
+        ...(c.eq ? { equal: c.eq } : {}),
         ...(cdbMove && Number.isFinite(cdbMove.score) ? { cdb: cdbMove.score } : {}),
         ...(sf !== undefined ? { sf } : {}),
         positions: c.all,
@@ -5548,7 +5597,9 @@ async function compareCommand(): Promise<number> {
           const list = c.firstList.slice(0, n);
           // A win rate on under the thin bar's games is shown marked and read by nothing (the owner, 2026-12-16).
           const thinLeft = list.filter((x) => x.games !== undefined && x.games < thinGames).length;
-          return { n, practical: weighted(list, (x) => x.practical), prepared: weighted(list, (x) => x.prepared), games: weighted(list, (x) => ((x.games ?? 0) >= thinGames ? x.gamesScore : undefined)), ...(thinLeft ? { thinLeft } : {}), risk: riskOver(list) };
+          // At equal Elo: Lichess's games on the thin bar or more; how many of the scores lean on the rating gap (ELO).
+          const eloFlags = list.filter((x) => x.eq?.elo).length;
+          return { n, practical: weighted(list, (x) => x.practical), prepared: weighted(list, (x) => x.prepared), games: weighted(list, (x) => ((x.games ?? 0) >= thinGames ? x.gamesScore : undefined)), ...(thinLeft ? { thinLeft } : {}), equal: weighted(list, (x) => (x.eq && x.eq.games >= thinGames ? x.eq.equal : undefined)), ...(eloFlags ? { eloFlags } : {}), risk: riskOver(list) };
         }),
         ...(c.ends ? { ends: c.ends } : {}),
         ...(jrows ? { judged: judgeCounts(jrows) } : {}),
@@ -5579,7 +5630,7 @@ async function compareCommand(): Promise<number> {
     '',
     `Chapter "${chapterName(chapter0)}" (${o0.study.meta.name}). Games: ${look.sourceText}. Practical from the kept reports (the study's flags, over what each report asked). "First N": the positions of ours below the decision, the most reached first (every move order, each position once), our move's Practical d5 value, prepared score and own score in the games, weighted by reach. Common replies (risk.ts; his words of 2026-12-15, rules.md section 1): after our move, each reply of ${Math.round(100 * riskNumbers.share)}% or more, or of ${Math.round(100 * riskNumbers.minShare)}%+ where still reached at the judge's lowest bar, with our score after it at depth: where the system has our move after the reply, that move's score, which is the mean of its own replies' scores by their shares, down to the last move prepared (Practical's value there, depth 5; the decision's from depth 7 where asked); Practical's value after the reply where nothing is prepared or no report has the position. "worst" and "spread" are the lowest of them and the best less the lowest, over the first N weighted by reach; the worst-case line follows that lowest reply level by level, each bracket the reply's share and our score after it; TRAP: one reply carries more than half of the move's edge over 50% while another common reply is under ${riskNumbers.bad}%. Not the games' raw score after one move, and not deeprep's deep score (given with --deep). A line end scores badly under ${endsRuleOf(state).rule.bad}% on ${endsRuleOf(state).rule.minGames}+ games.`,
     '',
-    compareTable(decisions.map((d) => lineOfPath(d)), columns, thinGames),
+    compareTable(decisions.map((d) => lineOfPath(d)), columns, thinGames, { games: look.source.kind === 'local' ? 'the local index' : "Lichess's explorer", ratings: ratingsWord }),
     '',
     ...(missing.length ? [`NOT COMPLETE: Practical has no kept report for ${missing.length} position(s) (a "-" or "N of M" above): --ask --dir <work folder> runs it (depth 5; the decisions at depth 7 too).`, ''] : []),
     `Deep score: deeprep's eval is the owner's own tool (qchess_extension, on his PC): node tools/deeprep.mjs eval <held-out months> <the chapter as each system has it> --side ${side} --moves "<the decision's line>", its output given as --deep "Name=<file>".`,
