@@ -119,6 +119,12 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
     (rules.md), to be measured by growing both.
   - The numbers are `audit.json`'s `grow.risk` (`share`, `minShare`, `margin`, `good`, `bad`, `spread`,
     `part`).
+- `ENGINE ONLY` and `SHARP` (his rule of 2026-12-16, rules.md section 1): where Practical had no row or its top was
+  UNVALUED, the tool asked Practical with Maia's replies first; a move that still rests on the engines alone is ENGINE
+  ONLY (fine in a trial, never in the repertoire: explore it, or decide it by hand and say so in the report), or SHARP
+  where the position is an only move, a tactic or a check. Give `--explore-out $W/sharp-F.pgn` and run cdbexplore on it
+  (`explore-run`, as for `explore-pgn --moves`) before the system goes into the repertoire; `check` counts ENGINE ONLY
+  moves against `targets.engineOnly` and `apply` warns.
 - `REFUTED` (his rule of 2026-12-16, DECISIONS.md): a move both engines put 0.50+ behind their best and at 0.00 or under
   is never chosen on Practical alone. With `CLOSE`: the tool took the best move the engines keep within 5 points; read the
   refuted move's numbers. With `ASK`: none is within 5 (or a plan move was refuted): his question, both moves named.

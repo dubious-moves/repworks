@@ -75,7 +75,7 @@ type R = [string, number, number, number?, number?];
 const rows = (list: readonly R[]): Row[] => list.map(([san, value, games, cdb, unvalued]) => ({ san, ...((unvalued ?? 0) >= 0.25 ? { said: value, unvalued: unvalued!, short: `UNVALUED ${Math.round(100 * unvalued!)}%` } : { value, said: value }), games, ...(cdb !== undefined ? { cdb } : {}) }));
 const sfMap = (o: Record<string, number>) => new Map(Object.entries(o));
 /** `chooseMove` driven as the command drives it: what it needs is given from the fixture, and what was asked is kept. */
-function choose(o: ChooseIn, give: { rows7?: Row[]; sf?: Record<string, number>; d5?: Row[] } = {}) {
+function choose(o: ChooseIn, give: { rows7?: Row[]; sf?: Record<string, number>; d5?: Row[]; maia?: Row[] } = {}) {
   let input = { ...o };
   const asked: string[] = [];
   for (let i = 0; i < 6; i++) {
@@ -92,6 +92,11 @@ function choose(o: ChooseIn, give: { rows7?: Row[]; sf?: Record<string, number>;
     if (res.needs.sf) {
       asked.push(`sf ${res.needs.sf.join(',')}`);
       input = { ...input, sf: sfMap({ ...Object.fromEntries(res.needs.sf.map((s) => [s, 0])), ...Object.fromEntries([...(input.sf ?? [])]), ...(give.sf ?? {}) }) };
+    }
+    // Practical with Maia's replies (his rule of 2026-12-16): the bf5 batch had none, so it gives no row.
+    if (res.needs.maia) {
+      asked.push('maia');
+      input = { ...input, rowsMaia: give.maia ?? [] };
     }
   }
   throw new Error('chooseMove kept asking');
@@ -213,10 +218,11 @@ test('what it asks for before it decides, and the rules between close rows', () 
   assert.deepEqual(chooseMove({ rows5: alone, screen: [{ san: 'g4', cp: 80 }, { san: 'Nf3', cp: 20 }] }), { needs: { d5: ['g4'] } });
   const settled = chooseMove({ rows5: [...alone, ...rows([['g4', 55, 20, 30]])], screen: [{ san: 'g4', cp: 80 }, { san: 'Nf3', cp: 20 }] });
   assert.ok('chosen' in settled && settled.chosen.move === 'Nf3' && settled.chosen.flags.includes('FLAG'), 'Practical settles the flag: 5 above the screen\'s move');
-  // No row at all: Stockfish's best, said as a judgement.
-  assert.deepEqual(chooseMove({ rows5: [] }), { needs: { best: true } });
-  const none = chooseMove({ rows5: [], best: 'Kb1' });
-  assert.ok('chosen' in none && none.chosen.rule === 'Stockfish, no row' && none.chosen.flags.includes('ASK'));
+  // No row at all: Practical with Maia's replies first (his rule of 2026-12-16), then Stockfish's best, said as a judgement.
+  assert.deepEqual(chooseMove({ rows5: [] }), { needs: { maia: true } });
+  assert.deepEqual(chooseMove({ rows5: [], rowsMaia: [] }), { needs: { best: true } });
+  const none = chooseMove({ rows5: [], rowsMaia: [], best: 'Kb1' });
+  assert.ok('chosen' in none && none.chosen.rule === 'Stockfish, no row' && none.chosen.flags.includes('ASK') && none.chosen.flags.includes('ENGINE ONLY'));
 });
 
 test("a reply's place by the judge's numbers, and the siblings' move", () => {
@@ -835,6 +841,30 @@ test('the command --after an earlier decision: grown on the study with its ops a
     if (!parsed.ok) throw new Error(parsed.reason);
     const ops = [...JSON.parse(readFileSync(join(w1, 'ops.json'), 'utf8')), ...JSON.parse(readFileSync(join(w2, 'ops.json'), 'utf8'))];
     assert.deepEqual(applied([parsed.chapter], ops).errors, []);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('check counts the ENGINE ONLY moves of a repertoire study against targets.engineOnly; apply warns when ops bring one in (his rule of 2026-12-16)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-engine-'));
+  const fx = await growFixture(dir);
+  try {
+    // A batch's grow marked 2. Nf3 (the study's move after 1... d5) ENGINE ONLY.
+    const b = join(fx.repo, 'notes', fx.sid, 'batches', 'trial', 'grow', 'T');
+    mkdirSync(b, { recursive: true });
+    writeFileSync(join(b, 'calls.json'), JSON.stringify([{ line: '1. d4 d5', move: 'Nf3', flags: ['ENGINE ONLY'] }, { line: '1. d4 d5 2. c4 e6', move: 'Nc3', flags: ['ENGINE ONLY'] }]));
+    const got = await runAsync([AUDIT, 'check', fx.repo, '--study', fx.sid], fx.env);
+    assert.match(got.stdout, /engine-only moves.*1 move\(s\) of the study that grow marked ENGINE ONLY.*target at most 0/);
+    assert.match(got.stdout, /1\. d4 d5 2\. Nf3 \(Main\): Nf3, from notes\/Study001\/batches\/trial\/grow\/T\/calls\.json/);
+    // Ops beside that calls.json that bring 3. Nc3 after 2... e6 in: apply warns.
+    writeFileSync(join(b, 'ops.json'), JSON.stringify([{ chapter: 'chMain01', lines: ['1. d4 d5 2. c4 e6 3. Nc3'] }]));
+    const scratch = join(dir, 'scratch');
+    const made = await runAsync([AUDIT, 'scratch', fx.repo, '--study', fx.sid, '--to', scratch], fx.env);
+    assert.equal(made.status, 0, made.stderr + made.stdout);
+    const applied = await runAsync([AUDIT, 'apply', scratch, '--study', fx.sid, '--ops', join(b, 'ops.json')], fx.env);
+    assert.match(applied.stdout, /WARNING: the ops bring 1 ENGINE ONLY move\(s\) into the repertoire[\s\S]*1\. d4 d5 2\. c4 e6 3\. Nc3 \(Main\): Nc3/);
   } finally {
     await fx.close();
     rmSync(dir, { recursive: true, force: true });

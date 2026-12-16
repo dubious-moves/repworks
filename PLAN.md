@@ -17734,3 +17734,22 @@ Black, 2 of 22 games) not among them, so the risk never saw it.
   table, a sentence in the head). *compare*: a `REFUTED` row at each decision (ChessDB, and Stockfish with `--sf`).
   *alternatives*: an alternative refuted is `NO: REFUTED`, never proposed; a refuted main move is named.
 - Tests on the case as calls.json kept it (Stockfish's eval of 9. O-O-O by name made up at -1.10: the batch did not ask it).
+
+**ENGINE ONLY and SHARP (the owner, 2026-12-16, about 12:45 UTC; DECISIONS.md; rules.md section 1).** His words: ""moves that
+rest on Stockfish alone" - This can be acceptable for a draft/trial but never for the real repertoire. If it's going into
+the repertoire it needs to be explored deeply, and practical eval should have more weight than raw Stockfish. Only in
+critical / sharp lines would we let pure chessdb/stockfish dictate the moves completely."
+- *grow, before the engines* (`chooseMove`'s `needs.maia`, the port `practicalMaia`): where Practical has no row, or its top
+  rests on UNVALUED replies, Practical is asked again at depth 5 with Maia's likelihood for the replies (practical.ts
+  `--maia-only`, the panel's rows; its own files `practical/grow-maia*.json`, its own row in grow-parts.txt). A readable top
+  there is taken (`Practical with Maia`, CLOSE where the second is within 3).
+- *ENGINE ONLY or SHARP*: a move that still rests on ChessDB or Stockfish alone (`ChessDB decides`, `Stockfish decides`,
+  `Stockfish, no row`) is marked. SHARP where the position passes the test (`sharpness`): an only move (the Stockfish
+  screen's best 1.00+ ahead of its second, or its only line), a tactic (the best a check, capture or promotion 0.50+
+  ahead), or the side to move in check (`audit.json`'s `grow.sharp`: `only` 100, `tactic` 50); else ENGINE ONLY. grow.md's
+  "To look at" lists both; `--explore-out <file>` writes the SHARP positions written into the tree as one PGN for cdbexplore
+  (`linesPgn`: the lines merged, our move and the screen's moves at each end), to explore as `explore-pgn --moves` does one.
+- *The study*: `check` reads the batch folders' calls.json (`engineonly.ts`), finds each ENGINE ONLY move the study plays
+  (by position, any order), and counts them against `targets.engineOnly` (absent: 0 in a repertoire study; a reference
+  study none); `moves` names those of the chapter in its head; `apply` warns when ops bring one in (from the calls.json
+  beside the ops file and the batch folders).

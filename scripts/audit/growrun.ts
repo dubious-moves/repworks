@@ -57,6 +57,8 @@ export interface PracticalAsk {
 export interface GrowPorts {
   /** Practical at a depth, the study's flags: each node's candidates as the report has them (every row it holds for the position), by the node's key. */
   practical(asks: readonly PracticalAsk[], depth: 5 | 7): Promise<Map<string, ReportCandidate[]>>;
+  /** Practical at depth 5 with Maia's likelihood for the replies (practical.ts --maia-only), the panel's rows: by the node's key. Absent: not asked (the engines decide, marked). */
+  practicalMaia?(asks: readonly PracticalAsk[]): Promise<Map<string, ReportCandidate[]>>;
   /** The games at a position (the explorer under his filter); undefined when not known. */
   games(fen: string): Promise<CompactExplorer | undefined>;
   /** Deep mode: Maia's likelihood of each move at a position, `path` the moves to it from move 1 (its history). */
@@ -280,6 +282,7 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
       const need5: PracticalAsk[] = [];
       const need7: PracticalAsk[] = [];
       const needSf: { node: GrowNode; sans: string[] }[] = [];
+      const needMaia: GrowNode[] = [];
       for (const n of [...nodes].sort((a, b) => b.reach - a.reach)) {
         if (n.chosen) continue;
         const forced = o.forced.get(n.key);
@@ -299,6 +302,8 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
           ...(n.sf ? { sf: new Map(Object.entries(n.sf)) } : {}),
           ...(n.screen ? { screen: n.screen } : {}),
           ...(n.best ? { best: n.best } : {}),
+          ...(n.rowsMaia ? { rowsMaia: n.rowsMaia } : {}),
+          fen: n.fen,
           at: { reach: n.reach, bar: o.settings.bar ?? o.settings.floor, ply: n.path.length + 1 },
           numbers: o.settings.numbers,
         });
@@ -306,6 +311,10 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
           n.chosen = res.chosen;
           chosen++;
           noteAfter(n);
+          continue;
+        }
+        if (res.needs.maia) {
+          needMaia.push(n);
           continue;
         }
         const live = (list: string[] | undefined) => (list ?? []).filter((m) => !isDropped(n, m));
@@ -316,6 +325,10 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
         if (res.needs.best) n.best = n.screen?.[0]?.san ?? (await ports.screen(n.fen))[0]?.san ?? '';
       }
       if (nodes.every((n) => n.chosen)) break;
+      if (needMaia.length) {
+        const got = ports.practicalMaia ? await ports.practicalMaia(needMaia.map((n) => ({ node: n, candidates: [], rows: true }))) : undefined;
+        for (const n of needMaia) n.rowsMaia = got ? rowsOf(got.get(n.key) ?? [], o.white, 5) : [];
+      }
       await ask(need5, 5);
       // Depth 7 and Stockfish on the contenders side by side (chooseMove asks for both at once).
       await Promise.all([

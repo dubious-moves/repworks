@@ -14,7 +14,7 @@
 // Pure: positions, rows and games come in, a tree, a choice or lines go out. The command (audit.ts) asks Practical, the
 // explorer, ChessDB and Stockfish, and runs the judge.
 import { Chess, type Position } from 'chessops/chess';
-import { makeFen } from 'chessops/fen';
+import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
@@ -48,7 +48,7 @@ const same = (a: string, b: string) => bare(a) === bare(b);
  * `engineGap` centipawns (ChessDB's sweep bar, 0.30); a pick on under `few` games gives way to one on `many` or more;
  * `risk`: risk.ts's numbers (the common replies, the margin of a clearly safer move, what is good and bad).
  */
-export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, thin: 20, contenders: 5, risk: RISK_DEFAULTS };
+export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, thin: 20, contenders: 5, risk: RISK_DEFAULTS, sharp: { only: 100, tactic: 50 } };
 export type GrowNumbers = typeof GROW_DEFAULTS;
 
 /** One candidate at one depth, from our side: Practical's value where it may be read, what it said where not, and the results beside it. */
@@ -127,7 +127,8 @@ export type Rule =
   | 'the safer move'
   | 'ChessDB decides'
   | 'Stockfish decides'
-  | 'Stockfish, no row';
+  | 'Stockfish, no row'
+  | 'Practical with Maia';
 
 /** The Stockfish screen's row at the position (audit.ts moves' own search: 1,000,000 nodes, three lines), centipawns from our side. */
 export interface ScreenTop {
@@ -154,6 +155,14 @@ export interface ChooseIn {
   screen?: readonly ScreenTop[];
   /** Stockfish's best where Practical has no row at all. */
   best?: string;
+  /**
+   * Practical at depth 5 with Maia's likelihood for the replies (practical.ts --maia-only), asked where Practical has no row
+   * or its top rests on UNVALUED replies, before the engines decide (his rule of 2026-12-16: "practical eval should have
+   * more weight than raw Stockfish"); [] when it was asked and gave nothing.
+   */
+  rowsMaia?: readonly Row[];
+  /** The position, for the sharpness test (checks, captures, the side to move in check). */
+  fen?: string;
   /** Where we are, for the risk of each candidate (risk.ts): how often the position is reached, the judge's lowest bar as a reach, and the ply of the reply after our move. */
   at?: { reach: number; bar: number; ply: number };
   numbers?: Partial<GrowNumbers>;
@@ -205,6 +214,39 @@ export interface Needs {
   sf?: string[];
   /** Stockfish's best at the position (Practical has no row). */
   best?: true;
+  /** Practical with Maia's replies (no row, or the top UNVALUED). */
+  maia?: true;
+}
+
+/**
+ * SHARP (the owner, 2026-12-16: "Only in critical / sharp lines would we let pure chessdb/stockfish dictate the moves
+ * completely"): a position where the engines may decide alone, by a stated test on the Stockfish screen's lines (our side):
+ * - an only move: the best leads the second by `only` centipawns or more (100), or the screen has one line;
+ * - a tactic: the best is a check, a capture or a promotion and leads the second by `tactic` or more (50);
+ * - we are in check.
+ * The words, or undefined: not sharp (a move resting on the engines there is ENGINE ONLY).
+ */
+export function sharpness(fen: string | undefined, screen: readonly ScreenTop[] | undefined, n: { only: number; tactic: number } = GROW_DEFAULTS.sharp): string | undefined {
+  const pos = fen ? Chess.fromSetup(parseFen(fen).unwrap()).unwrap() : undefined;
+  if (pos?.isCheck()) return 'we are in check';
+  const [a, b] = screen ?? [];
+  if (!a) return undefined;
+  if (!b) return `an only move: the screen has ${a.san} alone`;
+  const gap = a.cp - b.cp;
+  if (gap >= n.only) return `an only move: ${a.san} ${pawn(a.cp)}, ${pawn(gap).replace('+', '')} above ${b.san} ${pawn(b.cp)}`;
+  const m = pos ? parseSan(pos, a.san) : undefined;
+  const forcing = /[+#x=]/.test(a.san) || (m !== undefined && pos !== undefined && 'to' in m && pos.board.get(m.to) !== undefined);
+  if (forcing && gap >= n.tactic) return `a tactic: ${a.san} (a check, capture or promotion) ${pawn(a.cp)}, ${pawn(gap).replace('+', '')} above ${b.san} ${pawn(b.cp)}`;
+  return undefined;
+}
+
+/** A choice that rests on the engines alone marked: SHARP where the position passes the test, else ENGINE ONLY (his rule of 2026-12-16). */
+function engineMarked(c: Chosen, o: Pick<ChooseIn, 'fen' | 'screen' | 'rowsMaia'>, n: { only: number; tactic: number }): Chosen {
+  const sharp = sharpness(o.fen, o.screen, n);
+  const maia = o.rowsMaia?.length ? ` Practical with Maia's replies read no row either (${o.rowsMaia.map((r) => `${r.san} ${r.short ?? v1(r.said)}`).join(', ')}).` : o.rowsMaia ? " Practical with Maia's replies gave no row either." : '';
+  return sharp
+    ? { ...c, why: `${c.why}${maia} SHARP (${sharp}): the engines may decide here (his rule of 2026-12-16); explore it deeply (grow --explore-out).`, flags: [...new Set([...c.flags, 'SHARP'])] }
+    : { ...c, why: `${c.why}${maia} ENGINE ONLY: the move rests on the engines alone, acceptable in a trial, never in the repertoire (his rule of 2026-12-16): explore it, or decide it by hand.`, flags: [...new Set([...c.flags, 'ENGINE ONLY'])] };
 }
 
 const v1 = (x: number | undefined) => (x === undefined ? '-' : x.toFixed(1));
@@ -329,10 +371,21 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     const lead = top5said && f.said !== undefined && !same(top5said.san, f.san) ? top5said.said! - f.said : 0;
     return withRisk({ move: f.san, rule: 'forced', why: `${o.forced.reason}${top5said && !same(top5said.san, f.san) ? ` Measured, not chosen: Practical d5 has ${top5said.san} ${v1(top5said.said)} against ${f.san} ${v1(f.said)}.` : ''}`, numbers: numbers(), flags: lead >= n.close ? ['ASK'] : [], ...(top5said && !same(top5said.san, f.san) ? { practical: top5said.san } : {}) }, top5said ? [top5said.san] : []);
   }
+  // Practical with Maia's replies (his rule of 2026-12-16): where Practical has no row, or its top rests on UNVALUED
+  // replies, Practical is asked again with Maia's likelihood for the replies before the engines decide.
+  const maiaReadable = (o.rowsMaia ?? []).filter((r) => r.value !== undefined);
+  const byMaia = (why: string): { chosen: Chosen } => {
+    const top = maiaReadable.reduce((a, b) => (b.value! > a.value! ? b : a));
+    const second = maiaReadable.filter((r) => r !== top).sort((a, b) => b.value! - a.value!)[0];
+    return withRisk({ move: top.san, rule: 'Practical with Maia', why: `${why}; Practical d5 with Maia's likelihood for the replies (practical.ts --maia-only): ${top.san} ${v1(top.value)}${second ? `, ${v1(top.value! - second.value!)} above ${second.san} ${v1(second.value)}` : ', the only row'}.`, numbers: `${numbers()}; Practical with Maia ${maiaReadable.map((r) => `${r.san} ${v1(r.value)}`).join(', ')}`, flags: second && top.value! - second.value! < n.close ? ['CLOSE'] : [] }, second ? [second.san] : []);
+  };
+  const sharpN = { ...GROW_DEFAULTS.sharp, ...(n.sharp ?? {}) };
   if (!top5said) {
+    if (!o.rowsMaia) return { needs: { maia: true } };
+    if (maiaReadable.length) return byMaia('Practical has no row here (no games at the position and no move of ChessDB\'s)');
     // No row with a value: no games here and no move of ChessDB's. Stockfish's best, said as a judgement.
     if (!o.best) return { needs: { best: true } };
-    return { chosen: { move: o.best, rule: 'Stockfish, no row', why: `Practical has no row here (no games at the position and no move of ChessDB's): Stockfish 19's best, ${o.best}. A judgement, not a measured choice.`, numbers: numbers(), flags: ['ASK'] } };
+    return { chosen: engineMarked({ move: o.best, rule: 'Stockfish, no row', why: `Practical has no row here (no games at the position and no move of ChessDB's): Stockfish 19's best, ${o.best}. A judgement, not a measured choice.`, numbers: numbers(), flags: ['ASK'] }, o, sharpN) };
   }
   const cdbGap = (a: Row, b: Row) => (a.cdb !== undefined && b.cdb !== undefined ? a.cdb - b.cdb : undefined);
   const sfOf = (san: string) => (o.sf ? [...o.sf].find(([k]) => same(k, san))?.[1] : undefined);
@@ -346,6 +399,8 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   // 2. Practical's top rests 25%+ on replies ChessDB gives no value: its gap is not read, and the engines decide among the
   // rows near it (rules.md section 2; the bf5 batch's rule: ChessDB's best, Stockfish where ChessDB is level or it clearly disagrees).
   if (top5said.value === undefined) {
+    if (!o.rowsMaia) return { needs: { maia: true } };
+    if (maiaReadable.length) return byMaia(`Practical's top is not read (${top5said.san} ${v1(top5said.said)} ${top5said.short}; PLAN.md §5.245)`);
     const set = said.filter((r) => top5said.said! - r.said! < n.contend).sort((a, b) => b.said! - a.said!).slice(0, Math.max(n.contenders, 6));
     const ask = needSf(set);
     if (ask.length) return { needs: { sf: ask } };
@@ -358,7 +413,7 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
       const x = o.sibling && !same(o.sibling.move, r.san) ? find(o.rows5, o.sibling.move) : undefined;
       return x?.said !== undefined && Math.abs((r.said ?? 0) - x.said) < n.close;
     };
-    const done = (r: Row, rule: Rule, why: string): { chosen: Chosen } => ({ chosen: { move: r.san, rule, why: `${head}: ${why}`, numbers: numbers(), flags: [...(!same(top5said.san, r.san) || sibNear(r) ? ['CLOSE'] : []), ...(o.sibling && !same(o.sibling.move, r.san) ? ['SIBLING DIFFERS'] : [])], ...(same(top5said.san, r.san) ? {} : { practical: top5said.san }) } });
+    const done = (r: Row, rule: Rule, why: string): { chosen: Chosen } => ({ chosen: engineMarked({ move: r.san, rule, why: `${head}: ${why}`, numbers: numbers(), flags: [...(!same(top5said.san, r.san) || sibNear(r) ? ['CLOSE'] : []), ...(o.sibling && !same(o.sibling.move, r.san) ? ['SIBLING DIFFERS'] : [])], ...(same(top5said.san, r.san) ? {} : { practical: top5said.san }) }, o, sharpN) });
     // Stockfish clearly for another row that ChessDB does not clearly have under its best: ChessDB is level or shallow there.
     const bySf = [...set].sort((a, b) => sf(b) - sf(a));
     const other = bySf[0]!;
@@ -556,6 +611,8 @@ export interface GrowNode {
   kind: NodeKind;
   rows5?: Row[];
   rows7?: Row[];
+  /** Practical with Maia's replies, where asked (no row, or the top UNVALUED; his rule of 2026-12-16). */
+  rowsMaia?: Row[];
   sf?: Record<string, number>;
   screen?: ScreenTop[];
   best?: string;

@@ -3367,3 +3367,15 @@ The technical calls, each with its reason:
   22, ChessDB +1.31 for Black"), a reply that can happen, not counted as a common one. The numbers in `audit.json`'s
   `grow.risk` (`refuteGap` 50, `refuteAt` 0, `refuteWithin` 5). Was: Practical's top stood whenever it led by 3 or more,
   whatever the engines said.
+- **ENGINE ONLY: a move that rests on the engines alone is for a trial, never the repertoire** (the owner, 2026-12-16, about
+  12:45 UTC, through the coordinator; rules.md section 1: ""moves that rest on Stockfish alone" - This can be acceptable for
+  a draft/trial but never for the real repertoire. If it's going into the repertoire it needs to be explored deeply, and
+  practical eval should have more weight than raw Stockfish. Only in critical / sharp lines would we let pure
+  chessdb/stockfish dictate the moves completely."). `grow`: where Practical has no row or its top rests on UNVALUED
+  replies, Practical is asked again with Maia's likelihood for the replies (`--maia-only`) before the engines decide; a
+  move that still rests on the engines alone is ENGINE ONLY, or SHARP where the position passes a stated test (an only
+  move: the Stockfish screen's best 1.00+ ahead of its second, or its only line; a tactic: a check, capture or promotion
+  0.50+ ahead; the side to move in check; `audit.json`'s `grow.sharp` `only`, `tactic`); `--explore-out` writes the SHARP
+  positions for cdbexplore. `check` counts a repertoire study's ENGINE ONLY moves (from the batch folders' calls.json)
+  against `targets.engineOnly` (absent: 0; a study of another kind none); `moves` names them; `apply` warns when ops bring
+  one in. Was: ChessDB or Stockfish decided wherever Practical could not, unmarked.

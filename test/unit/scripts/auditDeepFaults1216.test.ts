@@ -309,3 +309,76 @@ test('compare: REFUTED beside each system\'s move at a decision (ChessDB, and St
   const table = compareTable(['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 O-O 6. h4 c5 7. h5 cxd4 8. exd4 Nc6'], [{ name: 'Now', positions: 1, decisions: [cell] }, { name: 'H2', positions: 1, decisions: [{ ...cell, move: 'O-O-O', refuted: words }] }]);
   assert.match(table, /\| REFUTED \(his rule of 2026-12-16: both engines 0\.50\+ behind their best and at 0\.00 or under; ChessDB alone without --sf\) \| no \| REFUTED: ChessDB O-O-O -0\.73 against its best Nge2 -0\.09, Stockfish 19 -1\.10/);
 });
+
+/* ---------------------------------------------------------------- ENGINE ONLY and SHARP (his rule of 2026-12-16) */
+
+import { mkdirSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
+import { sharpness } from '../../../scripts/audit/grow.ts';
+import { linesPgn } from '../../../scripts/audit/explore.ts';
+import { engineCallsUnder, engineMovesIn } from '../../../scripts/audit/engineonly.ts';
+import { makeFen } from 'chessops/fen';
+
+const fenAt = (line: string) => makeFen(positionAt(sansOf(line))!.toSetup());
+
+test('no row, or the top UNVALUED: Practical with Maia\'s replies first; still nothing, the engines decide, ENGINE ONLY or SHARP by the stated test', () => {
+  const at = '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 O-O 6. h4 c5 7. h5 cxd4 8. exd4 Nc6';
+  // The top UNVALUED: Maia asked before the engines.
+  const unvalued: ChooseIn = { rows5: [{ san: 'O-O-O', said: 66, unvalued: 0.4, short: 'UNVALUED 40%', games: 3, cdb: -10 }, { san: 'Bxd6', said: 62, unvalued: 0.3, short: 'UNVALUED 30%', games: 0, cdb: -20 }], fen: fenAt(at) };
+  assert.deepEqual(chooseMove(unvalued), { needs: { maia: true } });
+  const byMaia = chooseMove({ ...unvalued, rowsMaia: [{ san: 'Bxd6', value: 61.0, said: 61, games: 0 }, { san: 'Nge2', value: 59.5, said: 59.5, games: 0 }] });
+  assert.ok('chosen' in byMaia);
+  assert.equal(byMaia.chosen.rule, 'Practical with Maia');
+  assert.equal(byMaia.chosen.move, 'Bxd6');
+  assert.ok(byMaia.chosen.flags.includes('CLOSE') && !byMaia.chosen.flags.includes('ENGINE ONLY'));
+  assert.match(byMaia.chosen.why, /Practical d5 with Maia's likelihood for the replies \(practical\.ts --maia-only\): Bxd6 61\.0, 1\.5 above Nge2 59\.5/);
+  // Maia gives nothing readable: the engines, and the move marked ENGINE ONLY (a quiet position, the screen's lines close).
+  const quiet = { ...unvalued, rowsMaia: [], sf: new Map([['O-O-O', -10], ['Bxd6', -20]]), screen: [{ san: 'Nge2', cp: -23 }, { san: 'Bxd6', cp: -29 }, { san: 'Qg3', cp: -83 }] };
+  const eng = chooseMove(quiet);
+  assert.ok('chosen' in eng);
+  assert.ok(eng.chosen.flags.includes('ENGINE ONLY'), eng.chosen.flags.join(','));
+  assert.match(eng.chosen.why, /Practical with Maia's replies gave no row either\. ENGINE ONLY: the move rests on the engines alone, acceptable in a trial, never in the repertoire/);
+  // The same with an only move on the screen (1.00+ ahead of the second): SHARP.
+  const sharp = chooseMove({ ...quiet, screen: [{ san: 'Bxd6', cp: 120 }, { san: 'Nge2', cp: -23 }] });
+  assert.ok('chosen' in sharp && sharp.chosen.flags.includes('SHARP') && !sharp.chosen.flags.includes('ENGINE ONLY'));
+});
+
+test('the sharpness test: an only move, a forcing move well ahead, in check; else not sharp', () => {
+  const quiet = fenAt('1. d4 d5 2. c4 e6');
+  assert.equal(sharpness(quiet, [{ san: 'Nc3', cp: 30 }, { san: 'Nf3', cp: 25 }]), undefined);
+  assert.match(sharpness(quiet, [{ san: 'Nc3', cp: 130 }, { san: 'Nf3', cp: 25 }])!, /^an only move: Nc3 \+1\.30, 1\.05 above Nf3 \+0\.25/);
+  assert.match(sharpness(quiet, [{ san: 'cxd5', cp: 90 }, { san: 'Nf3', cp: 25 }])!, /^a tactic: cxd5 \(a check, capture or promotion\)/);
+  assert.equal(sharpness(quiet, [{ san: 'cxd5', cp: 50 }, { san: 'Nf3', cp: 25 }]), undefined, 'a capture 0.25 ahead: not sharp');
+  assert.equal(sharpness(fenAt('1. e4 e5 2. Qh5 Ke7 3. Qxe5'), [{ san: 'Kf6', cp: 0 }, { san: 'Kd6', cp: -10 }]), 'we are in check');
+  assert.match(sharpness(quiet, [{ san: 'Nc3', cp: 20 }])!, /^an only move: the screen has Nc3 alone/);
+});
+
+test('--explore-out: the SHARP positions as one file for cdbexplore, the lines merged, the candidates at each end', () => {
+  const text = linesPgn({ lines: [{ moves: sansOf('1. d4 d5 2. c4 e6'), candidates: ['Nc3', 'Nf3'] }, { moves: sansOf('1. d4 d5 2. c4 c6'), candidates: ['Nf3'] }], side: 'white', event: 'grow T: 2 SHARP position(s)' })!;
+  assert.match(text, /\[Event "grow T: 2 SHARP position\(s\)"\]/);
+  assert.match(text, /1\. d4 d5 2\. c4 e6 \( 2\.\.\. c6 3\. Nf3 \) 3\. Nc3 \( 3\. Nf3 \) \*/);
+  assert.equal(linesPgn({ lines: [{ moves: ['e5'] }], side: 'white', event: 'x' }), undefined);
+});
+
+test('ENGINE ONLY moves found in a study from the batch folders\' calls.json (check, moves, apply)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-engine-'));
+  try {
+    const a = join(dir, 'b1', 'grow', 'H2');
+    mkdirSync(a, { recursive: true });
+    writeFileSync(join(a, 'calls.json'), JSON.stringify([
+      { line: '1. d4 d5 2. c4 e6', move: 'Nc3', flags: ['ENGINE ONLY'] },
+      { line: '1. d4 d5 2. c4 c6', move: 'Nf3', flags: ['SHARP'] },
+      { line: '1. d4 d5', move: 'c4', flags: ['CLOSE'] },
+    ]));
+    mkdirSync(join(dir, 'b2'), { recursive: true });
+    writeFileSync(join(dir, 'b2', 'calls.json.gz'), gzipSync(JSON.stringify([{ line: '1. d4 Nf6 2. c4 e6', move: 'Nc3', flags: ['ENGINE ONLY'] }])));
+    const calls = engineCallsUnder([dir]);
+    assert.deepEqual(calls.map((c) => [c.line, c.flag]).sort(), [['1. d4 Nf6 2. c4 e6', 'ENGINE ONLY'], ['1. d4 d5 2. c4 c6', 'SHARP'], ['1. d4 d5 2. c4 e6', 'ENGINE ONLY']]);
+    // The study plays 3. Nc3 after 2... e6 (and by another order, 1... Nf6 2. c4 e6 3. Nc3 is another position), and 3. Nf3 after 2... c6.
+    const ch = chapterOf('1. d4 d5 (1... e6 2. c4 d5 3. Nc3) 2. c4 e6 (2... c6 3. Nf3) 3. Nc3', 'ch', 'Main');
+    const found = engineMovesIn([ch], calls);
+    assert.deepEqual(found.map((c) => [c.at, c.flag]), [['1. d4 d5 2. c4 e6 3. Nc3', 'ENGINE ONLY'], ['1. d4 d5 2. c4 c6 3. Nf3', 'SHARP']], 'one position, one count, whatever the order into it');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -122,6 +122,40 @@ export function linePgn(o: { moves: readonly string[]; candidates?: readonly str
   return makePgn(game);
 }
 
+/**
+ * Several positions in one file for cdbexplore, as `linePgn` writes one: the lines merged into one tree (a move met by two
+ * lines written once), each line's candidates at its end. grow's `--explore-out` (the SHARP positions, his rule of
+ * 2026-12-16). Undefined where a line or a candidate does not play.
+ */
+export function linesPgn(o: { lines: readonly { moves: readonly string[]; candidates?: readonly string[] }[]; side: Colour; event: string }): string | undefined {
+  const game = defaultGame<PgnNodeData>(() => new Map());
+  game.headers = new Map([['Event', o.event], ['White', o.side === 'white' ? 'Repertoire' : '?'], ['Black', o.side === 'black' ? 'Repertoire' : '?'], ['Result', '*'], ['Orientation', o.side]]);
+  const childOf = (at: Node<PgnNodeData>, san: string) => {
+    let child = at.children.find((c) => c.data.san === san);
+    if (!child) {
+      child = new ChildNode<PgnNodeData>({ san });
+      at.children.push(child);
+    }
+    return child;
+  };
+  for (const line of o.lines) {
+    const pos = Chess.default();
+    let at: Node<PgnNodeData> = game.moves;
+    for (const san of line.moves) {
+      const move = parseSan(pos, san);
+      if (!move) return undefined;
+      at = childOf(at, makeSan(pos, move));
+      pos.play(move);
+    }
+    for (const san of line.candidates ?? []) {
+      const move = parseSan(pos, san);
+      if (!move) return undefined;
+      childOf(at, makeSan(pos, move));
+    }
+  }
+  return makePgn(game);
+}
+
 /* ------------------------------------------------------------------ the tool's record and log */
 
 interface Scored {

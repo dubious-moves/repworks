@@ -262,7 +262,12 @@
 //                  [--prefer "<line> => <move>: <reason>" …] [--plan plan.json] [--minutes N] [--positions N] [--batch 24]
 //                  [--depth 10] [--rounds 6] [--no-judge] [--fresh] [--explorer ADDRESS] [--reuse-from DIR …] [--no-reuse]
 //                  [--reuse-days 14] [--thin 20] [--deep-like "<the existing system's line with its move>"] [--deep-floor N]
-//                  [--after <an earlier decision's work folder or ops.json> …]
+//                  [--after <an earlier decision's work folder or ops.json> …] [--explore-out sharp.pgn]
+//                  No row, or Practical's top UNVALUED: Practical with Maia's replies (--maia-only) first; a move that still
+//                  rests on the engines alone is ENGINE ONLY, or SHARP where the position passes the test (an only move,
+//                  1.00+ ahead of the second; a check, capture or promotion 0.50+ ahead; in check: audit.json's grow.sharp
+//                  only, tactic); --explore-out writes the SHARP positions written as one PGN for cdbexplore (his rule of
+//                  2026-12-16: "practical eval should have more weight than raw Stockfish").
 //                  --after: grown on the study with that decision's ops applied first (apply both, in that order): its
 //                  moved orders are seen by this run's cuts, and its root is judged again on the result of both (a reply it
 //                  left in a comment that is now to be drilled is drilled to the answer the comment gives; one with none, a
@@ -379,6 +384,7 @@ import { readProgress } from '../../src/core/progress/files.ts';
 import { deckPositions, listed, missesOf, missesText } from './misses.ts';
 import { lostBranches, studyChoices, twoMovesNotChoice } from './studychoices.ts';
 import { ALT_DEFAULTS, altScanNotes, altScanText, scanAlternatives, type AltPorts } from './altscan.ts';
+import { engineCallsUnder, engineCallsOf, engineMovesIn } from './engineonly.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { COMPACT_BYTES, compactedText, compactStore, filterLines } from '../cachefile.ts';
 import { checkComment, checkText, count, countsText, mistakeMark, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
@@ -397,7 +403,7 @@ import { contactText, stormEnds, verdictOf, type StormVerdict } from './storms.t
 import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, reusablePool, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
-import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleFilter, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
+import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, linesPgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleFilter, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, REUSE_DAYS, reuseWords, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type PracticalSummary, type SiblingMove } from './moves.ts';
 import { alternativesTakenText, changedMovesAll, coverage, moveId, screenedText, type ChangedMoves, type OurMove, type ScreenedMove } from './since.ts';
@@ -923,6 +929,13 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   add('single-move branches', many.length <= manyTarget, `${many.length} position(s) with ${SINGLES_FINDING} or more single-move branches (target at most ${manyTarget}: a batch leaves none in its subtree, judge --check, and lowers the target in audit.json by those it took out)`, many.map(({ c, s }) => `${singlesText(s, c)} (${chapterName(c)})`));
 
   const notes = transposeNotes(chapters);
+  // ENGINE ONLY (his rule of 2026-12-16): moves grow marked as resting on the engines alone, found in the study from the
+  // batch folders' calls.json; a repertoire study holds none unless targets.engineOnly says otherwise (a trial may).
+  {
+    const engine = engineMovesIn(chapters, engineCallsUnder([join(o.side.dir, 'notes', o.sid, 'batches')])).filter((c) => c.flag === 'ENGINE ONLY');
+    const target = state.targets.engineOnly ?? (o.study.meta.kind === 'repertoire' ? 0 : Infinity);
+    add('engine-only moves', engine.length <= target, `${engine.length} move(s) of the study that grow marked ENGINE ONLY (resting on the engines alone; his rule of 2026-12-16: never in the repertoire unless explored deeply or the line is sharp; target ${Number.isFinite(target) ? `at most ${target}` : 'none: not a repertoire study'})`, engine.map((c) => `${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}`));
+  }
   add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes, ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => `${n.line} (${n.chapter}): should be "${n.now}"`), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
 
   const twice = continuedTwice(chapters);
@@ -1966,6 +1979,9 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
   }
   look.close();
 
+  // ENGINE ONLY (his rule of 2026-12-16): the chapter's moves grow marked as resting on the engines alone (the batch folders' calls.json).
+  const engineHere = engineMovesIn([chapter], engineCallsUnder([join(o.side.dir, 'notes', o.sid, 'batches')])).filter((c) => c.flag === 'ENGINE ONLY' && prefix.every((san, i) => sansOf(c.at)[i] === san));
+  const engineWords = `ENGINE ONLY (his rule of 2026-12-16: a move resting on the engines alone is for a trial, never the repertoire unless explored deeply or the line is sharp): ${engineHere.length ? `${engineHere.length} move(s) grow marked so are in the chapter: ${engineHere.map((c) => `${c.at}`).join('; ')}` : 'none of the chapter\'s moves is marked so in the batch folders\' calls.json'}.`;
   // REFUTED (his rule of 2026-12-16): Stockfish from the screen (our move searched by name where its lines lack it), ChessDB from its depth rows.
   const riskN = { ...RISK_DEFAULTS, ...(state?.grow?.risk ?? {}) };
   const sfOfFlag = (f: MoveFlag) => {
@@ -1982,6 +1998,7 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     flags.has('no-practical') ? 'Practical: NOT RUN (--no-practical).' : `Practical: the study's flags (${(state.practical ?? []).join(' ')}), depth 5 on ${positions.length} position(s), depth 7 on ${close.length}.`,
     `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), and the games behind it; the readings stay on Practical.`,
     gamesHeadText(rows, disagree, ratings),
+    engineWords,
     `REFUTED (his rule of 2026-12-16): our move both engines put ${(riskN.refuteGap / 100).toFixed(2)}+ behind their best and at ${(riskN.refuteAt / 100).toFixed(2)} or under (the one that has an eval where the other has none; Stockfish from the screen, ours searched by name where its lines lack it): ${rows.filter((r) => r.refuted).length} row(s), each a CHANGE? where a move the engines keep is within ${riskN.refuteWithin} at Practical, else an ASK; never a KEEP (audit.json's grow.risk refuteGap, refuteAt, refuteWithin).`,
     `Whose a move is (§5.236): his original file (its moves and its comments' lines), his decisions (corrections.md, audit.json's exceptions), else the commit that brought it (a session's starts "session:"; his device's is his; none known: unknown writer, read as his). Of the ${rows.filter((r) => r.where === 'tree').length} flagged move(s) of the tree: ${rows.filter((r) => r.where === 'tree' && r.his && !r.his.startsWith('a move of no known writer')).length} his, ${rows.filter((r) => r.where === 'tree' && r.his?.startsWith('a move of no known writer')).length} of no known writer (read as his), ${rows.filter((r) => r.where === 'tree' && !r.his).length} a session's.`,
     `Games: ${look.sourceText}.`,
@@ -3674,6 +3691,17 @@ function apply(): number {
     say('Keep the branch in the ops; --drop-alternatives takes it out where the owner decided so (his word in the batch\'s report).');
     return 1;
   }
+  // ENGINE ONLY moves the ops bring in (his rule of 2026-12-16): a warning in a repertoire study, from the calls.json beside
+  // each ops file (a grow folder) and the study's batch folders.
+  if (theirs.meta?.kind !== 'reference') {
+    const calls = [...files.flatMap((f) => [join(dirname(f), 'calls.json'), join(dirname(f), 'calls.json.gz')].filter((x) => existsSync(x)).flatMap(engineCallsOf)), ...engineCallsUnder([join(dir, 'notes', o.sid, 'batches')])];
+    const had = new Set(engineMovesIn(theirs.chapters, calls).map((c) => `${c.at}|${c.move}`));
+    const brought = engineMovesIn(all, calls).filter((c) => c.flag === 'ENGINE ONLY' && !had.has(`${c.at}|${c.move}`));
+    if (brought.length) {
+      say(`\nWARNING: the ops bring ${brought.length} ENGINE ONLY move(s) into the repertoire (resting on the engines alone; his rule of 2026-12-16: acceptable in a trial, never in the repertoire unless explored deeply or the line is sharp):`);
+      for (const c of brought) say(`  ${c.at} (${c.chapter}): ${c.move}, from ${relative(dir, c.file)}`);
+    }
+  }
   const notes = transposeNotes(all, true);
   for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}`);
   for (const n of notes.dead) say(`  note dropped at ${n.line} (${n.chapter}): its position continues nowhere now`);
@@ -5076,6 +5104,7 @@ async function growCommand(): Promise<number> {
   const chapter0 = chapterOf(o0);
   const state = stateOf(o0);
   if (header(chapter0, 'FEN')) fail('grow: a chapter from another start position is not grown');
+  const exploreOut = flags.get('explore-out');
   const dir = need('dir');
   const pdir = join(dir, 'practical');
   mkdirSync(pdir, { recursive: true });
@@ -5109,7 +5138,7 @@ async function growCommand(): Promise<number> {
   const forced = new Map(forces.map((f) => [keyOfLine(f.at, 'force'), { move: f.move, reason: f.reason }] as const));
   const prefer = new Map(prefers.map((f) => [keyOfLine(f.at, 'prefer'), { move: f.move, reason: f.reason }] as const));
   const width = widthOf(state);
-  const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) } };
+  const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) }, sharp: { ...GROW_DEFAULTS.sharp, ...(state.grow?.sharp ?? {}) } };
   // The thin bar (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information isn't very trustworthy"):
   // no data-backed move rests on fewer games, and in deep mode a reply's share under it is Maia's.
   numbers.thin = num('thin', numbers.thin);
@@ -5243,7 +5272,7 @@ async function growCommand(): Promise<number> {
   // The screen's own node count (audit.ts moves: 1,000,000), so its answers are the ones `moves --since` reads from --sf-cache.
   const screenNodes = num('nodes', 1_000_000);
   // Practical: one report a depth, resumed; every position asked so far in its inputs file beside it.
-  const asked = { 5: new Map<string, { moves: string; candidates: string[]; rows?: true; label: string }>(), 7: new Map<string, { moves: string; candidates: string[]; rows?: true; label: string }>() };
+  const asked = { 5: new Map<string, { moves: string; candidates: string[]; rows?: true; label: string }>(), 7: new Map<string, { moves: string; candidates: string[]; rows?: true; label: string }>(), maia: new Map<string, { moves: string; candidates: string[]; rows?: true; label: string }>() };
   for (const d of [5, 7] as const) {
     const f = join(pdir, `grow-d${d}.json`);
     if (existsSync(f)) for (const x of JSON.parse(readFileSync(f, 'utf8')) as { moves: string; candidates: string[]; rows?: true; label: string }[]) asked[d].set(lineFenKey(x.moves) ?? x.moves, x);
@@ -5261,31 +5290,35 @@ async function growCommand(): Promise<number> {
     return files.length ? [...files.flatMap((f) => ['--reuse', f]), '--reuse-days', String(reuseDays)] : [];
   };
   let reusedPositions = 0;
-  const practicalPort = async (asks: readonly PracticalAsk[], depth: 5 | 7): Promise<Map<string, ReportCandidate[]>> => {
-    const pin = join(pdir, `grow-d${depth}.json`);
-    const pout = join(pdir, `grow-d${depth}_out.json`);
+  // `maia`: Practical with Maia's likelihood for the replies (--maia-only), depth 5, where Practical has no row or its top
+  // rests on UNVALUED replies (his rule of 2026-12-16), in files of its own.
+  const practicalPort = async (asks: readonly PracticalAsk[], depth: 5 | 7, maia = false): Promise<Map<string, ReportCandidate[]>> => {
+    const tag = maia ? 'maia' : `d${depth}`;
+    const store = asked[maia ? 'maia' : depth];
+    const pin = join(pdir, `grow-${tag}.json`);
+    const pout = join(pdir, `grow-${tag}_out.json`);
     for (const a of asks) {
       const k = fenKey(a.node.fen);
-      const had = asked[depth].get(k) ?? { moves: a.node.line, candidates: [], label: `grow ${system}: ${a.node.line}` };
+      const had = store.get(k) ?? { moves: a.node.line, candidates: [], label: `grow ${system}: ${a.node.line}` };
       for (const c of a.candidates) if (!had.candidates.some((x) => bareSan(x) === bareSan(c))) had.candidates.push(c);
       // The panel's rows need a candidate named beside them (practical-lib): with none, the rows alone are the candidates.
       if (a.rows && had.candidates.length) had.rows = true;
-      asked[depth].set(k, had);
+      store.set(k, had);
     }
-    writeFileSync(pin, `${JSON.stringify([...asked[depth].values()], null, 1)}\n`);
-    const a0 = [...(practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort }) ?? fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`)), ...reuseArgs(depth)];
-    const summary = join(pdir, `grow-d${depth}_summary.json`);
+    writeFileSync(pin, `${JSON.stringify([...store.values()], null, 1)}\n`);
+    const a0 = [...(practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort }) ?? fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`)), ...(maia ? ['--maia-only'] : reuseArgs(depth))];
+    const summary = join(pdir, `grow-${tag}_summary.json`);
     // This run's positions the kept report already answers (with every candidate named): what came from it.
     const keptBefore = existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: { fen: string; candidates: { san: string }[] }[] }).positions : [];
     const fromReport = asks.filter((a) => keptBefore.some((p) => fenKey(p.fen) === fenKey(a.node.fen) && a.candidates.every((c) => p.candidates.some((x) => bareSan(x.san) === bareSan(c))))).length;
     runs++;
-    note(`grow: Practical depth ${depth} on ${asks.length} position(s): node scripts/practical.ts ${a0.map((x) => (existsSync(x) ? shownPath(x) : x)).join(' ')}`);
+    note(`grow: Practical ${maia ? "with Maia's replies (no row, or the top UNVALUED)" : `depth ${depth}`} on ${asks.length} position(s): node scripts/practical.ts ${a0.map((x) => (existsSync(x) ? shownPath(x) : x)).join(' ')}`);
     const t0 = Date.now();
     const ran = await runOwn([PRACTICAL_SCRIPT, ...a0, '--summary', summary], { name: 'practical.ts', stdio: ['ignore', 'ignore', 'inherit'], tail: 8 });
     const status = practicalStatus(ran.status, summary);
     const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as PracticalSummary) : undefined;
-    const name = `Practical d${depth}`;
-    const had = parts.get(name) ?? { name, ms: 0, cache: 0, asked: 0, note: `practical.ts, the study's flags (${depth === 5 ? "the panel's rows and the candidates named" : 'the contenders'}); positions: from the kept report, and searched (an earlier one left short included); its own start-up and the reading of the cache folder included` };
+    const name = maia ? 'Practical with Maia' : `Practical d${depth}`;
+    const had = parts.get(name) ?? { name, ms: 0, cache: 0, asked: 0, note: `practical.ts, the study's flags (${maia ? "--maia-only, the panel's rows: where Practical had no row or its top was UNVALUED" : depth === 5 ? "the panel's rows and the candidates named" : 'the contenders'}); positions: from the kept report, and searched (an earlier one left short included); its own start-up and the reading of the cache folder included` };
     reusedPositions += sum?.reused ?? 0;
     parts.set(name, { ...had, ms: had.ms + Date.now() - t0, cache: had.cache + fromReport + (sum?.reused ?? 0), asked: had.asked + (sum?.asked ?? 0) });
     if (status === 4) fail(`grow: Practical stopped (${sum?.stoppedBy === 'chessdb' ? 'ChessDB kept refusing for its rate limit' : `the local explorer at ${explorer} does not answer`}).${wordsText(ran)} The tree as far as it was grown is in ${shownPath(treeFile)}: run the same command, it resumes.`);
@@ -5295,6 +5328,7 @@ async function growCommand(): Promise<number> {
   };
   const ports: GrowPorts = {
     practical: practicalPort,
+    practicalMaia: (asks) => practicalPort(asks, 5, true),
     games: (fen) => part('games', '', () => look.explorer(fen), gamesCount),
     ...(deep ? { likely: likelyPort } : {}),
     screen: (fen) => part('screen (Stockfish 19)', 'the screen of audit.ts moves at each position: 1,000,000 nodes, three lines', async () => {
@@ -5538,9 +5572,12 @@ async function growCommand(): Promise<number> {
     ...choiceCut.map((b) => `- **apply needs --drop-alternatives**: the cut takes ${b.move} (${b.main ? 'the main move' : 'an alternative'} of the choice after ${b.line || 'the start'}, ${b.chapter}) out while the position stays; apply refuses that without --drop-alternatives, which is his word to give (PLAN.md §5.284): name it in the report's question.`),
     ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: ${m.by === 'position' ? 'that order met it by position, with no note (its line ended where the cut subtree went on)' : 'a "transposes to" note led there'}.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),
     '',
-    `## To look at (${flagged('ASK').length} ASK, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
+    `## To look at (${flagged('ASK').length} ASK, ${flagged('ENGINE ONLY').length} ENGINE ONLY, ${flagged('SHARP').length} SHARP, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
     '',
     ...flagged('ASK').map((c) => `- ASK ${c.line} **${c.move}** (${c.reach}, ${c.where}): ${c.decision}`),
+    // His rule of 2026-12-16: a move resting on the engines alone is for a trial, never the repertoire; SHARP where the position passes the test.
+    ...flagged('ENGINE ONLY').map((c) => `- ENGINE ONLY ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): the engines alone decided; explore it or decide it by hand before it goes into the repertoire.`),
+    ...flagged('SHARP').map((c) => `- SHARP ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision.replace(/^.*SHARP \(/, '(')}${exploreOut ? ` In ${shownPath(exploreOut)} for cdbexplore.` : ' Give --explore-out to write these positions for cdbexplore.'}`),
     ...[...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where === 'tree'), ...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where !== 'tree')].map((c) => `- CLOSE ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision}`),
     '',
     `## Risk (${flagged('RISK').length} RISK, ${flagged('RISK UNPROVEN').length} of them UNPROVEN; ${flagged('UNDER 50').length} UNDER 50; ${flagged('TRAP').length} TRAP; ${flagged('REFUTED').length} REFUTED; ${flagged('REFUTATION').length} REFUTATION; rules.md section 1: common replies that all stay good, judged on the backed-up scores and the worst-case lines)`,
@@ -5583,6 +5620,16 @@ async function growCommand(): Promise<number> {
     '',
   ];
   writeFileSync(join(dir, 'ops.json'), `${JSON.stringify(ops, null, 1)}\n`);
+  // The SHARP positions written, for cdbexplore (his rule of 2026-12-16: explored deeply before the repertoire takes them).
+  if (exploreOut) {
+    const sharp = all.filter((n) => n.chosen?.flags.includes('SHARP') && (writtenAt(tree, inTree).get(n.key) ?? 'not written') !== 'not written');
+    const text = linesPgn({ lines: sharp.map((n) => ({ moves: n.path, candidates: [...new Set([n.chosen!.move, ...(n.screen ?? []).map((t) => t.san)])] })), side, event: `grow ${system}: ${sharp.length} SHARP position(s) from ${tree.root}` });
+    if (text && sharp.length) {
+      mkdirSync(dirname(exploreOut), { recursive: true });
+      writeFileSync(exploreOut, text);
+      note(`grow: ${sharp.length} SHARP position(s) written to ${shownPath(exploreOut)} for cdbexplore (explore-run on it, as explore-pgn --moves does for one)`);
+    } else note('grow: no SHARP position written: --explore-out not written');
+  }
   writeFileSync(join(dir, 'calls.json'), `${JSON.stringify(calls, null, 1)}\n`);
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
