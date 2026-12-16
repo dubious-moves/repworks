@@ -256,9 +256,23 @@ const best = (list: readonly Continuation[]): Continuation | undefined => [...li
  * the most moves below it, then the earliest chapter, then the shortest line; "(chapter X)" when
  * that is another chapter. `fix` rewrites the stale ones and drops the dead ones, in place.
  */
-export function transposeNotes(chapters: readonly Chapter[], fix = false): { notes: number; stale: NoteFinding[]; dead: NoteFinding[]; below: NoteFinding[] } {
+export function transposeNotes(chapters: readonly Chapter[], fix = false, others: readonly Chapter[] = []): { notes: number; stale: NoteFinding[]; dead: NoteFinding[]; below: NoteFinding[]; elsewhere: number } {
   const conts = continuations(chapters);
-  const out = { notes: 0, stale: [] as NoteFinding[], dead: [] as NoteFinding[], below: [] as NoteFinding[] };
+  // Notes into another study of the data repo (the batch polish-h2-2026-12-16: a trial study's notes into Jobava simplified
+  // were read as continuing nowhere, or rewritten to a chapter of the trial): a note that names a chapter of another study
+  // where its position goes on, or whose position goes on only in another study, is left as it stands.
+  const here = new Set(chapters.map((c) => chapterName(c)));
+  let otherConts: ReturnType<typeof continuations> | undefined;
+  const elsewhere = (key: PositionKey, was: string): boolean => {
+    if (!others.length) return false;
+    otherConts ??= continuations(others);
+    const there = otherConts.get(key) ?? [];
+    if (!there.length) return false;
+    const named = chapterRefs(was).map((r) => was.slice(r.from + 1, r.to - 1).replace(/^chapter\s+/, '').trim());
+    if (named.some((n) => !here.has(n) && there.some((c) => chapterName(c.chapter) === n))) return true;
+    return !(conts.get(key) ?? []).length;
+  };
+  const out = { notes: 0, stale: [] as NoteFinding[], dead: [] as NoteFinding[], below: [] as NoteFinding[], elsewhere: 0 };
   for (const chapter of chapters) {
     for (const v of visits(chapter)) {
       // A note in the tools' own form on a move with moves below it (§5.242): the line goes on here, so the note is stale
@@ -272,6 +286,10 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false): { not
       if (i < 0) continue;
       out.notes++;
       const was = v.node.comments[i]!;
+      if (elsewhere(positionKeyOf(v.after), was)) {
+        out.elsewhere++;
+        continue;
+      }
       const to = best(conts.get(positionKeyOf(v.after)) ?? []);
       const where = { chapter: chapterName(chapter), line: lineOf(chapter, v.path), was };
       if (!to) {

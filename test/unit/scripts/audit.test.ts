@@ -340,8 +340,10 @@ test("a Practical run for a study carries the study's own flags, all of them", (
   const base = { v: 1, study: 'Study001', chapters: {}, subtrees: {}, targets: {}, exceptions: [], flags: [] };
   const read = parseAuditState(JSON.stringify({ ...base, practical: ['--maia', '--replies', '--pick-last', '--compare-reach-min', '3'] }));
   assert.ok(read.ok);
-  assert.deepEqual(practicalArgs(read.state, { positions: 'p.json', cache: 'c', out: 'x.json' }), ['--positions', 'p.json', '--cache', 'c', '--out', 'x.json', '--depth', '5', '--maia', '--replies', '--pick-last', '--compare-reach-min', '3']);
-  assert.deepEqual(practicalArgs(read.state, { positions: 'p.json', cache: 'c', out: 'x.json', depth: 7, ortNode: '/ort' })!.slice(6), ['--depth', '7', '--ort-node', '/ort', '--maia', '--replies', '--pick-last', '--compare-reach-min', '3']);
+  assert.deepEqual(practicalArgs(read.state, { positions: 'p.json', cache: 'c', out: 'x.json' }), ['--positions', 'p.json', '--cache', 'c', '--out', 'x.json', '--depth', '5', '--maia', '--replies', '--pick-last', '--compare-reach-min', '3', '--revisit']);
+  assert.deepEqual(practicalArgs(read.state, { positions: 'p.json', cache: 'c', out: 'x.json', depth: 7, ortNode: '/ort' })!.slice(6), ['--depth', '7', '--ort-node', '/ort', '--maia', '--replies', '--pick-last', '--compare-reach-min', '3', '--revisit']);
+  // --revisit is the command's own (the batch polish-h2-2026-12-16), once whatever audit.json lists.
+  assert.equal(practicalArgs({ ...read.state, practical: [...read.state.practical!, '--revisit'] }, { positions: 'p', cache: 'c', out: 'x' })!.filter((a) => a === '--revisit').length, 1);
   // No flags fixed: nothing to hold a run to, and the command says so instead of running bare.
   assert.equal(practicalArgs({ ...base, v: 1 } as AuditState, { positions: 'p', cache: 'c', out: 'x' }), undefined);
   // The depth and the files are the run's, not the study's.

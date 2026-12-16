@@ -248,6 +248,11 @@ home folder; write `$HOME` or an unquoted `~` all the same, and never put `~` in
 the faults of grow's tree below: two orders of the grown tree into one position now end one of them on our move with one
 note (grow.md's `Two orders of the tree into one position`), not a note on each reply.
 
+Practical asks ChessDB to analyse what it does not know and values those rows again two minutes on (`--revisit`, passed
+by every audit command since polish-h2-2026-12-16: a row past ChessDB's knowledge read none, so Practical with Maia had
+nothing to decide by); a run with such rows takes those two minutes more. `apply` and `check` read notes into the data
+repo's other studies there (a trial study's notes into the repertoire are left as they stand).
+
 `moves` takes `--bands` too (each flagged row's moves by band, under the table), as `compare` does.
 
 The next batch that uses `grow` on his PC checks, and reports:

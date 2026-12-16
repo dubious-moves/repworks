@@ -333,7 +333,9 @@ and at 0.00 or under is never chosen on Practical alone (`grow` takes the best m
 named in the risk whatever its share (`REFUTATION`); `audit.json`'s `grow.risk` `refuteGap`, `refuteAt`, `refuteWithin`. ENGINE ONLY (his rule of 2026-12-16): grow asks Practical
 with Maia's replies where it has no row or an UNVALUED top before the engines decide, and marks a move that still rests on
 them ENGINE ONLY, or SHARP by a stated test (`grow.sharp`; `--explore-out` for cdbexplore); `check` counts them against
-`targets.engineOnly` (0 in a repertoire study), `moves` names them, `apply` warns.
+`targets.engineOnly` (0 in a repertoire study), `moves` names them, `apply` warns. Since polish-h2-2026-12-16: practical.ts
+`--revisit` (passed by every audit command) queues positions ChessDB does not know and values their rows again two minutes
+on; `apply` and `check` read "transposes to" notes into the data repo's other studies there, never dropping or rewriting them.
 
 ## Rules the code keeps
 

@@ -871,6 +871,40 @@ test('check counts the ENGINE ONLY moves of a repertoire study against targets.e
   }
 });
 
+test('apply on a study whose notes point into another study of the data repo leaves them as they stand (polish-h2-2026-12-16)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-two-studies-'));
+  const fx = await growFixture(dir);
+  try {
+    // A second study, a trial, whose line ends with a note into the first study's chapter Main (2. Nf3 there goes on).
+    const sid2 = 'Study002';
+    const pgn = '[Event "Trial: Trial"]\n[StudyName "Trial"]\n[ChapterName "Trial"]\n[Orientation "white"]\n\n1. Nf3 d5 2. d4 {transposes to 1. d4 d5 2. Nf3 (chapter Main)} *\n';
+    const parsed = parseChapterFile(pgn, 'chTrial1');
+    if (!parsed.ok) throw new Error(parsed.reason);
+    mkdirSync(join(fx.repo, 'studies', sid2), { recursive: true });
+    mkdirSync(join(fx.repo, 'notes', sid2), { recursive: true });
+    writeFileSync(join(fx.repo, 'studies', sid2, 'study.json'), `${JSON.stringify({ format: 1, id: sid2, name: 'Trial', kind: 'repertoire', chapters: ['chTrial1'] })}\n`);
+    writeFileSync(join(fx.repo, 'studies', sid2, 'chTrial1.pgn'), chapterFileText(parsed.chapter));
+    writeFileSync(join(fx.repo, 'notes', sid2, 'audit.json'), `${JSON.stringify({ v: 1, study: sid2, chapters: { chTrial1: { depth: 2 } }, subtrees: {}, targets: {}, exceptions: [], flags: [] })}\n`);
+    spawnSync('git', ['-C', fx.repo, 'add', '-A'], { env: fx.env });
+    spawnSync('git', ['-C', fx.repo, 'commit', '-q', '-m', 'session: a trial study'], { env: fx.env });
+    const scratch = join(dir, 'scratch');
+    const made = await runAsync([AUDIT, 'scratch', fx.repo, '--study', sid2, '--to', scratch], fx.env);
+    assert.equal(made.status, 0, made.stderr + made.stdout);
+    const ops = join(dir, 'ops.json');
+    writeFileSync(ops, JSON.stringify([{ chapter: 'chTrial1', lines: ['1. e4 e5 2. Nf3'] }]));
+    const got = await runAsync([AUDIT, 'apply', scratch, '--study', sid2, '--ops', ops], fx.env);
+    assert.equal(got.status, 0, got.stderr + got.stdout);
+    assert.doesNotMatch(got.stdout, /note dropped|NOTHING WRITTEN/);
+    assert.match(got.stdout, /1 note\(s\) into another study of the data repo left as they stand/);
+    assert.match(readFileSync(join(scratch, 'studies', sid2, 'chTrial1.pgn'), 'utf8'), /transposes to 1\. d4 d5 2\. Nf3 \(chapter Main\)/);
+    const check = await runAsync([AUDIT, 'check', scratch, '--study', sid2], fx.env);
+    assert.match(check.stdout, /transposition notes.*1 notes \(1 into another study of the data repo, read there\), 0 pointing to the wrong place, 0 to nowhere/);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the command with its judge: a line end that scores badly is carried on and grown after the first loop, with Stockfish 19 made again (h4-plan-2026-12-16)', { timeout: 300_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-judged-'));
   const fx = await growFixture(dir, { badEnd: true });

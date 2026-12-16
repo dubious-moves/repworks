@@ -536,11 +536,12 @@ export function reportedRows(report: Report, fen: string, key: string): boolean 
 }
 
 /** The candidates already reported for this position under these settings, at the depth asked (or complete). */
-export function reportedSans(report: Report, fen: string, key: string): Set<string> {
+export function reportedSans(report: Report, fen: string, key: string, o: { noneAgain?: boolean } = {}): Set<string> {
   const out = new Set<string>();
   for (const p of report.positions) {
     if (fenKey(p.fen) !== fenKey(fen) || p.key !== key) continue;
-    for (const c of p.candidates) if (doneRow(c)) out.add(moveKey(c.san));
+    // `noneAgain` (--revisit): a row that read none (ChessDB knew nothing after the move) is asked again, not resumed.
+    for (const c of p.candidates) if (doneRow(c) && !(o.noneAgain && c.state === 'none')) out.add(moveKey(c.san));
   }
   return out;
 }

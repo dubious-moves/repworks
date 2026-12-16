@@ -17753,3 +17753,21 @@ critical / sharp lines would we let pure chessdb/stockfish dictate the moves com
   (by position, any order), and counts them against `targets.engineOnly` (absent: 0 in a repertoire study; a reference
   study none); `moves` names those of the chapter in its head; `apply` warns when ops bring one in (from the calls.json
   beside the ops file and the batch folders).
+
+**Practical past ChessDB's knowledge, and notes into another study (the batch polish-h2-2026-12-16).**
+- *Practical read none.* At 15 of its 22 engine-only positions every candidate read "none" (depth 1, 1 position): the
+  search ends at the position after our move when ChessDB has no eval there (`replyNode`'s `no-eval` leaf), whatever Maia
+  says, so "Practical with Maia" had nothing to decide by. The app reads the same then; its panel showed values (his
+  screenshot, Nge2 62 and Bxd6 64 at 8... Nc6) because ChessDB had learned the positions by the time he looked: a position
+  queued for its analysis (`action=queue`, the app's and practical.ts's `--analyse`) has evals about 20 seconds on
+  (checked live, 2026-12-16), while `queryall` alone leaves an unknown position unknown. The scripts never queued (the
+  study's flags have no `--analyse`). Now practical.ts `--revisit` queues what ChessDB does not know and asks the rows that
+  read none again once `TTL.recheck` (2 minutes) has passed (the providers look a queued position up again then); a none
+  row in a report is asked again, not resumed; every audit command passes it (`practicalArgs`). Checked live from the
+  cloud on the batch's 22 positions: 2 still read none with ChessDB as it is now (15 at the batch's run), and with
+  `--revisit` all 3 of their rows were valued (8... Bxe5: Bg5 32.5, O-O-O 22.6; 7... h6: Nb5 38.4).
+- *Notes into another study.* `apply` on the trial study 09So0H0F would have dropped 10 notes into Jobava simplified as
+  continuing nowhere and rewritten 3 to a chapter of the trial: `transposeNotes` read the study's own chapters alone. Now
+  it takes the data repo's other studies (`otherStudies`, as `exploredAreas` reads them): a note that names a chapter of
+  another study where its position goes on, or whose position goes on only in another study, is left as it stands and
+  counted apart (`apply` says how many; `check`'s "transposition notes" too).

@@ -333,7 +333,9 @@ export const ledgerPath = (sid: string) => `notes/${sid}/ledger.md`;
 export function practicalArgs(state: AuditState, run: { positions: string; cache: string; out: string; depth?: number; ortNode?: string; explorer?: string }): string[] | undefined {
   if (!state.practical?.length) return undefined;
   // --explorer is always passed when known (an address or "lichess"), so REPWORKS_EXPLORER can't say otherwise for one run of a batch.
-  return ['--positions', run.positions, '--cache', run.cache, '--out', run.out, '--depth', String(run.depth ?? 5), ...(run.ortNode ? ['--ort-node', run.ortNode] : []), ...(run.explorer ? ['--explorer', run.explorer] : []), ...state.practical];
+  // --revisit (the batch polish-h2-2026-12-16): a row past ChessDB's knowledge reads none until ChessDB has analysed the
+  // position; queued and asked again a couple of minutes on, as the app's panel shows it on a later look.
+  return ['--positions', run.positions, '--cache', run.cache, '--out', run.out, '--depth', String(run.depth ?? 5), ...(run.ortNode ? ['--ort-node', run.ortNode] : []), ...(run.explorer ? ['--explorer', run.explorer] : []), ...state.practical, ...(state.practical.includes('--revisit') ? [] : ['--revisit'])];
 }
 
 /**

@@ -928,7 +928,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const manyTarget = state.targets.singlesMany ?? 0;
   add('single-move branches', many.length <= manyTarget, `${many.length} position(s) with ${SINGLES_FINDING} or more single-move branches (target at most ${manyTarget}: a batch leaves none in its subtree, judge --check, and lowers the target in audit.json by those it took out)`, many.map(({ c, s }) => `${singlesText(s, c)} (${chapterName(c)})`));
 
-  const notes = transposeNotes(chapters);
+  const notes = transposeNotes(chapters, false, otherStudies(o).flatMap((x) => x.chapters));
   // ENGINE ONLY (his rule of 2026-12-16): moves grow marked as resting on the engines alone, found in the study from the
   // batch folders' calls.json; a repertoire study holds none unless targets.engineOnly says otherwise (a trial may).
   {
@@ -936,7 +936,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
     const target = state.targets.engineOnly ?? (o.study.meta.kind === 'repertoire' ? 0 : Infinity);
     add('engine-only moves', engine.length <= target, `${engine.length} move(s) of the study that grow marked ENGINE ONLY (resting on the engines alone; his rule of 2026-12-16: never in the repertoire unless explored deeply or the line is sharp; target ${Number.isFinite(target) ? `at most ${target}` : 'none: not a repertoire study'})`, engine.map((c) => `${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}`));
   }
-  add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes, ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => `${n.line} (${n.chapter}): should be "${n.now}"`), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
+  add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes (${notes.elsewhere} into another study of the data repo, read there), ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => `${n.line} (${n.chapter}): should be "${n.now}"`), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
 
   const twice = continuedTwice(chapters);
   const twiceTarget = state.targets.continuedTwice ?? 0;
@@ -1205,20 +1205,25 @@ function exploreStates(o: Opened): ExploreState[] {
  * every other study of the same data repo (the compare study's explorations are recorded under this study's notes too);
  * an exploration that changed nothing makes nothing stale; only one whose chapter is nowhere covers every position.
  */
+/** Every other study of the same data repo checkout (or revision), read; one that cannot be read is left out. */
+function otherStudies(o: Pick<Opened, 'side' | 'sid'>): { name: string; id: string; chapters: Chapter[] }[] {
+  return o.side.tree.list('studies').flatMap((sid) => {
+    if (sid === o.sid) return [];
+    try {
+      const s = readStudy(o.side.tree, o.side.where, sid);
+      return s.meta.id === sid ? [{ name: s.meta.name, id: sid, chapters: s.chapters }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
 function exploredAreas(o: Opened): { areas: ExploredArea[]; words: string[] } {
   let others: { name: string; id: string; chapters: Chapter[] }[] | undefined;
   const find = (cid: string): ExploredChapter | undefined => {
     const here = o.study.chapters.find((c) => c.id === cid);
     if (here) return { chapter: here };
-    others ??= o.side.tree.list('studies').flatMap((sid) => {
-      if (sid === o.sid) return [];
-      try {
-        const s = readStudy(o.side.tree, o.side.where, sid);
-        return s.meta.id === sid ? [{ name: s.meta.name, id: sid, chapters: s.chapters }] : [];
-      } catch {
-        return [];
-      }
-    });
+    others ??= otherStudies(o);
     for (const s of others) {
       const c = s.chapters.find((x) => x.id === cid);
       if (c) return { chapter: c, study: `the study "${s.name}" (${s.id})` };
@@ -3664,8 +3669,10 @@ function apply(): number {
   const all = theirs.chapters.map((c) => result.get(c.id)!);
   // A note whose position the ops remove (§5.242): the line it ends would end on the opponent's move, its note dropped without a
   // word. Refused unless the batch means it (--drop-notes): keep the reply the note leads to, or cut the note's line too.
-  const deadBefore = new Set(transposeNotes(theirs.chapters).dead.map((n) => `${n.chapter}|${n.line}`));
-  const lost = transposeNotes(all).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`));
+  // Notes into the data repo's other studies are read there (the batch polish-h2-2026-12-16), never dropped or rewritten here.
+  const elsewhereChapters = otherStudies(o).flatMap((x) => x.chapters);
+  const deadBefore = new Set(transposeNotes(theirs.chapters, false, elsewhereChapters).dead.map((n) => `${n.chapter}|${n.line}`));
+  const lost = transposeNotes(all, false, elsewhereChapters).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`));
   if (lost.length && !flags.has('drop-notes')) {
     say(`\nNOTHING WRITTEN: the ops remove the position ${lost.length} "transposes to" note(s) lead to; each would be dropped and its line end on the opponent's move:`);
     for (const n of lost) say(`  ${n.line} (${n.chapter}): "${n.was}"`);
@@ -3702,7 +3709,8 @@ function apply(): number {
       for (const c of brought) say(`  ${c.at} (${c.chapter}): ${c.move}, from ${relative(dir, c.file)}`);
     }
   }
-  const notes = transposeNotes(all, true);
+  const notes = transposeNotes(all, true, elsewhereChapters);
+  if (notes.elsewhere) say(`  ${notes.elsewhere} note(s) into another study of the data repo left as they stand`);
   for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}`);
   for (const n of notes.dead) say(`  note dropped at ${n.line} (${n.chapter}): its position continues nowhere now`);
   let written = 0;

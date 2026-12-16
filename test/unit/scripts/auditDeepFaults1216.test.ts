@@ -382,3 +382,38 @@ test('ENGINE ONLY moves found in a study from the batch folders\' calls.json (ch
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+/* ---------------------------------------------------------------- notes into another study (polish-h2-2026-12-16) */
+
+import { transposeNotes } from '../../../scripts/audit/study.ts';
+
+test('a note into another study of the data repo: neither dropped as continuing nowhere nor rewritten to a chapter of this study', () => {
+  // The trial: its line ends on 3. Nc3 with a note into the repertoire study's chapter "Jobava", which goes on by another order.
+  const trial = chapterOf('1. d4 d5 2. c4 e6 3. Nc3 {transposes to 1. c4 e6 2. Nc3 d5 3. d4 (chapter Jobava)} (3. Nf3 {transposes to 1. Nf3 d5 2. d4 e6 3. c4 (chapter Jobava)})', 't1', 'Trial');
+  // A chapter of the trial that also goes on from the position after 3. Nf3 (the H1 chapter the batch's dry run rewrote notes to).
+  const h1 = chapterOf('1. Nf3 d5 2. d4 e6 3. c4 Nf6 4. Nc3', 't2', 'H1');
+  const jobava = chapterOf('1. c4 (1. Nf3 d5 2. d4 e6 3. c4 Be7 4. Nc3) 1... e6 2. Nc3 d5 3. d4 Nf6 4. Bg5', 'j1', 'Jobava');
+  // Read alone, as apply did: the first continues nowhere, the second points at the trial's own chapter.
+  const alone = transposeNotes([structuredClone(trial), h1]);
+  assert.deepEqual(alone.dead.map((n) => n.line), ['1. d4 d5 2. c4 e6 3. Nc3']);
+  assert.deepEqual(alone.stale.map((n) => n.now), ['transposes to 1. Nf3 d5 2. d4 e6 3. c4 (chapter H1)']);
+  // With the data repo's other studies: both left as they stand, counted apart.
+  const fixed = [structuredClone(trial), h1];
+  const read = transposeNotes(fixed, true, [jobava]);
+  assert.deepEqual([read.dead, read.stale, read.elsewhere], [[], [], 2]);
+  assert.match(fixed[0]!.root.children[0]!.children[0]!.children[0]!.children[0]!.children[0]!.comments[0]!, /\(chapter Jobava\)$/, 'not rewritten');
+  // A note into the other study whose position goes on nowhere there either is still dead.
+  const gone = transposeNotes([structuredClone(trial), h1], false, [chapterOf('1. e4 e5', 'x', 'Jobava')]);
+  assert.deepEqual(gone.dead.map((n) => n.line), ['1. d4 d5 2. c4 e6 3. Nc3']);
+});
+
+/* ---------------------------------------------------------------- --revisit (polish-h2-2026-12-16) */
+
+import { reportedSans } from '../../../scripts/practical-lib.ts';
+
+test('--revisit: a row that read none (ChessDB knew nothing after the move) is asked again, not resumed from the report', () => {
+  const fen = fenAt('1. d4 d5 2. c4 e6');
+  const report = { positions: [{ fen, key: 'k', candidates: [{ san: 'Nc3', state: 'value', value: 60, depth: 5, complete: true }, { san: 'Bf4', state: 'none', depth: 1, complete: true }] }] } as unknown as Parameters<typeof reportedSans>[0];
+  assert.deepEqual([...reportedSans(report, fen, 'k')].sort(), ['Bf4', 'Nc3']);
+  assert.deepEqual([...reportedSans(report, fen, 'k', { noneAgain: true })], ['Nc3']);
+});

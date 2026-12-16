@@ -76,7 +76,7 @@ test('the choice: --explorer, then REPWORKS_EXPLORER, then audit.json; an addres
   assert.equal(state({ practical: ['--explorer', 'localhost:9337'] }).ok, false);
   const ok = state({ practical: ['--maia'] });
   assert.ok(ok.ok);
-  assert.deepEqual(practicalArgs(ok.state, { positions: 'p.json', cache: 'c', out: 'o.json', explorer: 'lichess' }), ['--positions', 'p.json', '--cache', 'c', '--out', 'o.json', '--depth', '5', '--explorer', 'lichess', '--maia'], 'always named, so the environment cannot change one run of a batch');
+  assert.deepEqual(practicalArgs(ok.state, { positions: 'p.json', cache: 'c', out: 'o.json', explorer: 'lichess' }), ['--positions', 'p.json', '--cache', 'c', '--out', 'o.json', '--depth', '5', '--explorer', 'lichess', '--maia', '--revisit'], 'always named, so the environment cannot change one run of a batch');
 });
 
 test('the server is checked first: its index named, or a message that says Lichess was not asked', async () => {

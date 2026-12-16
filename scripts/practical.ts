@@ -27,7 +27,9 @@
 // --speeds blitz,rapid,classical --ratings 1600,1800,2000,2200,2500 --recent --risk 0.05
 // --reply-threshold 3 --min-games 50 --reach-floor 2 --own-margin 5 --own-candidates 3
 // --prep-prior 50 --budget 60 (none by default: the app's 60 can stop a search short of the depth asked)
-// --analyse (ask ChessDB to analyse unknown positions; off as in the app) --no-equal (no prepared
+// --analyse (ask ChessDB to analyse unknown positions; off as in the app) --revisit [--revisit-wait 120] (with
+// --analyse: a row that read none, ChessDB knowing nothing after the move, asked again once ChessDB has analysed it, about
+// two minutes on; such a row in the report is asked again, not resumed; audit.ts passes it) --no-equal (no prepared
 // score at equal ratings). Maia, off as in the app until it is switched on there: --maia
 // [--maia-elo 1900] [--maia-model maia3-23m|maia3] (--maia-only: the panel's Maia preview, Maia's
 // predictions in place of games) [--ort-node <folder with
@@ -65,7 +67,7 @@ import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import * as ort from 'onnxruntime-web';
 import { DEFAULT_PREFS } from '../src/core/explorer/prefs.ts';
-import { CDB_LIMIT_RETRIES, CDB_PAUSE_MAX_MS, CHESSDB_URL, EXPLORER_BASE, type Http } from '../src/core/explorer/providers.ts';
+import { CDB_LIMIT_RETRIES, CDB_PAUSE_MAX_MS, CHESSDB_URL, EXPLORER_BASE, TTL, type Http } from '../src/core/explorer/providers.ts';
 import { moveKey, PE_DEFAULTS, type MaiaMove, type RowResult } from '../src/core/explorer/search.ts';
 import { createMaiaBatch, type MaiaBatch } from '../src/core/maia/batch.ts';
 import { maiaEloFor } from '../src/core/maia/encode.ts';
@@ -154,7 +156,8 @@ function settingsOf(): Settings {
       ownMargin: num('own-margin', DEFAULT_PREFS.ownMargin),
       ownMaxCandidates: num('own-candidates', DEFAULT_PREFS.ownMaxCandidates),
       prepPriorGames: num('prep-prior', DEFAULT_PREFS.prepPriorGames),
-      analyse: flags.has('analyse'),
+      // --revisit asks ChessDB to analyse what it does not know, as --analyse does (the batch polish-h2-2026-12-16).
+      analyse: flags.has('analyse') || flags.has('revisit'),
       preparedEqual: !flags.has('no-equal'),
       practicalMaia: maiaOn,
     },
@@ -243,7 +246,7 @@ let gated: LocalIndex | undefined;
 const http: Http = (url, init) => (gated && url.startsWith(`${gated.address}/lichess?`) ? localGate(gated.address).http(url, init) : plain(url, init));
 
 /** The run's counts, written to --summary FILE at the end however it ends (§5.233). */
-const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0, chessdbLimited: 0, chessdbCachedRefusals: 0, stoppedBy: '', reused: 0, reusedFrom: {} as Record<string, number>, reuseMissed: { none: 0, changed: 0, old: 0, short: 0 } as Record<ReuseMiss, number>, reuseDays: 0, reuseFiles: 0 };
+const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0, chessdbLimited: 0, chessdbCachedRefusals: 0, stoppedBy: '', reused: 0, reusedFrom: {} as Record<string, number>, reuseMissed: { none: 0, changed: 0, old: 0, short: 0 } as Record<ReuseMiss, number>, reuseDays: 0, reuseFiles: 0, revisited: 0 };
 const started = Date.now();
 
 /** Exit status of a run the local explorer stopped, or ChessDB's rate limit (§5.234): audit.ts moves stops on it. */
@@ -339,6 +342,7 @@ async function main(): Promise<void> {
   totals.reuseFiles = kept.length;
   if (kept.length) say(`Reuse: ${kept.length} kept report(s), ${kept.reduce((a, k) => a + k.report.positions.length, 0)} position(s), rows at most ${reuseDays ? `${reuseDays} day(s)` : 'any number of days'} old`);
   const positions = inputs();
+  const inputOf = new Map<string, PositionInput>();
   const done = [];
   // What this run read from the report (positions resumed) and what it asked, for --summary (audit.ts moves' table of its parts).
   totals.positions = positions.length;
@@ -352,7 +356,8 @@ async function main(): Promise<void> {
   try {
     for (const [i, input] of positions.entries()) {
       const p = resolvePosition(input);
-      let have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key);
+      inputOf.set(p.fen, input);
+      let have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key, { noneAgain: flags.has('revisit') });
       // The app's rows with the candidates (§5.256): resumed only where the report has the app's rows and every candidate.
       let rowsHad = !p.withRows || (!flags.has('force') && reportedRows(report, p.fen, key));
       const whole = p.candidates.length ? rowsHad && p.candidates.every((c) => have.has(moveKey(c))) : have.size > 0;
@@ -370,7 +375,7 @@ async function main(): Promise<void> {
         }
         totals.reuseMissed[got.miss]++;
       }
-      have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key);
+      have = flags.has('force') ? new Set<string>() : reportedSans(report, p.fen, key, { noneAgain: flags.has('revisit') });
       rowsHad = !p.withRows || (!flags.has('force') && reportedRows(report, p.fen, key));
       if (p.candidates.length) {
         const left = p.candidates.filter((c) => !have.has(moveKey(c)));
@@ -421,6 +426,35 @@ async function main(): Promise<void> {
         const up = await infoAnswers(plain, index!.address);
         throw Object.assign(new Error(`The local explorer at ${index!.address} stopped answering (${p.label}: ${lost.map((c) => c.san).join(', ')}: ${why}). ${up ? 'Its /info answered right after: the server is up, but a request got no answer in four tries.' : 'Its /info does not answer either.'} Nothing was asked of Lichess in its place; ${out ? `the report keeps the ${done.length} position(s) done before it` : 'nothing was written'}. Start the server again and run the same command: it resumes.`), { status: LOCAL_STOPPED });
       }
+    }
+    // --revisit (the batch polish-h2-2026-12-16: 15 of 22 positions past the games read "none" at every candidate, ChessDB
+    // knowing nothing after our move, so "Practical with Maia" had nothing to decide by): the positions ChessDB did not know
+    // were queued for its analysis (--analyse), and ChessDB has evals there about a minute later; the rows that read none
+    // are asked again once that has passed (the providers look a queued position up again after TTL.recheck), as the
+    // app's panel shows them on a later look.
+    if (flags.has('revisit')) {
+      const again = done.map((r) => ({ r, sans: r.candidates.filter((c) => c.state === 'none').map((c) => c.san) })).filter((x) => x.sans.length);
+      if (again.length) {
+        const wait = Math.max(TTL.recheck, 1000 * num('revisit-wait', TTL.recheck / 1000)) + 5_000;
+        say(`Revisit: ${again.reduce((n, x) => n + x.sans.length, 0)} row(s) at ${again.length} position(s) read none (ChessDB knew nothing after the move); asked to analyse, looked at again in ${Math.round(wait / 1000)} s`);
+        await new Promise((r) => setTimeout(r, wait));
+        for (const x of again) {
+          // The position as it was asked (its moves are Maia's history), with only the rows that read none.
+          const p = resolvePosition({ ...(inputOf.get(x.r.fen) ?? { fen: x.r.fen }), candidates: x.sans, rows: false });
+          running = p.label;
+          const r = await runner.evaluate(p);
+          running = '';
+          totals.chessdb += r.requests.chessdb;
+          totals.explorer += r.requests.explorer;
+          const now = r.candidates.filter((c) => c.state !== 'none').length;
+          totals.revisited += now;
+          say(`Revisit: ${p.label}: ${now} of ${x.sans.length} row(s) valued now${now ? ` (${r.candidates.filter((c) => c.state !== 'none').map((c) => `${c.san} ${typeof c.value === 'number' ? c.value.toFixed(1) : c.state}`).join(', ')})` : ''}`);
+          report = mergeReport(report, r);
+          const k: number = done.indexOf(x.r);
+          done[k] = { ...x.r, candidates: [...x.r.candidates.filter((c) => !x.sans.includes(c.san)), ...r.candidates] };
+          if (out) writeFileSync(out, JSON.stringify(report, null, 2) + '\n');
+        }
+      } else say('Revisit: no row read none');
     }
   } finally {
     clearInterval(ticker);
