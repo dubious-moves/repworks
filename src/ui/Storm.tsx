@@ -1531,7 +1531,9 @@ function Review(props: { s: StormSession; scope: StormScopeData }) {
     }
   };
   // The keys read the row picked as rendered: an effect registered again after each pick ran a
-  // frame late, and a key pressed in that frame acted on the row before.
+  // frame late, and a key pressed in that frame acted on the row before. A step by key is kept
+  // here at once too: two presses inside one frame both read the row as last rendered, and the
+  // second was lost (a flaky e2e run, 2026-12-16).
   const keyed = useRef({ at, items, setAt, route: props.scope.route });
   keyed.current = { at, items, setAt, route: props.scope.route };
   useEffect(() => {
@@ -1543,9 +1545,11 @@ function Review(props: { s: StormSession; scope: StormScopeData }) {
       if (e.key === 'b') toggleShown(at);
       else if (e.key === 't') retryFromReview(now?.retry ? undefined : at);
       else if (e.key === 'a' && items[at]) analyse(items[at]!, route, at);
-      else if (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'j') setAt(at + 1);
-      else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'k') setAt(at - 1);
-      else return;
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'j' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'k') {
+        const to = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' || e.key === 'ArrowRight' || e.key === 'j' ? 1 : -1)));
+        keyed.current = { ...keyed.current, at: to };
+        setAt(to);
+      } else return;
       e.preventDefault();
     };
     document.addEventListener('keydown', onKey);

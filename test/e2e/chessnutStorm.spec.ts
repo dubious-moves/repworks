@@ -583,7 +583,13 @@ test('the review on the board: not followed, the board left as it is; a retry se
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('.storm-nav-count')).toContainText('Position 3 of 3');
-  await page.keyboard.press('ArrowLeft');
+  // Two keys inside one frame both count: the keys read the row as last rendered, and the second
+  // of two quick presses was lost (this test was flaky on it, 2026-12-16).
+  await page.evaluate(() => {
+    for (let i = 0; i < 2; i++) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+  });
+  await expect(page.locator('.storm-nav-count')).toContainText('Position 1 of 3');
+  await page.keyboard.press('ArrowRight');
   await expect(page.locator('.storm-nav-count')).toContainText('Position 2 of 3');
   const row = order[1]!;
   const worst = row.list[LADDER.length - 1]!;
