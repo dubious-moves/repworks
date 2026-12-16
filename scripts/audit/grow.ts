@@ -865,6 +865,11 @@ export interface TreeLines {
   drilled: number;
   notes: number;
   sentences: { line: string; text: string; auto: boolean }[];
+  /**
+   * Orders of the tree whose move leads to the position another order's move leads to, written there: the line ends on our
+   * move with one "transposes to" note (`line`: to and with our move; `to`: the other order's, as the note writes it).
+   */
+  joined: { line: string; to: string }[];
 }
 
 /**
@@ -882,6 +887,34 @@ export function treeLines(o: LinesIn): TreeLines {
   const seen = new Set<string>();
   let drilled = 0;
   let notes = 0;
+  const joined: TreeLines['joined'] = [];
+  const drills = (node: GrowNode, r: GrowReply) => o.all === true || o.drilled.has(edgeId(node.key, r.san));
+  // Two orders of the tree whose moves lead to one position (the batch h4-deep-2026-12-16: 6. h4 Bxf4 7. Qxf4 c5 8. h5 and
+  // 6. h4 c5 7. h5 Bxf4 8. Qxf4): the position after our move is written below one of them, the one that is home to most of
+  // the drilled replies there (the first written, on a tie), and the other ends on our move with one note into it, not a
+  // note on each reply. Read from the written nodes alone, so the note never leads to a position only a comment has.
+  const homeAfter = new Map<string, { node: GrowNode; home: number }>();
+  {
+    const written = new Set<string>();
+    const order: GrowNode[] = [];
+    const dfs = (node: GrowNode) => {
+      if (!node.chosen || written.has(node.key)) return;
+      written.add(node.key);
+      order.push(node);
+      for (const r of node.replies ?? []) if (drills(node, r) && isHome(tree, node, r)) dfs(tree.nodes[r.key]!);
+    };
+    dfs(tree.nodes[tree.rootKey]!);
+    for (const node of order) {
+      if (node.into !== undefined) continue;
+      const kids = (node.replies ?? []).filter((r) => drills(node, r) && (r.note !== undefined || tree.nodes[r.key]?.chosen));
+      if (!kids.length) continue;
+      const after = keyAfter(node);
+      if (after === undefined) continue;
+      const home = kids.filter((r) => isHome(tree, node, r)).length;
+      const had = homeAfter.get(after);
+      if (!had || home > had.home) homeAfter.set(after, { node, home });
+    }
+  }
   const text = (moves: readonly { san: string; comment: string; note?: string }[]) => moves.map((m, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ''}${m.san}${m.comment ? ` {${m.comment}}` : ''}${m.note ? ` {${m.note}}` : ''}`).join(' ');
   const walk = (node: GrowNode, before: { san: string; comment: string; note?: string }[]) => {
     if (!node.chosen) return;
@@ -890,13 +923,26 @@ export function treeLines(o: LinesIn): TreeLines {
     const move = node.chosen.move;
     const ply = node.path.length;
     const at = lineOfPath([...node.path, move]);
+    const after = node.into === undefined ? keyAfter(node) : undefined;
+    const other = after === undefined ? undefined : homeAfter.get(after)?.node;
+    if (other && other.key !== node.key) {
+      // Another order of the tree continues the position after our move: one note on our move, the line's end.
+      const to = lineOfPath([...other.path, other.chosen!.move]);
+      const own = o.sentences?.[at];
+      const sentence = own ?? siblingSentence(node);
+      if (first && sentence && !o.all) said.push({ line: at, text: sentence, auto: own === undefined });
+      if (first) joined.push({ line: at, to });
+      notes++;
+      lines.push(text([...before, { san: move, comment: o.all ? '' : sentence ?? '', note: `transposes to ${to}` }]));
+      return;
+    }
     const kids: { r: GrowReply; kind: 'drill' | 'note' }[] = [];
     const inLines: { r: GrowReply; text: string; weight: number }[] = [];
     const inWords: string[] = [];
     const noted: GrowReply[] = [];
     for (const r of node.replies ?? []) {
       const to = r.to ? tree.nodes[r.key] : undefined;
-      const isDrilled = o.all ? true : o.drilled.has(edgeId(node.key, r.san));
+      const isDrilled = drills(node, r);
       const how = o.shown?.(node, r) ?? (r.share >= UNLIKELY ? 'line' : 'none');
       const weight = r.share * Math.max(o.cost?.(node, r) ?? 0, MID);
       if (r.note !== undefined) {
@@ -939,7 +985,7 @@ export function treeLines(o: LinesIn): TreeLines {
   };
   const root = tree.nodes[tree.rootKey]!;
   walk(root, root.path.map((san) => ({ san, comment: '' })));
-  return { lines, ours: seen.size, drilled, notes, sentences: said };
+  return { lines, ours: seen.size, drilled, notes, sentences: said, joined };
 }
 
 /** Every reply of the tree with the path it has as the tree stands (`assignPaths`): what the judge's rows are matched against. */

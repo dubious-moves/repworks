@@ -47,3 +47,57 @@ test('the last lines of a stream, a line cut across chunks joined', () => {
   t.push('e');
   assert.deepEqual(t.lines(), ['d', 'e']);
 });
+
+/* ---------------------------------------------------------------- a transposition inside the grown tree */
+
+import { positionKeyOf } from '../../../src/core/chess/positionKey.ts';
+import { applied, assignPaths, edgeId, lineOfPath, newTree, positionAt, reaches, treeLines, withLines, type GrowNode, type GrowTree } from '../../../scripts/audit/grow.ts';
+import { continuedTwice, sansOf } from '../../../scripts/audit/study.ts';
+import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
+
+const keyOf = (line: string): string => positionKeyOf(positionAt(sansOf(line))!);
+/** A node of ours at `line` with our `move` and its replies (share, the position it reaches). */
+function put(tree: GrowTree, line: string, move: string, replies: [string, number][]): GrowNode {
+  const path = sansOf(line);
+  const k = keyOf(line);
+  const node: GrowNode = tree.nodes[k] ?? { key: k, path, line: lineOfPath(path), fen: '', from: [], reach: 0, kind: 'full' };
+  node.chosen = { move, rule: 'Practical', why: '', numbers: '', flags: [] } as unknown as GrowNode['chosen'];
+  node.replies = replies.map(([san, share]) => ({ san, key: keyOf(`${line} ${move} ${san}`), share, games: 100, reach: 0 }));
+  tree.nodes[k] = node;
+  return node;
+}
+
+test('two orders of the grown tree whose moves lead to one position: one note on our move, the position written once (H1\'s 8. h5, h4-deep-2026-12-16)', () => {
+  // 2... e6 3. Nc3 Nf6 4. Nf3 and 2... Nf6 3. Nf3 e6 4. Nc3 lead to one position; its replies are written once.
+  const tree = newTree({ study: 's', chapter: 'ch', system: 'T', root: sansOf('1. d4 d5'), reach: 1, stamp: 'x' });
+  put(tree, '1. d4 d5', 'c4', [['e6', 0.6], ['Nf6', 0.4]]);
+  put(tree, '1. d4 d5 2. c4 e6', 'Nc3', [['Nf6', 1]]);
+  put(tree, '1. d4 d5 2. c4 Nf6', 'Nf3', [['e6', 1]]);
+  put(tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6', 'Nf3', [['Be7', 0.5], ['c6', 0.5]]);
+  put(tree, '1. d4 d5 2. c4 Nf6 3. Nf3 e6', 'Nc3', [['Be7', 0.5], ['c6', 0.5]]);
+  put(tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 Be7', 'Bg5', []);
+  put(tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 c6', 'e3', []);
+  for (const n of Object.values(tree.nodes)) for (const r of n.replies ?? []) if (tree.nodes[r.key]) {
+    r.to = true;
+    tree.nodes[r.key]!.from.push({ key: n.key, san: r.san });
+  }
+  reaches(tree);
+  const all = new Set(Object.values(tree.nodes).flatMap((n) => (n.replies ?? []).filter((r) => r.to).map((r) => edgeId(n.key, r.san))));
+  assignPaths(tree, all);
+  const out = treeLines({ tree, drilled: all });
+  // The more reached order (2... e6, 60%) is home to both replies; the other ends on 4. Nc3 with one note.
+  assert.deepEqual(out.joined, [{ line: '1. d4 d5 2. c4 Nf6 3. Nf3 e6 4. Nc3', to: '1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3' }]);
+  assert.ok(out.lines.includes('1. d4 d5 2. c4 Nf6 3. Nf3 e6 4. Nc3 {transposes to 1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3}'), out.lines.join('\n'));
+  assert.equal(out.lines.filter((l) => l.startsWith('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 ')).length, 2, 'the position after our move written once, with both replies below it');
+  assert.equal(out.lines.filter((l) => / (Be7|c6) \{transposes/.test(l)).length, 0, 'no note on each reply');
+  assert.equal(out.notes, 1);
+  // Applied: nothing continued twice, no dead note.
+  const parsed = parseChapterFile(`[Event "T"]\n[StudyName "T"]\n[ChapterName "Main"]\n[Orientation "white"]\n\n1. d4 d5 *\n`, 'ch');
+  if (!parsed.ok) throw new Error(parsed.reason);
+  const chapter = parsed.chapter;
+  const done = applied([chapter], withLines([], 'ch', out.lines));
+  assert.deepEqual([done.errors, done.dead], [[], []]);
+  assert.deepEqual(continuedTwice(done.chapters), []);
+  // The reach of both orders counts below the position: each reply at 50% of all of it.
+  assert.ok(Math.abs(tree.nodes[keyOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 Be7')]!.reach - 0.5) < 1e-9);
+});

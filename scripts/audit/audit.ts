@@ -5359,6 +5359,7 @@ async function growCommand(): Promise<number> {
     '',
     `- **Grown**: ${all.filter((n) => n.chosen).length} position(s) of ours (${all.filter((n) => n.kind === 'full' && n.chosen).length} with their replies read, ${all.filter((n) => n.kind === 'shown' && n.chosen).length} with our move alone), ${tree.asked} asked at Practical${reusedPositions ? ` (this run took ${reusedPositions} from other systems' kept reports, asked the same way: --reuse-from and the batch folders)` : ''}.`,
     `- **Written**: ${lines.ours} position(s) of ours in the tree, ${lines.drilled} drilled repl(y/ies), ${lines.notes} "transposes to" note(s); ${count((c) => c.where === 'comment')} more of our moves in comment lines and sentences.`,
+    ...(lines.joined.length ? [`- **Two orders of the tree into one position** (one note on our move, the position written once): ${lines.joined.map((j) => `${j.line} transposes to ${j.to}`).join('; ')}.`] : []),
     `- **Chosen by**: ${byRule}.`,
     `- **The judge** (its own inventory, measure, walk and check, in this process): ${decided ? `${decided.rounds} round(s) on the result; ${decided.last.ok ? 'every target met' : 'A TARGET MISSED'}` : 'NOT RUN (--no-judge, or no move at the root)'}.`,
     ...(cutPaths.length ? [`- **Cut**: ${cutPaths.map((c) => lineOf(chapter, c)).join('; ')}.`] : []),
@@ -5412,7 +5413,7 @@ async function growCommand(): Promise<number> {
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
   saveParts('done');
-  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
+  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
   if (decided) writeFileSync(join(dir, 'judge-check.txt'), `${decided.last.text}\n`);
   appendFileSync(join(dir, 'grow-steps.log'), [...parts.values()].map((p) => partSteps('grow', p, Date.now())).join(''));
   say(out.join('\n'));

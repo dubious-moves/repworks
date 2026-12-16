@@ -17676,3 +17676,9 @@ bands and time controls."
   comes and keep its last lines and an ignored stdout's, and quote them in the failure line (`Its last words: "…" / "…"`).
   And a `~` the shell left in a quoted value (`--ort-node "~/ort"`) is the home folder in `audit.ts` and `practical.ts`
   (`homeFlag` in `scripts/audit/paths.ts`: at the start, after a comma, a line break or an `=`).
+- *A transposition inside the grown tree.* H1's 6. h4 Bxf4 7. Qxf4 c5 8. h5 and 6. h4 c5 7. h5 Bxf4 8. Qxf4 lead to one
+  position: the tree has two nodes (the positions where we move differ), and the second order's drilled replies each got a
+  note into the first's (`pools` found a copy). Now `treeLines` writes the position after our move below one order, the one
+  home to most of its drilled replies (the first written on a tie), and the other ends on our move with one "transposes to"
+  note; grow.md names each (`Two orders of the tree into one position`), and grow.json has them (`joined`). The reach of
+  both orders already flowed into the replies below (`reaches`), so no bar moves.

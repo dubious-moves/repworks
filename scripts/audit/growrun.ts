@@ -440,7 +440,7 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
   let rounds = 0;
   let last = first;
   let inTree = new Set<string>();
-  let lines: TreeLines = { lines: [], ours: 0, drilled: 0, notes: 0, sentences: [] };
+  let lines: TreeLines = { lines: [], ours: 0, drilled: 0, notes: 0, sentences: [], joined: [] };
 
   // Deep mode: the tree is drilled whole down to its floor (the comparison at equal depth), not cut back to the judge's bars.
   const fullEdges = () => treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge);

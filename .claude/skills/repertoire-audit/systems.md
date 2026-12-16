@@ -221,7 +221,8 @@ The second, `h4-deep-2026-12-16` (its report, section 7; PLAN.md §5.289, "The s
 that never ended (a 306 MB store of good records written again at every open: now written only when 10% of it can go,
 and said), practical.ts's words lost by grow (now quoted in the failure line), a quoted `~` passed on literally (now the
 home folder; write `$HOME` or an unquoted `~` all the same, and never put `~` inside quotes in a variable of flags), and
-the faults of grow's tree below.
+the faults of grow's tree below: two orders of the grown tree into one position now end one of them on our move with one
+note (grow.md's `Two orders of the tree into one position`), not a note on each reply.
 
 The next batch that uses `grow` on his PC checks, and reports:
 - one run each, no second (a bad line end carried on, a reply the judge named, grown in the same run);
