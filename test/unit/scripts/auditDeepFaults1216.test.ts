@@ -157,3 +157,22 @@ test('an order that met a subtree by position, lost in two steps (h4-deep-2026-1
   assert.deepEqual(newOrphans(base, done.chapters), []);
   assert.ok(nodeAtSans(done.chapters.find((c) => c.id === 'z')!, sansOf('1. d4 e6 2. c4 d5 3. Nc3 c6 4. Nf3 Nf6 5. Bg5')));
 });
+
+/* ---------------------------------------------------------------- the median aimed at (--deep-like) */
+
+import { aimFloor } from '../../../scripts/audit/growrun.ts';
+
+test('deep mode aims the line ends\' median at the existing system\'s: the floor lowered by target / median, more where the median stood still', () => {
+  const target = 1 / 6000;
+  // H2 at decision 1 (h4-deep-2026-12-16): a floor of 1 in 4,370 left the median at 1 in 3,703.
+  const next = aimFloor(1 / 4370, 1 / 3703, target)!;
+  assert.ok(Math.abs(1 / next - 4370 * (6000 / 3703)) < 1, String(1 / next));
+  // The median did not move (3,703 at 4,370 and at 5,200): lowered further.
+  const stuck = aimFloor(1 / 5200, 1 / 3703, target, 1 / 3703)!;
+  assert.ok(1 / stuck > 5200 * (6000 / 3703) * 1.4);
+  // At most 2.5 times lower a step.
+  assert.ok(Math.abs(aimFloor(1 / 100, 1 / 100, 1 / 100_000)! - 1 / 250) < 1e-12);
+  // Within 15% of the target, or under it: done.
+  assert.equal(aimFloor(1 / 6000, 1 / 5300, target), undefined);
+  assert.equal(aimFloor(1 / 6000, 1 / 9000, target), undefined);
+});

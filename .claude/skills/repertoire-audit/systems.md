@@ -51,7 +51,9 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   deep as the existing system by one measure of reach (the median reach of its drilled line ends; `--deep-floor N` for 1
   in N), a reply's share Maia's likelihood where the games after our move are under 20 (`--thin`), and drilled whole down
   to that depth. Use it whenever systems are compared and one of them is the study's deep hand-built tree. Read grow.md's
-  `Depth`: the existing system's line ends and this tree's, lowest, quartiles, highest; their medians should meet. The
+  `Depth`: the existing system's line ends and this tree's, lowest, quartiles, highest; their medians should meet, and
+  the tool aims them so (it lowers the floor and grows on while this tree's median is more than 15% above the target,
+  each step on the floor's line); give no `--deep-floor` with `--deep-like` unless a floor is what you want. The
   tree is several times larger than at the judge's bars: give it a `--minutes` budget and run again to go on, or let it
   run (30 to 40 s a position with a cold cache).
 - **Two decisions of one system** (a system that changes our move at two positions, as H1 at 7. h4 and at 6. h4):

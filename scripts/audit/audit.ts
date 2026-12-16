@@ -426,7 +426,7 @@ import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type Prepare
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandOrderText, bandText, parseBands, type BandCell } from './compare.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
-import { decide, growLoop, lineEnds as systemLineEnds, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
+import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
 import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
@@ -5272,8 +5272,31 @@ async function growCommand(): Promise<number> {
   note(`grow: ${system}, from ${tree.root} (reached ${oneIn(rootReach)} over every move order); replies grown from ${oneIn(settings.floor)} at 2%+ (the lowest bar), a likely reply (10%+) shown from 1 in ${settings.likelyOneIn.toLocaleString('en')}; ${widthWords(width.rule)}`);
   const grown = await growLoop(tree, ports, opts);
   ports.save(tree);
-  E19.quit();
   const stopped: string[] = grown.stopped ? [grown.stopped] : [];
+  // Deep mode against an existing system: its line ends' median is the target, not the floor. A tree grown down to a floor
+  // ends its lines at or above it, so its median sits above it (h4-deep-2026-12-16: the batch guessed lower floors, and the
+  // median moved in jumps). The floor is lowered and the tree grown on until the median is within 15% of the target.
+  const aims: { floor: number; median: number }[] = [];
+  if (deep?.like && !flags.has('deep-floor')) {
+    const target = deep.like.spread.median;
+    let last: number | undefined;
+    for (let step = 0; step < 6 && !stopped.length; step++) {
+      const median = spreadOf(deepEndReaches(tree))?.median;
+      if (median === undefined) break;
+      aims.push({ floor: settings.floor, median });
+      const next = aimFloor(settings.floor, median, target, last);
+      if (next === undefined) break;
+      last = median;
+      settings = { ...settings, floor: next };
+      opts.settings = settings;
+      note(`grow: deep mode: the line ends' median is ${oneIn(median)}, the target ${oneIn(target)}: grown on from ${oneIn(next)}`);
+      const more = await growLoop(tree, ports, opts);
+      ports.save(tree);
+      if (more.stopped) stopped.push(more.stopped);
+    }
+    deep.floor = settings.floor;
+  }
+  E19.quit();
 
   // The judge, in this process: the study with the ops applied in memory, read as `round` reads a checkout.
   const practicalFiles = [5, 7].map((d) => join(pdir, `grow-d${d}_out.json`)).filter((f) => existsSync(f));
@@ -5419,7 +5442,7 @@ async function growCommand(): Promise<number> {
     '',
     `## Depth (deep mode: ${deep.like ? `as deep as ${deep.like.line}` : 'a floor given'}; the owner, 2026-12-16)`,
     '',
-    `- **The floor**: ${oneIn(deep.floor)}${flags.has('deep-floor') ? ' (--deep-floor)' : ", the median reach of the existing system's line ends"}. Every reply of 2%+ reached at it or more is grown (the width rule as the judge's: a narrow one with our move alone), and drilled whole, whatever the judge's bars; the judge still reads the result (judge-check.txt).`,
+    `- **The floor**: ${oneIn(deep.floor)}${flags.has('deep-floor') ? ' (--deep-floor)' : `, aimed so that this tree's line ends' median meets the existing system's (${aims.map((a) => `from ${oneIn(a.floor)} the median ${oneIn(a.median)}`).join(', then ') || 'not aimed'})`}. Every reply of 2%+ reached at it or more is grown (the width rule as the judge's: a narrow one with our move alone), and drilled whole, whatever the judge's bars; the judge still reads the result (judge-check.txt).`,
     ...(deep.like ? [`- **${deep.like.line}** (the existing system, drilled lines as the study has them): ${spreadText(deep.like.spread)}; ${deep.like.maiaEnds} of them with a share by Maia on the way.`] : []),
     `- **This tree** (the same measure): ${spreadText(spreadOf(endsNow.map((n) => n.reach)))}.`,
     `- **Shares**: by the games where the games after our move are ${numbers.thin} or more; by ${maiaName} where under (${maiaReplies} drilled repl(y/ies) here; calls.json's "share" says which reached each position). No data-backed move rests on a row of under ${numbers.thin} games.`,

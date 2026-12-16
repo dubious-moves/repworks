@@ -872,6 +872,8 @@ test('the command in deep mode: as deep as the existing system by the same measu
     assert.match(md, /\*\*1\. d4 d5 2\. Nf3\*\* \(the existing system, drilled lines as the study has them\): 1 line end\(s\): lowest 1 in \d/);
     assert.match(md, /1 of them with a share by Maia on the way/);
     assert.match(md, /by Maia 3 \(23M, with history\) at \d+ where under/);
+    // The floor aimed at the existing system's median (h4-deep-2026-12-16), each step said.
+    assert.match(md, /\*\*The floor\*\*: 1 in [\d,]+, aimed so that this tree's line ends' median meets the existing system's \(from 1 in [\d,]+ the median 1 in [\d,]+/);
     // A floor given: after 2... dxc4 3. e3 the fixture has no games, so the replies there are Maia's, marked, and drilled (the tree whole).
     const floor = await runAsync([...base, '--dir', join(dir, 'floor'), '--deep-floor', '100', '--depth', '3'], fx.env);
     assert.ok(floor.status === 0 || floor.status === 1, floor.stderr);

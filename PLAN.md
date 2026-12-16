@@ -17696,3 +17696,10 @@ bands and time controls."
   dropped note (`--drop-notes` lets them): the two decisions applied apart are caught there. One grow over several
   `--line`s was weighed and not built: the two decisions have their own cuts, forces and plans, and `--after` gives the
   same result with each run as it is.
+- *The median left short.* A tree grown down to a floor ends its lines at or above it, so its median sits above the floor;
+  the batch guessed lower `--deep-floor`s to meet Now's median, which moved in jumps (H2: 3,703 at floors of 4,370 and
+  5,200). Now `--deep-like` without `--deep-floor` aims the median itself: once grown, the tree's line ends' median (the
+  same measure as the existing system's, `deepEndReaches`) is compared with the target, and while it is more than 15%
+  above it the floor is lowered by target / median (at most 2.5 times a step, 0.7 more where the median stood still;
+  `aimFloor`) and the tree grown on, at most six steps. grow.md's floor line gives each step (`from 1 in N the median 1 in
+  M`). `--deep-floor` stays a floor given, not aimed.

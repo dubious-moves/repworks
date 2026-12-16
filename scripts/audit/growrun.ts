@@ -665,6 +665,28 @@ export async function lineEnds(chapter: Chapter, below: readonly string[], reach
   return out;
 }
 
+/**
+ * A deep tree's line ends as written (drilled whole: every reply into a `full` node or a note), each node's reach: the
+ * measure `lineEnds` takes of the existing system, for grow.md's Depth and the aim at its median.
+ */
+export function deepEndReaches(tree: GrowTree): number[] {
+  const drilled = new Set(treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge));
+  const inTree = assignPaths(tree, drilled);
+  return [...inTree].map((k) => tree.nodes[k]!).filter((n) => n.chosen && n.into === undefined && !(n.replies ?? []).some((r) => drilled.has(edgeId(n.key, r.san)))).map((n) => n.reach);
+}
+
+/**
+ * The next floor when a deep tree's line ends' median is still above the target (the existing system's median): the floor
+ * times target / median, at most 2.5 times lower a step, and lower still where the last step left the median where it
+ * was (the median moves in jumps: h4-deep-2026-12-16's H2 read 3,703 at floors of 4,370 and 5,200). Undefined: the median
+ * is within `tolerance` of the target (or under it), nothing to aim at.
+ */
+export function aimFloor(floor: number, median: number, target: number, lastMedian?: number, tolerance = 0.15): number | undefined {
+  if (!(median > 0) || median <= target * (1 + tolerance)) return undefined;
+  const stuck = lastMedian !== undefined && Math.abs(lastMedian - median) <= median * 0.02;
+  return floor * Math.max(0.4, target / median) * (stuck ? 0.7 : 1);
+}
+
 /** The reach a list of line ends is spread over: the lowest, the quartiles, the highest. */
 export function spreadOf(reaches: readonly number[]): { n: number; lowest: number; q1: number; median: number; q3: number; highest: number } | undefined {
   const r = reaches.filter((x) => x > 0 && Number.isFinite(x)).sort((a, b) => a - b);
