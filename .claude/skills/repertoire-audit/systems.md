@@ -178,7 +178,11 @@ we score lowest, level by level, each bracket its share and our score after it) 
 reach. A system whose averages are level but which has common replies under 50% after preparation, or a
 worst-case line that ends low, is the riskier one; the recommendation quotes the worst-case line of each.
 This is not deeprep's deep score (the games that followed our lines; `--deep`), and not Practical at the decision:
-A win rate on under 20 games reads `THIN` and no row reads it (`--thin N`). Backed up through our own choices, the score reads above both (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep
+A win rate on under 20 games reads `THIN` and no row reads it (`--thin N`). Beside our move's score in the games,
+`Our move at equal Elo` (and its first-N row) gives Lichess's score for its own games with the rating gap taken out,
+`ELO` where the gap moves it 2+ points and 2+ standard errors: with LICHESS_TOKEN set it asks Lichess for the ratings
+(the local index has none; its 16 a minute), without it reads only what the cache holds. Read a games score marked
+`ELO` at equal Elo, never raw. Backed up through our own choices, the score reads above both (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep
 score, 54.1 Practical d7 at the decisions). Give each, compare each only with the same measure of another system,
 never one beside the other.
 

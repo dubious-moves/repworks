@@ -92,7 +92,7 @@ test('GAMES DISAGREE: Practical prefers the other by more than a point, the game
   assert.equal(d.points, 67.5 - 57.5);
   assert.equal(d.ratingGap, 80);
   assert.ok(d.z > 2);
-  assert.equal(disagreeText(d), 'GAMES DISAGREE: the games favour ours, e4, 67.5% on 2,000 games, against Practical\'s d4, 57.5% on 2,000 (10.0 points, 7.7 standard errors); d4\'s players rate 80 points lower on average (1930 against 2010). The reading stays on Practical; ask rather than decide (PLAN.md §5.259).');
+  assert.equal(disagreeText(d), 'GAMES DISAGREE (the games\' own scores, not rating-adjusted: no equal Elo for both): the games favour ours, e4, 67.5% on 2,000 games, against Practical\'s d4, 57.5% on 2,000 (10.0 points, 7.7 standard errors); d4\'s players rate 80 points lower on average (1930 against 2010). The reading stays on Practical; ask rather than decide (PLAN.md §5.259).');
   // The other way round: Practical prefers ours (a row read again, gap +4) and the games the other.
   const back = gamesDisagree(rowOf(OURS_BETTER, { reading: 'CLOSE', p7: pr(4) }));
   assert.equal(back, undefined, 'the games favour ours there too: they agree');
@@ -133,20 +133,20 @@ test('moveRows: the games\' line and the clause on a CHANGE? row, the verdict un
   assert.equal(withGames[0]!.reading, 'CHANGE?', 'no verdict changes');
   assert.ok(withGames[0]!.disagree);
   assert.ok(withGames[0]!.why.startsWith(without[0]!.why), 'the clause is added after the reading\'s words');
-  assert.match(withGames[0]!.why, / GAMES DISAGREE: the games favour ours, e4, 67\.5% on 2,000 games/);
+  assert.match(withGames[0]!.why, / GAMES DISAGREE \(the games' own scores, not rating-adjusted: no equal Elo for both\): the games favour ours, e4, 67\.5% on 2,000 games/);
   const head = { chapter: 'Test', moves: 1, settings: ['s'] };
   const a = movesText(without, head).split('\n');
   const b = movesText(withGames, head).split('\n');
   assert.ok(b.some((l) => l.includes('[GAMES DISAGREE]')));
   assert.ok(b.includes('        games: e4 67.5% (2,000 games, rating 2010); d4 57.5% (2,000 games, rating 1930)'));
   // Take out the games' line, the marker and the clause: the table is as it was.
-  const back = b.filter((l) => !l.startsWith('        games: ')).map((l) => l.replace('  [GAMES DISAGREE]', '').replace(/ GAMES DISAGREE: .*$/, ''));
+  const back = b.filter((l) => !l.startsWith('        games: ')).map((l) => l.replace('  [GAMES DISAGREE]', '').replace(/ GAMES DISAGREE \(.*$/, ''));
   assert.deepEqual(back, a);
   const md = movesMarkdown(withGames, head);
   assert.match(md, /\| Results \(prepared, prior, games\) \| ChessDB \| System move \| Reach \| Why \| Games \(score, games, rating\) \|\n/);
   assert.match(md, /\| CHANGE\? \*\*GAMES DISAGREE\*\* \|/);
   assert.match(md, /\| e4 67\.5% \(2,000 games, rating 2010\); d4 57\.5% \(2,000 games, rating 1930\) \|\n/);
-  assert.match(gamesHeadText(withGames, GAMES_DISAGREE, true), /at 1 row\(s\)\. GAMES DISAGREE on a CHANGE\?, ASK or CLOSE row .* by 1\+ points on 100\+ games each, the difference 2\+ standard errors .*: 1 row\(s\); no flag or reading changes\.$/);
+  assert.match(gamesHeadText(withGames, GAMES_DISAGREE, true), /at 1 row\(s\)\. GAMES DISAGREE on a CHANGE\?, ASK or CLOSE row .* by 1\+ points on 100\+ games each, the difference 2\+ standard errors .*: 1 row\(s\); no flag or reading changes\. Each candidate's score at equal Elo in brackets.*: 0 candidate\(s\) have one, 0 ELO; GAMES DISAGREE reads it where both moves have it, else the games' own scores and says so\.$/);
   // A row with nothing to settle (a MARK alone) gets no games' line.
   assert.equal(moveRows([{ ...flag, sources: [{ kind: 'MARK', text: 'm' }], others: [] }], { games: () => ex })[0]!.games, undefined);
 });
@@ -292,7 +292,7 @@ test('moves: the siblings\' move asked at d3 and SIBLING on to d5 and d7; the ga
     assert.match(a.text, /CHANGE\? \| 1\. Nc3 Nf6 2\. d4 {2}\[GAMES DISAGREE\]/);
     assert.match(a.text, /flagged: SIBLING the siblings' move: 1\.\.\. d5, 1\.\.\. e5 and 1\.\.\. c5 at 1\. Nc3 are met with e4; Practical d3: e4 52\.0 against ours d4 50\.0 \(2\.0 ahead; the bar 1\)/);
     assert.match(a.text, /\n {8}games \(ratings not available from the local index \(it records no ratings\)\): d4 70\.0% \(2,000 games\); e4 55\.0% \(2,000 games\)\n/);
-    assert.match(a.text, /reading: .* GAMES DISAGREE: the games favour ours, d4, 70\.0% on 2,000 games, against Practical's e4, 55\.0% on 2,000 \(15\.0 points, 10\+ standard errors\) \(ratings not available from the local index/);
+    assert.match(a.text, /reading: .* GAMES DISAGREE \(the games' own scores, not rating-adjusted: no equal Elo for both\): the games favour ours, d4, 70\.0% on 2,000 games, against Practical's e4, 55\.0% on 2,000 \(15\.0 points, 10\+ standard errors\) \(ratings not available from the local index/);
     assert.match(a.text, /The siblings' move \(§5\.259\): at 1 move\(s\) of ours .*SIBLING where it is 1\+ points above ours: 1 flagged\./);
     assert.match(a.text, /Games beside the results \(§5\.259\): .* at 1 row\(s\)\. GAMES DISAGREE .*: 1 row\(s\); no flag or reading changes\./);
     assert.match(a.md, /\| CHANGE\? \*\*GAMES DISAGREE\*\* \|/);

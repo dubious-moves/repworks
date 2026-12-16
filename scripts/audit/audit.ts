@@ -416,7 +416,7 @@ import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type P
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
-import { beforeOf, eloRead, type EloRead } from './equalelo.ts';
+import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
 import { decide, growLoop, lineEnds as systemLineEnds, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
@@ -718,6 +718,25 @@ async function equalAt(L: Lookups, path: readonly string[], san: string): Promis
   const parent = parentPos ? await L.explorer(makeFen(parentPos.toSetup())) : undefined;
   const before = beforeOf(here, parent, path.at(-1)!, FILTER.ratings ?? []);
   return before ? (eloRead(m, child, turn, before) ?? r) : r;
+}
+
+/**
+ * The line ends' last moves at equal Elo (the owner, 2026-12-16), where it can decide one: on `minGames` games or more and
+ * under `bad` + 10 by the games' own score (a gap moves a score a few points; one over that is no bad end either way).
+ */
+async function endsAtEqual(L: Lookups, chapter: Chapter, ends: readonly (readonly string[])[], games: (fen: string) => CompactExplorer | undefined, rule: EndsRule): Promise<(path: readonly string[]) => EloRead | undefined> {
+  const side = sideOf(chapter);
+  const got = new Map<string, EloRead>();
+  for (const path of ends) {
+    const at = nodeAtSans(chapter, path);
+    const ex = at ? games(makeFen(at.pos.toSetup())) : undefined;
+    const raw = ex ? scoreOf(ex, side) : undefined;
+    const n = ex ? (ex.white ?? 0) + (ex.draws ?? 0) + (ex.black ?? 0) : 0;
+    if (raw === undefined || n < rule.minGames || raw >= rule.bad + 10 || !path.length) continue;
+    const eq = await equalAt(L, path.slice(0, -1), path.at(-1)!);
+    if (eq) got.set(path.join(' '), eq);
+  }
+  return (p) => got.get(p.join(' '));
 }
 
 /** The answers for a list of positions (parts.ts fetchAll): progress lines on stderr. */
@@ -1866,11 +1885,31 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     if (resultsLook !== look) resultsLook.close();
     for (const [f, g] of got) games.set(f, g);
   }
-  look.close();
   const disagree = disagreeBars(state);
   const ratings = look.source.kind === 'lichess';
+  const gamesOfFlag = (f: MoveFlag) => {
+    const k = fenOfLine(f.before);
+    return k === undefined ? undefined : games.get(k);
+  };
+  // Each candidate's score at equal Elo where the games are read (the owner, 2026-12-16): Lichess's games and ratings,
+  // whatever explorer the games come from; GAMES DISAGREE reads it where both moves have it.
+  const R = await ratingsLookups(look);
+  const eqs = new Map<string, EloRead>();
+  for (const r of moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree })) {
+    if (!r.games || r.games.missing) continue;
+    const path = canonical(sansOf(r.before));
+    if (!path) continue;
+    for (const c of r.games.candidates) {
+      const k = `${r.before}|${bareSan(c.san)}`;
+      if (eqs.has(k)) continue;
+      const eq = await equalAt(R.look, path, c.san);
+      if (eq) eqs.set(k, eq);
+    }
+  }
+  if (eqs.size) note(`moves: equal Elo for ${eqs.size} candidate(s) from Lichess's explorer${R.token ? '' : ' (the cache folder alone: no LICHESS_TOKEN)'}`);
+  look.close();
 
-  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: (f) => { const k = fenOfLine(f.before); return k === undefined ? undefined : games.get(k); }, ratings, disagree });
+  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`) });
   const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})${scope ? `: the moves of ours added or changed since ${scope.since}, ${jobs.filter((v) => !fromComment(v.path)).length} in the tree and ${jobs.filter((v) => fromComment(v.path)).length} in comment lines (§5.266)` : ''}`, moves: jobs.length, settings: [
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
     screenWords,
@@ -4369,11 +4408,15 @@ async function endsCommand(): Promise<number> {
   const fens = positionsNeeded(o.study.chapters, chapter, prefix, ends);
   note(`ends: ${ends.length} line end(s); ${fens.length} positions' games (the ends and every way into them)`);
   const games = await fetchGames(look, fens);
+  // Equal Elo (the owner, 2026-12-16): the ends near or under the bar read at equal Elo, Lichess's games and ratings.
+  const R = await ratingsLookups(look);
+  const equal = await endsAtEqual(R.look, chapter, ends, (f) => games.get(f), rule);
+  note(`ends: equal Elo from Lichess's explorer${R.token ? '' : ' (the cache folder alone: no LICHESS_TOKEN)'} for the ends on ${rule.minGames}+ games under ${rule.bad + 10}%: where it is had, it decides BAD`);
   look.close();
   const isPast = pastOf(look);
   const via = reachVia(o.study.chapters, (f) => games.get(f));
   const untouched = untouchedPaths(chapter, state?.untouched ?? []);
-  const rows = endRows({ chapter, ends, games: (f) => games.get(f), reach: (p) => via(chapter, p), rootOf: subtreeRootOf(o, state, chapter, prefix), past: isPast, untouched, rule });
+  const rows = endRows({ chapter, ends, games: (f) => games.get(f), reach: (p) => via(chapter, p), rootOf: subtreeRootOf(o, state, chapter, prefix), past: isPast, untouched, rule, equal });
   const bad = rows.filter((r) => r.kind === 'BAD');
   if (flags.has('prepared') && bad.length) {
     const dir = flags.get('dir');
@@ -5225,10 +5268,15 @@ async function growCommand(): Promise<number> {
         ports.save(tree);
         E19.quit();
       },
-      score: async (fen) => {
+      score: async (fen, path) => {
         const ex = await ports.games(fen);
         const score = ex ? scoreOf(ex, side) : undefined;
-        return ex && score !== undefined ? { score, games: (ex.white ?? 0) + (ex.draws ?? 0) + (ex.black ?? 0) } : undefined;
+        if (!ex || score === undefined) return undefined;
+        const games = (ex.white ?? 0) + (ex.draws ?? 0) + (ex.black ?? 0);
+        // Near or under the bar, our last move at equal Elo (Lichess's games and ratings) decides where it is had.
+        if (!path?.length || games < endsRule.minGames || score >= endsRule.bad + 10) return { score, games };
+        const eq = await equalAt((await ratingsLookups(look)).look, path.slice(0, -1), path.at(-1)!);
+        return { score, games, ...(eq?.equal !== undefined && eq.games >= endsRule.minGames ? { equal: eq.equal } : {}), ...(eq ? { elo: eloText(eq) } : {}) };
       },
       note,
     }, { settings, rounds: num('rounds', 6), ...(plan.sentences ? { sentences: plan.sentences } : {}), ends: { bad: endsRule.bad, minGames: endsRule.minGames, prepared: endsRule.prepared, common: 0.2, levels: 3 }, ...(deep ? { drillAll: true } : {}) });
@@ -5330,7 +5378,7 @@ async function growCommand(): Promise<number> {
     '',
     `## Line ends that scored badly (${decided?.ends.length ?? 0}; under ${endsRule.bad}% on ${endsRule.minGames}+ games)`,
     '',
-    ...(decided?.ends ?? []).map((e) => `- ${e.line}: ${e.score.toFixed(1)}% on ${e.games.toLocaleString('en')} games${e.prepared !== undefined ? `, prepared ${e.prepared.toFixed(1)}% (${e.prepared >= endsRule.prepared ? 'THE PLAYERS' : 'THE POSITION: an earlier deviation is his to weigh'})` : ''}; ${e.carried.length ? `carried on: ${e.carried.join('; ')}` : `not carried on (${e.why ?? 'no reply to carry it on with'})`}`),
+    ...(decided?.ends ?? []).map((e) => `- ${e.line}: ${e.score.toFixed(1)}% on ${e.games.toLocaleString('en')} games${e.elo ? ` (our last move: ${e.elo}${e.equal !== undefined ? '; read at equal Elo' : ''})` : ''}${e.prepared !== undefined ? `, prepared ${e.prepared.toFixed(1)}% (${e.prepared >= endsRule.prepared ? 'THE PLAYERS' : 'THE POSITION: an earlier deviation is his to weigh'})` : ''}; ${e.carried.length ? `carried on: ${e.carried.join('; ')}` : `not carried on (${e.why ?? 'no reply to carry it on with'})`}`),
     ...(decided?.keep.length ? ['', `For audit.json's width.keep when this system is applied (the replies carried on at a bad end, drilled against the judge's letter):`, ...decided.keep.map((k) => `- ${k}`)] : []),
     '',
     ...depthLines,
@@ -5465,7 +5513,8 @@ async function compareCommand(): Promise<number> {
       }
       const via = reachVia(sys.chapters, (f) => games.get(f));
       const rule = endsRuleOf(state).rule;
-      const rows = endRows({ chapter: sys.chapter, ends, games: (f) => games.get(f), reach: (p) => via(sys.chapter, p), rootOf: () => below, past: pastOf(look), untouched: [], rule });
+      const equalEnds = await endsAtEqual(R.look, sys.chapter, ends, (f) => games.get(f), rule);
+      const rows = endRows({ chapter: sys.chapter, ends, games: (f) => games.get(f), reach: (p) => via(sys.chapter, p), rootOf: () => below, past: pastOf(look), untouched: [], rule, equal: equalEnds });
       const eqHere = await equalAt(R.look, d, move);
       cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d), ...(eqHere ? { eq: eqHere } : {}) });
       for (const depth of [5, 7]) if (!practicalAt(fen, move, depth)) toAsk.set(`${fenKey(fen)}|${bareSan(move)}|${depth}`, { moves: lineOfPath(d), candidates: [move] });

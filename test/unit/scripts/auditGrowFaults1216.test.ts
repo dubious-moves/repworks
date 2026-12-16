@@ -15,6 +15,9 @@ import { lineEnds, spreadOf, spreadText } from '../../../scripts/audit/growrun.t
 import { sansOf } from '../../../scripts/audit/study.ts';
 import { compareTable, THIN_GAMES, type DecisionCell } from '../../../scripts/audit/compare.ts';
 import { eloRead, eloText } from '../../../scripts/audit/equalelo.ts';
+import { disagreeText, gamesDisagree, type GamesCandidate } from '../../../scripts/audit/moves.ts';
+import type { PracticalRead } from '../../../scripts/audit/moves.ts';
+import { ENDS_DEFAULT, endRows, endRowText } from '../../../scripts/audit/ends.ts';
 
 function chapterFrom(movetext: string): Chapter {
   const parsed = parseChapterFile(`[Event "T: C"]\n[StudyName "T"]\n[ChapterName "C"]\n[Orientation "white"]\n\n${movetext}\n`, 'ch');
@@ -257,4 +260,31 @@ test('compare: our move at equal Elo beside the games, each source named; the fi
   assert.match(table, /\| Our move at equal Elo \(Lichess's explorer: its games and ratings; ELO where the score leans on the rating gap\) \| Lichess 58\.0% on 1,996, at equal Elo 54\.5% \(its players \+45\) ELO \| Lichess 57\.4% on 431, at equal Elo 57\.0% \(its players \+5\) \|/);
   assert.match(table, /\| First 10: our move at equal Elo \(Lichess, positions on 20\+ of its games\) \| 53\.2% \(8 of 10\); 4 ELO \|/);
   assert.match(table, /\| Deep score \(deeprep on held-out games: not rating-adjusted\) \|/);
+});
+
+test('GAMES DISAGREE reads equal Elo where both moves have it, and says so; else the games\' own scores, said so', () => {
+  const cand = (san: string, score: number, eq?: { equal: number; games: number; se: number }): GamesCandidate => ({ san, games: 2000, score, wins: 0, draws: 0, losses: 0, ...(eq ? { eq: { raw: score, games: eq.games, equal: eq.equal, se: eq.se } } : {}) });
+  const p7: PracticalRead = { candidates: [], ours: 50, other: 'd4', otherValue: 55, gap: -5, depth: 7 } as unknown as PracticalRead;
+  // The games' own scores favour ours by 10, but at equal Elo the two are level: no disagreement left.
+  const level = gamesDisagree({ reading: 'CHANGE?', p7, games: { ratings: true, candidates: [cand('e4', 67.5, { equal: 60, games: 1500, se: 1.2 }), cand('d4', 57.5, { equal: 59.8, games: 1500, se: 1.2 })] } });
+  assert.equal(level, undefined, 'the gap was the ratings');
+  const still = gamesDisagree({ reading: 'CHANGE?', p7, games: { ratings: true, candidates: [cand('e4', 67.5, { equal: 63, games: 1500, se: 1.2 }), cand('d4', 57.5, { equal: 58, games: 1500, se: 1.2 })] } })!;
+  assert.deepEqual([still.basis, +still.points.toFixed(1)], ['equal Elo', 5]);
+  assert.match(disagreeText(still), /^GAMES DISAGREE \(at equal Elo, Lichess's games and ratings\): the games favour ours, e4, 63\.0% on 1,500 games, against Practical's d4, 58\.0% on 1,500/);
+  const raw = gamesDisagree({ reading: 'CHANGE?', p7, games: { ratings: false, candidates: [cand('e4', 67.5), cand('d4', 57.5, { equal: 58, games: 1500, se: 1.2 })] } })!;
+  assert.equal(raw.basis, 'the games');
+  assert.match(disagreeText(raw, false), /^GAMES DISAGREE \(the games' own scores, not rating-adjusted: no equal Elo for both\)/);
+});
+
+test('a line end read at equal Elo where it is had: BAD by it, said on the row', () => {
+  const ch = chapterFrom('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4 *');
+  const ends = [sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4')];
+  const ex = { total: 2000, white: 1030, draws: 200, black: 770, moves: [] } as unknown as CompactExplorer;
+  const base = { chapter: ch, ends, games: () => ex, reach: () => 0.001, rootOf: () => [], past: () => false, rule: ENDS_DEFAULT };
+  assert.equal(endRows(base)[0]!.kind, 'OK', '56.5% in the games');
+  const rows = endRows({ ...base, rule: { ...ENDS_DEFAULT, bad: 56 }, equal: () => ({ raw: 57.9, games: 2136, equal: 54.2, gap: 36, se: 1, elo: true }) });
+  assert.deepEqual([rows[0]!.kind, rows[0]!.byEqual], ['BAD', true]);
+  assert.match(endRowText(rows[0]!), /our last move: Lichess 57\.9% on 2,136, at equal Elo 54\.2% \(its players \+36\) ELO; the kind read at equal Elo/);
+  // Under the bar's games at Lichess: the games' own score decides.
+  assert.equal(endRows({ ...base, rule: { ...ENDS_DEFAULT, bad: 56 }, equal: () => ({ raw: 57.9, games: 40, equal: 50, se: 5 }) })[0]!.kind, 'OK');
 });

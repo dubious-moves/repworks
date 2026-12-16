@@ -3347,3 +3347,8 @@ The technical calls, each with its reason:
   --deep-like` grows a system as deep as the existing one by one measure of reach, a reply's share Maia's likelihood (the
   app's Maia 3, 23M) where the games after our move are under 20, and drills it whole down to that depth, so two systems'
   tables compare trees of equal depth. Was: grown to the judge's bars, H1 and H2 stopped by move 9 against 7. g4's 15.
+- **Equal Elo beside every games score the audit's tools print or decide on** (the owner, 2026-12-16, about 08:45 UTC: "If a
+  win rate is connected to elo, it needs to be flagged. "Equal elo" should also be part of the comparison."): the app's
+  score at equal ratings (§5.126), always from Lichess's games and ratings (a local index has none), its source named;
+  `ELO` where the two differ by 2+ points and 2+ standard errors; a rule that decides on a win rate (a bad line end,
+  GAMES DISAGREE) reads it where it has one and says so.

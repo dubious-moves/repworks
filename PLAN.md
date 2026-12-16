@@ -17611,3 +17611,30 @@ so their tables compared a shallow tree with a deep one.
   line ends of a made-up 7. g4 tree by the same measure and the floor they give, the data-backed rule on 20, compare's
   THIN; `auditGrow.test.ts`: the command with `--deep-like` and with `--deep-floor`, Maia in the process). Not live: the
   local index is on his PC.
+
+**Equal Elo beside every games score (the owner, 2026-12-16, about 08:45 UTC, through the coordinator).** His words: "I'm
+not sure to what extent we use "Equal elo" win rates currently, but they should at least be part of the comparisons/stats
+at some point. If a win rate is connected to elo, it needs to be flagged. "Equal elo" should also be part of the
+comparison. In repworks, 7. h4 seem to perform significantly better than the rest."
+- `scripts/audit/equalelo.ts`: a move's score at equal Elo is the app's own (§5.126, `equal.ts` `equalScore`, Lichess's
+  curve; where most games after the move came by another order, the position before stands in, its move that led there
+  and the filter's prior), set beside Lichess's own score for the same games. **`ELO`** marks a score that leans on the
+  rating gap: the games' score and the score at equal Elo differ by 2 points or more and by 2 or more standard errors of
+  the games' score (its own wins, draws and losses).
+- **Where the ratings come from.** A local index records none, so they are always Lichess's explorer's (his filter;
+  `LICHESS_TOKEN`, the app's 16 a minute, cached under Lichess's own keys), whatever explorer the games come from: each
+  row names its source, and a score at equal Elo is never set beside a local index's score as if from the same games.
+  With no token, only what the cache folder holds; elsewhere "equal Elo not available".
+- **`compare`**: "Our move at equal Elo" at each decision, "First N: our move at equal Elo" (positions on 20+ of Lichess's
+  games, with how many are `ELO`), "Prepared, our move in the games (the local index)" naming its source, and the deep
+  score labelled not rating-adjusted (deeprep's held-out games).
+- **Where a rule decides on a win rate, it reads equal Elo where it has one, and says so**: a line end that scores badly
+  (`ends`, `compare`'s count, `grow`'s carrying on; the ends on 100+ games under the bar plus 10, the kind "read at equal
+  Elo" on the row); `moves`' GAMES DISAGREE (both moves' scores at equal Elo where both have one on the bar's games, else
+  the games' own and said so), each candidate's games line carrying its equal-Elo read. The data-backed rule and risk
+  read no win rate (games' counts, Practical's values), so nothing changes there.
+- Live, from a cloud container on Lichess's explorer (his filter, blitz/rapid/classical 1600 to 2500) at 1. Nc3 d5 2. d4
+  Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O: 7. h4 57.6% on 449, 58.4% at equal Elo (its players 8 below their
+  opponents); O-O-O 56.7% on 931, 54.9% (+19); g4 57.9% on 2,136, 54.2% (+36) `ELO`; Nf3 53.5% on 918, 52.9% (+7). So
+  at equal Elo 7. h4 leads, by 3.5 over O-O-O and 4.2 over g4, as he read the panel. Tests: `auditGrowFaults1216.test.ts`
+  (the score and `ELO`, compare's rows, GAMES DISAGREE at equal Elo, a line end read at equal Elo).

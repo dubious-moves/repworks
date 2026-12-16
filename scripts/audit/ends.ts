@@ -7,6 +7,7 @@
 // which move of Black's, and the deepest move of ours above which it still holds (where an earlier deviation is looked
 // for). With Practical's prepared score of our last move (`--prepared`): THE PLAYERS where it is decent though the games
 // are bad (extend the line or say the plan), THE POSITION where both are bad (an earlier deviation). Pure.
+import { eloText, type EloRead } from './equalelo.ts';
 import { makeFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
@@ -57,6 +58,9 @@ export interface EndRow {
   holds?: EndStep;
   /** The move of Black's after which it falls under the bar for good (the first under it below `holds`). */
   falls?: EndStep;
+  /** Our last move at equal Elo (Lichess's games and ratings); `byEqual`: it decided the kind, not the games' own score. */
+  equal?: EloRead;
+  byEqual?: true;
   /** Practical's numbers for our last move (`--prepared`), and the reading. */
   practical?: { value?: number; prep?: number; games?: number; depth?: number; source?: string; reading: 'THE PLAYERS' | 'THE POSITION' | 'NOT RUN' };
 }
@@ -131,6 +135,11 @@ export interface EndsIn {
   past(fen: string): boolean;
   untouched?: readonly { line: string; path: readonly string[] }[];
   rule: EndsRule;
+  /**
+   * Our last move at equal Elo, from Lichess's games and ratings (equalelo.ts; the owner, 2026-12-16): where it has one on
+   * `minGames` of Lichess's games, it decides BAD in place of the games' own score, and the row says so.
+   */
+  equal?(path: readonly string[]): EloRead | undefined;
 }
 
 export function endRows(o: EndsIn): EndRow[] {
@@ -142,8 +151,11 @@ export function endRows(o: EndsIn): EndRow[] {
     const untouched = o.untouched ? untouchedAt(o.untouched, path) : undefined;
     const score = ex ? scoreOf(ex, side) : undefined;
     const n = ex ? gamesOf(ex) : undefined;
-    const kind: EndKind = !ex ? (o.past(fen) ? 'PAST THE INDEX' : 'NOT KNOWN') : (n ?? 0) < o.rule.minGames ? 'FEW GAMES' : score !== undefined && score < o.rule.bad && !untouched ? 'BAD' : 'OK';
-    const row: EndRow = { path: [...path], line: lineOf(o.chapter, path), reachAll: o.reach(path), ...(n !== undefined ? { games: n } : {}), ...(score !== undefined ? { score } : {}), kind, ...(untouched ? { untouched } : {}) };
+    const eq = o.equal?.(path);
+    const byEqual = eq?.equal !== undefined && eq.games >= o.rule.minGames ? eq.equal : undefined;
+    const judged = byEqual ?? score;
+    const kind: EndKind = !ex ? (o.past(fen) ? 'PAST THE INDEX' : 'NOT KNOWN') : (n ?? 0) < o.rule.minGames ? 'FEW GAMES' : judged !== undefined && judged < o.rule.bad && !untouched ? 'BAD' : 'OK';
+    const row: EndRow = { path: [...path], line: lineOf(o.chapter, path), reachAll: o.reach(path), ...(n !== undefined ? { games: n } : {}), ...(score !== undefined ? { score } : {}), kind, ...(untouched ? { untouched } : {}), ...(eq ? { equal: eq } : {}), ...(byEqual !== undefined ? { byEqual: true } : {}) };
     if (kind === 'BAD') {
       row.steps = endPath(o.chapter, path, o.rootOf(path), o.games);
       Object.assign(row, holdsAndFalls(row.steps, o.rule));
@@ -187,6 +199,7 @@ const gamesText = (n: number | undefined) => (n === undefined ? '?' : n.toLocale
 export function endRowText(r: EndRow): string {
   const head = `${r.kind.padEnd(14)} ${pct(r.score).padStart(6)} on ${gamesText(r.games).padStart(7)} games, ${oneIn(r.reachAll).padEnd(14)} ${r.line}`;
   const out = [head];
+  if (r.equal) out.push(`        our last move: ${eloText(r.equal)}${r.byEqual ? `; the kind read at equal Elo` : ''}`);
   if (r.untouched) out.push(`        UNTOUCHED: at or below ${r.untouched} (his work in progress, audit.json's untouched): not judged`);
   if (r.practical) {
     const p = r.practical;

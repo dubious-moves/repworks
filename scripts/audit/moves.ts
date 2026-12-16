@@ -31,6 +31,7 @@ import { parseSan } from 'chessops/san';
 import { sansOf } from './study.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import { NO_RATINGS } from '../explorer-source.ts';
+import { eloText, type EloRead } from './equalelo.ts';
 
 /**
  * Where a flag comes from: the screen (Stockfish, and Practical at d3 since §5.256, the siblings' move ahead there since §5.259),
@@ -432,6 +433,8 @@ export interface GamesCandidate {
   losses: number;
   /** The players' average rating in those games, as the explorer gives it (Lichess's; none from a local index). */
   rating?: number;
+  /** The move at equal Elo, from Lichess's games and ratings whatever explorer the games above come from (equalelo.ts). */
+  eq?: EloRead;
 }
 
 export interface GamesRead {
@@ -486,6 +489,8 @@ export interface GamesDisagree {
   z: number;
   /** Ours minus the other, the players' average ratings; absent where either is not known. */
   ratingGap?: number;
+  /** What the scores are: at equal Elo (both moves have one on the bar's games, Lichess's), else the games' own. */
+  basis: 'equal Elo' | 'the games';
 }
 
 const READ_AGAIN: readonly Reading[] = ['CHANGE?', 'ASK', 'CLOSE'];
@@ -505,13 +510,18 @@ export function gamesDisagree(r: Pick<MoveRow, 'reading' | 'p5' | 'p7' | 'games'
   if (!x || x.unread || !Number.isFinite(x.gap) || Math.abs(x.gap) <= HOLDS_POINTS) return undefined;
   const ours = r.games.candidates[0];
   const other = r.games.candidates.slice(1).find((c) => bare(c.san) === bare(x.other));
-  if (!ours || !other || ours.score === undefined || other.score === undefined || ours.games < bars.games || other.games < bars.games) return undefined;
-  const points = ours.score - other.score;
-  const se = Math.hypot(scoreSe(ours), scoreSe(other));
+  if (!ours || !other) return undefined;
+  // At equal Elo where both moves have it on the bar's games (the owner, 2026-12-16: a win rate that leans on the rating
+  // gap is no measure); else the games' own scores, as before, and said so.
+  const eqOk = (c: GamesCandidate) => c.eq?.equal !== undefined && c.eq.games >= bars.games;
+  const equal = eqOk(ours) && eqOk(other);
+  if (!equal && (ours.score === undefined || other.score === undefined || ours.games < bars.games || other.games < bars.games)) return undefined;
+  const points = equal ? ours.eq!.equal! - other.eq!.equal! : ours.score! - other.score!;
+  const se = equal ? Math.hypot(ours.eq!.se ?? 0, other.eq!.se ?? 0) : Math.hypot(scoreSe(ours), scoreSe(other));
   const z = se > 0 ? Math.abs(points) / se : Number.POSITIVE_INFINITY;
   const favours = points > 0 ? 'ours' : 'other';
   if (Math.abs(points) < bars.points || z < bars.z || favours === (x.gap > 0 ? 'ours' : 'other')) return undefined;
-  return { favours, ours, other, points, z, ...(ours.rating !== undefined && other.rating !== undefined ? { ratingGap: ours.rating - other.rating } : {}) };
+  return { favours, ours, other, points, z, basis: equal ? 'equal Elo' : 'the games', ...(ours.rating !== undefined && other.rating !== undefined ? { ratingGap: ours.rating - other.rating } : {}) };
 }
 
 const pct1 = (x: number) => `${x.toFixed(1)}%`;
@@ -523,13 +533,15 @@ export function disagreeText(d: GamesDisagree, ratings = true): string {
   const gap = d.ratingGap === undefined
     ? ratings ? ' (a rating not known)' : ` (ratings ${NO_RATINGS})`
     : Math.round(d.ratingGap) === 0 ? '; their players rate alike on average' : `; ${lost.san}'s players rate ${Math.abs(Math.round(d.favours === 'ours' ? d.ratingGap : -d.ratingGap))} points ${(d.favours === 'ours' ? d.ratingGap : -d.ratingGap) > 0 ? 'lower' : 'higher'} on average (${Math.round(lost.rating!)} against ${Math.round(won.rating!)})`;
-  return `GAMES DISAGREE: the games favour ${who(won)}, ${pct1(won.score!)} on ${won.games.toLocaleString('en')} games, against ${who(lost)}, ${pct1(lost.score!)} on ${lost.games.toLocaleString('en')} (${Math.abs(d.points).toFixed(1)} points, ${d.z >= 10 ? '10+' : d.z.toFixed(1)} standard errors)${gap}. The reading stays on Practical; ask rather than decide (PLAN.md §5.259).`;
+  if (d.basis === 'equal Elo') return `GAMES DISAGREE (at equal Elo, Lichess's games and ratings): the games favour ${who(won)}, ${pct1(won.eq!.equal!)} on ${won.eq!.games.toLocaleString('en')} games, against ${who(lost)}, ${pct1(lost.eq!.equal!)} on ${lost.eq!.games.toLocaleString('en')} (${Math.abs(d.points).toFixed(1)} points, ${d.z >= 10 ? '10+' : d.z.toFixed(1)} standard errors). The reading stays on Practical; ask rather than decide (PLAN.md §5.259).`;
+  return `GAMES DISAGREE (the games' own scores, not rating-adjusted: no equal Elo for both): the games favour ${who(won)}, ${pct1(won.score!)} on ${won.games.toLocaleString('en')} games, against ${who(lost)}, ${pct1(lost.score!)} on ${lost.games.toLocaleString('en')} (${Math.abs(d.points).toFixed(1)} points, ${d.z >= 10 ? '10+' : d.z.toFixed(1)} standard errors)${gap}. The reading stays on Practical; ask rather than decide (PLAN.md §5.259).`;
 }
 
 /** One candidate's games: "e4 55.0% (1,234 games, rating 2010)". */
 export function gamesCandidateText(c: GamesCandidate): string {
-  if (!c.games) return `${c.san} - (0 games)`;
-  return `${c.san} ${pct1(c.score!)} (${c.games.toLocaleString('en')} games${c.rating !== undefined ? `, rating ${Math.round(c.rating)}` : ''})`;
+  const eq = c.eq ? ` [${eloText(c.eq)}]` : '';
+  if (!c.games) return `${c.san} - (0 games)${eq}`;
+  return `${c.san} ${pct1(c.score!)} (${c.games.toLocaleString('en')} games${c.rating !== undefined ? `, rating ${Math.round(c.rating)}` : ''})${eq}`;
 }
 
 /** The games' line under the results: every candidate, ours first. */
@@ -543,7 +555,7 @@ export function gamesText(g: GamesRead | undefined): string | undefined {
 export function gamesHeadText(rows: readonly MoveRow[], bars: DisagreeBars, ratings: boolean): string {
   const shown = rows.filter((r) => r.games && !r.games.missing).length;
   const missing = rows.filter((r) => r.games?.missing).length;
-  return `Games beside the results (§5.259): each candidate's own score in the explorer's games at the position, from our side (wins plus half the draws), its games and its players' average rating (${ratings ? 'Lichess\'s' : `ratings ${NO_RATINGS}`}), at ${shown} row(s)${missing ? `; ${missing} with no explorer answer for the position` : ''}. GAMES DISAGREE on a CHANGE?, ASK or CLOSE row where Practical prefers one of ours and its best other and the games the other one, by ${bars.points}+ points on ${bars.games}+ games each, the difference ${bars.z}+ standard errors (audit.json's "screen": { "gamesDisagree": … }; --games-disagree P,G,Z): ${rows.filter((r) => r.disagree).length} row(s); no flag or reading changes.`;
+  return `Games beside the results (§5.259): each candidate's own score in the explorer's games at the position, from our side (wins plus half the draws), its games and its players' average rating (${ratings ? 'Lichess\'s' : `ratings ${NO_RATINGS}`}), at ${shown} row(s)${missing ? `; ${missing} with no explorer answer for the position` : ''}. GAMES DISAGREE on a CHANGE?, ASK or CLOSE row where Practical prefers one of ours and its best other and the games the other one, by ${bars.points}+ points on ${bars.games}+ games each, the difference ${bars.z}+ standard errors (audit.json's "screen": { "gamesDisagree": … }; --games-disagree P,G,Z): ${rows.filter((r) => r.disagree).length} row(s); no flag or reading changes. Each candidate's score at equal Elo in brackets, from Lichess's games and ratings (whatever explorer the games come from; ELO where a score leans on the rating gap, 2+ points and 2+ standard errors): ${rows.reduce((n, r) => n + (r.games?.candidates.filter((c) => c.eq?.equal !== undefined).length ?? 0), 0)} candidate(s) have one, ${rows.reduce((n, r) => n + (r.games?.candidates.filter((c) => c.eq?.elo).length ?? 0), 0)} ELO; GAMES DISAGREE reads it where both moves have it, else the games' own scores and says so.`;
 }
 
 /** Whether `his` (MoveFlag) says he decided the move by word: corrections.md or audit.json's exceptions (§5.241). */
@@ -607,14 +619,18 @@ function readingOf(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { readi
  * The flags with what was gathered for each, read. `games` (§5.259): the explorer's answer at a flag's position, for the
  * games' own result of each candidate and GAMES DISAGREE (`disagree`, its bars; `ratings` false for a local index).
  */
-export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]>; games?: (f: MoveFlag) => CompactExplorer | undefined; ratings?: boolean; disagree?: DisagreeBars }): MoveRow[] {
+export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]>; games?: (f: MoveFlag) => CompactExplorer | undefined; ratings?: boolean; disagree?: DisagreeBars; equal?: (f: MoveFlag, san: string) => EloRead | undefined }): MoveRow[] {
   return list.map((f) => {
     const p5 = o.report5 ? practicalRead(f, o.report5) : undefined;
     const p7 = o.report7 ? practicalRead(f, o.report7) : undefined;
     const cdb = o.chessdb?.get(key(f));
     const read = reading(f, p5, p7);
     const sans = [f.ours, ...f.others, ...((p7 ?? p5)?.candidates ?? []).map((c) => c.san)];
-    const games = o.games && toSettle(f) ? gamesRead(o.games(f), f.before, sans, o.ratings ?? true) : undefined;
+    const read0 = o.games && toSettle(f) ? gamesRead(o.games(f), f.before, sans, o.ratings ?? true) : undefined;
+    const games = read0 && o.equal ? { ...read0, candidates: read0.candidates.map((c) => {
+      const eq = o.equal!(f, c.san);
+      return eq ? { ...c, eq } : c;
+    }) } : read0;
     const row: MoveRow = { ...f, ...(p5 ? { p5 } : {}), ...(p7 ? { p7 } : {}), ...(cdb ? { chessdb: cdb } : {}), ...(games ? { games } : {}), ...read };
     const disagree = gamesDisagree(row, o.disagree);
     if (!disagree) return row;

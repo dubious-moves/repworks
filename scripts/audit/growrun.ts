@@ -368,7 +368,7 @@ export interface DecidePorts {
   /** The growing loop again, for the positions the deciding added. */
   grow(): Promise<void>;
   /** Our side's score in the games at a position (0 to 100) and how many, for the line ends. */
-  score(fen: string): Promise<{ score: number; games: number } | undefined>;
+  score(fen: string, path?: readonly string[]): Promise<{ score: number; games: number; equal?: number; elo?: string } | undefined>;
   note(text: string): void;
 }
 
@@ -389,6 +389,9 @@ export interface EndFound {
   line: string;
   score: number;
   games: number;
+  /** At equal Elo (Lichess's games and ratings), which decided it where given; `elo` the read in words. */
+  equal?: number;
+  elo?: string;
   /** Practical's prepared score of our last move, when known. */
   prepared?: number;
   /** The replies carried on (drilled with our move after each), as lines from move 1; none: nothing to carry it on with. */
@@ -571,12 +574,13 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
       const kids = (node.replies ?? []).filter((r) => drilled.has(edgeId(node.key, r.san)));
       if (kids.length) continue;
       const fen = fenAfter(node, node.chosen.move);
-      const s = fen ? await ports.score(fen) : undefined;
-      if (!s || s.games < o.ends.minGames || s.score >= o.ends.bad) continue;
+      const s = fen ? await ports.score(fen, [...node.path, node.chosen.move]) : undefined;
+      // At equal Elo where it is had (the owner, 2026-12-16: a win rate that leans on the rating gap is no measure of the line).
+      if (!s || s.games < o.ends.minGames || (s.equal ?? s.score) >= o.ends.bad) continue;
       const line = lineOfPath([...node.path, node.chosen.move]);
       if (ends.some((e) => e.line === line)) continue;
       const prepared = (node.rows7 ?? []).find((r) => same(r.san, node.chosen!.move))?.prep ?? (node.rows5 ?? []).find((r) => same(r.san, node.chosen!.move))?.prep;
-      const found: EndFound = { line, score: s.score, games: s.games, ...(prepared !== undefined ? { prepared } : {}), carried: [] };
+      const found: EndFound = { line, score: s.score, games: s.games, ...(s.equal !== undefined ? { equal: s.equal } : {}), ...(s.elo ? { elo: s.elo } : {}), ...(prepared !== undefined ? { prepared } : {}), carried: [] };
       ends.push(found);
       if (node.kind === 'shown') {
         node.kind = 'full';
