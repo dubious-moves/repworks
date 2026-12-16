@@ -258,17 +258,23 @@
 //   grow         --chapter C --line "<the position where we move>" --dir W --cache DIR [--sf-cache DIR] [--ort-node DIR]
 //                  [--system NAME] [--cut "<a line to and with a move of ours>" …] [--force "<line> => <move>: <reason>" …]
 //                  [--prefer "<line> => <move>: <reason>" …] [--plan plan.json] [--minutes N] [--positions N] [--batch 24]
-//                  [--depth 10] [--rounds 6] [--no-judge] [--fresh] [--explorer ADDRESS]
+//                  [--depth 10] [--rounds 6] [--no-judge] [--fresh] [--explorer ADDRESS] [--reuse-from DIR …] [--no-reuse]
+//                  [--reuse-days 14]
 //                  a system's subtree grown under the audit's own rules (PLAN.md §5.289), writing nothing to the study: from the
 //                  position where we move, our move by the close-call rules (Practical d5 over the panel's rows; the rows within
-//                  3 at depth 7 and Stockfish; ChessDB's best where Practical's top is UNVALUED; the engines where both are 0.30+
-//                  for a row within 3; a plan move, a transposition, the siblings' move kept within 3 where no engine is 0.30+
-//                  against it; a pick on under 10 games gives way to one on 50+; the screen's FLAG settled at Practical), the
+//                  3 at depth 7 and Stockfish, side by side; ChessDB's best where Practical's top is UNVALUED; at depth 7 a plan
+//                  move first, kept within 3 (the top included) where no engine has a row near the top 0.30+ above it; a pick
+//                  on under 10 games gives way to the best on 10+ within 3, else on 50+ (ASK 3+ under); where both engines are
+//                  0.30+ for a row within 3, Practical's best of the rows they do not have 0.30+ under it; a transposition, the
+//                  siblings' move kept within 3; the screen's FLAG settled at Practical; PLAN.md §5.289, 2026-12-16), the
 //                  replies from the games after it by the judge's shares, bars and width rule (2%+ reached at the lowest bar; a
 //                  narrow or a likely reply with our move alone), the most reached first, one node a position whatever orders
 //                  reach it. Then the judge in this process (inventory, measure, walk, judge --check on the ops applied in
-//                  memory): the tree whole, then the result as written, as often as it names a reply to drill; a line end that
-//                  scores badly carried on by its likeliest reply and each of 20%+. --cut: what the system replaces (a note
+//                  memory): the tree whole, then the result as written, as often as it names a reply to drill; three or more
+//                  single-move branches at a position extended by their most played reply, the most reached first, until two
+//                  are left; a line end that scores badly carried on by its likeliest reply and each of 20%+. A move into a
+//                  position the study continues from ends its line with one note. --reuse-from: other systems' work folders
+//                  (their kept grow reports, and the study's batch folders', reused by practical.ts --reuse; --no-reuse none). --cut: what the system replaces (a note
 //                  that led into it takes its subtree whole, comments and all). --force: the system's own move; --prefer: a plan
 //                  move, kept within 3; each with its reason, kept in calls.json. --plan: the same as a file ({ "cut", "force",
 //                  "prefer": [{ "at", "move", "reason" }], "sentences": { "<line with our move>": "text" } }). --minutes,

@@ -17366,11 +17366,16 @@ data, and not ported.
      row by 3 or more, each named candidate (the siblings' move, a plan move, a transposition) by 5 or more, and the
      screen (the search of `moves`, Stockfish 19, 1,000,000 nodes, three lines) has it under 0.50 behind; a move the
      screen has 0.50+ ahead that no row has is asked first, so a FLAG is settled before the choice;
-  4. else the contenders (5 at most) go to depth 7 and each to Stockfish, and there: a top on under 10 games gives way to
-     the best row on 50 or more; a row within 3 of the top that both ChessDB and Stockfish have 0.30+ above it is taken;
-     a plan move (`--prefer`, with its reason), then a move that transposes into lines the study or the tree already has,
-     then the siblings' move (two or more of the other replies at that position met with it, as `siblings` reads a
-     pattern) is kept within 3 of the top where neither engine has it 0.30+ below; else the top.
+  4. else the contenders (5 at most) go to depth 7 and each to Stockfish (asked together, run side by side since
+     2026-12-16), and there, in this order (the order since 2026-12-16, below): a plan move (`--prefer`, with its reason)
+     is kept within 3 of the top, the top itself included, where neither engine has a row near the top 0.30+ above it; a
+     top on under 10 games gives way to the best row on 10 or more games within 3 of it, else to the best on 50 or more
+     that neither engine has 0.30+ below the top (`ASK` where it is 3 or more under); where both ChessDB and Stockfish
+     have a row within 3 of the top 0.30+ above it, Practical's best of the rows near the top that neither engine has
+     0.30+ below that row is taken (the engines decide); then a move that transposes into lines the study or the tree
+     already has, then the siblings' move (two or more of the other replies at that position met with it, as `siblings`
+     reads a pattern), each kept within 3 of the top (the top included) where neither engine has it 0.30+ below; else
+     the top.
   The numbers (3, 5, 0.30, 10, 50, 5) are `audit.json`'s `grow`, these when absent. Every choice carries its rule, its
   numbers and its flags (`CLOSE`, `ASK`, `FLAG`, `SIBLING DIFFERS`) into `calls.json`. The most reached reply is chosen
   before its siblings are, so a pattern can form after it: when the tree is grown the siblings are read once more
@@ -17503,3 +17508,70 @@ positions deep, the back-up has little to count), and how often the risk rules t
 report; a
 system grown on the owner's local index (a cloud container cannot reach it); the first batch on his PC that uses it runs
 the comparison with the bf5 trees (the skill's systems.md).
+
+**The first live run, and what it changed (2026-12-16).** The batch h4-plan-2026-12-16 ran `grow` on his PC with his
+local index: the two bf5 systems again (F 2 h, N 57 min), then the h4 plans H1 and H2 and 4. Bg5. Its report (section 6,
+"grow's live check", with the evidence in `live-check/`, `plans/`, `calls/`, `grow/`) found what follows; each is fixed
+with a test (`cacheFile.test.ts`, `auditGrowFaults1216.test.ts`, `auditGrow.test.ts`; nothing of the local index can be
+run from a cloud container, so none of it was checked live).
+- **Two faults that stopped every run.** (1) `chessdb.jsonl` reached 536,954,122 bytes, past Node's longest string
+  (536,870,888 characters): `createFileCache`, `dropStale` and the store's `cache-pull`/`cache-push` read a store whole.
+  Now a store is read and written line by line (`scripts/cachefile.ts`), and compacted by the batch's own rule (its
+  `cdbcompact.py`): each key's last good record; a ChessDB rate-limit refusal dropped; a ChessDB record past the longest
+  age any read asks it under (7 days) dropped; an explorer answer kept at any age (the audit reads a local index's with
+  no limit). `cache-pull` and `cache-push` compact the folders they read, and a command that opens a store of 256 MB or
+  more compacts it first, each saying what it dropped; what any read returns is the same. A test reads a store past the
+  longest string. (2) `grow` quit the Stockfish 19 pool after its first loop and handed the quit pool to the next (a bad
+  line end carried on, a reply the judge named): "the sf19 engines were quit", exit 1, nothing written, and every grow of
+  the batch was run twice. The pool is made again when asked (`engine.ts reusablePool`); a test runs the command with
+  its judge on a fixture whose line end scores badly, so a second loop grows (it fails with the old pool).
+- **The rules of a choice (decided here, the tools' call).** (a) A `--prefer` that was Practical's own top lost to the
+  siblings' move (H2, 8. Qxd6 at 7. h4 Qd6): the plan move is read first, the top included, and named "the plan move";
+  it gives way only where an engine has a row near the top 0.30+ above it, or a row near the top is clearly safer (so a
+  transposition that is the top is kept the same way). (b) "A top on under 10 games gives way to the best on 50+" took
+  8. Bd3 on 108 games, 7.3 under the top O-O-O on 9, over h4 and g4 0.6 under on 14 and 20 games that both engines
+  preferred to Bd3. rules.md's rule is "prefer the data-backed move and Stockfish's best": a row on 10 or more games
+  within 3 of the top is data enough by the audit's own margin, so the best of those is taken; only where there is none,
+  the best on 50 or more that neither engine has clearly below the top, `ASK` where 3 or more under (his to weigh: a
+  gap that wide is no tie); never over a plan move, which comes first. (c) "The engines decide" took g4 over the top h4
+  while Nge2, 0.5 above g4 at depth 7, was not 0.30 below g4 at either engine (F, 6. Nge2 after 5. e3 Bd6, the bf5
+  tree's move). The engines rule out the rows they have clearly below their favourite; among the rest Practical decides,
+  as everywhere else inside the margin: so Practical's best of the rows near the top that neither engine has 0.30+ below
+  the engines' favourite is taken.
+- **The tree's lines.** (d) A move into a position the study continues from (H2's 6. h4 Bxf4 7. Qxf4 into decision 1's
+  7. h4) wrote a "transposes to" note on every reply: now the line ends on our move with one note (`into` on the node;
+  a tree an older run grew is read again). (e) A cut left an order that met the cut subtree by position alone, with no
+  note, ending on the opponent's move (6... c6 7. g4 O-O met 7. g4 c6): such an order takes the subtree whole as a
+  note's line does ("Moved whole … by position, with no note"), and one that cannot is a finding. (f) A cut of a
+  choice's branch (Bg5's cut of 4. g4, the main move of 4. g4 / his 4. Bg5): `grow.md` says `apply` will need
+  `--drop-alternatives`, his word to give.
+- **Single-move branches** (pass 2's rule, rules.md section 3): `grow` had no step for them, so its judge missed a target
+  and it exited 1 on every system. Now, after the judge reads the result, a position with three or more has its
+  branches extended by their most played reply, the most reached first, until two are left, which the judge keeps ("it
+  ends the extension of a single-move branch"). Extended, not made clickable lines: the judge drilled each reply, and one
+  it drills in a comment is a miss of the same check. A position left with two is a judgement the batch names with its
+  reason (`grow.md`, "Single-move branches").
+- **Text.** "g4 was NaN under" (a siblings' move Practical did not read): now its gap with "not read (UNVALUED 70%)".
+  CLOSE stood on 104 of F's 236 positions, mostly Practical's top kept with a row within 3: now only where the choice
+  moved off Practical's top, or our move is not the siblings' while theirs was within 3; `grow.md` lists those in the
+  tree first. The data-backed ASK compared a move with itself. The score backed up through our own choices is now "the
+  backed-up score" in `calls.json`, `grow.md` and `compare`, with why it is never set beside deeprep's deep score or
+  Practical (F: 63.8 backed up, 57.7 deeprep's, 54.1 Practical d7 at the decisions: it reads high by construction).
+  `grow-parts.txt` covered only the last run and could read "-1 from cache": each run's parts are kept in
+  `grow-parts.json` after every batch and added up, the runs and the wall time listed.
+- **Speed, measured.** Where F's 2 hours went (the batch's kept parts; Bg5's: Practical depth 5 41%, the judge's measure
+  30%, depth 7 16%, Stockfish on the contenders 8%, the screen 6%): Practical's searches, about 16 s a cold position at
+  depth 5 and 20 s at depth 7, of which ChessDB's lookups (about 117 a cold position, three in flight by its rule) are
+  most; about 3 s a position when the caches hold it. The tree is about twice the batch's hand-built one because grow
+  reads every reply the judge's bars reach (236 positions, 121 of them our move alone, 54 grown and not written: the
+  judge needs every one to decide what is drilled). Choices were not to change, so nothing was made cheaper at the cost
+  of a different move: the replay below shows that taking a comment line's move from the parent's report (18 of F's 119
+  differ) or deciding it at depth 5 alone (8 differ) would change moves. What changed: the screen runs beside the batch's
+  first depth 5 run and Stockfish on the contenders beside depth 7 (the same searches); other systems' kept grow reports
+  are reused (`--reuse-from`, the batch folders; §5.266's rule; in h4-plan-2026-12-16, 43 of 227 depth 5 positions and
+  8 of 73 at depth 7 had been asked the same way by an earlier system); `grow-parts.txt` gives the wall time.
+  `scripts/audit/growreplay.ts` replays a kept `tree.json.gz` with every answer as recorded (nothing asked) and costs its
+  schedule at a run's measured rates: F 88.6 min with the parts one after another, 71.2 min with Stockfish beside
+  Practical (20% less); N 42.1 and 34.3 (18%); at H1-d2's rates 21% and 20%. The replay chose the same move as the
+  record at every position but those the rule changes above turn (F's 6. Nge2, N's three data-backed rows). The
+  estimate in systems.md is now from these rates: about 25 to 30 s a position grown, all told, with a cold cache.

@@ -3320,3 +3320,22 @@ The technical calls, each with its reason:
   reading of those words and of rules.md (`audit.json`'s `grow.risk` changes them); outside 3 points the choice stays
   with Practical and, where a clearly safer move is within 5, is asked of him. No decision of his is built in: 4. Bg5
   against 4. g4 at 1. Nc3 d5 2. d4 Bf5 3. f3 Nf6 is undecided, by his word.
+
+## Revision of 2026-12-16 (grow's rules after its first live run: PLAN.md §5.289)
+- **The order of a choice at depth 7**: a plan move (`--prefer`) is read first, Practical's top included, and kept unless
+  an engine has a row near the top 0.30+ above it or a row near the top is clearly safer; then the data-backed rule; then
+  the engines'; then a transposition and the siblings' move (each kept the same way, the top included). Was: the
+  data-backed rule and the engines' first, and a plan move that was the top itself lost to the siblings' move. Why: the
+  batch h4-plan-2026-12-16 had to force his 8. Qxd6 and 8. h4 for it; a plan move is the system's own, the reason the
+  system is grown.
+- **An edge on a handful of games** (under 10) gives way to the best row on 10 or more games within 3 of the top, else
+  to the best on 50 or more that neither engine has clearly below the top (asked of him where 3 or more under). Was: the
+  best on 50 or more, whatever the gap. Why: 8. Bd3, 7.3 under, was taken over two rows 0.6 under on 14 and 20 games
+  that both engines preferred; rules.md's "prefer the data-backed move and Stockfish's best" asks for games behind the
+  move, and 10 games within the audit's 3-point margin are that.
+- **The engines decide** among the rows they do not have clearly below their favourite, by Practical. Was: their
+  favourite itself, though a row 0.5 above it at depth 7 was level at both engines (F's 6. Nge2, the batch's own tree's
+  move). Why: inside the margin Practical decides wherever the engines do not clearly disagree.
+- **Single-move branches** at a position with three or more are extended by their most played reply, the most reached
+  first, until two are left; never made clickable lines by the tool (the judge drilled each reply). Why: pass 2's rule
+  (rules.md section 3) as the judge applies it, which keeps such an extension.

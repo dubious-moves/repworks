@@ -22,8 +22,9 @@ A system is a root (the position where we move, from move 1), what it cuts, and 
 - `--force "<the line where we move> => <move>: <reason>"`: the system's own move, taken whatever the
   measures say (the decision itself: "System F: f3 with ...Nf6 and Bf4 in too.").
 - `--prefer "<line> => <move>: <reason>"`: a plan move, kept against a Practical edge under 3 where neither
-  engine is 0.30+ against it (the system's move in a twin line; the move a deck rule gives). Past 3 it loses,
-  and `calls.json` says so.
+  engine has a row near the top 0.30+ above it (the system's move in a twin line; the move a deck rule gives). It is
+  read first, before the data-backed rule, the engines' rule and the siblings' move, and stands where it is Practical's
+  top (the rule names "the plan move"). Past 3 it loses, and `calls.json` says so.
 - Both take a reason, kept with the choice. Keep them in a file in the batch folder, `--plan plan.json`:
   `{ "cut": [...], "force": [{ "at", "move", "reason" }], "prefer": [...], "sentences": { "<the line with our
   move>": "one sentence" } }`.
@@ -42,6 +43,21 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
 - Defaults: `--batch 24` (positions a Practical run; each run of practical.ts reads the cache folder once), `--depth 10` (our moves from the root), `--rounds 6`
   (the judge's readings of the result). A budget: `--minutes N` or `--positions N`; it stops with the most
   reached part done (exit 1, `NOT COMPLETE`), and the same command goes on from `$W/grow-F/tree.json`.
+- **Other systems of the batch**: give their work folders as `--reuse-from $W/grow-H1` (several times): a position
+  one of them asked at Practical the same way (the same settings, the same moves asked, every row done, at most
+  `--reuse-days` old, audit.json's `screen.reuseDays`, 14) is taken from its report, not searched again; the study's
+  batch folders are read too. `--no-reuse` reads none. `grow.md` says how many it took.
+- **The cache folder**: a store of 256 MB or more is compacted when a command opens it (each key's last good record,
+  a ChessDB record past 7 days dropped; what any read returns is the same), and `cache-pull`/`cache-push` compact the
+  folders they read; each says what it dropped. A store past Node's longest string (537 MB, the batch
+  h4-plan-2026-12-16) is read line by line.
+- **Time**: with a cold cache, about 16 s a position at Practical depth 5 and 20 s at depth 7 (ChessDB's lookups, three
+  in flight, are most of it), about 3 s when the caches hold it; Stockfish runs beside Practical; the judge about 10 s a
+  position on a first reading. All told, plan on 25 to 30 s a position grown: F (236 positions, 78 at depth 7) took 2 h
+  in h4-plan-2026-12-16, N (87) 57 min, Bg5 (70) 48 min; about a fifth less since Stockfish runs beside Practical
+  (measured by `node scripts/audit/growreplay.ts <tree.json.gz>` on F's and N's kept trees). The tree grows every reply
+  the judge's bars reach, so it is about twice a hand-built one. `grow-parts.txt` adds up a stopped run and the run that
+  resumed it, with the wall time.
 - One process that asks ChessDB at a time: do not run two `grow`s side by side (or set
   `REPWORKS_CHESSDB_IN_FLIGHT` as for any two).
 - Exit 0: grown, and its own judge meets every target. Exit 1: a finding, listed under `Findings` in
@@ -52,10 +68,13 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
 
 **Read `grow.md`**, then `calls.json`:
 
-- `ASK`: the measures point two ways (a forced move 3+ under Practical's top; a pick on a handful of games
-  that both engines back; no row at all). Each is his: a question in the list, with your recommendation.
-- `CLOSE`: decided inside 3 points. Read the rule and the numbers; where the fit says otherwise (a twin line,
-  a deck rule, the games), give it as `--prefer` with the reason and grow again.
+- `ASK`: the measures point two ways (a forced move 3+ under Practical's top; the data-backed move 3+ under a top
+  that rests on a handful of games; no row at all). Each is his: a question in the list, with your recommendation.
+- `CLOSE`: the choice moved off Practical's top inside 3 points (a plan move, the data-backed rule, the engines, a
+  transposition, the siblings' move, the safer move, or ChessDB where the top is not read), or our move is not the
+  siblings' while theirs was within 3. Practical's top kept with another row within 3 is no `CLOSE` (`calls.json` has
+  the numbers). Read the rule and the numbers; where the fit says otherwise (a twin line, a deck rule, the games), give
+  it as `--prefer` with the reason and grow again. `grow.md` lists them in the tree first, then in comments.
 - `SIBLING DIFFERS` with `CLOSE` and "chosen after it" in the reason: the most reached reply was chosen before
   its siblings, which then formed a pattern with another move inside 3 points of ours. The rule keeps the
   siblings' move: give it as `--prefer` and grow again (`--fresh`), or keep ours and write why.
@@ -66,9 +85,9 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   `worstLine` in `calls.json`). A reply is common at 10% or more, or at 5%+ where still reached at the
   judge's lowest bar; the weakness is a common reply under 50%.
   - `RISK`: the move was taken over Practical's pick, inside 3 points, because the pick has a common reply
-    under 50 and this move's worst common reply is 3 or more above it. `RISK UNPROVEN`: the scores at depth do
+    under 50 and this move's worst common reply is 3 or more above it. `RISK UNPROVEN`: the backed-up scores do
     not bear it out. Then, and whenever the choice matters to the system, grow the pick as a system of its own
-    (`--force`) and `compare` the two: only that gives the pick's own scores at depth and worst-case lines.
+    (`--force`) and `compare` the two: only that gives the pick's own backed-up scores and worst-case lines.
   - `UNDER 50`: after preparation a common reply still scores under 50. Read its worst-case line: a better
     move below it (a `--prefer`), or a weakness of the system to name in the report.
   - `ASK` with "clearly safer": outside 3 points Practical's pick stands; a candidate within 5 is clearly
@@ -84,6 +103,18 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   on a tool's output), and give it in the plan's `sentences`.
 - `Line ends that scored badly`: carried on by the tool; the lines under "For audit.json's width.keep" go
   into `width.keep` when the system is applied. `THE POSITION` is his to weigh (an earlier deviation).
+- `Single-move branches` (rules.md section 3, pass 2's rule): at a position with three or more, the tool extends them
+  by their most played reply, the most reached first, until two are left (the judge keeps such an extension). Each
+  `extended:` line is drilled against the judge's letter for that reason. A position left with two is a judgement: name
+  each branch in the report with its reason (its one move important to know). `not extended:` says why (no games after
+  our move, a note).
+- `apply needs --drop-alternatives` in the head: a cut takes a branch of a choice (two moves of ours at one node) out
+  while its position stays. That is his word to give: name it in the report's question; `apply` refuses without it.
+- `Moved whole … by position, with no note`: an order that met the cut subtree by position alone (its line ended where
+  the subtree went on) took it, as a note's line does. A `Findings` line "an order that met what is cut by position" is
+  one that could not.
+- A move of ours into a position the study continues from ends its line with one "transposes to" note on that move;
+  nothing is grown below it.
 - Keep in the batch folder: `calls.json`, `grow.md`, `grow.json`, `judge-check.txt`, `ops.json`, `tree.json`
   (gzip it when large), the plan, and `practical/` (`judge --practical`, `ends --prepared`, `siblings` and
   `compare` read the kept reports).
@@ -129,14 +160,17 @@ t compare $A compare $D --study $S --chapter $C --system "Now=$D" --system "F=..
 
 The risk rows are read after preparation: from the decision down, each reply's score is backed up through
 the system's own moves below it (by position, a transposition followed anywhere in its chapters), on the
-reports kept. `Our move after preparation` is that score with the positions counted (and how many had a
+reports kept. `Our move, backed-up score` is that score with the positions counted (and how many had a
 report: the rest stand on Practical's value after the reply; `--first 40` widens what `--ask` asks),
 `Common replies after preparation: worst, spread, under 50%` and `Worst-case line` (the common reply where
 we score lowest, level by level, each bracket its share and our score after it) are the decision's, and
 `First N: common replies under 50%` and `First N: worst common reply, spread` weigh the positions below by
 reach. A system whose averages are level but which has common replies under 50% after preparation, or a
 worst-case line that ends low, is the riskier one; the recommendation quotes the worst-case line of each.
-This is not deeprep's deep score (the games that followed our lines; `--deep`): give both.
+This is not deeprep's deep score (the games that followed our lines; `--deep`), and not Practical at the decision:
+backed up through our own choices it reads above both (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep
+score, 54.1 Practical d7 at the decisions). Give each, compare each only with the same measure of another system,
+never one beside the other.
 
 The first system is the study as it stands. `--ask --dir` runs Practical (depth 5; the decisions at depth 7
 too) on the positions no kept report has; without it they read `-` and the command exits 1. The deep score is
@@ -152,12 +186,28 @@ the ops of each system kept in the batch folder for the batch that applies his c
 <file> --base <the base>`), with the `width.keep` lines, the `audit.json` entries of what is cut, and the
 rule's wording for `rules.md` and the deck.
 
-## The first batch on his PC: `grow` against the bf5 trees
+## The live check: what the first PC batch found, and what the next batch checks
 
-`grow` was checked in a cloud container with made-up games and the batch's own numbers; a system grown on
-his local index was not. The first PC batch that uses it grows the two systems of `bf5-systems-2026-12-15`
-again, on scratch folders, before its own work (about half an hour; the caches hold most of it), and reports
-the differences:
+`grow` was first run on his PC by the batch `h4-plan-2026-12-16` (its report, section 6; PLAN.md §5.289): the two
+systems of `bf5-systems-2026-12-15` grown again on his local index (F 2 h, N 57 min; 13 of their moves differed from
+bf5's trees, eight of them ties at depth 7 that bf5 read at depth 5, none wrong by the measures), then the h4 plans and
+4. Bg5. `round` on each applied scratch agreed with grow's own judge. Its faults are fixed (each with a test; nothing of
+the local index can be checked from a cloud container): the cache store past Node's longest string; the Stockfish pool
+quit after the first loop (every grow needed a second run); a plan move that was the top losing to the siblings' move;
+the data-backed rule taking a row 7 points under; "the engines decide" passing over a row above their favourite; a note
+on every reply instead of one on our move into the study; an order orphaned by a cut; single-move branches with no step
+(the judge missed a target on every system); "NaN under", "-1 from cache", CLOSE on nearly every position, a resumed
+run's parts not added up, the backed-up score beside deeprep's.
+
+The next batch that uses `grow` on his PC checks, and reports:
+- one run each, no second (a bad line end carried on, a reply the judge named, grown in the same run);
+- `cache:` lines (a compaction, what it dropped) wherever a store passed 256 MB, and `cache-pull`'s and `cache-push`'s;
+- `grow.md`'s `Single-move branches` (what was extended, what is left with two) and that the judge meets every target;
+- the wall time in `grow-parts.txt` against this file's estimate, and how many positions `--reuse-from` took;
+- every `CLOSE` and `ASK` read (they are now few), and each `the plan move`, `the data-backed move` and `the engines
+  decide` row against the rules above.
+
+To grow the bf5 systems again (a check of the tool after a change to its rules):
 
 ```sh
 OLD=$D/notes/$S/batches/bf5-systems-2026-12-15; R="1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5"; P="1. Nc3 d5 2. d4 Bf5"
@@ -171,13 +221,10 @@ $A grow ../bf5-base --study $S --chapter k2kyJU1R --system N --line "$P" --cut "
   --force "$P => Bf4: System N: 3. Bf4 against 2... Bf5." \
   --prefer "$P 3. Bf4 e6 => e3: N heads for the e3, Nf3, Ne5 tree." \
   --dir $W/bf5-N --cache ~/cache/a --sf-cache ~/cache/sf --ort-node ~/ort > $W/bf5-N.log 2>&1
-node scripts/chapter-diff.ts <a scratch with $OLD/ops/ops-F.json applied> <a scratch with $W/bf5-F/ops.json applied> \
-  --study $S --chapter k2kyJU1R --line "$R"
 git -C $D worktree remove ../bf5-base
 ```
 
-Report: the wall time of each (`grow-parts.txt`: which part dominates), the positions asked, the judge's
-rounds; what the risk rules did (`grow.md`'s `Risk`: each `RISK`, `RISK UNPROVEN`, `UNDER 50` and `TRAP`,
-the system's score at depth and its worst-case line); each move that differs from the batch's tree with `calls.json`'s rule and numbers beside the batch's
-`calls.json` (the same choice, or the reason for the difference); and whether `round` on each applied
-scratch finds what `grow`'s own judge found.
+A grown tree's schedule, with no request (every answer as its `tree.json.gz` recorded): `node scripts/audit/growreplay.ts
+$W/bf5-F/tree.json --rates <d5>,<d7>,<screen>,<contender>` (seconds, from that run's `grow-parts.txt`) prints the
+positions each part asked, whether the replay chose the recorded move everywhere, and the wall time with the parts one
+after another and with Stockfish beside Practical.
