@@ -96,7 +96,7 @@ import { EXPLORER_ENV, explorerSetting, openSource, sourceText, type LocalIndex 
 import { gateText, isLocalUrl, localGate } from './local-gate.ts';
 import { infoAnswers } from './audit/lookups.ts';
 import { closeFetch, exitWhenWritten, guardEarlyEnd, stepNoted } from './exit.ts';
-import { scrubPaths } from './audit/paths.ts';
+import { homeFlag, scrubPaths } from './audit/paths.ts';
 import { COMPACT_BYTES, compactedText } from './cachefile.ts';
 
 // Paths relative or from ~ (PLAN.md §5.243): a batch keeps what this prints (Cache:, Report:, the echoed command).
@@ -114,8 +114,9 @@ for (let i = 0; i < args.length; i++) {
   const next = args[i + 1];
   if (next === undefined || next.startsWith('--')) flags.set(a.slice(2), 'true');
   // --reuse may be given several times (one path a flag: Git Bash converts a whole-argument path only), or as a comma list.
-  else if (a === '--reuse' && flags.has('reuse')) flags.set('reuse', `${flags.get('reuse')},${args[++i]!}`);
-  else flags.set(a.slice(2), args[++i]!);
+  // A `~` the shell left (a quoted value) is the home folder (paths.ts `homeFlag`, the batch h4-deep-2026-12-16).
+  else if (a === '--reuse' && flags.has('reuse')) flags.set('reuse', `${flags.get('reuse')},${homeFlag(args[++i]!)}`);
+  else flags.set(a.slice(2), homeFlag(args[++i]!));
 }
 const flag = (name: string, fallback: string): string => flags.get(name) ?? fallback;
 const num = (name: string, fallback: number): number => {
@@ -301,7 +302,7 @@ async function main(): Promise<void> {
   const cache = createFileCache(cacheDir, () => Date.now());
   say(`Settings: ${settingsText(settings)}`);
   totals.chessdbCachedRefusals = cache.refused();
-  for (const c of cache.compacted()) say(`Cache: compacted, as it passed ${COMPACT_BYTES / 2 ** 20} MB: ${compactedText(c, cacheDir)}`);
+  for (const c of cache.compacted()) say(`Cache: ${c.written ? 'compacted' : 'past'} ${COMPACT_BYTES / 2 ** 20} MB: ${compactedText(c, cacheDir)}`);
   say(`Cache: ${cacheDir} (${cache.size()} answers${cache.refused() ? `; ${cache.refused()} ChessDB rate-limit refusal(s) in its file skipped, never read as answers` : ''})`);
   const maia = settings.maia ? maiaAsk(settings.maia.model, num('threads', 2)) : undefined;
   const watched = index ? watchLocal(http, index) : undefined;

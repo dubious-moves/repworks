@@ -25,6 +25,15 @@ export const STORE_MAX_AGE: Record<CacheStore, number> = { explorer: Infinity, c
 /** A store this size or more is compacted when a command opens it (bytes): well under Node's longest string, and a quick start. */
 export const COMPACT_BYTES = 256 * 1024 * 1024;
 
+/**
+ * At an open, a store is written again only when this share of its lines or more can go (the batch h4-deep-2026-12-16: a
+ * 306 MB store of good records stayed above `COMPACT_BYTES` after its compaction, 0 dropped, so every command that opened it
+ * wrote 306 MB again). Under it the store is left as it is, and said: reading it line by line costs no more than its size.
+ * As ChessDB's answers pass their 7 days, or answers are asked again, the share grows and the next open compacts it.
+ * `cache-pull` and `cache-push` compact whenever anything at all can go, and never write a store when nothing can.
+ */
+export const COMPACT_SHARE = 0.1;
+
 const CHUNK = 8 * 1024 * 1024;
 
 /**
@@ -139,11 +148,20 @@ export interface Compacted {
   old: number;
   /** Lines that are no record. */
   bad: number;
+  /** False: too little could go (under the share asked, or nothing), so the file was left as it was. */
+  written: boolean;
+  /** The share of lines asked for a write (0: anything at all). */
+  minShare: number;
 }
 
 /** A compaction in words: what it kept and what it dropped. */
 export function compactedText(c: Compacted, where: string): string {
   const mb = (b: number) => `${(b / 1e6).toFixed(1)} MB`;
+  if (!c.written) {
+    const drop = c.lines - c.kept;
+    const pct = c.lines ? (100 * drop) / c.lines : 0;
+    return `${c.store}.jsonl in ${where}: ${c.lines.toLocaleString('en')} line(s), ${mb(c.bytesBefore)}, not compacted: ${drop.toLocaleString('en')} line(s) could go (${pct < 1 && drop ? pct.toFixed(2) : Math.round(pct)}%), ${drop ? `under the ${Math.round(c.minShare * 100)}% that is worth writing the file again` : 'nothing to drop'}; it is read line by line, whatever its size, and is compacted once ${c.minShare ? `${Math.round(c.minShare * 100)}% of it` : 'anything'} can go.`;
+  }
   return `${c.store}.jsonl in ${where}: ${c.lines.toLocaleString('en')} line(s), ${mb(c.bytesBefore)} → ${c.kept.toLocaleString('en')} record(s), ${mb(c.bytesAfter)}; dropped ${c.duplicates.toLocaleString('en')} older record(s) of a key answered again, ${c.old.toLocaleString('en')} older than any read asks (${c.store === 'chessdb' ? `${STORE_MAX_AGE.chessdb / 86_400_000} days` : 'none: an explorer answer is kept at any age'}), ${c.refused.toLocaleString('en')} rate-limit refusal(s), ${c.bad.toLocaleString('en')} line(s) cut short. What any read returns is the same.`;
 }
 
@@ -166,9 +184,10 @@ const recordLine = (r: CacheRecord) => JSON.stringify({ k: r.k, t: r.t, v: r.v }
 /**
  * A store file written again with only what any read can use (the rule at the head of this file). `read`: the records as
  * already read (createFileCache's), to save a second reading. Records appended while it ran (another process using the
- * same folder) are read from where the reading stopped and kept. Undefined: no such file.
+ * same folder) are read from where the reading stopped and kept. Undefined: no such file. Written only when something
+ * can go, and at least `minShare` of the lines (`written: false` otherwise, the file untouched).
  */
-export function compactStore(dir: string, store: CacheStore, now: number, read?: ReturnType<typeof readStoreFile>): Compacted | undefined {
+export function compactStore(dir: string, store: CacheStore, now: number, read?: ReturnType<typeof readStoreFile>, o: { minShare?: number } = {}): Compacted | undefined {
   const path = join(dir, `${store}.jsonl`);
   if (!existsSync(path)) return undefined;
   const got = read ?? readStoreFile(path, store);
@@ -190,10 +209,15 @@ export function compactStore(dir: string, store: CacheStore, now: number, read?:
     }, at);
   }
   const { keep, old } = keptRecords(store, recs, now);
-  const bytesAfter = writeLines(path, (function* () {
-    for (const r of keep) yield recordLine(r);
-  })());
-  return { store, lines, bytesBefore: at, kept: keep.length, bytesAfter, duplicates: lines - refused - bad - recs.size, refused, old, bad };
+  const minShare = o.minShare ?? 0;
+  const drop = lines - keep.length;
+  const written = drop > 0 && drop >= minShare * lines;
+  const bytesAfter = written
+    ? writeLines(path, (function* () {
+      for (const r of keep) yield recordLine(r);
+    })())
+    : at;
+  return { store, lines, bytesBefore: at, kept: keep.length, bytesAfter, duplicates: lines - refused - bad - recs.size, refused, old, bad, written, minShare };
 }
 
 /** The size of a store file in bytes (0 when there is none). */

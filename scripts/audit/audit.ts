@@ -406,9 +406,9 @@ import { scanText, stops } from './scan.ts';
 import { continuedAt, systemTest, systemTestText, type SystemTest } from './systemtest.ts';
 import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
 import { gateText, gateTotals } from '../local-gate.ts';
-import { closeFetch, exitWhenWritten, guardEarlyEnd, runOwn, stepNoted } from '../exit.ts';
+import { closeFetch, exitWhenWritten, guardEarlyEnd, runOwn, stepNoted, wordsText } from '../exit.ts';
 import { shownInSentence } from './sentence.ts';
-import { pathFrom, scrubPaths, shownPath } from './paths.ts';
+import { homeFlag, pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, scoreOf, summaryText, type EndRow, type EndsRule } from './ends.ts';
 import { practicalBook, readReports, type PracticalBook } from './practicalread.ts';
 import { untouchedAt, untouchedPaths } from './untouched.ts';
@@ -453,7 +453,8 @@ for (let i = 0; i < args.length; i++) {
   else if (args[i + 1] === undefined) fail(`${a} takes a value`);
   else {
     const name = a.slice(2);
-    const value = args[++i]!;
+    // A `~` the shell left (a quoted value) is the home folder here too (paths.ts `homeFlag`).
+    const value = homeFlag(args[++i]!);
     flags.set(name, MANY.has(name) && flags.has(name) ? `${flags.get(name)}\n${value}` : LISTS.has(name) && flags.has(name) ? `${flags.get(name)},${value}` : value);
   }
 }
@@ -677,7 +678,7 @@ async function lookups(): Promise<Lookups> {
   if (!offline && !token && !local) fail('LICHESS_TOKEN is not set: set it, or pass --offline to answer from the cache alone, or ask a local explorer (--explorer localhost:9337)');
   // An explorer answer is good for the audit's counts for longer than the app keeps it.
   const look = createLookups({ cacheDir: need('cache'), token, offline, explorerDays: days, ...(local ? { local } : {}) });
-  for (const c of look.compacted()) note(`cache: compacted, as it passed ${COMPACT_BYTES / 2 ** 20} MB: ${compactedText(c, need('cache'))}`);
+  for (const c of look.compacted()) note(`cache: ${c.written ? 'compacted' : 'past'} ${COMPACT_BYTES / 2 ** 20} MB: ${compactedText(c, need('cache'))}`);
   opened.push(look);
   return look;
 }
@@ -1557,8 +1558,8 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     note(`moves: ${partName === `Practical d${depth}` ? `Practical depth ${depth}` : partName} on ${items.length} position(s): node scripts/practical.ts ${a.join(' ')}`);
     const t0 = Date.now();
     // Watched as its watchdog would (§5.257): a run that sits after its work is ended from here, its code read from its summary.
-    const raw = (await runOwn([PRACTICAL_SCRIPT, ...a, '--summary', summary], { name: 'practical.ts', stdio: ['ignore', 'ignore', 'inherit'] })).status;
-    const status = practicalStatus(raw, summary);
+    const ran = await runOwn([PRACTICAL_SCRIPT, ...a, '--summary', summary], { name: 'practical.ts', stdio: ['ignore', 'ignore', 'inherit'], tail: 8 });
+    const status = practicalStatus(ran.status, summary);
     const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as PracticalSummary) : undefined;
     // Positions taken from the batch folders' kept reports (§5.266) count as from the cache, each report named.
     const p: Part = { name: partName, ms: Date.now() - t0, cache: (sum?.resumed ?? 0) + (sum?.reused ?? 0), asked: sum?.asked ?? 0, note: sum ? `${items.length} position(s): ${sum.resumed} already in the report, ${reuseWords(sum, batchesDir)}${sum.asked} run; requests: ${sum.local} local explorer, ${sum.explorer} Lichess explorer, ${sum.chessdb} ChessDB (${sum.chessdbLimited ?? 0} refused for its rate limit and asked again)` : `${items.length} position(s); no summary (status ${status})` };
@@ -1566,9 +1567,9 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     parts.push(p);
     appendFileSync(stepsFile, partSteps('moves', p, Date.now()));
     // 4: the local explorer did not answer, or stopped: the table is not written with rows it could not value.
-    if (status === 4 && sum?.stoppedBy === 'chessdb') fail(`moves: Practical stopped: ChessDB kept refusing for its rate limit (its words above). Nothing was written; wait a while, make sure no other process asks ChessDB, and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
-    if (status === 4) fail(`moves: Practical stopped: the local explorer at ${explorer} does not answer (its words above). Nothing was written; start it again and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
-    if (status !== 0) note(`moves: Practical exited ${status}: the rows it did not answer say NOT RUN`);
+    if (status === 4 && sum?.stoppedBy === 'chessdb') fail(`moves: Practical stopped: ChessDB kept refusing for its rate limit (its words above).${wordsText(ran)} Nothing was written; wait a while, make sure no other process asks ChessDB, and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
+    if (status === 4) fail(`moves: Practical stopped: the local explorer at ${explorer} does not answer.${wordsText(ran)} Nothing was written; start it again and run the same command (Practical resumes from ${join(dir, 'practical')}).`);
+    if (status !== 0) note(`moves: Practical exited ${status}: the rows it did not answer say NOT RUN.${wordsText(ran)}`);
     return existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: PracticalPosition[] }).positions : undefined;
   };
 
@@ -2760,8 +2761,11 @@ const PRACTICAL_SCRIPT = process.env['REPWORKS_PRACTICAL'] || join(import.meta.d
 /** practical.ts run with `args`, its code as it set it (§5.256: read from a --summary file of its own, removed after), watched as its watchdog would (§5.257). */
 async function runPracticalScript(args: readonly string[], stdio: 'inherit' | ['ignore', 'inherit' | 'ignore', 'inherit']): Promise<number> {
   const summary = join(tmpdir(), `repworks-practical-${process.pid}-${Date.now()}.json`);
-  const status = practicalStatus((await runOwn([PRACTICAL_SCRIPT, ...args, '--summary', summary], { name: 'practical.ts', stdio })).status, summary);
+  const ran = await runOwn([PRACTICAL_SCRIPT, ...args, '--summary', summary], { name: 'practical.ts', stdio, tail: 8 });
+  const status = practicalStatus(ran.status, summary);
   rmSync(summary, { force: true });
+  // Its words said again where they could be lost (an ignored stdout; the batch h4-deep-2026-12-16).
+  if (status !== 0 && ran.words?.length) note(`practical.ts exited ${status}.${wordsText(ran)}`);
   return status;
 }
 
@@ -5183,15 +5187,15 @@ async function growCommand(): Promise<number> {
     runs++;
     note(`grow: Practical depth ${depth} on ${asks.length} position(s): node scripts/practical.ts ${a0.map((x) => (existsSync(x) ? shownPath(x) : x)).join(' ')}`);
     const t0 = Date.now();
-    const raw = (await runOwn([PRACTICAL_SCRIPT, ...a0, '--summary', summary], { name: 'practical.ts', stdio: ['ignore', 'ignore', 'inherit'] })).status;
-    const status = practicalStatus(raw, summary);
+    const ran = await runOwn([PRACTICAL_SCRIPT, ...a0, '--summary', summary], { name: 'practical.ts', stdio: ['ignore', 'ignore', 'inherit'], tail: 8 });
+    const status = practicalStatus(ran.status, summary);
     const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as PracticalSummary) : undefined;
     const name = `Practical d${depth}`;
     const had = parts.get(name) ?? { name, ms: 0, cache: 0, asked: 0, note: `practical.ts, the study's flags (${depth === 5 ? "the panel's rows and the candidates named" : 'the contenders'}); positions: from the kept report, and searched (an earlier one left short included); its own start-up and the reading of the cache folder included` };
     reusedPositions += sum?.reused ?? 0;
     parts.set(name, { ...had, ms: had.ms + Date.now() - t0, cache: had.cache + fromReport + (sum?.reused ?? 0), asked: had.asked + (sum?.asked ?? 0) });
-    if (status === 4) fail(`grow: Practical stopped (${sum?.stoppedBy === 'chessdb' ? 'ChessDB kept refusing for its rate limit' : `the local explorer at ${explorer} does not answer`}; its words above). The tree as far as it was grown is in ${shownPath(treeFile)}: run the same command, it resumes.`);
-    if (status !== 0) fail(`grow: Practical exited ${status} (its words above): run the same command, it resumes from ${shownPath(treeFile)} and ${shownPath(pout)}.`);
+    if (status === 4) fail(`grow: Practical stopped (${sum?.stoppedBy === 'chessdb' ? 'ChessDB kept refusing for its rate limit' : `the local explorer at ${explorer} does not answer`}).${wordsText(ran)} The tree as far as it was grown is in ${shownPath(treeFile)}: run the same command, it resumes.`);
+    if (status !== 0) fail(`grow: Practical exited ${status}.${wordsText(ran) || ' It said nothing.'} Run the same command once that is settled: it resumes from ${shownPath(treeFile)} and ${shownPath(pout)}.`);
     const report = existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: { fen: string; candidates: ReportCandidate[] }[] }).positions : [];
     return new Map(asks.map((a) => [a.node.key, report.filter((p) => fenKey(p.fen) === fenKey(a.node.fen)).flatMap((p) => p.candidates)] as const));
   };

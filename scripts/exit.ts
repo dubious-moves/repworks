@@ -103,6 +103,28 @@ export interface OwnRun {
   status: number;
   stdout: string;
   ended: boolean;
+  /** With `tail`: its last lines on stderr, then on an ignored stdout, for a failure to quote (absent without `tail`). */
+  words?: string[];
+}
+
+/** The last `n` lines of what a stream wrote, kept as it writes (`push` a chunk, `lines()` at the end). */
+export function lastLines(n: number): { push(chunk: Buffer | string): void; lines(): string[] } {
+  let kept: string[] = [];
+  let partial = '';
+  return {
+    push(chunk) {
+      const parts = (partial + chunk.toString()).split(/\r?\n/);
+      partial = parts.pop() ?? '';
+      kept.push(...parts.filter((l) => l.trim()));
+      if (kept.length > n) kept = kept.slice(-n);
+    },
+    lines: () => [...kept, ...(partial.trim() ? [partial] : [])].slice(-n),
+  };
+}
+
+/** A child's last words quoted for a failure line (PLAN.md §5.289, the batch h4-deep-2026-12-16), or '' when it said none. */
+export function wordsText(run: Pick<OwnRun, 'words'>): string {
+  return run.words?.length ? ` Its last words: ${run.words.map((l) => `"${l.trim()}"`).join(' / ')}.` : '';
 }
 
 let ownRuns = 0;
@@ -112,13 +134,24 @@ let ownRuns = 0;
  * work is done (its steps file) and is still running `ms` later, it is ended from outside with its tree (taskkill /F /T on
  * Windows, SIGKILL elsewhere), the line said on stderr with the step reached and the code it had set, and that code given
  * back. `ms` is `watchdogMs()` by default; with 0 the child is only waited for, as spawnSync did.
+ * `tail`: its stderr is passed on through this process's as it comes and its last `tail` lines kept, an ignored stdout read
+ * and its last lines kept too (`words`), so a failure can quote them whatever became of the console (the batch
+ * h4-deep-2026-12-16: practical.ts's "Cannot find module" did not reach the owner's screen from grow).
  */
-export function runOwn(args: readonly string[], o: { name: string; stdio?: 'inherit' | ['ignore', 'inherit' | 'pipe' | 'ignore', 'inherit']; ms?: number; say?: (line: string) => void }): Promise<OwnRun> {
+export function runOwn(args: readonly string[], o: { name: string; stdio?: 'inherit' | ['ignore', 'inherit' | 'pipe' | 'ignore', 'inherit']; ms?: number; say?: (line: string) => void; tail?: number }): Promise<OwnRun> {
   const ms = o.ms ?? watchdogMs();
   const say = o.say ?? ((line: string) => void process.stderr.write(`${line}\n`));
   const file = ms > 0 ? join(tmpdir(), `repworks-exit-${process.pid}-child-${++ownRuns}.txt`) : undefined;
   if (file) rmSync(file, { force: true });
-  const stdio = o.stdio ?? ['ignore', 'inherit', 'inherit'];
+  const asked = o.stdio ?? ['ignore', 'inherit', 'inherit'];
+  const tail = o.tail ?? 0;
+  const quiet = tail > 0 && asked !== 'inherit' && asked[1] === 'ignore';
+  // With `tail`, stderr is piped (and passed on), an ignored stdout piped (and kept, not shown).
+  const stdio = tail > 0
+    ? [asked === 'inherit' ? 'inherit' : 'ignore', asked === 'inherit' ? 'inherit' : quiet ? 'pipe' : asked[1], 'pipe'] as const
+    : asked;
+  const errTail = lastLines(tail || 1);
+  const outTail = lastLines(tail || 1);
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let ended = false;
@@ -131,17 +164,24 @@ export function runOwn(args: readonly string[], o: { name: string; stdio?: 'inhe
       if (timer) clearInterval(timer);
       const steps = file && existsSync(file) ? readSteps(file) : undefined;
       if (file) rmSync(file, { force: true });
-      resolve({ status: steps?.code ?? exitCode ?? 1, stdout: Buffer.concat(chunks).toString('utf8'), ended });
+      resolve({ status: steps?.code ?? exitCode ?? 1, stdout: quiet ? '' : Buffer.concat(chunks).toString('utf8'), ended, ...(tail ? { words: [...errTail.lines(), ...(quiet ? outTail.lines() : [])].slice(-tail) } : {}) });
     };
     let child;
     try {
-      child = spawn(process.execPath, [...args], { stdio, env: file ? { ...process.env, [STEPS_ENV]: file } : process.env, windowsHide: true });
+      child = spawn(process.execPath, [...args], { stdio: stdio === 'inherit' ? stdio : [...stdio], env: file ? { ...process.env, [STEPS_ENV]: file } : process.env, windowsHide: true });
     } catch (e) {
       say(`exit: ${o.name} could not be started: ${(e as Error).message}`);
       finish(1);
       return;
     }
-    child.stdout?.on('data', (c: Buffer) => chunks.push(c));
+    child.stdout?.on('data', (c: Buffer) => {
+      if (quiet) outTail.push(c);
+      else chunks.push(c);
+    });
+    child.stderr?.on('data', (c: Buffer) => {
+      process.stderr.write(c);
+      errTail.push(c);
+    });
     child.on('error', (e) => {
       say(`exit: ${o.name} could not be started: ${e.message}`);
       finish(1);

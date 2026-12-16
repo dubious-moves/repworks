@@ -61,3 +61,12 @@ export function scrubPaths(text: string, cwd = process.cwd(), home = homedir(), 
   if (user.length >= 3) out = out.replace(/(?:[A-Za-z]:)?[\\/~][^\s'"`,;)]*/g, (p) => p.split(user).join('<user>'));
   return out;
 }
+
+/**
+ * A flag's value with a `~` the shell left (quoted: `--ort-node "~/ort"`) made the home folder: at the value's start, and
+ * after a comma, a line break or an `=` (a list, a flag given several times, `Name=<checkout>`), where `~` stands alone or
+ * before a `/` or `\`. The batch h4-deep-2026-12-16 passed `"~/ort"` to grow, which handed practical.ts a folder named `~`.
+ */
+export function homeFlag(value: string, home = homedir()): string {
+  return value.replace(/(^|[,=\n])~(?=[\\/]|$|[,\n])/g, (_, before: string) => `${before}${home}`);
+}

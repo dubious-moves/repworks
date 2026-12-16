@@ -217,9 +217,16 @@ on every reply instead of one on our move into the study; an order orphaned by a
 (the judge missed a target on every system); "NaN under", "-1 from cache", CLOSE on nearly every position, a resumed
 run's parts not added up, the backed-up score beside deeprep's.
 
+The second, `h4-deep-2026-12-16` (its report, section 7; PLAN.md §5.289, "The second live run"), found: the compaction
+that never ended (a 306 MB store of good records written again at every open: now written only when 10% of it can go,
+and said), practical.ts's words lost by grow (now quoted in the failure line), a quoted `~` passed on literally (now the
+home folder; write `$HOME` or an unquoted `~` all the same, and never put `~` inside quotes in a variable of flags), and
+the faults of grow's tree below.
+
 The next batch that uses `grow` on his PC checks, and reports:
 - one run each, no second (a bad line end carried on, a reply the judge named, grown in the same run);
-- `cache:` lines (a compaction, what it dropped) wherever a store passed 256 MB, and `cache-pull`'s and `cache-push`'s;
+- `cache:` lines wherever a store passed 256 MB (compacted with what it dropped, or `not compacted: … could go`, under
+  10%: no store written again at every open), and `cache-pull`'s and `cache-push`'s;
 - `grow.md`'s `Single-move branches` (what was extended, what is left with two) and that the judge meets every target;
 - the wall time in `grow-parts.txt` against this file's estimate, and how many positions `--reuse-from` took;
 - every `CLOSE` and `ASK` read (they are now few), and each `the plan move`, `the data-backed move` and `the engines

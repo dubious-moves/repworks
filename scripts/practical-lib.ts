@@ -21,7 +21,7 @@ import { createExplorerService, type ExplorerConfig, type FromWorker } from '../
 import { buildTable, type TableRow } from '../src/core/explorer/table.ts';
 import { MAIA_BEFORE } from '../src/core/maia/history.ts';
 import { NO_RATINGS, pastIndex, sourceKey, sourceText, type LocalIndex } from './explorer-source.ts';
-import { CACHE_STORES, COMPACT_BYTES, compactStore, readStoreFile, type Compacted } from './cachefile.ts';
+import { CACHE_STORES, COMPACT_BYTES, COMPACT_SHARE, compactStore, readStoreFile, type Compacted } from './cachefile.ts';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -189,10 +189,11 @@ export const DEFAULT_SETTINGS: Settings = { prefs: { ...DEFAULT_PREFS }, depth: 
  * append-only file of `{k, t, v}` lines, read once at the start, line by line (cachefile.ts: never as
  * one string, which stops at Node's longest string); the latest line for a key wins. A store of
  * `compactBytes` or more (cachefile.ts `COMPACT_BYTES`) is compacted as it is opened: each key's last
- * good record, what no read can use dropped (`compacted()` says what, for the command to print).
+ * good record, what no read can use dropped, written only where `COMPACT_SHARE` of its lines can go
+ * (`compacted()` says what, or that it was left, for the command to print).
  * TTLs as the app's (the providers pass them), read against each record's time.
  */
-export function createFileCache(dir: string, now: () => number, o: { compactBytes?: number } = {}): ExplorerCache & { size(): number; refused(): number; keys(store: 'explorer' | 'chessdb'): Iterable<string>; compacted(): Compacted[] } {
+export function createFileCache(dir: string, now: () => number, o: { compactBytes?: number; compactShare?: number } = {}): ExplorerCache & { size(): number; refused(): number; keys(store: 'explorer' | 'chessdb'): Iterable<string>; compacted(): Compacted[] } {
   mkdirSync(dir, { recursive: true });
   const stores = { explorer: new Map<string, { t: number; v: unknown }>(), chessdb: new Map<string, { t: number; v: unknown }>() };
   let refused = 0;
@@ -205,7 +206,7 @@ export function createFileCache(dir: string, now: () => number, o: { compactByte
     refused += read.refused;
     for (const r of read.recs.values()) stores[store].set(r.k, { t: r.t, v: r.v });
     if (read.bytes >= (o.compactBytes ?? COMPACT_BYTES)) {
-      const c = compactStore(dir, store, now(), read);
+      const c = compactStore(dir, store, now(), read, { minShare: o.compactShare ?? COMPACT_SHARE });
       if (c) compacted.push(c);
     }
   }

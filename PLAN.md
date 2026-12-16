@@ -17661,3 +17661,18 @@ bands and time controls."
   177, 63.2; g4 57.5 on 1,220, 54.6 ELO; O-O-O 57.2; Nf3 58.2. Rapid and classical, 1800+: h4 73.7 ±6.9 on 38, 69.3; g4
   66.2 ±3.6 on 157, 62.8; O-O-O 59.2; Nf3 46.8. So the order changes with the band: under 2000 g4 leads, from 2000 and in
   the slow games h4 does. Test: the bands, a band's cell, THIN, the order and its change, on those numbers.
+
+**The second live run, and what it changed (2026-12-16).** The batch h4-deep-2026-12-16 ran `grow --deep-like`, `compare
+--bands` and equal Elo on his PC (repworks cfd1dc5; its report, section 7). What held: one run each, the plan move first, the
+20-game bar, the engines' rule, one note where a line leads into the study. Its faults, fixed with tests:
+- *The compaction that never ended.* A 306 MB `chessdb.jsonl` of good records stayed above 256 MB after its compaction (0
+  dropped), so every command that opened it wrote 306 MB again. Now a store is written again at an open only when 10% of its
+  lines or more can go (`COMPACT_SHARE` in `scripts/cachefile.ts`; a duplicate, a refusal, a ChessDB answer past its 7 days, a
+  line cut short), else left and said (`cache: past 256 MB: … not compacted: N line(s) could go (P%) …`); `cache-pull` and
+  `cache-push` compact when anything at all can go and never write a store when nothing can. Reading line by line costs no
+  more than the size, so a large store of good records is no fault.
+- *practical.ts's words lost.* grow ran it with its stdout ignored and its stderr passed through; its "Cannot find module" did
+  not reach his screen. Now the commands that run it (`runOwn`'s `tail`, `scripts/exit.ts`) pipe its stderr, pass it on as it
+  comes and keep its last lines and an ignored stdout's, and quote them in the failure line (`Its last words: "…" / "…"`).
+  And a `~` the shell left in a quoted value (`--ort-node "~/ort"`) is the home folder in `audit.ts` and `practical.ts`
+  (`homeFlag` in `scripts/audit/paths.ts`: at the start, after a comma, a line break or an `=`).

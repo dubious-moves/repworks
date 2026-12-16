@@ -137,3 +137,40 @@ test('a store larger than Node\'s longest string is read (the 537 MB chessdb.jso
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a store of good records past the size is left as it is, and said; written once the share that can go is reached (the batch h4-deep-2026-12-16)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-cachefile-'));
+  try {
+    const now = Date.UTC(2026, 11, 16);
+    const path = join(dir, 'chessdb.jsonl');
+    const good = Array.from({ length: 100 }, (_, i) => rec(`pos${i}`, now - DAY, { status: 'ok', i }));
+    writeFileSync(path, good.join('\n') + '\n');
+    const before = statSync(path).mtimeMs;
+    const size = statSync(path).size;
+    // 0 can go: never written again, whatever the size.
+    const c = createFileCache(dir, () => now, { compactBytes: 1000 });
+    assert.equal(c.compacted().length, 1);
+    const left = c.compacted()[0]!;
+    assert.equal(left.written, false);
+    assert.equal(statSync(path).size, size);
+    assert.equal(statSync(path).mtimeMs, before, 'not written');
+    assert.match(compactedText(left, 'cache'), /100 line\(s\), .*not compacted: 0 line\(s\) could go \(0%\), nothing to drop; it is read line by line/);
+    assert.equal(compactStore(dir, 'chessdb', now)!.written, false, 'cache-pull and cache-push: nothing to drop, nothing written');
+    // 5 of 105 can go (under 10%): left at an open, written by cache-pull/push (any at all).
+    appendFileSync(path, good.slice(0, 5).join('\n') + '\n');
+    const some = createFileCache(dir, () => now, { compactBytes: 1000 }).compacted()[0]!;
+    assert.equal(some.written, false);
+    assert.match(compactedText(some, 'cache'), /not compacted: 5 line\(s\) could go \(5%\), under the 10% that is worth writing the file again/);
+    // 20 of 120 (17%): written at the open.
+    appendFileSync(path, good.slice(0, 15).join('\n') + '\n');
+    const done = createFileCache(dir, () => now, { compactBytes: 1000 }).compacted()[0]!;
+    assert.equal(done.written, true);
+    assert.equal(done.kept, 100);
+    assert.equal(statSync(path).size, size);
+    assert.equal(createFileCache(dir, () => now, { compactBytes: 1000 }).compacted()[0]!.written, false, 'and the next open leaves it');
+    appendFileSync(path, good[0] + '\n');
+    assert.equal(compactStore(dir, 'chessdb', now)!.written, true, 'cache-pull and cache-push: one line to drop is enough');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
