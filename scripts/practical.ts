@@ -59,7 +59,8 @@
 // one where everything that decides it is the same (the position, the settings key: depth, Maia, the settings, the
 // explorer source; the same moves asked, with the app's rows or not; every row done; at most --reuse-days old, 0 no
 // limit), and written into this report. Counted in --summary (`reused`, `reusedFrom` by file, `reuseMissed`).
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeFileSync } from './fsretry.ts';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { join, relative, resolve, isAbsolute } from 'node:path';

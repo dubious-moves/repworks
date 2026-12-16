@@ -16229,7 +16229,9 @@ this session's.
   order anywhere. Only a route of at most **2 own moves** pools (his "2~ unique moves"; the setting below); a longer one
   stays a line of its own. Its own moves must lie on routes only: a move some other line plays too keeps its own
   schedule, and its route is none (a line that transposes one move earlier, its last move the drilled line's). A paused
-  line is no route. A line that meets a drilled line and goes on beside it (the continuation copied) is not pooled: its
+  line is no route. Paused lines block none either (2026-12-16, §5.289's batch h2-apply): a move only paused lines play
+  has no schedule to keep, and a node only paused lines pass through (a paused copy in another chapter) is no other move
+  order and no second drilled way; the lines beside a line and whether its end is met are read as before. A line that meets a drilled line and goes on beside it (the continuation copied) is not pooled: its
   moves past the meeting are the drilled line's cards already.
 - **A pool** is keyed by the meeting position and the side, card `q|<w|b>|<position key>` (a card kind of its own, like
   the idea decks' `i|`). Routes from any chapter or study of the side meet in one pool. **Nested transpositions are a
@@ -16294,7 +16296,7 @@ kept as the home; a batch does the cutting (the skill, `pass-2-structure.md` 2b)
   `--max` defaults to `settings.json`'s `train.routePoolMoves` (off reads as 2), else 2. It prints, every line from move 1:
   a `SUMMARY` line first (lines, routes, pools, pooled cards, copies with the positions continued twice, routes over the
   max); each pool's meeting and routes (own moves, where each leaves the others); the lines that end at a position drilled
-  elsewhere but do not pool, by why: `OVER THE MAX`, `SHARED MOVE` (an own move a line that is no route plays), `PAUSED`,
+  elsewhere but do not pool, by why: `OVER THE MAX`, `SHARED MOVE` (an own move a line that is no route and not paused plays), `PAUSED`,
   and `NOTHING OF ITS OWN` (no own move past where it leaves the others, or each is a card another active line plays: it
   adds no card, so it needs no pool); and the copies.
 - **The copies**: `continuedTwice`'s groups (now `continuedTwiceAt` in `scripts/audit/study.ts`, the same grouping),
@@ -17795,6 +17797,55 @@ KEEP in `moves`.
   (ASK where the move is his decision), else ASK, never KEEP or CLOSE; `[CONFLICT]`, and the head lists every CONFLICT row,
   so a batch finds them all in the existing chapters. *compare*: a CONFLICT row at each decision (ChessDB's best, and
   Stockfish's with `--sf`; TAKE where the gap is as large). *alternatives*: the main move's CONFLICT line.
+
+**The batch h2-apply-2026-12-16's faults (its report's sections 4 and 7; fixed the same night).** The trial study 09So0H0F:
+H2 (NNBKzmah) beside H1 (oHzctMH1), a copy he paused whole.
+- *A root past the games.* `grow` refused the four lines of his that ended on Black's move ("the reach of … is not known (no
+  game reaches it)"), and the batch chose our move there by hand. Now a root no game reaches (the reach 0, not unknown) takes
+  its reach as deep mode reads a reply under the thin bar (`reachPastGames` in growrun.ts): the longest part of its line the
+  games reach, over every move order, times each opponent's move after it, by the games where the position has the thin bar
+  (20) or more and the move was played, else Maia 3's likelihood (23M, with the moves before, at the rating of his filter).
+  grow.md's head says so ("reached 1 in N past the games: no game reaches it: its reach is that of <line> (1 in M, the games)
+  times 10... c6 74.6%, each Maia's likelihood"), the run's note too, grow.json's `pastGames`. Games missing on the way
+  (unknown, NaN) still stop it as before, and so does a move Maia gives no chance (named). Checked from the cloud at the four
+  roots as they stood at c4219f70, with Lichess's explorer (not his local index, where the games reach none of them):
+  three past the games, reached 1 in 102,340 (10... c6 74.6% by Maia), 1 in 48,677 (10... Nc6 30.3%) and 1 in 159,839
+  (11... b5 31.0% × 12... Nc6 35.8%), the fourth (12... b5) reached by Lichess's games, 1 in 44,038; grow chose 11. Qg3
+  (Practical d7 85.7 against Nge2 85.6), 11. f3 (53.4 against h5 53.1), 13. g5 (54.9 against O-O-O 54.3) and 13. Bd3
+  (ChessDB decides, ENGINE ONLY: every row UNVALUED), each run ending in words (exit 1, the judge's one finding elsewhere
+  in H2 at that base).
+- *A stop ends in words.* Every run that stopped there ended on his PC in Node's "Assertion failed: !(handle->flags &
+  UV_HANDLE_CLOSING), file src\win\async.c, line 76" (exit 127): `fail` called process.exit(2) from inside the command with
+  the explorer's sockets (fetch, the local index) open, as §5.242 found for `practical`. Now `fail` inside a command throws a
+  stop (its words written first, synchronously) to the top, which ends as every command does (`exitWhenWritten` with its
+  `settle`): the Practical runs it started ended with their tree (exit.ts `endOwnRuns`), the lookups closed, the engines'
+  processes quit, Maia's session released (`releaseMaia`), fetch's sockets closed, in that order (`inOrder`; each step the
+  watchdog's step, said on stderr with `REPWORKS_EXIT_TRACE=1`), and Node ends when its loop is empty, code 2. Before a
+  command runs (a usage error) it still exits at once. A catch that reads a failure as "none" (three `commitsOf` readings)
+  lets a stop through; a stop left unawaited beside the one that stopped still ends the command with 2. Tested on Linux (the
+  order, the code, the words); untested on Windows, where the assertion was.
+- *A write refused for a moment.* practical.ts stopped on "UNKNOWN: unknown error, open …\since\practical\p3-screen_out.json"
+  after 7 of 52 positions (a virus scanner or the indexer holding the file, likely); a rerun resumed. Now every write, append
+  and rename of practical.ts, practical-lib.ts and audit.ts goes through `scripts/fsretry.ts`: one that fails with UNKNOWN
+  (EUNKNOWN), EBUSY, EPERM or EACCES is tried again after 0.1, 0.25, 0.5, 1 and 2 s, a note on stderr when it then went
+  through, the last error (with how long it was tried) when it never does; any other error at once.
+- *A note's home.* `apply` and `check` took a note's home, where two chapters continue its position, by the most moves below
+  it, then the first chapter: H1 (paused) over H2, so `apply` with ops for H2 rewrote two of H2's notes into H1 and wrote
+  H1's file. Now (study.ts `best`, `NoteHomes`): a place whose lines are not all paused first (the progress log's line
+  marks, as the app reads them: audit.ts `pausedPlaces`), then the note's own chapter (in `apply`, the chapter applied to),
+  then the most moves below it, then study order, then the shortest line. Over every study of the data repo it reads no
+  note as wrong that the old order read as right; it reads fewer as wrong in the trial study (4 to 1, marks aside) and the
+  Pirc/Modern compare study (5 to 4). `apply` writes only the chapters its ops name: their notes alone are written again, and ops that would
+  change a note in a chapter they do not name are refused, nothing written, the notes named (exit 1; an ops entry with only
+  `"chapter"` names a chapter and changes nothing else in it). grow's `applied` (its `--after`) writes notes as `apply` does.
+- *Pools and paused lines.* `findPools` read H1's paused copies as SHARED moves and as other move orders, so none of H2's six
+  transposing orders pooled (with H1 in the index 0 pools, without it 6). Now paused lines block no route (§5.260 above):
+  with H1 paused the trial study's H2 has the same six pools, ways and pooled cards as without H1, and one more: the 7.
+  dxc5 line's end (15. d6), which only H1's paused copy goes on from (a meeting by the rule as it was; before, H1's copy of
+  its moves blocked it). No pool of any other study of the data repo changed. This changes the app's training: review
+  pools those routes. `audit.ts pools` reads the same (its SHARED MOVE names a live line only). Left as it is, by his word:
+  a move that only paused lines play is still accepted in review ("Also in your repertoire", no penalty), since he pauses
+  lines he has not learned yet, not only rejected ones.
 
 #### 5.290 Back to the main line from an alternative in training (the owner, 2026-12-16, built)
 

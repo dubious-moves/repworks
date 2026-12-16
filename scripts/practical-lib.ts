@@ -5,7 +5,8 @@
 // and the providers are the panel's. What differs is said where it is chosen: the budget (none
 // unless asked), the depth (`maxPly` from `--depth`), Maia's preview (off: it never changes a
 // value) and ChessDB's root answer (the search's cached one, not the panel's re-asked one).
-import { existsSync, mkdirSync, readFileSync, appendFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from './fsretry.ts';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Chess } from 'chessops/chess';

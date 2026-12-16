@@ -31,7 +31,7 @@
 // practical.ts writes it into its --summary file first, which `audit.ts moves` and `audit.ts practical` read.
 // REPWORKS_EXIT_WATCHDOG_MS turns both on elsewhere (a test) and sets their wait; 0 turns them off.
 
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,6 +128,26 @@ export function wordsText(run: Pick<OwnRun, 'words'>): string {
 }
 
 let ownRuns = 0;
+/** The children `runOwn` started that have not ended: ended by `endOwnRuns` when a command stops early. */
+const ownChildren = new Set<ChildProcess>();
+
+/**
+ * Every child `runOwn` started that still runs ended with its tree, and waited for (at most `ms`): a command that stops
+ * early (`audit.ts`'s fail, the batch h2-apply-2026-12-16) must not wait for a Practical run it no longer needs, nor exit
+ * while its pipes close.
+ */
+export function endOwnRuns(ms = 3000): Promise<void> {
+  const left = [...ownChildren].filter((c) => c.exitCode === null && c.signalCode === null);
+  return Promise.all(left.map((c) => new Promise<void>((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref();
+    c.once('close', () => {
+      clearTimeout(t);
+      resolve();
+    });
+    if (c.pid) killFromOutside(c.pid, true);
+  }))).then(() => undefined);
+}
 
 /**
  * Runs one of our own scripts (`node <args>`) and watches it as its watchdog would (§5.257): once it has written that its
@@ -161,14 +181,16 @@ export function runOwn(args: readonly string[], o: { name: string; stdio?: 'inhe
     const finish = (exitCode: number | null) => {
       if (settled) return;
       settled = true;
+      if (child) ownChildren.delete(child);
       if (timer) clearInterval(timer);
       const steps = file && existsSync(file) ? readSteps(file) : undefined;
       if (file) rmSync(file, { force: true });
       resolve({ status: steps?.code ?? exitCode ?? 1, stdout: quiet ? '' : Buffer.concat(chunks).toString('utf8'), ended, ...(tail ? { words: [...errTail.lines(), ...(quiet ? outTail.lines() : [])].slice(-tail) } : {}) });
     };
-    let child;
+    let child: ChildProcess | undefined;
     try {
       child = spawn(process.execPath, [...args], { stdio: stdio === 'inherit' ? stdio : [...stdio], env: file ? { ...process.env, [STEPS_ENV]: file } : process.env, windowsHide: true });
+      ownChildren.add(child);
     } catch (e) {
       say(`exit: ${o.name} could not be started: ${(e as Error).message}`);
       finish(1);
@@ -278,6 +300,26 @@ export function exitWhenWritten(code: number, settle?: () => Promise<unknown>): 
   }, settle ? 3 * GRACE_MS : GRACE_MS).unref();
   process.stdout.write('', done);
   process.stderr.write('', done);
+}
+
+/**
+ * What holds handles let go one after the other, in the order given (the batch h2-apply-2026-12-16: `grow` stopped on a
+ * refusal with its explorer's sockets open and ended in Node's "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING),
+ * file src\win\async.c, line 76", exit 127, as process.exit() was called with them still open). Each step is the ending's
+ * step reached (the watchdog's words), and said on stderr where REPWORKS_EXIT_TRACE is set (the tests read the order); a
+ * step that fails is passed over, the next one still taken.
+ */
+export async function inOrder(steps: readonly (readonly [string, () => unknown])[]): Promise<void> {
+  const trace = !!process.env['REPWORKS_EXIT_TRACE'];
+  for (const [name, f] of steps) {
+    stepReached(`the output written; letting go of ${name}`);
+    if (trace) writeSync(2, `exit: letting go of ${name}\n`);
+    try {
+      await f();
+    } catch {
+      // Let go as far as it could be.
+    }
+  }
 }
 
 /** What still holds the event loop, by kind, for the line above (Node's own count; an empty string where it has none). */

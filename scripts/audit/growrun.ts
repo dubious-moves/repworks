@@ -729,3 +729,61 @@ export function spreadOf(reaches: readonly number[]): { n: number; lowest: numbe
 
 /** A spread in words, each reach as 1 in N. */
 export const spreadText = (s: ReturnType<typeof spreadOf>): string => (s ? `${s.n} line end(s): lowest ${oneIn(s.lowest)}, a quarter under ${oneIn(s.q1)}, median ${oneIn(s.median)}, a quarter over ${oneIn(s.q3)}, highest ${oneIn(s.highest)}` : 'no line end');
+
+/* ------------------------------------------------------------------ a root past the games */
+
+/** How a root no game reaches was given its reach (`reachPastGames`): the line the games reach, then Maia's likelihoods. */
+export interface PastGames {
+  reach: number;
+  /** The longest part of the root's line the games reach (every move order), and its reach. */
+  games: { line: string; reach: number };
+  /** Each opponent's move after it, its share and what gave it: the games (`thin` or more at the position) or Maia. */
+  steps: { line: string; move: string; share: number; by: 'games' | 'Maia' }[];
+}
+
+/**
+ * The reach of a root no game reaches (the batch h2-apply-2026-12-16: four of his lines ended on Black's move past the
+ * games, and grow refused each with "no game reaches it"), the way deep mode reads a reply under the thin bar: the longest
+ * part of the root's line the games reach (`reachOf`, over every move order the study has), times each opponent's move
+ * after it, by the games where the position has `thin` or more and the move was played, else Maia's likelihood (`likely`,
+ * with the moves before). Undefined when the games on the way are not known (`reachOf` NaN) or Maia gives nothing; a move
+ * Maia gives no chance makes the reach 0.
+ */
+export async function reachPastGames(path: readonly string[], side: 'white' | 'black', reachOf: (prefix: readonly string[]) => number, ports: Pick<GrowPorts, 'games' | 'likely'>, thin: number): Promise<PastGames | undefined> {
+  if (!ports.likely) return undefined;
+  let k = path.length;
+  let base = reachOf(path);
+  while (k > 0 && base === 0) base = reachOf(path.slice(0, --k));
+  if (!(base > 0)) return undefined;
+  const steps: PastGames['steps'] = [];
+  let reach = base;
+  for (let i = k; i < path.length; i++) {
+    const pos = positionAt(path.slice(0, i));
+    if (!pos) return undefined;
+    if (pos.turn === side) continue;
+    const fen = makeFen(pos.toSetup());
+    const games = await ports.games(fen);
+    const g = games?.moves.find((m) => same(m.san, path[i]!));
+    const n = g ? (g.white ?? 0) + (g.draws ?? 0) + (g.black ?? 0) : 0;
+    let share: number;
+    let by: 'games' | 'Maia';
+    if (games && games.total >= thin && n > 0) {
+      share = n / games.total;
+      by = 'games';
+    } else {
+      const likely = await ports.likely(fen, path.slice(0, i));
+      if (!likely) return undefined;
+      share = likely.find((m) => same(m.san, path[i]!))?.prob ?? 0;
+      by = 'Maia';
+    }
+    steps.push({ line: lineOfPath(path.slice(0, i + 1)), move: `${Math.floor(i / 2) + 1}${i % 2 ? '...' : '.'} ${path[i]}`, share, by });
+    reach *= share;
+  }
+  return { reach, games: { line: lineOfPath(path.slice(0, k)), reach: base }, steps };
+}
+
+/** The words for grow.md's head and the run's note: how the root's reach was had past the games. */
+export function pastGamesText(p: PastGames, maiaName: string): string {
+  const maia = p.steps.filter((s) => s.by === 'Maia');
+  return `no game reaches it: its reach is ${p.games.line ? `that of ${p.games.line} (${oneIn(p.games.reach)}, the games)` : 'from the start'} times ${p.steps.map((s) => `${s.move} ${(s.share * 100).toFixed(1)}%${s.by === 'Maia' ? '' : ' (the games)'}`).join(' × ')}${maia.length ? `, ${maia.length === p.steps.length ? 'each' : 'those not marked'} ${maiaName}'s likelihood` : ''}, as deep mode reads a reply under the thin bar`;
+}

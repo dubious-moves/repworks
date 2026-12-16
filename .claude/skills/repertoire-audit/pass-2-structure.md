@@ -194,7 +194,9 @@ it, into the comment on our move before it).
 A position the study continues in two places by different move orders (`check`'s "one place a
 position") is a copy, and no route pools: the order that meets the drilled line and goes on beside it
 repeats its moves as lines of their own. Cut it, so that the other orders are routes (the owner,
-2026-12-07: "So that I don't have to drill every route to get to the same position"):
+2026-12-07: "So that I don't have to drill every route to get to the same position"). A copy in lines
+he paused blocks no route (the app reads them as not there for pools since 2026-12-16), but `check`
+still counts it: leave his paused chapters as they are and ask him about them.
 
 ```sh
 t pools  $A pools $D --study $S > $W/pools-before.txt     # --chapter <cid> for one chapter; --cache ~/cache/a for the explorer's counts

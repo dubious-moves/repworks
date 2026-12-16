@@ -1474,7 +1474,7 @@ export function withLines(base: readonly Ops[], chapter: string, lines: readonly
   return out;
 }
 
-/** Ops applied to a study in memory as `apply` does it on one base: each chapter's ops, then the notes written again. */
+/** Ops applied to a study in memory as `apply` does it on one base: each chapter's ops, then its notes written again. */
 export function applied(chapters: readonly Chapter[], ops: readonly Ops[]): { chapters: Chapter[]; errors: string[]; dead: string[] } {
   const errors: string[] = [];
   const deadBefore = new Set(transposeNotes(chapters).dead.map((n) => `${n.chapter}|${n.line}`));
@@ -1488,8 +1488,11 @@ export function applied(chapters: readonly Chapter[], ops: readonly Ops[]): { ch
     return now === c ? c : now;
   });
   const fixed = structuredClone(out);
-  const notes = transposeNotes(fixed, true);
-  return { chapters: fixed, errors, dead: notes.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter})`) };
+  // As apply: only the chapters the ops name have their notes written again (the batch h2-apply-2026-12-16).
+  const named = new Set(chapters.filter((c) => ops.some((o) => o.chapter === c.id || o.chapter === chapterName(c))).map((c) => c.id));
+  const dead = transposeNotes(out).dead;
+  transposeNotes(fixed, true, [], { only: named });
+  return { chapters: fixed, errors, dead: dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter})`) };
 }
 
 /* ------------------------------------------------------------------ two decisions linked: the earlier one judged again */

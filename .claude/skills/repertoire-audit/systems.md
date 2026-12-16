@@ -43,6 +43,18 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
 - Defaults: `--batch 24` (positions a Practical run; each run of practical.ts reads the cache folder once), `--depth 10` (our moves from the root), `--rounds 6`
   (the judge's readings of the result). A budget: `--minutes N` or `--positions N`; it stops with the most
   reached part done (exit 1, `NOT COMPLETE`), and the same command goes on from `$W/grow-F/tree.json`.
+- **A root past the games** (a line of his that ends on the opponent's move where no game goes, the batch
+  h2-apply-2026-12-16): grow it like any root. Its reach is that of the part of its line the games reach, times Maia 3's
+  likelihood of each opponent's move after it (the games' share where the position has 20 games or more and the move
+  was played), as `--deep-like` reads a reply under the thin bar; `grow.md`'s head says so, with each share. It stops
+  (exit 2, in words) only where the games on the way are missing (run without `--offline`, or with the explorer that has
+  them) or Maia gives a move of the line no chance. Our move there is chosen by the same rules as anywhere: no need to
+  choose it by hand with `practical`.
+- **A stop** (exit 2) ends in one sentence: what the command opened is let go first, in order (its Practical runs, the
+  lookups, the engines, Maia, fetch's sockets), so a stop no longer ends in Node's `Assertion failed: !(handle->flags &
+  UV_HANDLE_CLOSING) … async.c` (exit 127) on his PC; untested there, so an exit 127 after a stop is still a fault to
+  report, with the sentence before it. A file Windows holds for a moment (a virus scanner, the indexer) is written again
+  after a pause, a `note:` on stderr says so; only a write that fails for about 4 seconds stops the command.
 - **Other systems of the batch**: give their work folders as `--reuse-from $W/grow-H1` (several times): a position
   one of them asked at Practical the same way (the same settings, the same moves asked, every row done, at most
   `--reuse-days` old, audit.json's `screen.reuseDays`, 14) is taken from its report, not searched again; the study's

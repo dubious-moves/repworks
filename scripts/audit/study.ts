@@ -249,14 +249,38 @@ function continuations(chapters: readonly Chapter[]): Map<PositionKey, Continuat
   return out;
 }
 
-const best = (list: readonly Continuation[]): Continuation | undefined => [...list].sort((a, b) => b.size - a.size || a.index - b.index || a.path.length - b.path.length)[0];
+/** How a note's home is chosen (`transposeNotes`): which places are paused, and which chapters' notes are read. */
+export interface NoteHomes {
+  /** Whether every line of the chapter through `path` is paused (the progress log's line marks, as the app reads them). */
+  paused?: (chapter: Chapter, path: readonly string[]) => boolean;
+  /** Only these chapters' notes are read (and fixed); every chapter is still a place a note may lead to. */
+  only?: ReadonlySet<string>;
+}
 
 /**
- * Every leaf's "transposes to" note against where its position really continues: the place with
- * the most moves below it, then the earliest chapter, then the shortest line; "(chapter X)" when
- * that is another chapter. `fix` rewrites the stale ones and drops the dead ones, in place.
+ * Where a note in `from` leads, of the places its position continues: one whose lines are not all
+ * paused (the trial study, 2026-12-16: H1, paused whole, was taken over H2 for H2's own notes), then
+ * the note's own chapter (in `apply`, the chapter being applied to), then the most moves below it,
+ * then the earliest chapter, then the shortest line.
  */
-export function transposeNotes(chapters: readonly Chapter[], fix = false, others: readonly Chapter[] = []): { notes: number; stale: NoteFinding[]; dead: NoteFinding[]; below: NoteFinding[]; elsewhere: number } {
+function best(list: readonly Continuation[], from: Chapter, homes: NoteHomes): Continuation | undefined {
+  const paused = new Map(list.map((c) => [c, homes.paused?.(c.chapter, c.path) ?? false]));
+  const rank = (c: Continuation) => [paused.get(c) ? 1 : 0, c.chapter === from ? 0 : 1, -c.size, c.index, c.path.length];
+  return [...list].sort((a, b) => {
+    const x = rank(a);
+    const y = rank(b);
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! - y[i]!;
+    return 0;
+  })[0];
+}
+
+/**
+ * Every leaf's "transposes to" note against where its position really continues (`best`: a place
+ * not paused, the note's own chapter, the most moves below it, the earliest chapter, the shortest
+ * line); "(chapter X)" when that is another chapter. `fix` rewrites the stale ones and drops the dead
+ * ones, in place, in the chapters `homes.only` names (every chapter when unset).
+ */
+export function transposeNotes(chapters: readonly Chapter[], fix = false, others: readonly Chapter[] = [], homes: NoteHomes = {}): { notes: number; stale: NoteFinding[]; dead: NoteFinding[]; below: NoteFinding[]; elsewhere: number } {
   const conts = continuations(chapters);
   // Notes into another study of the data repo (the batch polish-h2-2026-12-16: a trial study's notes into Jobava simplified
   // were read as continuing nowhere, or rewritten to a chapter of the trial): a note that names a chapter of another study
@@ -274,6 +298,7 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false, others
   };
   const out = { notes: 0, stale: [] as NoteFinding[], dead: [] as NoteFinding[], below: [] as NoteFinding[], elsewhere: 0 };
   for (const chapter of chapters) {
+    if (homes.only && !homes.only.has(chapter.id)) continue;
     for (const v of visits(chapter)) {
       // A note in the tools' own form on a move with moves below it (§5.242): the line goes on here, so the note is stale
       // (a line it named was cut, or moves were added below it). Said, never fixed: which of the two goes is a judgement.
@@ -290,7 +315,7 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false, others
         out.elsewhere++;
         continue;
       }
-      const to = best(conts.get(positionKeyOf(v.after)) ?? []);
+      const to = best(conts.get(positionKeyOf(v.after)) ?? [], chapter, homes);
       const where = { chapter: chapterName(chapter), line: lineOf(chapter, v.path), was };
       if (!to) {
         out.dead.push(where);

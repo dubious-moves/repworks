@@ -3400,3 +3400,18 @@ The technical calls, each with its reason:
   asked that saving a sequence in the same situation be connected to the checklist item too. Was: sequences were not linked. The
   same two optional fields of the saved item, so no data format changes; the analysis board's address gains `checklist=` and
   `preset=`.
+
+## Revision of 2026-12-16 (paused lines in route pools and in a note's home: PLAN.md §5.260, §5.289)
+- **Paused lines block no route pool.** A move only paused lines play is no other line's card, and a node only paused lines
+  pass through is no other move order and no second drilled way; a paused line is still no route itself, and whether a
+  line's end is met is read as before. Why: the batch h2-apply-2026-12-16 found the trial study's H1, paused whole, a copy
+  of H2, stopping all six of H2's transposing orders from pooling (SHARED MOVE); the coordinator's brief, the same night,
+  asked for exactly this change and no wider. Was: a paused line's move counted as SHARED and its nodes as other move
+  orders. This changes training: review now pools those routes. Unchanged, by his reason (he pauses lines he has not
+  learned yet, not only rejected ones): a move only paused lines play is still accepted in review as "Also in your
+  repertoire", no penalty.
+- **A "transposes to" note's home** (the audit's `apply` and `check`), where two chapters continue its position: one whose
+  lines are not all paused, then the note's own chapter (the chapter applied to), then the most moves below it, then study
+  order. And `apply` writes only the chapters its ops name, refusing ops that would change a note elsewhere. Why: `apply`
+  with ops for H2 alone rewrote two of H2's notes into H1 (paused) and wrote H1's file. Was: the most moves below it, then
+  the first chapter, and every chapter whose notes changed was written.

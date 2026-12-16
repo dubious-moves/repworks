@@ -2752,3 +2752,14 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - Press it on a later move, and at the line's end (with "At a line's end" on wait, and at the session's last line): the
   board goes back to the choice and asks the main move; play it and the main line on. Whether the alternative's moves
   you already answered should count, as they do now.
+
+### Paused lines block no route pool; grow past the games; a stop's ending on Windows (PLAN.md §5.260, §5.289, 2026-12-16)
+
+- Training "1. Nc3: trials" with H1 paused: H2's six transposing orders (for one, 5... O-O 6. h4 Bxf4 7. Qxf4 into 5...
+  Bxf4 6. Qxf4 O-O 7. h4) should now be routes: the line list marks them, and a review of the meeting walks one way or
+  the other in turn. A move only H1 plays should still be taken back with "Also in your repertoire", no penalty.
+- On the PC, a grow run that stops (for one, `--offline` on an empty cache folder) should end with its one sentence and
+  exit code 2, never Node's `Assertion failed: !(handle->flags & UV_HANDLE_CLOSING) … async.c` (exit 127). Untested on
+  Windows: the order of the closes was tested on Linux only.
+- `grow` at a line of his that ends on Black's move past the games should run, its grow.md head saying "past the games"
+  with Maia's shares, on his local index too (checked from the cloud on Lichess's explorer only).

@@ -355,7 +355,8 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomInt } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeSync } from 'node:fs';
+import { appendFileSync, renameSync, writeFileSync } from '../fsretry.ts';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { Chess, type Position } from 'chessops/chess';
@@ -378,7 +379,7 @@ import { startPosition } from '../../src/core/study/tree.ts';
 import { answered, type AnsweredList } from '../chapter-diff-lib.ts';
 import { gitSources, movedBy, type ChapterHistory } from '../chapter-diff-net.ts';
 import { commit as treeAt, git, openSide, readStudy, revParse, worktree, type Side, type StudyAt } from '../data-repo.ts';
-import { maia as askMaia, useModel } from '../ideas/maia.ts';
+import { maia as askMaia, releaseMaia, useModel } from '../ideas/maia.ts';
 import { readTree } from '../read-tree.ts';
 import { readProgress } from '../../src/core/progress/files.ts';
 import { deckPositions, listed, missesOf, missesText } from './misses.ts';
@@ -419,7 +420,7 @@ import { scanText, stops } from './scan.ts';
 import { continuedAt, systemTest, systemTestText, type SystemTest } from './systemtest.ts';
 import { singleBranches, SINGLES_FINDING, singlesText } from './singles.ts';
 import { gateText, gateTotals } from '../local-gate.ts';
-import { closeFetch, exitWhenWritten, guardEarlyEnd, runOwn, stepNoted, wordsText } from '../exit.ts';
+import { closeFetch, endOwnRuns, exitWhenWritten, guardEarlyEnd, inOrder, runOwn, stepNoted, wordsText } from '../exit.ts';
 import { shownInSentence } from './sentence.ts';
 import { homeFlag, pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, scoreOf, summaryText, type EndRow, type EndsRule } from './ends.ts';
@@ -434,17 +435,18 @@ import { CONFLICT_DEFAULTS, conflictOf, enginesGap, prepared, RISK_DEFAULTS, ref
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
-import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
+import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, pastGamesText, reachPastGames, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PastGames, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
 import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
-import { lineMarksOf } from '../../src/core/train/paused.ts';
+import { lineMarksOf, markLines } from '../../src/core/train/paused.ts';
+import { combineIndex, indexChapter } from '../../src/core/repertoire/index.ts';
 import { Replay } from '../../src/core/progress/replay.ts';
 import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { gateOf, gatePaths, gateWords, hisWordNote, withHisWord, type Gate, type GateCommit, type HisWord } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
-import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type TreeNode } from './study.ts';
+import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
 const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge']);
@@ -472,11 +474,23 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
+/**
+ * A command stopped by `fail` (exit 2): thrown to the top, where the ending lets go of what the command opened, in order,
+ * before Node ends (the batch h2-apply-2026-12-16: `grow` refused a root on his PC, and process.exit() with its explorer's
+ * sockets still open ended each run in Node's "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file
+ * src\win\async.c, line 76", exit 127). Its words are out already. A catch that reads an error as "none" lets it through.
+ */
+class Stop extends Error {}
+/** Set once a command runs: before that nothing is open, and a stop exits at once. */
+let commandRunning = false;
+let stopped = false;
+
 function fail(message: string): never {
-  // Written synchronously (a pipe is asynchronous on Windows), then out at once: a command fails from deep inside its work,
-  // and the engines' processes are stopped by their exit hook (engine.ts).
+  // Written synchronously (a pipe is asynchronous on Windows): the words are out whatever follows.
   writeSync(2, `${scrubPaths(message)}\n`);
-  process.exit(2);
+  if (!commandRunning) process.exit(2);
+  stopped = true;
+  throw new Stop(message);
 }
 // Every line printed with its paths relative or from ~ (§5.243): a batch keeps what a command prints.
 const say = (s = '') => process.stdout.write(`${scrubPaths(s)}\n`);
@@ -928,7 +942,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const manyTarget = state.targets.singlesMany ?? 0;
   add('single-move branches', many.length <= manyTarget, `${many.length} position(s) with ${SINGLES_FINDING} or more single-move branches (target at most ${manyTarget}: a batch leaves none in its subtree, judge --check, and lowers the target in audit.json by those it took out)`, many.map(({ c, s }) => `${singlesText(s, c)} (${chapterName(c)})`));
 
-  const notes = transposeNotes(chapters, false, otherStudies(o).flatMap((x) => x.chapters));
+  const notes = transposeNotes(chapters, false, otherStudies(o).flatMap((x) => x.chapters), { paused: pausedPlaces(o, chapters) });
   // ENGINE ONLY (his rule of 2026-12-16): moves grow marked as resting on the engines alone, found in the study from the
   // batch folders' calls.json; a repertoire study holds none unless targets.engineOnly says otherwise (a trial may).
   {
@@ -1467,7 +1481,8 @@ function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) =>
   let history: CommitInfo[] = [];
   try {
     history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid).filter((h) => h.files.includes(chapterPath(o.sid, chapter.id)));
-  } catch {
+  } catch (e) {
+    if (e instanceof Stop) throw e;
     history = [];
   }
   const shallow = tryGit(o.side.dir, 'rev-parse', '--is-shallow-repository').out.trim() === 'true';
@@ -2450,7 +2465,8 @@ function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[])
   let history: CommitInfo[] = [];
   try {
     history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid).filter((h) => h.files.includes(chapterPath(o.sid, chapter.id)));
-  } catch {
+  } catch (e) {
+    if (e instanceof Stop) throw e;
     history = [];
   }
   const his = history.flatMap((h, i) => (isSessionCommit(h) ? [] : [{ h, before: history[i + 1] }]));
@@ -3138,7 +3154,8 @@ function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; tex
   let history: CommitInfo[] = [];
   try {
     history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid);
-  } catch {
+  } catch (e) {
+    if (e instanceof Stop) throw e;
     history = [];
   }
   const shallow = tryGit(o.side.dir, 'rev-parse', '--is-shallow-repository').out.trim() === 'true';
@@ -3710,12 +3727,29 @@ function apply(): number {
       for (const c of brought) say(`  ${c.at} (${c.chapter}): ${c.move}, from ${relative(dir, c.file)}`);
     }
   }
-  const notes = transposeNotes(all, true, elsewhereChapters);
+  // Only the chapters the ops name are written (the batch h2-apply-2026-12-16: ops naming H2 alone also wrote H1, a chapter he
+  // paused whole, and pointed two of H2's notes into it). A note's home is a place not paused, then its own chapter (`best`).
+  const named = new Set(mine.keys());
+  const unnamed = new Set(all.map((c) => c.id).filter((id) => !named.has(id)));
+  const pausedNow = pausedPlaces(o, all);
+  const findingKey = (n: { chapter: string; line: string; now?: string }) => `${n.chapter}|${n.line}|${n.now ?? ''}`;
+  const outsideBefore = transposeNotes(theirs.chapters, false, elsewhereChapters, { paused: pausedPlaces(o, theirs.chapters), only: unnamed });
+  const had = new Set([...outsideBefore.stale, ...outsideBefore.dead].map(findingKey));
+  const outside = transposeNotes(all, false, elsewhereChapters, { paused: pausedNow, only: unnamed });
+  const touched = [...outside.stale, ...outside.dead].filter((n) => !had.has(findingKey(n)));
+  if (touched.length) {
+    say(`\nNOTHING WRITTEN: the ops would change ${touched.length} "transposes to" note(s) in chapters they do not name, and apply writes only the chapters its ops name:`);
+    for (const n of touched) say(`  ${n.line} (${n.chapter}): "${n.was}"${n.now ? ` would become "${n.now}"` : ' would lead nowhere'}`);
+    say('Name each such chapter in the ops (an entry with only "chapter" changes nothing else in it), or change the ops so those notes still hold.');
+    return 1;
+  }
+  const notes = transposeNotes(all, true, elsewhereChapters, { paused: pausedNow, only: named });
   if (notes.elsewhere) say(`  ${notes.elsewhere} note(s) into another study of the data repo left as they stand`);
   for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}`);
   for (const n of notes.dead) say(`  note dropped at ${n.line} (${n.chapter}): its position continues nowhere now`);
   let written = 0;
   for (const c of all) {
+    if (!named.has(c.id)) continue;
     const text = chapterFileText(c);
     const reread = parseChapterFile(text, c.id);
     if (!reread.ok || reread.notes.length || chapterFileText(reread.chapter) !== text) fail(`${chapterName(c)}: what would be written does not read back the same; nothing written`);
@@ -4845,6 +4879,31 @@ function missesCommand(): number {
 }
 
 /** The data repo's files the app reads for its index, the progress log and the settings, from the checkout (or its commit). */
+/**
+ * Whether every line of a chapter through a node is paused, by the progress log's line marks as the app reads them
+ * (`markLines`): where a note's home is chosen, a paused place is the last choice (the trial study, 2026-12-16).
+ */
+function pausedPlaces(o: Opened, chapters: readonly Chapter[]): NoteHomes['paused'] {
+  const files = new Map<string, string>();
+  const t = o.side.tree;
+  for (const dev of t.list('progress')) for (const f of t.list(`progress/${dev}`)) {
+    const text = t.read(`progress/${dev}/${f}`);
+    if (text !== undefined) files.set(`progress/${dev}/${f}`, text);
+  }
+  if (!files.size) return undefined;
+  const replay = new Replay(DEFAULT_PARAMS);
+  replay.add(readProgress(files).events);
+  const marks = lineMarksOf(replay.states.keys(), (card) => replay.eventsOf(card));
+  if (![...marks.values()].includes('paused')) return undefined;
+  const lines = markLines(combineIndex(chapters.map((c) => indexChapter(o.sid, c))), marks).index.lines;
+  const byChapter = new Map<string, typeof lines>();
+  for (const l of lines) byChapter.set(l.cid, [...(byChapter.get(l.cid) ?? []), l]);
+  return (chapter, path) => {
+    const through = (byChapter.get(chapter.id) ?? []).filter((l) => l.path.length >= path.length && path.every((s, i) => l.path[i] === s));
+    return through.length > 0 && through.every((l) => l.paused);
+  };
+}
+
 function repoFiles(o: Opened, progress: boolean): Map<string, string> {
   const files = new Map<string, string>();
   const t = o.side.tree;
@@ -5196,8 +5255,9 @@ async function growCommand(): Promise<number> {
   // Only the ways into the root (as a line end's row counts them): not the games of every reply beside it.
   const rootFens = positionsNeeded(rootStudy, withRoot, rootSans, [rootSans]);
   const rootGames = await part('games', 'the explorer: the ways into the root, and the replies after each move of ours', () => fetchGames(look, rootFens, 'grow: the games on the ways into the root'), gamesCount);
-  const rootReach = reachVia(based.chapters, (f) => rootGames.get(f))(withRoot, rootSans);
-  if (!(rootReach > 0)) fail(`grow: the reach of ${lineOfPath(rootSans)} is not known (${Number.isNaN(rootReach) ? 'the games on a way into it are missing' : 'no game reaches it'}): run without --offline, or with the explorer that has them`);
+  const rootVia = reachVia(based.chapters, (f) => rootGames.get(f));
+  let rootReach = rootVia(withRoot, rootSans);
+  if (Number.isNaN(rootReach)) fail(`grow: the reach of ${lineOfPath(rootSans)} is not known (the games on a way into it are missing): run without --offline, or with the explorer that has them`);
 
   // Maia's likelihood of each move (deep mode): the app's Maia, the 23M model with the moves before as history, at the
   // rating the app reads his filter by; one question at a time, each position asked once.
@@ -5228,6 +5288,21 @@ async function growCommand(): Promise<number> {
     }
     return maiaMemo.get(k)!;
   };
+
+  // A root no game reaches (the batch h2-apply-2026-12-16: four of his lines ended on Black's move past the games, and grow
+  // refused each): the line the games reach times Maia's likelihood of each opponent's move after it, as deep mode reads a
+  // reply under the thin bar; said in grow.md's head.
+  let pastGames: PastGames | undefined;
+  if (rootReach === 0) {
+    const prefixReach = (prefix: readonly string[]) => {
+      const c = nodeAtSans(withRoot, prefix) ? withRoot : applyOps(withRoot, { chapter: withRoot.id, lines: [lineOfPath(prefix)] }).chapter;
+      return rootVia(c, prefix);
+    };
+    pastGames = await part('Maia (past the games)', `${maiaName}: the root's reach past the games`, () => reachPastGames(rootSans, side, prefixReach, { games: (f) => look.explorer(f), likely: likelyPort }, numbers.thin), gamesCount);
+    if (!pastGames || !(pastGames.reach > 0)) fail(`grow: the reach of ${lineOfPath(rootSans)} is not known: no game reaches it, and ${pastGames ? `${maiaName} gives ${pastGames.steps.filter((x) => x.share === 0).map((x) => x.move).join(', ')} no chance` : `the games on the way to where they end are missing (run without --offline, or with the explorer that has them)`}`);
+    rootReach = pastGames.reach;
+    note(`grow: ${lineOfPath(rootSans)}: ${pastGamesText(pastGames, maiaName)}: ${oneIn(rootReach)}`);
+  }
 
   // Deep mode (the owner, 2026-12-16: "Both H1 and H2 needs to be extended similarly to the current 7. g4 for the
   // comparison to make sense ... it deserves to be deep, even if we have to use Maia likelihood at the end"): the system is
@@ -5384,7 +5459,7 @@ async function growCommand(): Promise<number> {
   };
   const t0 = Date.now();
   const opts: GrowOpts = { settings, forced, prefer, white, batch: num('batch', 24), ...(flags.has('minutes') ? { deadline: t0 + num('minutes', 60) * 60_000 } : {}), ...(flags.has('positions') ? { maxAsked: tree.asked + num('positions', 100) } : {}) };
-  note(`grow: ${system}, from ${tree.root} (reached ${oneIn(rootReach)} over every move order); replies grown from ${oneIn(settings.floor)} at 2%+ (the lowest bar), a likely reply (10%+) shown from 1 in ${settings.likelyOneIn.toLocaleString('en')}; ${widthWords(width.rule)}`);
+  note(`grow: ${system}, from ${tree.root} (reached ${oneIn(rootReach)} ${pastGames ? 'past the games, by Maia' : 'over every move order'}); replies grown from ${oneIn(settings.floor)} at 2%+ (the lowest bar), a likely reply (10%+) shown from 1 in ${settings.likelyOneIn.toLocaleString('en')}; ${widthWords(width.rule)}`);
   const grown = await growLoop(tree, ports, opts);
   ports.save(tree);
   const stopped: string[] = grown.stopped ? [grown.stopped] : [];
@@ -5568,7 +5643,7 @@ async function growCommand(): Promise<number> {
   const out: string[] = [
     `# grow: ${system}`,
     '',
-    `From ${tree.root} (reached ${oneIn(rootReach)} over every move order), chapter "${chapterName(chapter)}" (${o.study.meta.name}, ${shownPath(o.side.where)}). Games: ${look.sourceText}.`,
+    `From ${tree.root} (reached ${oneIn(rootReach)} ${pastGames ? `past the games: ${pastGamesText(pastGames, maiaName)}` : 'over every move order'}), chapter "${chapterName(chapter)}" (${o.study.meta.name}, ${shownPath(o.side.where)}). Games: ${look.sourceText}.`,
     '',
     `- **Grown**: ${all.filter((n) => n.chosen).length} position(s) of ours (${all.filter((n) => n.kind === 'full' && n.chosen).length} with their replies read, ${all.filter((n) => n.kind === 'shown' && n.chosen).length} with our move alone), ${tree.asked} asked at Practical${reusedPositions ? ` (this run took ${reusedPositions} from other systems' kept reports, asked the same way: --reuse-from and the batch folders)` : ''}.`,
     `- **Written**: ${lines.ours} position(s) of ours in the tree, ${lines.drilled} drilled repl(y/ies), ${lines.notes} "transposes to" note(s); ${count((c) => c.where === 'comment')} more of our moves in comment lines and sentences.`,
@@ -5645,7 +5720,7 @@ async function growCommand(): Promise<number> {
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
   saveParts('done');
-  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
+  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, ...(pastGames ? { pastGames } : {}), at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
   if (decided) writeFileSync(join(dir, 'judge-check.txt'), `${decided.last.text}\n`);
   appendFileSync(join(dir, 'grow-steps.log'), [...parts.values()].map((p) => partSteps('grow', p, Date.now())).join(''));
   say(out.join('\n'));
@@ -5995,18 +6070,28 @@ export type { MoveNode };
 // An early end is said, with code 13, never read as a clean run (§5.258).
 guardEarlyEnd(`audit.ts ${command}`, enginesText);
 stepNoted(`audit.ts ${command} started`);
+// A stop thrown where nothing awaits it (a promise left running beside the one that stopped): the command ends as stopped.
+process.on('unhandledRejection', (e) => {
+  if (!(e instanceof Stop)) throw e;
+});
 let code: number;
+commandRunning = true;
 try {
   code = await run();
+  if (stopped) code = 2;
 } catch (e) {
   // A local explorer that stops mid-command (lookups.ts), or ChessDB refusing for its rate limit past its retries (§5.234),
   // ends it here, in words, not a stack; anything else with its stack.
   // A line the chapter lacks (inventory.ts, notes.ts and the others throw it from deep inside): one sentence, exit 2 (§5.243).
-  const noLine = e instanceof Error && /^no such line in /.test(e.message);
-  const local = e instanceof Error && (noLine || /local explorer/i.test(e.message) || (e as { rateLimited?: boolean }).rateLimited === true);
-  if (local && (e as { rateLimited?: boolean }).rateLimited) note('Stopped: ChessDB kept refusing for its rate limit. Nothing it refused was kept as an answer; wait a while, make sure no other process asks ChessDB (one Practical or audit command that asks it at a time), and run the same command: it resumes from the cache.');
-  note(local ? (e as Error).message : e instanceof Error ? (e.stack ?? e.message) : String(e));
-  code = local ? 2 : 1;
+  // A stop (`fail`) has said its words already: exit 2.
+  if (e instanceof Stop) code = 2;
+  else {
+    const noLine = e instanceof Error && /^no such line in /.test(e.message);
+    const local = e instanceof Error && (noLine || /local explorer/i.test(e.message) || (e as { rateLimited?: boolean }).rateLimited === true);
+    if (local && (e as { rateLimited?: boolean }).rateLimited) note('Stopped: ChessDB kept refusing for its rate limit. Nothing it refused was kept as an answer; wait a while, make sure no other process asks ChessDB (one Practical or audit command that asks it at a time), and run the same command: it resumes from the cache.');
+    note(local ? (e as Error).message : e instanceof Error ? (e.stack ?? e.message) : String(e));
+    code = stopped ? 2 : local ? 2 : 1;
+  }
 }
 // What a local index could not give: the positions past the plies it counts, read as missing, never as no games.
 const past = [...new Set(opened.flatMap((l) => l.pastIndex()))];
@@ -6021,14 +6106,19 @@ if (gate && gate.sent) note(gateText(gate));
 // handles is let go first, in order (the lookups, the engines' processes, fetch's open sockets), and Node ends when its loop
 // is empty: `audit.ts practical` ended with exit 127 on Windows now and then, Node asserting at shutdown (src\\win\\async.c),
 // after process.exit() was called with such handles still closing. process.exit() only if something still holds it.
-exitWhenWritten(code, async () => {
-  for (const l of opened.splice(0)) {
-    try {
-      l.close();
-    } catch {
-      // Closed by its command already.
+// A stop (exit 2) is let go of the same way, its Practical runs ended first (the batch h2-apply-2026-12-16).
+exitWhenWritten(code, () => inOrder([
+  ['the Practical runs it started (practical.ts)', () => endOwnRuns()],
+  ["the lookups (the explorer, ChessDB, the local gate's timers)", () => {
+    for (const l of opened.splice(0)) {
+      try {
+        l.close();
+      } catch {
+        // Closed by its command already.
+      }
     }
-  }
-  await quitAll();
-  await closeFetch();
-});
+  }],
+  ["the engines' processes", () => quitAll()],
+  ["Maia's session", () => releaseMaia()],
+  ["fetch's open sockets", () => closeFetch()],
+]));

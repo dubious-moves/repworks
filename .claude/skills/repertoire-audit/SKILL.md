@@ -266,7 +266,11 @@ scratch folder. When it is not yours to apply, push only the batch folder under 
 checks again. Two
 batches prepared on one base (pass 1's ops and the answers'): one `apply` with both, `--ops
 first.json --ops second.json --base <that base>` (or a comma list), never one after the other's
-commit. Within one ops file the lines' order does not matter: a later line may give a move an
+commit. `apply` writes only the chapters its ops name, and only their "transposes to" notes are written again; ops that
+would change a note in another chapter are refused, the notes named: add that chapter to the ops as an entry with only
+`"chapter"` (it changes nothing else there) when the change is meant. Where two chapters continue a note's position, its
+home is one whose lines are not all paused, then the note's own chapter, then the most moves below it, then study order
+(`check` reads them the same; the batch h2-apply-2026-12-16, where H1, paused whole, was taken over H2). Within one ops file the lines' order does not matter: a later line may give a move an
 earlier one added the comment it came without.
 
 **Stop and say exactly what is needed** when a finding changes the shape of the plan (a rule that

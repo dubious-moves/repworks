@@ -33,6 +33,13 @@ function model(): Promise<ort.InferenceSession> {
   return session;
 }
 
+/** The model's session let go (a command's ending, before Node's loop empties); the next read opens it again. */
+export async function releaseMaia(): Promise<void> {
+  const s = session;
+  session = undefined;
+  if (s) await (await s.catch(() => undefined))?.release().catch(() => undefined);
+}
+
 export interface MaiaRead {
   elo: number;
   moves: MaiaMove[];
