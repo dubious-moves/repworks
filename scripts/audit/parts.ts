@@ -34,6 +34,16 @@ export function partsText(parts: readonly Part[], title = 'Where the time went')
   return out.join('\n');
 }
 
+/** Parts of several runs of one command added up by name (a run that stopped, and the run that resumed it), in the order first met. */
+export function sumParts(runs: readonly (readonly Part[])[]): Part[] {
+  const out = new Map<string, Part>();
+  for (const parts of runs) for (const p of parts) {
+    const had = out.get(p.name);
+    out.set(p.name, had ? { ...had, ms: had.ms + p.ms, cache: had.cache + p.cache, asked: had.asked + p.asked, note: had.note || p.note } : { ...p });
+  }
+  return [...out.values()];
+}
+
 /** A part's lines for steps.log (steps.ts): `<ISO> begin <name>` and `<ISO> end <name> <note>`. */
 export function partSteps(prefix: string, p: Part, end: number): string {
   const name = `${prefix}/${p.name.replace(/\s+/g, '-')}`;

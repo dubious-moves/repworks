@@ -403,7 +403,7 @@ import { practicalBook, readReports, type PracticalBook } from './practicalread.
 import { untouchedAt, untouchedPaths } from './untouched.ts';
 import { alternativesText, dropAlternatives, type AlternativeLine, type Alternatives } from './alternatives.ts';
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
-import { fetchAll as fetchAllOf, partSteps, partsText, ticking, type Part } from './parts.ts';
+import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, withLines, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
@@ -4921,6 +4921,22 @@ async function growCommand(): Promise<number> {
   const explorer = await practicalExplorer();
   const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
   const parts = new Map<string, Part>();
+  // Each run's parts are kept in grow-parts.json as it goes (after every batch), so a run that stopped and the run that
+  // resumed it are added up (the batch h4-plan-2026-12-16: F's 98 minutes were in a run that stopped, and grow-parts.txt
+  // showed the 6 of the run that resumed it). --fresh starts them again with the tree.
+  const runStart = Date.now();
+  const partsFile = join(dir, 'grow-parts.json');
+  type GrowRunParts = { started: string; ms: number; ended: 'stopped' | 'done'; parts: Part[] };
+  let earlierRuns: GrowRunParts[] = [];
+  if (!flags.has('fresh') && existsSync(partsFile)) {
+    try {
+      earlierRuns = (JSON.parse(readFileSync(partsFile, 'utf8')) as { runs: GrowRunParts[] }).runs ?? [];
+    } catch {
+      earlierRuns = [];
+    }
+  }
+  const thisRun = (ended: GrowRunParts['ended']): GrowRunParts => ({ started: new Date(runStart).toISOString(), ms: Date.now() - runStart, ended, parts: [...parts.values()] });
+  const saveParts = (ended: GrowRunParts['ended']) => writeFileSync(partsFile, `${JSON.stringify({ runs: [...earlierRuns, thisRun(ended)] }, null, 1)}\n`);
   // A part's wall time is the time some call of it was running (calls side by side are not added up), its counts those of its counters.
   const running = new Map<string, { n: number; since: number; c0: { cache: number; asked: number } }>();
   const part = async <T>(name: string, what: string, work: () => Promise<T>, count: () => { cache: number; asked: number } = () => ({ cache: 0, asked: 0 })): Promise<T> => {
@@ -4994,6 +5010,9 @@ async function growCommand(): Promise<number> {
     writeFileSync(pin, `${JSON.stringify([...asked[depth].values()], null, 1)}\n`);
     const a0 = practicalArgs(state, { positions: pin, cache: need('cache'), out: pout, depth, explorer, ...ort }) ?? fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
     const summary = join(pdir, `grow-d${depth}_summary.json`);
+    // This run's positions the kept report already answers (with every candidate named): what came from it.
+    const keptBefore = existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: { fen: string; candidates: { san: string }[] }[] }).positions : [];
+    const fromReport = asks.filter((a) => keptBefore.some((p) => fenKey(p.fen) === fenKey(a.node.fen) && a.candidates.every((c) => p.candidates.some((x) => bareSan(x.san) === bareSan(c))))).length;
     runs++;
     note(`grow: Practical depth ${depth} on ${asks.length} position(s): node scripts/practical.ts ${a0.map((x) => (existsSync(x) ? shownPath(x) : x)).join(' ')}`);
     const t0 = Date.now();
@@ -5001,8 +5020,8 @@ async function growCommand(): Promise<number> {
     const status = practicalStatus(raw, summary);
     const sum = existsSync(summary) ? (JSON.parse(readFileSync(summary, 'utf8')) as PracticalSummary) : undefined;
     const name = `Practical d${depth}`;
-    const had = parts.get(name) ?? { name, ms: 0, cache: 0, asked: 0, note: `practical.ts, the study's flags (${depth === 5 ? "the panel's rows and the candidates named" : 'the contenders'}); its own start-up and the reading of the cache folder included` };
-    parts.set(name, { ...had, ms: had.ms + Date.now() - t0, cache: had.cache + asks.length - (sum?.asked ?? 0), asked: had.asked + (sum?.asked ?? 0) });
+    const had = parts.get(name) ?? { name, ms: 0, cache: 0, asked: 0, note: `practical.ts, the study's flags (${depth === 5 ? "the panel's rows and the candidates named" : 'the contenders'}); positions: from the kept report, and searched (an earlier one left short included); its own start-up and the reading of the cache folder included` };
+    parts.set(name, { ...had, ms: had.ms + Date.now() - t0, cache: had.cache + fromReport, asked: had.asked + (sum?.asked ?? 0) });
     if (status === 4) fail(`grow: Practical stopped (${sum?.stoppedBy === 'chessdb' ? 'ChessDB kept refusing for its rate limit' : `the local explorer at ${explorer} does not answer`}; its words above). The tree as far as it was grown is in ${shownPath(treeFile)}: run the same command, it resumes.`);
     if (status !== 0) fail(`grow: Practical exited ${status} (its words above): run the same command, it resumes from ${shownPath(treeFile)} and ${shownPath(pout)}.`);
     const report = existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: { fen: string; candidates: ReportCandidate[] }[] }).positions : [];
@@ -5034,7 +5053,10 @@ async function growCommand(): Promise<number> {
       return p ? placeText(p, baseChapter) : undefined;
     },
     studyReplies: (key) => answered.get(key) ?? [],
-    save: (t) => writeFileSync(treeFile, `${JSON.stringify(t, null, 1)}\n`),
+    save: (t) => {
+      writeFileSync(treeFile, `${JSON.stringify(t, null, 1)}\n`);
+      saveParts('stopped');
+    },
     note,
     now: () => Date.now(),
   };
@@ -5133,8 +5155,10 @@ async function growCommand(): Promise<number> {
   const riskLine = risks.length
     ? `- **Measured** at ${risks.length} of ${writtenNodes.length} move(s) written, after preparation (each common reply after our move, 10%+ or 5%+ where reached at the lowest bar, with our score after it backed up through the lines grown below; Practical's value after the reply where nothing is grown): a common reply under ${numbers.risk.bad}% after ${risks.filter((n) => (n.deep!.under ?? 0) > 0).length} of them (${risks.reduce((s, n) => s + (n.deep!.under ?? 0), 0)} repl(y/ies)), one under ${numbers.risk.good}% after ${risks.filter((n) => n.deep!.worst!.v < numbers.risk.good).length}; the spread between the best and the worst common reply, weighted by reach: ${reachSum > 0 ? (risks.reduce((s, n) => s + n.reach * (n.deep!.spread ?? 0), 0) / reachSum).toFixed(1) : '-'}.`
     : `- **Not measured**: no Practical report here lists a move's replies with their values.`;
-  const rootLine = rootDeep ? [`- **The system's move at depth**: ${tree.nodes[tree.rootKey]!.chosen!.move} scores ${rootDeep.value.toFixed(1)} over ${rootDeep.positions} position(s) of ours below it.${rootDeep.line ? ` Its worst-case line (after each of our moves the common reply where we score lowest, each bracket the reply's share and our score after it at depth): ${rootDeep.line}` : ''}`] : [];
-  const timing = partsText([...parts.values()], `Where the time went (grow ${system}; ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`);
+  const rootLine = rootDeep ? [`- **The system's move, backed up**: ${tree.nodes[tree.rootKey]!.chosen!.move} has a backed-up score of ${rootDeep.value.toFixed(1)} over ${rootDeep.positions} position(s) of ours below it. The backed-up score is Practical's values backed up through our own choices: it reads above deeprep's deep score and above Practical at the decisions (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep, 54.1 Practical d7), so compare it only with another system's backed-up score, never with either.${rootDeep.line ? ` Its worst-case line (after each of our moves the common reply where we score lowest, each bracket the reply's share and our backed-up score after it): ${rootDeep.line}` : ''}`] : [];
+  const allRuns = [...earlierRuns, thisRun('done')];
+  const clockOf = (ms: number) => `${Math.round(ms / 60_000)} min`;
+  const timing = `${partsText(sumParts(allRuns.map((r) => r.parts)), `Where the time went (grow ${system}; ${allRuns.length > 1 ? `${allRuns.length} runs of grow added up` : 'one run'}; this run: ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`)}${allRuns.length > 1 ? `\n  runs: ${allRuns.map((r, i) => `${i + 1}. ${r.started} ${clockOf(r.ms)} (${r.ended === 'done' ? 'ended' : 'stopped, resumed by the next'})`).join('; ')}` : ''}`;
   const out: string[] = [
     `# grow: ${system}`,
     '',
@@ -5149,12 +5173,12 @@ async function growCommand(): Promise<number> {
     ...choiceCut.map((b) => `- **apply needs --drop-alternatives**: the cut takes ${b.move} (${b.main ? 'the main move' : 'an alternative'} of the choice after ${b.line || 'the start'}, ${b.chapter}) out while the position stays; apply refuses that without --drop-alternatives, which is his word to give (PLAN.md §5.284): name it in the report's question.`),
     ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: ${m.by === 'position' ? 'that order met it by position, with no note (its line ended where the cut subtree went on)' : 'a "transposes to" note led there'}.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),
     '',
-    `## To look at (${flagged('ASK').length} ASK, ${flagged('CLOSE').length} CLOSE)`,
+    `## To look at (${flagged('ASK').length} ASK, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
     '',
     ...flagged('ASK').map((c) => `- ASK ${c.line} **${c.move}** (${c.reach}, ${c.where}): ${c.decision}`),
-    ...flagged('CLOSE').filter((c) => !c.flags.includes('ASK')).map((c) => `- CLOSE ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision}`),
+    ...[...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where === 'tree'), ...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where !== 'tree')].map((c) => `- CLOSE ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision}`),
     '',
-    `## Risk (${flagged('RISK').length} RISK, ${flagged('RISK UNPROVEN').length} of them UNPROVEN; ${flagged('UNDER 50').length} UNDER 50; ${flagged('TRAP').length} TRAP; rules.md section 1: common replies that all stay good, judged on the scores at depth and the worst-case lines)`,
+    `## Risk (${flagged('RISK').length} RISK, ${flagged('RISK UNPROVEN').length} of them UNPROVEN; ${flagged('UNDER 50').length} UNDER 50; ${flagged('TRAP').length} TRAP; rules.md section 1: common replies that all stay good, judged on the backed-up scores and the worst-case lines)`,
     '',
     riskLine,
     ...rootLine,
@@ -5192,6 +5216,7 @@ async function growCommand(): Promise<number> {
   writeFileSync(join(dir, 'calls.json'), `${JSON.stringify(calls, null, 1)}\n`);
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
+  saveParts('done');
   writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
   if (decided) writeFileSync(join(dir, 'judge-check.txt'), `${decided.last.text}\n`);
   appendFileSync(join(dir, 'grow-steps.log'), [...parts.values()].map((p) => partSteps('grow', p, Date.now())).join(''));

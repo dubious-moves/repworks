@@ -112,7 +112,7 @@ test("the bf5 batch's choices: each move it chose by hand, by the rule it named"
   assert.equal(e6.move, 'e3');
   assert.equal(e6.rule, 'Practical');
   assert.deepEqual(e6.asked, ['d7 e3,h4,Qd2', 'sf e3,h4,Qd2'], 'the three rows within 3 at depth 5 go to depth 7 and to Stockfish; g4, 4.7 under, does not');
-  assert.ok(e6.flags.includes('CLOSE'));
+  assert.ok(!e6.flags.includes('CLOSE'), 'Practical\'s top kept: no CLOSE (h4-plan-2026-12-16: CLOSE only where the choice moved off the top or the siblings\' move)');
 
   // 4. f3 Nc6: the batch kept 5. g4, the f3 system's move, against an edge of 0.8 at depth 7 (a plan move here: its twins are in other lines).
   const plan = { move: 'g4', reason: "The f3 system's move with ...Nf6 in, as after 2... Bf5 3. f3 Nf6 and 2... c6 3. Bf4 Bf5 4. f3 Nf6." };
@@ -192,7 +192,7 @@ test('what it asks for before it decides, and the rules between close rows', () 
   assert.ok('chosen' in lifted && lifted.chosen.move === 'Bd3' && lifted.chosen.rule === 'the engines decide');
   // One engine only: Practical's top stands.
   const kept = chooseMove({ rows5: base, rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 60]]), sf: sfMap({ Nf3: 10, Bd3: 20 }) });
-  assert.ok('chosen' in kept && kept.chosen.move === 'Nf3' && kept.chosen.flags.includes('CLOSE'));
+  assert.ok('chosen' in kept && kept.chosen.move === 'Nf3' && !kept.chosen.flags.includes('CLOSE'));
   // The siblings' move 1.5 under is kept; with an engine clearly against it, it is not.
   const sib = { move: 'Bd3', text: '4... c5 and 4... a6 at 1. Nc3 d5' };
   const keepSib = chooseMove({ rows5: base, rows7: at7, sibling: sib, sf: sfMap({ Nf3: 10, Bd3: 5 }) });
@@ -305,7 +305,7 @@ test('the growing loop: the most reached first, one request a position, a note i
   assert.ok(!w.asks.slice(before).some((a) => a.rows && ['1. d4 d5', '1. d4 d5 2. c4 e6'].includes(a.line)), 'a position chosen before the stop is not asked again');
   // 2... e6 3. Nc3 against 3. Nf3, 0.5 apart: depth 7 on the two, then the choice.
   assert.deepEqual(w.asks.filter((a) => a.depth === 7).map((a) => [a.line, a.candidates]), [['1. d4 d5 2. c4 e6', ['Nc3', 'Nf3']]]);
-  assert.ok(nodeAt(tree, '1. d4 d5 2. c4 e6').chosen?.flags.includes('CLOSE'));
+  assert.ok(!nodeAt(tree, '1. d4 d5 2. c4 e6').chosen?.flags.includes('CLOSE'), 'the top kept: no CLOSE');
   // One position by two orders (2... e6 3. Nc3 c6 and 2... c6 3. Nc3 e6): one node, asked once, its reach the sum.
   const twice = nodeAt(tree, '1. d4 d5 2. c4 e6 3. Nc3 c6');
   assert.equal(twice.from.length, 2);
@@ -700,7 +700,7 @@ test('the command: grown from a position with the system\'s cut, its files writt
     assert.ok(ops[0]!.lines.every((l) => l.startsWith('1. d4 d5 2. c4')), ops[0]!.lines.join('\n'));
     const calls = JSON.parse(readFileSync(join(work, 'calls.json'), 'utf8')) as { line: string; move: string; rule: string; flags: string[] }[];
     assert.deepEqual([calls[0]!.line, calls[0]!.move, calls[0]!.rule], ['1. d4 d5', 'c4', 'Practical']);
-    assert.ok(calls.find((c) => c.line === '1. d4 d5 2. c4 e6')!.flags.includes('CLOSE'));
+    assert.ok(!calls.find((c) => c.line === '1. d4 d5 2. c4 e6')!.flags.includes('CLOSE'), 'the top kept at depth 7: no CLOSE');
     assert.match(readFileSync(join(work, 'grow.md'), 'utf8'), /\*\*The judge\*\*.*NOT RUN \(--no-judge/);
     assert.match(readFileSync(join(work, 'grow-parts.txt'), 'utf8'), /Practical d5/);
     // Run again: resumed from tree.json, Practical not asked about anything.
@@ -709,6 +709,12 @@ test('the command: grown from a position with the system\'s cut, its files writt
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stderr, /resumed from .*tree\.json: 7 position\(s\) chosen/);
     assert.equal(readFileSync(fx.log, 'utf8').trim().split('\n').length, before);
+    // The two runs' parts added up (h4-plan-2026-12-16: a resumed run's parts were the last run's alone), no "-1 from cache".
+    const timing = readFileSync(join(work, 'grow-parts.txt'), 'utf8');
+    assert.match(timing, /grow C; 2 runs of grow added up/);
+    assert.match(timing, /\n  Practical d5 +\S+ s +0 +7 /, timing);
+    assert.match(timing, /runs: 1\. \S+ \d+ min \(ended\); 2\. \S+ \d+ min \(ended\)/);
+    assert.doesNotMatch(timing, / -\d/);
     // Another forced move is another tree: refused until --fresh.
     const other = await runAsync([...args, '--force', '1. d4 d5 => c4: the system'], fx.env);
     assert.equal(other.status, 2);

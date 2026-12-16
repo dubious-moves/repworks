@@ -136,7 +136,8 @@ export function siblingsAfter(tree: GrowTree, studyReplies: (key: string) => { s
     const theirs = rows.find((r) => same(r.san, sib.move))?.value;
     const near = ours !== undefined && theirs !== undefined && ours - theirs < close;
     c.flags = [...new Set([...c.flags, 'SIBLING DIFFERS', ...(near || theirs === undefined ? ['CLOSE'] : [])])];
-    c.why = `${c.why} The siblings (chosen after it: ${sib.text}) are met with ${sib.move}${theirs !== undefined && ours !== undefined ? `, ${(ours - theirs).toFixed(1)} under ours at Practical` : ', which Practical was not asked about here'}${near || theirs === undefined ? `: inside ${close}, the rule keeps the siblings' move; settle it with --prefer and grow again, or say why ours` : ''}.`;
+    const their = rows.find((r) => same(r.san, sib.move));
+    c.why = `${c.why} The siblings (chosen after it: ${sib.text}) are met with ${sib.move}${theirs !== undefined && ours !== undefined ? `, ${(ours - theirs).toFixed(1)} under ours at Practical` : their ? `, which Practical does not read here (${their.short ?? 'no value'})` : ', which Practical was not asked about here'}${near || theirs === undefined ? `: inside ${close}, the rule keeps the siblings' move; settle it with --prefer and grow again, or say why ours` : ''}.`;
     out.push(n);
   }
   return out;

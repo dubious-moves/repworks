@@ -198,6 +198,14 @@ const v1 = (x: number | undefined) => (x === undefined ? '-' : x.toFixed(1));
 const pawn = (cp: number | undefined) => (cp === undefined ? '?' : `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`);
 const find = (rows: readonly Row[] | undefined, san: string) => rows?.find((r) => same(r.san, san));
 
+/** How far a row stands under a value, in words: never "NaN" (the batch h4-plan-2026-12-16: "g4 was NaN under"), a row Practical does not read said as such. */
+export function underText(top: number, r: Row | undefined): string {
+  if (!r) return 'not a row Practical gave';
+  if (r.value !== undefined) return `${v1(top - r.value)} under`;
+  if (r.said !== undefined) return `${v1(top - r.said)} under and not read (${r.short ?? 'no value'})`;
+  return `not valued (${r.short ?? 'no value'})`;
+}
+
 /** Every number of a position in one line: Practical at each depth, the games, ChessDB, Stockfish. */
 export function numbersText(o: Pick<ChooseIn, 'rows5' | 'rows7' | 'sf' | 'screen'>): string {
   const rowText = (r: Row) => `${r.san} ${v1(r.value ?? r.said)}${r.short ? ` (${r.short})` : ''}`;
@@ -306,7 +314,12 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     const sf = (r: Row) => sfOf(r.san) ?? -Infinity;
     const byCdb = [...set].sort((a, b) => (b.cdb ?? -Infinity) - (a.cdb ?? -Infinity) || sf(b) - sf(a) || b.said! - a.said!);
     const first = byCdb[0]!;
-    const done = (r: Row, rule: Rule, why: string): { chosen: Chosen } => ({ chosen: { move: r.san, rule, why: `${head}: ${why}`, numbers: numbers(), flags: ['CLOSE', ...(o.sibling && !same(o.sibling.move, r.san) ? ['SIBLING DIFFERS'] : [])], ...(same(top5said.san, r.san) ? {} : { practical: top5said.san }) } });
+    // CLOSE where the choice moved off what Practical said was its top, or off the siblings' move near it (below).
+    const sibNear = (r: Row) => {
+      const x = o.sibling && !same(o.sibling.move, r.san) ? find(o.rows5, o.sibling.move) : undefined;
+      return x?.said !== undefined && Math.abs((r.said ?? 0) - x.said) < n.close;
+    };
+    const done = (r: Row, rule: Rule, why: string): { chosen: Chosen } => ({ chosen: { move: r.san, rule, why: `${head}: ${why}`, numbers: numbers(), flags: [...(!same(top5said.san, r.san) || sibNear(r) ? ['CLOSE'] : []), ...(o.sibling && !same(o.sibling.move, r.san) ? ['SIBLING DIFFERS'] : [])], ...(same(top5said.san, r.san) ? {} : { practical: top5said.san }) } });
     // Stockfish clearly for another row that ChessDB does not clearly have under its best: ChessDB is level or shallow there.
     const bySf = [...set].sort((a, b) => sf(b) - sf(a));
     const other = bySf[0]!;
@@ -340,7 +353,7 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   if (contenders.length === 1) {
     const second = readable.filter((r) => r !== top5).sort((a, b) => b.value! - a.value!)[0];
     const differs = o.sibling && !same(o.sibling.move, top5.san);
-    return withRisk({ move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(top5.value)}${second ? `, ${v1(top5.value! - second.value!)} above ${second.san} ${v1(second.value)}` : ', the only row'}.${differs ? ` The siblings' move ${o.sibling!.move} (${o.sibling!.text}) is ${v1(top5.value! - (find(o.rows5, o.sibling!.move)?.value ?? Number.NaN))} behind.` : ''}${flagWords}`, numbers: numbers(), flags: [...flags, ...(differs ? ['SIBLING DIFFERS'] : [])] }, second ? [second.san] : []);
+    return withRisk({ move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(top5.value)}${second ? `, ${v1(top5.value! - second.value!)} above ${second.san} ${v1(second.value)}` : ', the only row'}.${differs ? ` The siblings' move ${o.sibling!.move} (${o.sibling!.text}) is ${underText(top5.value!, find(o.rows5, o.sibling!.move))}.` : ''}${flagWords}`, numbers: numbers(), flags: [...flags, ...(differs ? ['SIBLING DIFFERS'] : [])] }, second ? [second.san] : []);
   }
 
   // 4. Depth 7 and Stockfish on the contenders.
@@ -361,7 +374,11 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const at = (r: Row) => `Practical d${d} ${top.san} ${v1(top.value)}, ${r.san} ${v1(r.value)} (${v1(gap(r))} under)`;
   const out = (r: Row, rule: Rule, why: string, extra: string[] = []): { chosen: Chosen } => {
     const differs = o.sibling && !same(o.sibling.move, r.san);
-    const close = r !== top || within.length > 0;
+    // CLOSE (to look at) only where the choice moved off Practical's top, or off the siblings' move while that was within
+    // `close` of ours (the batch h4-plan-2026-12-16: 104 of F's 236 positions were CLOSE, most of them the top kept with a
+    // row within 3, which calls.json's numbers show and no batch needs to read again).
+    const sibRow = differs ? rows.find((x) => same(x.san, o.sibling!.move)) : undefined;
+    const close = r !== top || (sibRow?.value !== undefined && r.value! - sibRow.value < n.close);
     return withRisk({ move: r.san, rule, why: `${why}${flagWords}`, numbers: numbers(), flags: [...new Set([...flags, ...(close ? ['CLOSE'] : []), ...extra, ...(differs ? ['SIBLING DIFFERS'] : [])])], ...(r === top ? {} : { practical: top.san }) }, rows.map((x) => x.san));
   };
   // Risk among the rows near the top (the top and those within `close` of it): a row no engine is clearly against that is clearly safer than `r`.
@@ -412,7 +429,7 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const lost = [o.prefer?.move, ...(o.transposes ?? []).map((t) => t.move), o.sibling?.move].filter((m): m is string => m !== undefined && !same(m, top.san)).filter((m, i, list) => list.findIndex((x) => same(x, m)) === i).map((m) => {
     const r = rows.find((x) => same(x.san, m));
     const safer = r && gap(r) < n.close && !against(r) ? saferOf(r) : undefined;
-    return r ? `${r.san} is ${v1(gap(r))} under${against(r) && gap(r) < n.close ? `, and an engine is clearly against it (${engines(r)})` : ''}${safer ? `, and ${safer.san} is clearly safer (worst common reply ${v1(worstOf(safer))} against ${v1(worstOf(r))})` : ''}` : `${m} was ${v1(top5.value! - (find(o.rows5, m)?.value ?? Number.NaN))} under at depth 5`;
+    return r ? `${r.san} is ${v1(gap(r))} under${against(r) && gap(r) < n.close ? `, and an engine is clearly against it (${engines(r)})` : ''}${safer ? `, and ${safer.san} is clearly safer (worst common reply ${v1(worstOf(safer))} against ${v1(worstOf(r))})` : ''}` : `${m} was ${underText(top5.value!, find(o.rows5, m))} at depth 5`;
   });
   // The safer move: within `close` of the top, its worst common reply clearly above the top's, which is under 50.
   const safe = within.filter((r) => !against(r) && safer7(r.san, top.san)).sort((a, b) => worstOf(b)! - worstOf(a)! || b.value! - a.value!)[0];
@@ -988,12 +1005,17 @@ export interface Call {
 }
 
 const r1 = (x: number) => Math.round(10 * x) / 10;
-/** A node's scores at depth as a call keeps them. */
+/**
+ * A node's scores at depth as a call keeps them. The backed-up score is Practical's values backed up through our own
+ * choices below the move: it reads above deeprep's deep score and above Practical at the decision (the batch
+ * h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep score, 54.1 Practical d7 at the decisions), so it is named
+ * apart and never set beside either as the same measure.
+ */
 function deepCall(n: GrowNode): Pick<Call, 'deep' | 'deepScore' | 'deepWorst' | 'worstLine'> {
   const d = n.deep!;
   const w = d.worst;
   return {
-    deep: `score at depth ${d.value.toFixed(1)} over ${d.positions} position(s) of ours below${w ? `; worst common reply after preparation ${replyName(n.path.length + 1, w.san)} ${w.v.toFixed(1)} (${Math.round(100 * w.share)}%${w.below ? '' : w.elsewhere ? ', into lines the study has' : ', nothing prepared below it'}), spread ${(d.spread ?? 0).toFixed(1)}, ${d.under ?? 0} under 50` : '; no common reply listed'}`,
+    deep: `backed-up score ${d.value.toFixed(1)} over ${d.positions} position(s) of ours below${w ? `; worst common reply after preparation ${replyName(n.path.length + 1, w.san)} ${w.v.toFixed(1)} (${Math.round(100 * w.share)}%${w.below ? '' : w.elsewhere ? ', into lines the study has' : ', nothing prepared below it'}), spread ${(d.spread ?? 0).toFixed(1)}, ${d.under ?? 0} under 50` : '; no common reply listed'}`,
     deepScore: r1(d.value),
     ...(w ? { deepWorst: r1(w.v) } : {}),
     ...(d.line ? { worstLine: d.line } : {}),

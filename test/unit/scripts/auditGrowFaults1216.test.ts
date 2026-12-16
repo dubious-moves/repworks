@@ -108,6 +108,9 @@ test('an edge on a handful of games gives way to the best row on 10+ games withi
   const far = choose({ rows5: rows([['Bxb8', 66, 1, 20], ['Nxc5', 62, 2339, 25]]) }, { rows7: rows([['Bxb8', 66, 1, 20], ['Nxc5', 62, 2339, 25]]), sf: { Bxb8: 10, Nxc5: 15 } });
   assert.deepEqual([far.move, far.rule], ['Nxc5', 'the data-backed move']);
   assert.ok(far.flags.includes('ASK'));
+  // The ASK compared the top with itself ("ChessDB O-O-O +0.60 against O-O-O +0.60"): each move against the other now.
+  assert.match(far.why, /ChessDB Nxc5 \+0\.25 against Bxb8 \+0\.20, Stockfish 19 \+0\.15 against \+0\.10/);
+  assert.doesNotMatch(far.why, /ChessDB (\S+) \S+ against \1 /);
   // One the engines have clearly below the top is not taken: the top stands.
   const below = choose({ rows5: rows([['Bxb8', 66, 1, 90], ['Nxc5', 60, 2339, 25]]) }, { rows7: rows([['Bxb8', 66, 1, 90], ['Nxc5', 60, 2339, 25]]), sf: { Bxb8: 90, Nxc5: 15 } });
   assert.equal(below.move, 'Bxb8');
@@ -128,4 +131,24 @@ test('the engines decide: Practical\'s best of the rows they do not have clearly
     { rows7: rows([['h4', 58.8, 759, -32], ['Nge2', 58.7, 13170, -1], ['g4', 58.2, 18644, 1]]), sf: { Nge2: -30, h4: -36, g4: 5 } },
   );
   assert.equal(below.move, 'g4');
+});
+
+test('the words of a choice: a siblings\' move Practical does not read is said so, never "NaN under"; CLOSE only off the top or off a siblings\' move near it (F, 6. h4 h5 7. Bd3)', () => {
+  // F at 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. f3 e6 5. e3 Bb4 6. h4 h5 (live-check/F's calls.json): "g4 was NaN under at depth 5",
+  // and CLOSE on Practical's top kept with a row within 3.
+  const unvalued: Row = { san: 'g4', said: 33.4, unvalued: 0.7, short: 'UNVALUED 70%', games: 0 };
+  const got = choose(
+    { rows5: [...rows([['Bd3', 54.0, 483, 0], ['a3', 53.1, 41, -16], ['Qd2', 52.5, 97, -10], ['Ne2', 52.3, 132, -18], ['Be2', 50.7, 60]]), unvalued], sibling: { move: 'g4', text: '6... h6 and 6... Nbd7 at 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. f3 e6 5. e3 Bb4 6. h4' } },
+    { rows7: rows([['Bd3', 54.5, 483, 0], ['Ne2', 53.6, 132, -18], ['a3', 53.3, 41, -16], ['Qd2', 52.6, 97, -10]]), sf: { Bd3: 4, a3: -18, Qd2: -8, Ne2: -33 } },
+  );
+  assert.equal(got.move, 'Bd3');
+  assert.doesNotMatch(got.why, /NaN/);
+  assert.match(got.why, /g4 was 20\.6 under and not read \(UNVALUED 70%\) at depth 5/);
+  assert.deepEqual(got.flags, ['SIBLING DIFFERS'], 'the top kept, the siblings\' move not near it: no CLOSE');
+  // Taken off the top (the engines decide): CLOSE.
+  const off = choose({ rows5: rows([['Nf3', 60, 5000, 20], ['Bd3', 58.5, 4000, 60]]) }, { rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 60]]), sf: { Nf3: 10, Bd3: 55 } });
+  assert.deepEqual([off.move, off.flags], ['Bd3', ['CLOSE']]);
+  // The top kept while the siblings' move is within 3 of it (an engine against it): CLOSE, the batch reads it.
+  const sib = choose({ rows5: rows([['Nf3', 60, 5000, 20], ['Bd3', 58.5, 4000, 25]]), sibling: { move: 'Bd3', text: 'x' } }, { rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 25]]), sf: { Nf3: 50, Bd3: 5 } });
+  assert.deepEqual([sib.move, sib.flags], ['Nf3', ['CLOSE', 'SIBLING DIFFERS']]);
 });

@@ -91,7 +91,7 @@ test("the choice: at depth 7 and within 3 points of Practical's pick, the clearl
   // The pick has no common reply under 50: nothing to be safer than, however even the other move is.
   const fine = SHARP.map((x) => (x.v < 50 ? { ...x, v: 50.5 } : x));
   const stays = chosen({ rows5, rows7: [row('Bg5', 61, fine), row('e3', 59.5, STEADY)], sf: sf({ Bg5: 20, e3: 15 }) });
-  assert.deepEqual([stays.move, stays.rule, stays.flags], ['Bg5', 'Practical', ['CLOSE']]);
+  assert.deepEqual([stays.move, stays.rule, stays.flags], ['Bg5', 'Practical', []]);
 });
 
 test('further ahead the pick is kept; a clearly safer candidate within 5 goes to depth 7 and is his to weigh', () => {
@@ -197,7 +197,7 @@ test('a grown tree read again: UNDER 50 after preparation, a RISK choice the sco
   assert.deepEqual([first.under.map((x) => x.key), first.unproven.map((x) => x.key)], [['R', 'G'], ['R']]);
   // The call keeps it.
   const call = callsOf(tree, new Map([['R', 'tree']])).find((c) => c.line === 'R')!;
-  assert.equal(call.deep, 'score at depth 52.3 over 2 position(s) of ours below; worst common reply after preparation 4... Bg6 49.6 (60%), spread 7.4, 1 under 50');
+  assert.equal(call.deep, 'backed-up score 52.3 over 2 position(s) of ours below; worst common reply after preparation 4... Bg6 49.6 (60%), spread 7.4, 1 under 50');
   assert.deepEqual([call.deepScore, call.deepWorst, call.worstLine], [52.3, 49.6, R.deep!.line]);
   // Read again once the line below is better prepared: the flags are set anew, not added to.
   tree.nodes['G']!.rows5 = [row('h4', 55, [{ san: 'h5', share: 0.6, v: 54 }, { san: 'h6', share: 0.4, v: 56.5 }])];
@@ -224,7 +224,7 @@ test("compare: the common replies under 50% and the spread over the first positi
     { name: 'Steady', positions: 10, decisions: [cell(riskOf(STEADY, AT), riskOver([{ reach: 0.4, risk: riskOf(STEADY, AT)! }]))] },
   ];
   const table = compareTable(['1. d4 d5 2. Nc3 Bf5 3. f3 Nf6'], systems);
-  assert.match(table, /\| Our move after preparation \(Practical, backed up the lines below\) \| 56\.5 over 3 position\(s\) of ours \(2 with a report\) \| - \|/);
+  assert.match(table, /\| Our move, backed-up score \(Practical through our own lines below: reads above the deep score and Practical, compare it only across systems\) \| 56\.5 over 3 position\(s\) of ours \(2 with a report\) \| - \|/);
   assert.match(table, /\| Common replies after preparation: worst, spread, under 50% \| 4\.\.\. h6 47\.0 \(17%\), 33\.0, 2 of 5; TRAP: 4\.\.\. e6 80\.0 carries all of the edge \| 4\.\.\. c6 54\.5 \(10%\), 1\.5, 0 of 3 \|/);
   assert.match(table, /\| Worst-case line \(the common reply where we score lowest, level by level\) \| 4\. Bg5 a \[50%: 52\.7\] 5\. A1 x \[60%: 50\.5\] 6\. A2 \[50\.5\] \| - \|/);
   assert.match(table, /\| First 10: common replies under 50% \| 3 of 8, after 2 of our moves \(2 of 3\) \| 0 of 3 \|/);
