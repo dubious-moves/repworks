@@ -317,6 +317,39 @@ test('the growing loop: the most reached first, one request a position, a note i
   assert.equal(Object.values(tree.nodes).filter((n) => n.chosen).length, 10);
 });
 
+test('a move of ours into a position the study continues from: one note on it, its replies the study\'s (H2\'s 6. h4 Bxf4 7. Qxf4, h4-plan-2026-12-16)', async () => {
+  const w = world();
+  // The study has the position after 4. Bg5 by another order: the line ends on 4. Bg5, not on each of 4... Be7 and 4... Nbd7.
+  const other = '1. d4 Nf6 2. c4 e6 3. Nc3 d5 4. Bg5';
+  const place = w.ports.place;
+  w.ports.place = (k) => (k === key('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5') ? other : place(k));
+  await growLoop(w.tree, w.ports, w.opts);
+  const nf6 = nodeAt(w.tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6');
+  assert.equal(nf6.chosen?.move, 'Bg5');
+  assert.equal(nf6.into, other);
+  assert.deepEqual(nf6.replies, []);
+  assert.equal(w.tree.nodes[key('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7')], undefined, 'nothing grown below it');
+  assert.ok(!w.asks.some((a) => a.line.includes('4. Bg5 ')), 'nor asked');
+  const inTree = assignPaths(w.tree);
+  const lines = treeLines({ tree: w.tree, drilled: new Set(treeReplies(w.tree).filter((x) => inTree.has(x.node.key)).map((x) => x.edge)) });
+  const at = lines.lines.filter((l) => l.includes('4. Bg5'));
+  assert.deepEqual(at, [`1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 {transposes to ${other}}`]);
+  // apply takes it, and the study reads it as the line end's note to where the position goes on.
+  const study = chapterOf(`${other} Be7 5. e3`);
+  const done = applyOps(study, { chapter: study.id, lines: at });
+  assert.deepEqual(done.errors, []);
+  const notes = transposeNotes([done.chapter]);
+  assert.deepEqual([notes.notes, notes.dead, notes.stale], [1, [], []]);
+  // A tree an older run grew, with the replies read, is read again: the line ends on the note.
+  const old = world();
+  await growLoop(old.tree, old.ports, old.opts);
+  assert.ok(nodeAt(old.tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6').replies!.length > 0);
+  old.ports.place = w.ports.place;
+  await growLoop(old.tree, old.ports, old.opts);
+  assert.deepEqual(nodeAt(old.tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6').replies, []);
+  assert.equal(nodeAt(old.tree, '1. d4 d5 2. c4 e6 3. Nc3 Nf6').into, other);
+});
+
 test("a pattern among the siblings that formed after a position was chosen: marked, never changed", () => {
   // 3... e6 is the most reached and was chosen first (Nb5, with e3 1.5 under it); 3... c5 and 3... a6 then both got e3.
   const tree = newTree({ study: 'TestTest', chapter: 'ch', system: 'T', root: sansOf('1. Nc3 d5 2. d4 Nf6'), reach: 0.5, stamp: 's' });
@@ -482,6 +515,16 @@ test('a subtree the system cuts: the note that led into it takes it whole, with 
   // With no note into it, a cut is only a cut.
   const plain = cutAndReroot([main], main, [sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3')]);
   assert.equal(plain.moved.length, 0);
+  assert.equal(based.moved[0]!.by, 'note');
+  // An order that met the cut subtree by position alone, its line ending on the opponent's move with no note (the batch
+  // h4-plan-2026-12-16: 6... c6 7. g4 O-O met 7. g4 c6 that way, and the cut left it ending there): it takes the subtree too.
+  const h = chapterOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O (6... c6 7. g4 O-O) 7. g4 c6 8. g5 Nfd7 9. h4');
+  const byPos = cutAndReroot([h], h, [sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4')]);
+  assert.deepEqual([byPos.errors, byPos.lost], [[], []]);
+  assert.deepEqual(byPos.moved.map((m) => [m.from, m.to, m.moves, m.by]), [['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4 c6', '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 c6 7. g4 O-O', 3, 'position']]);
+  assert.ok(nodeAtSans(byPos.chapters[0]!, sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 c6 7. g4 O-O 8. g5 Nfd7 9. h4')));
+  assert.deepEqual(theirLeaves(byPos.chapters).map((l) => l.line), ['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O'], 'only the root is left open');
+  assert.deepEqual(applyOps(h, byPos.ops[0]!).errors, []);
   assert.equal(lineOfPath(sansOf('1. Nc3 d5')), '1. Nc3 d5');
 });
 
@@ -533,7 +576,7 @@ function runAsync(args: string[], env: NodeJS.ProcessEnv, ms = 150_000): Promise
 }
 
 /** A data repo with one chapter, a local explorer with made-up games, and the stand-in's table: the fixture of the command's test (and of a run by hand with the judge). */
-export async function growFixture(dir: string, o: { badEnd?: boolean } = {}) {
+export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: boolean } = {}) {
   const games: Record<string, Record<string, number>> = {
     '1. d4': { d5: 600, Nf6: 400 },
     '1. d4 d5 2. c4': { e6: 600, c6: 300, dxc4: 100 },
@@ -572,7 +615,9 @@ export async function growFixture(dir: string, o: { badEnd?: boolean } = {}) {
     writeFileSync(join(repo, path), text);
   };
   // Today: 2. Nf3 against 1... d5. The system: 2. c4.
-  const parsed = parseChapterFile('[Event "Test: Main"]\n[StudyName "Test"]\n[ChapterName "Main"]\n[Orientation "white"]\n\n1. d4 d5 (1... Nf6 2. c4) 2. Nf3 Nf6 3. c4 *\n', 'chMain01');
+  // `choice`: two moves of ours after 1... d5 (a choice, §5.283), 2. Nf3 and 2. Bf4.
+  const movetext = o.choice ? '1. d4 d5 (1... Nf6 2. c4) 2. Nf3 (2. Bf4 Nf6 3. e3) Nf6 3. c4' : '1. d4 d5 (1... Nf6 2. c4) 2. Nf3 Nf6 3. c4';
+  const parsed = parseChapterFile(`[Event "Test: Main"]\n[StudyName "Test"]\n[ChapterName "Main"]\n[Orientation "white"]\n\n${movetext} *\n`, 'chMain01');
   if (!parsed.ok) throw new Error(parsed.reason);
   file('repworks.json', '{ "format": 1 }\n');
   file(`studies/${sid}/study.json`, `${JSON.stringify({ format: 1, id: sid, name: 'Test', kind: 'repertoire', chapters: ['chMain01'] })}\n`);
@@ -667,6 +712,22 @@ test('the command with its judge: a line end that scores badly is carried on and
     const md = readFileSync(join(work, 'grow.md'), 'utf8');
     assert.match(md, /1\. d4 d5 2\. c4 c6 3\. Nf3 Nf6 4\. Nc3: 40\.0% on 1,000 games; carried on: 1\. d4 d5 2\. c4 c6 3\. Nf3 Nf6 4\. Nc3 e6/);
     for (const f of ['ops.json', 'calls.json', 'judge-check.txt']) readFileSync(join(work, f), 'utf8');
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the command: a cut of a choice\'s branches says apply will need --drop-alternatives (Bg5 in h4-plan-2026-12-16)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-choice-'));
+  const fx = await growFixture(dir, { choice: true });
+  try {
+    const work = join(dir, 'work');
+    const got = await runAsync([AUDIT, 'grow', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--line', '1. d4 d5', '--system', 'C', '--cut', '1. d4 d5 2. Nf3', '--cut', '1. d4 d5 2. Bf4', '--dir', work, '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2', '--no-judge', '--positions', '1'], fx.env);
+    assert.ok(got.status === 0 || got.status === 1, got.stderr);
+    const md = readFileSync(join(work, 'grow.md'), 'utf8');
+    assert.match(md, /\*\*apply needs --drop-alternatives\*\*: the cut takes Nf3 \(the main move of the choice after 1\. d4 d5, Main\)/);
+    assert.match(md, /the cut takes Bf4 \(an alternative of the choice after 1\. d4 d5, Main\)/);
   } finally {
     await fx.close();
     rmSync(dir, { recursive: true, force: true });

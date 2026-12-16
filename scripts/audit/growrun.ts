@@ -15,6 +15,7 @@ import {
   costAfter,
   drilledBy,
   edgeId,
+  intoStudy,
   lineOfPath,
   pending,
   positionAt,
@@ -152,7 +153,7 @@ export function preparedNodes(tree: GrowTree): Map<string, PreparedNode> {
     const replies = (row7?.replies ?? row5?.replies ?? []).map((r) => {
       const t = n.replies?.find((x) => same(x.san, r.san));
       const child = t?.to && tree.nodes[t.key]?.chosen ? t.key : undefined;
-      return { ...r, ...(child ? { child } : {}), ...(!child && t?.note !== undefined ? { elsewhere: true } : {}) };
+      return { ...r, ...(child ? { child } : {}), ...(!child && (t?.note !== undefined || n.into !== undefined) ? { elsewhere: true } : {}) };
     });
     out.set(n.key, { key: n.key, move: c.move, ...(value !== undefined ? { value } : {}), replies, ply: n.path.length + 1 });
   }
@@ -309,8 +310,11 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
     if (left.length) throw new Error(`grow: no move could be chosen at ${left.map((n) => n.line).join('; ')}: Practical, the games or Stockfish gave no answer for what was asked`);
   };
 
+  // A move into a position the study continues from ends its line with one note (a tree an older run grew read again).
+  intoStudy(tree, ports.place);
   for (;;) {
     settle(tree, o.settings, ports.place);
+    intoStudy(tree, ports.place);
     const open = unread(tree);
     if (open.length) {
       await Promise.all(open.map(async (n) => {
@@ -476,7 +480,8 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
     let moved = false;
     for (const key of inTree) {
       const node = tree.nodes[key]!;
-      if (!node.chosen) continue;
+      // A line that goes on in the study by a note is no line end.
+      if (!node.chosen || node.into !== undefined) continue;
       const kids = (node.replies ?? []).filter((r) => drilled.has(edgeId(node.key, r.san)));
       if (kids.length) continue;
       const fen = fenAfter(node, node.chosen.move);

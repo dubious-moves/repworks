@@ -32,7 +32,7 @@ import { writeChapter } from '../../src/core/pgn/write.ts';
 import type { Chapter, MoveNode, RootNode } from '../../src/core/study/model.ts';
 import { placesOf } from './notes.ts';
 import { applyOps, type Ops } from './ops.ts';
-import { chapterName, isTransposeNote, lineOf, nodeAtSans, sansOf, transposeNotes } from './study.ts';
+import { chapterName, isTransposeNote, lineOf, nodeAtSans, sansOf, transposeNotes, visits } from './study.ts';
 import { clearlySafer, replyName, riskOf, riskText, RISK_DEFAULTS, type ReplyValue } from './risk.ts';
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
@@ -319,7 +319,8 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   // 3. The readable rows at depth 5.
   const top5 = readable.reduce((a, b) => (b.value! > a.value! ? b : a));
   const isNamed = (r: Row) => named.some((m) => same(m, r.san)) && !(o.forced && same(o.forced.move, r.san));
-  const dataBacked5 = top5.games < n.few ? readable.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0] : undefined;
+  // A top on a handful of games: the rows with games behind it are contenders (the data-backed rule reads them at depth 7).
+  const dataBacked5 = top5.games < n.few ? (readable.filter((r) => r.games >= n.few && top5.value! - r.value! < n.close).sort((a, b) => b.value! - a.value!)[0] ?? readable.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0]) : undefined;
   // The screen's best, where it has the provisional choice 0.50 or more behind (a FLAG, unless ours wins by two pawns): a candidate.
   const screenBest = o.screen?.[0];
   const topAtScreen = o.screen?.find((t) => same(t.san, top5.san));
@@ -370,20 +371,39 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const safer7 = (a: string, b: string) => clearlySafer(risk7(a), risk7(b), rn);
   const saferOf = (r: Row) => field.filter((x) => x !== r && !against(x) && safer7(x.san, r.san)).sort((a, b) => riskAt(b.san)!.worst.v - riskAt(a.san)!.worst.v || b.value! - a.value!)[0];
   const worstOf = (r: Row) => riskAt(r.san)?.worst.v;
-  // An edge resting on no games.
-  const backed = top.games < n.few ? rows.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0] : undefined;
-  if (backed) {
-    const both = (cdbGap(top, backed) ?? -Infinity) >= n.engineGap && (sfGap(top, backed) ?? -Infinity) >= n.engineGap;
-    return out(backed, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(backed)}; ${backed.san} has ${backed.games.toLocaleString('en')}): the data-backed move (rules.md section 2).${both && gap(backed) >= n.close ? ` Both engines are for ${top.san} too (${engines(top)}): his to weigh.` : ''}`, both && gap(backed) >= n.close ? ['ASK'] : []);
-  }
-  const lifted = within.filter(forIt).sort((a, b) => b.value! - a.value!)[0];
-  if (lifted) return out(lifted, 'the engines decide', `${at(lifted)}: an edge under ${n.close}, and both engines are clearly for ${lifted.san} (${engines(lifted)}).`);
-  const keep = (m: string | undefined) => {
+  // A row the engines put clearly above `r` (either engine `engineGap` or more), among the top and the rows within `close` of it.
+  const enginesAbove = (r: Row) => field.find((x) => x !== r && ((cdbGap(x, r) ?? -Infinity) >= n.engineGap || (sfGap(x, r) ?? -Infinity) >= n.engineGap));
+  /** A named move kept within `close` of the top (the top itself included) where no engine is clearly against it and no row near the top is clearly safer. */
+  const keep = (m: string | undefined, strict = false) => {
     const r = m === undefined ? undefined : rows.find((x) => same(x.san, m));
-    return r && r !== top && gap(r) < n.close && !against(r) && !saferOf(r) ? r : undefined;
+    return r && gap(r) < n.close && !(strict ? enginesAbove(r) : against(r)) && !saferOf(r) ? r : undefined;
   };
-  const plan = keep(o.prefer?.move);
-  if (plan) return out(plan, 'the plan move', `${o.prefer!.reason} ${at(plan)}: an edge under ${n.close}, and neither engine is clearly against it (${engines(plan)}).`);
+  // A plan move first (the batch h4-plan-2026-12-16: a --prefer that was Practical's own top lost to the siblings' move, and
+  // the data-backed rule overrode another): kept within `close` of the top, the top included, where neither engine has a
+  // row near the top clearly above it. Before the data-backed rule, the engines' rule, a transposition and the siblings.
+  const plan = keep(o.prefer?.move, true);
+  if (plan) return out(plan, 'the plan move', `${o.prefer!.reason} ${plan === top ? `Practical d${d}: ${plan.san} ${v1(plan.value)}, the top${within.length ? `; ${within.map((r) => `${r.san} ${v1(r.value)}`).join(', ')} within ${n.close}` : ''}` : `${at(plan)}: an edge under ${n.close}`}, and neither engine has a row near the top clearly above it (${plan === top ? within.map((r) => engines(r)).join('; ') || `ChessDB ${pawn(plan.cdb)}, Stockfish 19 ${pawn(sfOf(plan.san))}` : engines(plan)}).`);
+  // An edge resting on no games (rules.md section 2: "prefer the data-backed move and Stockfish's best"; the batch
+  // h4-plan-2026-12-16: 8. Bd3 on 108 games, 7.3 under the top on 9, was taken over two rows 0.6 under it on 14 and 20 games
+  // that both engines preferred): the best row on `few` or more games within `close` of the top; else the best on `many` or
+  // more that neither engine has clearly below the top, his to weigh where it is `close` or more under.
+  if (top.games < n.few) {
+    const near = rows.filter((r) => r !== top && r.games >= n.few && gap(r) < n.close).sort((a, b) => b.value! - a.value! || b.games - a.games)[0];
+    if (near) return out(near, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(near)}; ${near.san} has ${near.games.toLocaleString('en')}): the best row on ${n.few} or more games within ${n.close} of the top, the data-backed move (rules.md section 2).`);
+    const far = rows.filter((r) => r !== top && r.games >= n.many && !against(r)).sort((a, b) => b.value! - a.value!)[0];
+    if (far) return out(far, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(far)}; ${far.san} has ${far.games.toLocaleString('en')}), no row on ${n.few} or more games is within ${n.close} of it, and neither engine has ${far.san} clearly below it (${engines(far)}): the data-backed move (rules.md section 2).${gap(far) >= n.close ? ' His to weigh: the gap is wide.' : ''}`, gap(far) >= n.close ? ['ASK'] : []);
+  }
+  // The engines decide: they are clearly for a row within `close` of the top (both `engineGap` or more above it). Of the
+  // rows near the top that neither engine has clearly below that row, Practical's best is taken (the batch
+  // h4-plan-2026-12-16: g4 was taken over the top h4 while Nge2, 0.5 above g4 at depth 7, was not clearly below it at either engine).
+  const lifted = within.filter(forIt).sort((a, b) => b.value! - a.value!)[0];
+  if (lifted) {
+    const notBelow = (r: Row) => (cdbGap(lifted, r) ?? -Infinity) < n.engineGap && (sfGap(lifted, r) ?? -Infinity) < n.engineGap;
+    const best = field.filter((r) => r !== top && notBelow(r)).sort((a, b) => b.value! - a.value!)[0] ?? lifted;
+    return out(best, 'the engines decide', best === lifted
+      ? `${at(lifted)}: an edge under ${n.close}, and both engines are clearly for ${lifted.san} (${engines(lifted)}).`
+      : `${at(best)}: an edge under ${n.close}. Both engines are clearly for ${lifted.san} over ${top.san} (${engines(lifted)}); of the rows near the top that neither has clearly below ${lifted.san}, Practical's best is ${best.san} (${v1(best.value)} against ${lifted.san} ${v1(lifted.value)}; ChessDB ${pawn(best.cdb)} against ${pawn(lifted.cdb)}, Stockfish 19 ${pawn(sfOf(best.san))} against ${pawn(sfOf(lifted.san))}).`);
+  }
   const moved = (o.transposes ?? []).map((t) => ({ t, r: keep(t.move) })).filter((x): x is { t: { move: string; to: string }; r: Row } => x.r !== undefined).sort((a, b) => b.r.value! - a.r.value!)[0];
   if (moved) return out(moved.r, 'a transposition', `${moved.r.san} transposes to ${moved.t.to}: lines we already play (low theory, rules.md section 1). ${at(moved.r)}: an edge under ${n.close}, and neither engine is clearly against it (${engines(moved.r)}).`);
   const sib = keep(o.sibling?.move);
@@ -446,8 +466,14 @@ export interface GrowNode {
   chosen?: Chosen;
   /** The replies of 2% or more after our move, once it is chosen and the games there are read; absent: not read yet. */
   replies?: GrowReply[];
-  /** Why its replies are not grown: the depth asked, no games after our move (past a local index's plies), the game over. */
+  /** Why its replies are not grown: the depth asked, no games after our move (past a local index's plies), the game over, the study. */
   stop?: string;
+  /**
+   * Where the study continues the position after our move (another order, any chapter), as a note writes it: the line ends
+   * on our move with one "transposes to" note, and its replies are the study's (the batch h4-plan-2026-12-16: H2's 6. h4
+   * Bxf4 7. Qxf4 reached decision 1's position, and each reply got a note of its own).
+   */
+  into?: string;
   /**
    * Our move's scores at depth, once the lines below are grown (growrun.ts `riskAfter`, risk.ts `prepared`): its score
    * backed up through the tree, the positions of ours counted in, the common reply where we score lowest after preparation,
@@ -564,7 +590,37 @@ export function reaches(tree: GrowTree): void {
 }
 
 /** The nodes still to choose a move at, the most reached first. */
-export const pending = (tree: GrowTree): GrowNode[] => Object.values(tree.nodes).filter((n) => !n.chosen).sort((a, b) => b.reach - a.reach);
+export const pending = (tree: GrowTree): GrowNode[] => Object.values(tree.nodes).filter((n) => !n.chosen && (n.reach > 0 || n.key === tree.rootKey)).sort((a, b) => b.reach - a.reach);
+
+/** The key of the position after our move at a node; undefined when it does not play. */
+export function keyAfter(node: GrowNode): string | undefined {
+  const pos = positionAt(node.path);
+  const m = pos && node.chosen ? parseSan(pos, node.chosen.move) : undefined;
+  if (!pos || !m) return undefined;
+  pos.play(m);
+  return positionKeyOf(pos);
+}
+
+/**
+ * Each chosen node whose move leads into a position the study continues from (`place`): the line ends on our move with a
+ * "transposes to" note, its replies being the study's (read again from a tree an older run grew). Returns those changed.
+ */
+export function intoStudy(tree: GrowTree, place: (key: string) => string | undefined): GrowNode[] {
+  const out: GrowNode[] = [];
+  for (const n of Object.values(tree.nodes)) {
+    if (!n.chosen || n.into !== undefined) continue;
+    const k = keyAfter(n);
+    const there = k === undefined ? undefined : place(k);
+    if (there === undefined) continue;
+    n.into = there;
+    if (n.replies !== undefined) {
+      n.replies = [];
+      n.stop = `transposes to ${there}`;
+    }
+    out.push(n);
+  }
+  return out;
+}
 /** The nodes with a move whose replies are still to read (just chosen, or made `full` by another order). */
 export const unread = (tree: GrowTree): GrowNode[] => Object.values(tree.nodes).filter((n) => n.chosen && n.replies === undefined);
 
@@ -599,6 +655,10 @@ export function readReplies(tree: GrowTree, node: GrowNode, games: CompactExplor
   pos.play(move);
   node.replies = [];
   delete node.stop;
+  if (node.into !== undefined) {
+    node.stop = `transposes to ${node.into}`;
+    return;
+  }
   if (node.kind === 'shown') return;
   if (pos.isEnd()) node.stop = 'the game is over';
   else if (depthOf(tree, node) >= s.depth) node.stop = `the depth asked (${s.depth} of our moves from the root)`;
@@ -773,8 +833,8 @@ export function treeLines(o: LinesIn): TreeLines {
   const seen = new Set<string>();
   let drilled = 0;
   let notes = 0;
-  const text = (moves: readonly { san: string; comment: string }[]) => moves.map((m, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ''}${m.san}${m.comment ? ` {${m.comment}}` : ''}`).join(' ');
-  const walk = (node: GrowNode, before: { san: string; comment: string }[]) => {
+  const text = (moves: readonly { san: string; comment: string; note?: string }[]) => moves.map((m, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ''}${m.san}${m.comment ? ` {${m.comment}}` : ''}${m.note ? ` {${m.note}}` : ''}`).join(' ');
+  const walk = (node: GrowNode, before: { san: string; comment: string; note?: string }[]) => {
     if (!node.chosen) return;
     const first = !seen.has(node.key);
     seen.add(node.key);
@@ -811,7 +871,9 @@ export function treeLines(o: LinesIn): TreeLines {
     const sentence = own ?? auto;
     if (first && sentence && !o.all) said.push({ line: at, text: sentence, auto: own === undefined });
     const comment = o.all ? '' : [sentence ?? '', ...inWords, inLines.sort((a, b) => b.weight - a.weight || b.r.share - a.r.share).map((l) => l.text).join(' ')].filter(Boolean).join(' ');
-    const me = [...before, { san: move, comment }];
+    // Our move leads into the study: one note on it, the line's end (in a comment of its own, as apply writes it again).
+    const me = [...before, { san: move, comment, ...(node.into !== undefined ? { note: `transposes to ${node.into}` } : {}) }];
+    if (node.into !== undefined) notes++;
     if (!kids.length) {
       lines.push(text(me));
       return;
@@ -970,6 +1032,8 @@ export interface Moved {
   moves: number;
   /** A comment on the move before the note that names a transposition: his words may no longer hold, for the batch to read. */
   check?: string;
+  /** How the order met the subtree: by a "transposes to" note, or by position alone (its line ended where the subtree went on). */
+  by: 'note' | 'position';
 }
 
 export interface Based {
@@ -1027,17 +1091,38 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
     return done.chapter;
   });
   let now = build();
+  /**
+   * The orders that met what was cut by position alone (the batch h4-plan-2026-12-16: 6... c6 7. g4 O-O met 7. g4 c6 that
+   * way and was left ending on the opponent's move): a line end with no note whose position went on in the study before the
+   * cuts, at another place, and goes on nowhere now.
+   */
+  const orphans = (chs: readonly Chapter[]): { chapter: string; line: string; by: 'position' }[] => {
+    const nowPlaces = placesOf(chs);
+    const out: { chapter: string; line: string; by: 'position' }[] = [];
+    for (const c of chs) for (const v of visits(c)) {
+      if (v.node.children.length || ('comments' in v.node && v.node.comments.some((t) => isTransposeNote(t)))) continue;
+      const key = positionKeyOf(v.after);
+      const was = places.get(key);
+      if (!was || nowPlaces.has(key) || (was.chapter.id === c.id && was.path.join(' ') === v.path.join(' '))) continue;
+      out.push({ chapter: chapterName(c), line: lineOf(c, v.path), by: 'position' });
+    }
+    return out;
+  };
+  const orphansBefore = new Set(orphans(chapters).map((n) => `${n.chapter}|${n.line}`));
   for (let pass = 0; pass < 6; pass++) {
-    const dead = transposeNotes(now).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`));
+    const dead = [
+      ...transposeNotes(now).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => ({ ...n, by: 'note' as const })),
+      ...orphans(now).filter((n) => !orphansBefore.has(`${n.chapter}|${n.line}`)),
+    ];
     if (!dead.length) break;
     // Each dead note: where its position stood in the study as it was.
-    const byKey = new Map<string, { c: Chapter; path: string[]; line: string }[]>();
+    const byKey = new Map<string, { c: Chapter; path: string[]; line: string; by: 'note' | 'position' }[]>();
     for (const n of dead) {
       const c = now.find((x) => chapterName(x) === n.chapter);
       const at = c ? nodeAtSans(c, sansOf(n.line)) : undefined;
       if (!c || !at) continue;
       const key = positionKeyOf(at.pos);
-      byKey.set(key, [...(byKey.get(key) ?? []), { c, path: at.path, line: n.line }]);
+      byKey.set(key, [...(byKey.get(key) ?? []), { c, path: at.path, line: n.line, by: n.by }]);
     }
     let any = false;
     for (const [key, notes] of byKey) {
@@ -1052,7 +1137,7 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
       ops.lines!.push(text);
       const parent = nodeAtSans(original, home.path.slice(0, -1));
       const says = parent && 'comments' in parent.node ? parent.node.comments.find((t) => isTransposeNote(t)) : undefined;
-      moved.push({ to: home.line, chapter: chapterName(original), from: lineOf(was.chapter, was.path), moves: sizeOf(nodeAtSans(was.chapter, was.path)!.node), ...(says ? { check: `${lineOf(original, home.path.slice(0, -1))}: "${says.replace(/\s+/g, ' ').slice(0, 200)}"` } : {}) });
+      moved.push({ to: home.line, chapter: chapterName(original), from: lineOf(was.chapter, was.path), moves: sizeOf(nodeAtSans(was.chapter, was.path)!.node), ...(says ? { check: `${lineOf(original, home.path.slice(0, -1))}: "${says.replace(/\s+/g, ' ').slice(0, 200)}"` } : {}), by: home.by });
       any = true;
     }
     if (!any) break;
@@ -1061,7 +1146,10 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
   }
   const fixed = structuredClone(now);
   const after = transposeNotes(fixed, true);
-  const lost = after.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): "${n.was}"`);
+  const lost = [
+    ...after.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): "${n.was}"`),
+    ...orphans(fixed).filter((n) => !orphansBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): an order that met what is cut by position, with no note`),
+  ];
   return { ops: [...opsBy.values()].map((o) => ({ chapter: o.chapter, ...(o.cut?.length ? { cut: o.cut } : {}), ...(o.lines?.length ? { lines: o.lines } : {}) })), chapters: fixed, moved, lost, errors };
 }
 

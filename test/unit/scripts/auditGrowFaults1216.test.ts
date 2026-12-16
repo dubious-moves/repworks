@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reusablePool, type Engines } from '../../../scripts/audit/engine.ts';
+import { chooseMove, type ChooseIn, type Row } from '../../../scripts/audit/grow.ts';
 
 test('a pool quit between a command\'s steps is made again when a later step asks, its counts kept (the sf19 pool grow quit after its first loop)', async () => {
   let made = 0;
@@ -35,4 +36,96 @@ test('a pool quit between a command\'s steps is made again when a later step ask
   pool.quit();
   pool.quit();
   assert.deepEqual(pool.counts(), { cached: 2, searched: 3 });
+});
+
+/* ------------------------------------------------------------------ the rules of a choice (report section 6, step 2) */
+
+/** Rows as calls.json's numbers give them: [san, value, games, ChessDB (centipawns, ours)]. */
+type R = [string, number, number, number?];
+const rows = (list: readonly R[]): Row[] => list.map(([san, value, games, cdb]) => ({ san, value, said: value, games, ...(cdb !== undefined ? { cdb } : {}) }));
+const sf = (o: Record<string, number>) => new Map(Object.entries(o));
+/** chooseMove driven as the command drives it, every need given from the fixture. */
+function choose(o: ChooseIn, give: { rows7: Row[]; sf: Record<string, number> }) {
+  let input = { ...o };
+  const asked: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const res = chooseMove(input);
+    if ('chosen' in res) return { ...res.chosen, asked };
+    if (res.needs.d5) throw new Error(`asked d5 ${res.needs.d5.join(',')}`);
+    if (res.needs.d7) {
+      asked.push(`d7 ${res.needs.d7.join(',')}`);
+      input = { ...input, rows7: res.needs.d7.map((san) => give.rows7.find((r) => r.san === san) ?? { san, games: 0, short: 'not in the fixture' }) };
+    }
+    if (res.needs.sf) {
+      asked.push(`sf ${res.needs.sf.join(',')}`);
+      input = { ...input, sf: sf({ ...Object.fromEntries(res.needs.sf.map((m) => [m, 0])), ...give.sf }) };
+    }
+  }
+  throw new Error('chooseMove kept asking');
+}
+
+test('a plan move that is Practical\'s own top is the plan move, not the siblings\' move (H2, 7. h4 Qd6 8. Qxd6)', () => {
+  // H2 at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. h4 Qd6: --prefer Qxd6 (d7 57.8, the top) gave way
+  // to the siblings' 8. h5 (55.5). Depth 5's rows and ChessDB as calls-H2-d1.json; the Stockfish numbers of the rows made up
+  // where the report gives only the screen's (h5 +0.39, Nf3 +0.31): neither engine has a row 0.30 above Qxd6.
+  const at = '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. h4 Qd6';
+  const rows5 = rows([['Nge2', 55.5, 3, 19], ['Qxd6', 55.2, 26, 23], ['Nf3', 54.9, 0, 21], ['h5', 54.7, 3, 28], ['Qf3', 53.3, 32, -18], ['Qg5', 52.4, 0]]);
+  const give = { rows7: rows([['Qxd6', 57.8, 26, 23], ['h5', 55.5, 3, 28], ['Nge2', 55.3, 3, 19], ['Nf3', 55.0, 0, 21]]), sf: { Qxd6: 25, h5: 39, Nge2: 20, Nf3: 31 } };
+  const prefer = { move: 'Qxd6', reason: 'The queen trade, measured in H2.' };
+  const sibling = { move: 'h5', text: `8... Nbd7 and 8... c5 at ${at}` };
+  const got = choose({ rows5, prefer, sibling }, give);
+  assert.equal(got.move, 'Qxd6');
+  assert.equal(got.rule, 'the plan move', 'the row names the plan');
+  assert.match(got.why, /^The queen trade, measured in H2\. Practical d7: Qxd6 57\.8, the top/);
+  assert.ok(got.flags.includes('SIBLING DIFFERS'), 'our move is not the siblings\': its comment says why');
+  // A transposition that is the top is not given up for the siblings' move either.
+  const t = choose({ rows5, sibling, transposes: [{ move: 'Qxd6', to: 'a line we play' }] }, give);
+  assert.deepEqual([t.move, t.rule], ['Qxd6', 'a transposition']);
+  // With an engine clearly for a row near the top over it, the plan move gives way.
+  const against = choose({ rows5, prefer }, { ...give, sf: { ...give.sf, h5: 70 } });
+  assert.notEqual(against.rule, 'the plan move');
+});
+
+test('an edge on a handful of games gives way to the best row on 10+ games within 3 of the top, never over a plan move (H1, 7. Nf3 b6 and 7... c5)', () => {
+  // 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. Nf3 b6 (calls-H1-d1.json): the old rule took 8. Bd3
+  // (55.9, 108 games) over the top O-O-O (63.2, 9 games), passing over h4 (62.6, 14) and g4 (62.6, 20) that both engines
+  // preferred to Bd3. Ne5's depth 7 and the Stockfish numbers of h4, O-O-O and Ne5 made up where the report gives none.
+  const b6 = choose(
+    { rows5: rows([['O-O-O', 62.0, 9, 60], ['h4', 61.5, 14, 42], ['g4', 61.2, 20, 59], ['Ne5', 59.1, 22, 24], ['Nb5', 58.5, 38, -6], ['Bd3', 56.0, 108, 4], ['Be2', 54.5, 60], ['h3', 53.9, 40]]) },
+    { rows7: rows([['O-O-O', 63.2, 9, 60], ['h4', 62.6, 14, 42], ['g4', 62.6, 20, 59], ['Ne5', 60.0, 22, 24], ['Bd3', 55.9, 108, 4]]), sf: { 'O-O-O': 59, h4: 53, g4: 77, Ne5: 30, Bd3: 11 } },
+  );
+  assert.equal(b6.rule, 'the data-backed move');
+  assert.ok(b6.move === 'g4' || b6.move === 'h4', b6.move);
+  assert.ok(!b6.asked.some((a) => a.includes('Bd3')), 'Bd3, 6.0 under at depth 5, is no contender: rows on 10+ games are near the top');
+  assert.match(b6.why, /O-O-O's edge rests on 9 game\(s\).*the best row on 10 or more games within 3 of the top/);
+  // 7... c5: h4, the plan move, is the top itself (63.2 on 9 games): it stands.
+  const c5 = choose(
+    { rows5: rows([['g4', 61.6, 22, 19], ['h4', 59.8, 9, 53], ['dxc5', 59.7, 62, 0], ['O-O-O', 58.4, 32, -18], ['Be2', 56.1, 19, 2]]), prefer: { move: 'h4', reason: 'His line: 7... c5 8. h4 Nc6 9. h5 h6 10. O-O-O.' } },
+    { rows7: rows([['h4', 63.2, 9, 53], ['dxc5', 62.5, 62, 0], ['g4', 62.0, 22, 19], ['O-O-O', 59.0, 32, -18]]), sf: { h4: 61, dxc5: -7, g4: 45, 'O-O-O': 20 } },
+  );
+  assert.deepEqual([c5.move, c5.rule], ['h4', 'the plan move']);
+  // No row on 10+ games within 3: the best on 50+ that neither engine has clearly below the top, his to weigh (ASK).
+  const far = choose({ rows5: rows([['Bxb8', 66, 1, 20], ['Nxc5', 62, 2339, 25]]) }, { rows7: rows([['Bxb8', 66, 1, 20], ['Nxc5', 62, 2339, 25]]), sf: { Bxb8: 10, Nxc5: 15 } });
+  assert.deepEqual([far.move, far.rule], ['Nxc5', 'the data-backed move']);
+  assert.ok(far.flags.includes('ASK'));
+  // One the engines have clearly below the top is not taken: the top stands.
+  const below = choose({ rows5: rows([['Bxb8', 66, 1, 90], ['Nxc5', 60, 2339, 25]]) }, { rows7: rows([['Bxb8', 66, 1, 90], ['Nxc5', 60, 2339, 25]]), sf: { Bxb8: 90, Nxc5: 15 } });
+  assert.equal(below.move, 'Bxb8');
+});
+
+test('the engines decide: Practical\'s best of the rows they do not have clearly below their favourite (F, 5. e3 Bd6 6. Nge2)', () => {
+  // F at 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. f3 e6 5. e3 Bd6 (live-check/F's tree.json and calls.json): the engines are clearly
+  // for g4 over the top h4, but Nge2 is 0.5 above g4 at depth 7 and neither engine has it 0.30 below g4. bf5's tree played Nge2.
+  const got = choose(
+    { rows5: rows([['Nge2', 58.4, 13170, -1], ['h4', 58.1, 759, -32], ['g4', 56.5, 18644, 1], ['Bxd6', 53.7, 5536, 0], ['Bg5', 53.6, 1917, -51], ['Bg3', 52.3, 1485, -26]]) },
+    { rows7: rows([['h4', 58.8, 759, -32], ['Nge2', 58.7, 13170, -1], ['g4', 58.2, 18644, 1]]), sf: { Nge2: -13, h4: -36, g4: 5 } },
+  );
+  assert.deepEqual([got.move, got.rule, got.practical], ['Nge2', 'the engines decide', 'h4']);
+  assert.match(got.why, /Both engines are clearly for g4 over h4 .*Practical's best is Nge2 \(58\.7 against g4 58\.2/);
+  // With Nge2 clearly below g4 at one engine, g4 is taken as before.
+  const below = choose(
+    { rows5: rows([['Nge2', 58.4, 13170, -1], ['h4', 58.1, 759, -32], ['g4', 56.5, 18644, 1]]) },
+    { rows7: rows([['h4', 58.8, 759, -32], ['Nge2', 58.7, 13170, -1], ['g4', 58.2, 18644, 1]]), sf: { Nge2: -30, h4: -36, g4: 5 } },
+  );
+  assert.equal(below.move, 'g4');
 });

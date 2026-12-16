@@ -5107,6 +5107,7 @@ async function growCommand(): Promise<number> {
   const ops = withLines(based.ops, chapter.id, lines.lines);
   const check = applied(o.study.chapters, ops);
   const resultChapter = check.chapters.find((c) => c.id === chapter.id)!;
+  const choiceCut = lostBranches(o.study.chapters, check.chapters);
   const calls = callsOf(tree, writtenAt(tree, inTree));
   const all = Object.values(tree.nodes);
   const findings: string[] = [];
@@ -5144,7 +5145,9 @@ async function growCommand(): Promise<number> {
     `- **Chosen by**: ${byRule}.`,
     `- **The judge** (its own inventory, measure, walk and check, in this process): ${decided ? `${decided.rounds} round(s) on the result; ${decided.last.ok ? 'every target met' : 'A TARGET MISSED'}` : 'NOT RUN (--no-judge, or no move at the root)'}.`,
     ...(cutPaths.length ? [`- **Cut**: ${cutPaths.map((c) => lineOf(chapter, c)).join('; ')}.`] : []),
-    ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: a "transposes to" note led there.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),
+    // A cut of a branch of a choice (two moves of ours at one node, §5.284): apply refuses it without his word.
+    ...choiceCut.map((b) => `- **apply needs --drop-alternatives**: the cut takes ${b.move} (${b.main ? 'the main move' : 'an alternative'} of the choice after ${b.line || 'the start'}, ${b.chapter}) out while the position stays; apply refuses that without --drop-alternatives, which is his word to give (PLAN.md §5.284): name it in the report's question.`),
+    ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: ${m.by === 'position' ? 'that order met it by position, with no note (its line ended where the cut subtree went on)' : 'a "transposes to" note led there'}.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),
     '',
     `## To look at (${flagged('ASK').length} ASK, ${flagged('CLOSE').length} CLOSE)`,
     '',
