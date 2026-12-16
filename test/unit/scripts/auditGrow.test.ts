@@ -826,3 +826,33 @@ test('the command: a cut of a choice\'s branches says apply will need --drop-alt
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the command in deep mode: as deep as the existing system by the same measure, Maia\'s shares where the games are thin, the tree drilled whole (the owner, 2026-12-16)', { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-deep-'));
+  const fx = await growFixture(dir);
+  try {
+    const base = [AUDIT, 'grow', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--line', '1. d4 d5', '--system', 'C', '--cut', '1. d4 d5 2. Nf3', '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2', '--no-judge'];
+    // As deep as today's 2. Nf3: its one line end (2... Nf6 3. c4), reached by Maia's share (no games after 2. Nf3 here).
+    const like = await runAsync([...base, '--dir', join(dir, 'like'), '--deep-like', '1. d4 d5 2. Nf3'], fx.env);
+    assert.ok(like.status === 0 || like.status === 1, like.stderr);
+    const md = readFileSync(join(dir, 'like', 'grow.md'), 'utf8');
+    assert.match(md, /## Depth \(deep mode: as deep as 1\. d4 d5 2\. Nf3; the owner, 2026-12-16\)/);
+    assert.match(md, /\*\*1\. d4 d5 2\. Nf3\*\* \(the existing system, drilled lines as the study has them\): 1 line end\(s\): lowest 1 in \d/);
+    assert.match(md, /1 of them with a share by Maia on the way/);
+    assert.match(md, /by Maia 3 \(23M, with history\) at \d+ where under/);
+    // A floor given: after 2... dxc4 3. e3 the fixture has no games, so the replies there are Maia's, marked, and drilled (the tree whole).
+    const floor = await runAsync([...base, '--dir', join(dir, 'floor'), '--deep-floor', '100', '--depth', '3'], fx.env);
+    assert.ok(floor.status === 0 || floor.status === 1, floor.stderr);
+    const calls = JSON.parse(readFileSync(join(dir, 'floor', 'calls.json'), 'utf8')) as { line: string; share: string; where: string }[];
+    const byMaia = calls.filter((c) => c.share === 'Maia');
+    assert.ok(byMaia.length > 0 && byMaia.every((c) => c.line.startsWith('1. d4 d5 2. c4 dxc4 3. e3 ')), JSON.stringify(calls.map((c) => [c.line, c.share])));
+    assert.ok(byMaia.some((c) => c.where === 'tree'), 'drilled whole, below the judge\'s bars');
+    const tree = JSON.parse(readFileSync(join(dir, 'floor', 'tree.json'), 'utf8')) as GrowTree;
+    assert.ok(tree.nodes[key('1. d4 d5 2. c4 dxc4')]!.replies!.length > 0 && tree.nodes[key('1. d4 d5 2. c4 dxc4')]!.replies!.every((r) => r.by === 'maia'));
+    assert.ok(tree.nodes[key('1. d4 d5 2. c4 e6')]!.replies!.every((r) => r.by === undefined), 'by the games where they are 20 or more');
+    assert.match(readFileSync(join(dir, 'floor', 'grow.md'), 'utf8'), /\*\*The floor\*\*: 1 in 100 \(--deep-floor\)/);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

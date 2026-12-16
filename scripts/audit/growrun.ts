@@ -38,6 +38,8 @@ import {
   type TreeLines,
 } from './grow.ts';
 import { prepared, riskOf, worstLine, worstLineText, type PreparedNode } from './risk.ts';
+import type { Chapter, MoveNode } from '../../src/core/study/model.ts';
+import { isTransposeNote, nodeAtSans } from './study.ts';
 import { SINGLES_FINDING } from './singles.ts';
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
@@ -55,6 +57,8 @@ export interface GrowPorts {
   practical(asks: readonly PracticalAsk[], depth: 5 | 7): Promise<Map<string, ReportCandidate[]>>;
   /** The games at a position (the explorer under his filter); undefined when not known. */
   games(fen: string): Promise<CompactExplorer | undefined>;
+  /** Deep mode: Maia's likelihood of each move at a position, `path` the moves to it from move 1 (its history). */
+  likely?(fen: string, path: readonly string[]): Promise<{ san: string; prob: number }[] | undefined>;
   /** The Stockfish screen's best moves at a position, centipawns from our side. */
   screen(fen: string): Promise<ScreenTop[]>;
   /** Stockfish on named moves, centipawns from our side. */
@@ -183,7 +187,7 @@ export function riskAfter(tree: GrowTree, s: GrowSettings): { under: GrowNode[];
     delete n.deep;
     const d = deep.get(n.key);
     if (!d) continue;
-    const at = { reach: n.reach, bar: s.floor, numbers };
+    const at = { reach: n.reach, bar: s.bar ?? s.floor, numbers };
     const risk = riskOf(d.replies, at);
     const worst = risk ? d.replies.find((r) => r.san === risk.worst.san)! : undefined;
     const line = risk ? worstLineText(worstLine(n.key, nodes, deep, at)) : undefined;
@@ -285,7 +289,7 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
           ...(n.sf ? { sf: new Map(Object.entries(n.sf)) } : {}),
           ...(n.screen ? { screen: n.screen } : {}),
           ...(n.best ? { best: n.best } : {}),
-          at: { reach: n.reach, bar: o.settings.floor, ply: n.path.length + 1 },
+          at: { reach: n.reach, bar: o.settings.bar ?? o.settings.floor, ply: n.path.length + 1 },
           numbers: o.settings.numbers,
         });
         if ('chosen' in res) {
@@ -325,7 +329,11 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
     if (open.length) {
       await Promise.all(open.map(async (n) => {
         const fen = fenAfter(n, n.chosen!.move);
-        readReplies(tree, n, fen && n.kind === 'full' ? await ports.games(fen) : undefined, o.settings);
+        const games = fen && n.kind === 'full' ? await ports.games(fen) : undefined;
+        // Deep mode: under the thin bar Maia's likelihood gives the shares.
+        const deep = o.settings.deep;
+        const likely = deep && fen && n.kind === 'full' && n.into === undefined && (!games || games.total < deep.thin) && ports.likely ? await ports.likely(fen, [...n.path, n.chosen!.move]) : undefined;
+        readReplies(tree, n, games, o.settings, likely);
       }));
       continue;
     }
@@ -372,6 +380,8 @@ export interface DecideOpts {
   sentences?: Readonly<Record<string, string>>;
   /** A line end is bad where we score under `bad`% on `minGames` games or more; a prepared score is decent from `prepared`%; a reply of `common` or more is carried on beside the likeliest. */
   ends: { bad: number; minGames: number; prepared: number; common: number; levels: number };
+  /** Deep mode: every reply grown with its replies (`full`) is drilled, whatever the judge's bars; the judge adds what it names. */
+  drillAll?: boolean;
 }
 
 export interface EndFound {
@@ -429,7 +439,10 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
   let inTree = new Set<string>();
   let lines: TreeLines = { lines: [], ours: 0, drilled: 0, notes: 0, sentences: [] };
 
+  // Deep mode: the tree is drilled whole down to its floor (the comparison at equal depth), not cut back to the judge's bars.
+  const fullEdges = () => treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge);
   const write = () => {
+    if (o.drillAll) for (const e of fullEdges()) drilled.add(e);
     inTree = assignPaths(tree, drilled);
     lines = treeLines({
       tree,
@@ -605,3 +618,56 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
   const pairs = (last.singles ?? []).map((s) => `${s.kind === 'FINDING' ? 'STILL A FINDING' : 'two'} at ${lineOfPath([...s.path])}: ${s.singles.map((b) => `${b.reply} ${b.ours}`).join('; ')}`);
   return { drilled, inTree, lines, rounds, last, first, rows, ends, keep: [...keep], left: [...left], singles: { extended: [...extended], pairs, not: [...notExtended] } };
 }
+
+/* ------------------------------------------------------------------ how deep a system is (deep mode) */
+
+/** One line end of a system: the line to and with our last move, its reach, and whether a share on the way was Maia's. */
+export interface LineEnd {
+  line: string;
+  reach: number;
+  maia: boolean;
+}
+
+/**
+ * The line ends below a decision (`below`: the line to and with our move there) in a chapter as drilled, each with its
+ * reach by the same measure deep mode grows by: `reach0` the position's (every move order), then each reply's share by
+ * the games after our move where they are `thin` or more, else Maia's likelihood. A line that ends in a note goes on
+ * elsewhere and is no end. The owner, 2026-12-16: "Both H1 and H2 needs to be extended similarly to the current 7. g4 for
+ * the comparison to make sense".
+ */
+export async function lineEnds(chapter: Chapter, below: readonly string[], reach0: number, ports: Pick<GrowPorts, 'games' | 'likely'>, thin: number): Promise<LineEnd[]> {
+  const at = nodeAtSans(chapter, below);
+  if (!at || !('san' in at.node)) return [];
+  const out: LineEnd[] = [];
+  const walk = async (node: MoveNode, path: string[], reach: number, maia: boolean): Promise<void> => {
+    // `node` is a move of ours; its children are the replies.
+    if (!node.children.length) {
+      if (!node.comments.some((t) => isTransposeNote(t))) out.push({ line: lineOfPath(path), reach, maia });
+      return;
+    }
+    const pos = positionAt(path);
+    if (!pos) return;
+    const fen = makeFen(pos.toSetup());
+    const games = await ports.games(fen);
+    const thinHere = !games || games.total < thin;
+    const likely = thinHere && ports.likely ? await ports.likely(fen, path) : undefined;
+    for (const reply of node.children) {
+      const g = games?.moves.find((m) => same(m.san, reply.san));
+      const share = !thinHere && games ? (g ? ((g.white ?? 0) + (g.draws ?? 0) + (g.black ?? 0)) / games.total : 0) : (likely?.find((m) => same(m.san, reply.san))?.prob ?? 0);
+      for (const ours of reply.children) await walk(ours, [...path, reply.san, ours.san], reach * share, maia || thinHere);
+    }
+  };
+  await walk(at.node as MoveNode, [...at.path], reach0, false);
+  return out;
+}
+
+/** The reach a list of line ends is spread over: the lowest, the quartiles, the highest. */
+export function spreadOf(reaches: readonly number[]): { n: number; lowest: number; q1: number; median: number; q3: number; highest: number } | undefined {
+  const r = reaches.filter((x) => x > 0 && Number.isFinite(x)).sort((a, b) => a - b);
+  if (!r.length) return undefined;
+  const q = (p: number) => r[Math.min(r.length - 1, Math.max(0, Math.round(p * (r.length - 1))))]!;
+  return { n: r.length, lowest: r[0]!, q1: q(0.25), median: q(0.5), q3: q(0.75), highest: r.at(-1)! };
+}
+
+/** A spread in words, each reach as 1 in N. */
+export const spreadText = (s: ReturnType<typeof spreadOf>): string => (s ? `${s.n} line end(s): lowest ${oneIn(s.lowest)}, a quarter under ${oneIn(s.q1)}, median ${oneIn(s.median)}, a quarter over ${oneIn(s.q3)}, highest ${oneIn(s.highest)}` : 'no line end');

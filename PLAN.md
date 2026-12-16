@@ -17369,7 +17369,7 @@ data, and not ported.
   4. else the contenders (5 at most) go to depth 7 and each to Stockfish (asked together, run side by side since
      2026-12-16), and there, in this order (the order since 2026-12-16, below): a plan move (`--prefer`, with its reason)
      is kept within 3 of the top, the top itself included, where neither engine has a row near the top 0.30+ above it; a
-     top on under 10 games gives way to the best row on 10 or more games within 3 of it, else to the best on 50 or more
+     top on under 10 games gives way to the best row on 20 or more games (the thin bar) within 3 of it, else to the best on 50 or more
      that neither engine has 0.30+ below the top (`ASK` where it is 3 or more under); where both ChessDB and Stockfish
      have a row within 3 of the top 0.30+ above it, Practical's best of the rows near the top that neither engine has
      0.30+ below that row is taken (the engines decide); then a move that transposes into lines the study or the tree
@@ -17530,8 +17530,9 @@ run from a cloud container, so none of it was checked live).
   it gives way only where an engine has a row near the top 0.30+ above it, or a row near the top is clearly safer (so a
   transposition that is the top is kept the same way). (b) "A top on under 10 games gives way to the best on 50+" took
   8. Bd3 on 108 games, 7.3 under the top O-O-O on 9, over h4 and g4 0.6 under on 14 and 20 games that both engines
-  preferred to Bd3. rules.md's rule is "prefer the data-backed move and Stockfish's best": a row on 10 or more games
-  within 3 of the top is data enough by the audit's own margin, so the best of those is taken; only where there is none,
+  preferred to Bd3. rules.md's rule is "prefer the data-backed move and Stockfish's best": a row on 20 or more games
+  (the thin bar, his word below) within 3 of the top is data enough by the audit's own margin, so the best of those is
+  taken; only where there is none,
   the best on 50 or more that neither engine has clearly below the top, `ASK` where 3 or more under (his to weigh: a
   gap that wide is no tie); never over a plan move, which comes first. (c) "The engines decide" took g4 over the top h4
   while Nge2, 0.5 above g4 at depth 7, was not 0.30 below g4 at either engine (F, 6. Nge2 after 5. e3 Bd6, the bf5
@@ -17576,3 +17577,37 @@ run from a cloud container, so none of it was checked live).
   record at every position but those the rule changes above turn (F's 6. Nge2, N's three data-backed rows). The
   estimate in systems.md is now from the batch's own runs: 30 to 40 s a position grown, all told, with a cold cache (F
   30 s, N 39 s, Bg5 40 s), the growing part about a fifth less since, the judge's part unchanged.
+
+**Deep mode: systems compared at equal depth (the owner, 2026-12-16, about 06:30 UTC, through the coordinator).** His
+words: "Both H1 and H2 needs to be extended similarly to the current 7. g4 for the comparison to make sense. I'd assume H2
+would save a lot more theory considering it transposes into the 5... O-O 6. h4 which both need? Both H1 and H2 are rare -
+after 7. Nf3 8. h4 each reply has <20 games. So the win-rate information isn't very trustworthy at that point. This is the
+most common line/branch in the whole repertoire (at least move by move %) - it deserves to be deep, even if we have to use
+Maia likelihood at the end." Grown at the judge's bars, H1 and H2 stopped by move 9 where today's 7. g4 runs to move 15,
+so their tables compared a shallow tree with a deep one.
+- **The thin bar** (`audit.json`'s `grow.thin`, `--thin`; 20 games): no data-backed move rests on a row of fewer games
+  (the rule above), and `compare` shows a win rate on fewer marked `THIN` and reads it nowhere: the decision's row says
+  "THIN: under 20 games, not read", and "First N: our move in the games" weighs only positions on 20 or more, saying how
+  many thin ones it left out.
+- **`grow --deep-like "<the existing system's line, to and with its move>"`**: the study's drilled lines below that move
+  are measured first, each line end's reach by one measure (the position's reach over every move order, then each reply's
+  share by the games after our move where they are 20 or more, else by Maia's likelihood), and the system is grown down
+  to the median of those reaches (`--deep-floor N` gives the floor as 1 in N instead), along every reply of 2% or more
+  reached there (the width rule as the judge's: a narrow reply with our move alone), the same measure deciding each
+  reply's share: where the games after our move are under 20, Maia's likelihood. The Maia is the app's: Maia 3, the 23M
+  model with the moves before as its history, at the rating the app reads his filter by (2150 for 1600 to 2500), the one
+  its explorer panel and Practical use. Each reply so weighed is marked (`by: "maia"` in tree.json, `"share": "Maia"` in
+  calls.json for the position it reaches, a count in grow.md). Our move there is chosen as everywhere (Practical with
+  Maia and the engines, `chooseMove`), never on the games' score: the data-backed rule reads no row under 20 games. The
+  tree is drilled whole down to its floor, not cut back to the judge's bars (the comparison is of equal depth; the judge
+  still reads the result, `judge-check.txt`, and drills what it names besides). `--depth` defaults to 30 of our moves
+  there; risk's common replies keep the judge's lowest bar. grow.md's `Depth` section gives the floor, the existing
+  system's line ends (lowest, quartiles, highest, and how many had a Maia share on the way) and this tree's by the same
+  measure, so the batch sees the two are equally deep.
+- **One tree counted once.** H2's 6. h4 Bxf4 7. Qxf4 reaches 7. h4's position at decision 1: one note on 7. Qxf4 (item
+  (d) above), so the transposition is one subtree; `compare` counts positions of ours by position (`positionsBelow`,
+  `oursIn`), and the judge's drilled replies are by line, a note's order not drilled twice.
+- Checked by tests (`auditGrowFaults1216.test.ts`: Maia's shares under the thin bar and the games' at or over it, the
+  line ends of a made-up 7. g4 tree by the same measure and the floor they give, the data-backed rule on 20, compare's
+  THIN; `auditGrow.test.ts`: the command with `--deep-like` and with `--deep-floor`, Maia in the process). Not live: the
+  local index is on his PC.

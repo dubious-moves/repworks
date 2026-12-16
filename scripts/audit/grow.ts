@@ -48,7 +48,7 @@ const same = (a: string, b: string) => bare(a) === bare(b);
  * `engineGap` centipawns (ChessDB's sweep bar, 0.30); a pick on under `few` games gives way to one on `many` or more;
  * `risk`: risk.ts's numbers (the common replies, the margin of a clearly safer move, what is good and bad).
  */
-export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, contenders: 5, risk: RISK_DEFAULTS };
+export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, thin: 20, contenders: 5, risk: RISK_DEFAULTS };
 export type GrowNumbers = typeof GROW_DEFAULTS;
 
 /** One candidate at one depth, from our side: Practical's value where it may be read, what it said where not, and the results beside it. */
@@ -333,7 +333,7 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const top5 = readable.reduce((a, b) => (b.value! > a.value! ? b : a));
   const isNamed = (r: Row) => named.some((m) => same(m, r.san)) && !(o.forced && same(o.forced.move, r.san));
   // A top on a handful of games: the rows with games behind it are contenders (the data-backed rule reads them at depth 7).
-  const dataBacked5 = top5.games < n.few ? (readable.filter((r) => r.games >= n.few && top5.value! - r.value! < n.close).sort((a, b) => b.value! - a.value!)[0] ?? readable.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0]) : undefined;
+  const dataBacked5 = top5.games < n.few ? (readable.filter((r) => r.games >= Math.max(n.few, n.thin) && top5.value! - r.value! < n.close).sort((a, b) => b.value! - a.value!)[0] ?? readable.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0]) : undefined;
   // The screen's best, where it has the provisional choice 0.50 or more behind (a FLAG, unless ours wins by two pawns): a candidate.
   const screenBest = o.screen?.[0];
   const topAtScreen = o.screen?.find((t) => same(t.san, top5.san));
@@ -406,10 +406,13 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   // that both engines preferred): the best row on `few` or more games within `close` of the top; else the best on `many` or
   // more that neither engine has clearly below the top, his to weigh where it is `close` or more under.
   if (top.games < n.few) {
-    const near = rows.filter((r) => r !== top && r.games >= n.few && gap(r) < n.close).sort((a, b) => b.value! - a.value! || b.games - a.games)[0];
-    if (near) return out(near, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(near)}; ${near.san} has ${near.games.toLocaleString('en')}): the best row on ${n.few} or more games within ${n.close} of the top, the data-backed move (rules.md section 2).`);
-    const far = rows.filter((r) => r !== top && r.games >= n.many && !against(r)).sort((a, b) => b.value! - a.value!)[0];
-    if (far) return out(far, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(far)}; ${far.san} has ${far.games.toLocaleString('en')}), no row on ${n.few} or more games is within ${n.close} of it, and neither engine has ${far.san} clearly below it (${engines(far)}): the data-backed move (rules.md section 2).${gap(far) >= n.close ? ' His to weigh: the gap is wide.' : ''}`, gap(far) >= n.close ? ['ASK'] : []);
+    // Never a row on under `thin` games (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information
+    // isn't very trustworthy at that point"): those are no data to back a move with.
+    const backedBy = Math.max(n.few, n.thin);
+    const near = rows.filter((r) => r !== top && r.games >= backedBy && gap(r) < n.close).sort((a, b) => b.value! - a.value! || b.games - a.games)[0];
+    if (near) return out(near, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(near)}; ${near.san} has ${near.games.toLocaleString('en')}): the best row on ${backedBy} or more games within ${n.close} of the top, the data-backed move (rules.md section 2).`);
+    const far = rows.filter((r) => r !== top && r.games >= Math.max(n.many, n.thin) && !against(r)).sort((a, b) => b.value! - a.value!)[0];
+    if (far) return out(far, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(far)}; ${far.san} has ${far.games.toLocaleString('en')}), no row on ${backedBy} or more games is within ${n.close} of it, and neither engine has ${far.san} clearly below it (${engines(far)}): the data-backed move (rules.md section 2).${gap(far) >= n.close ? ' His to weigh: the gap is wide.' : ''}`, gap(far) >= n.close ? ['ASK'] : []);
   }
   // The engines decide: they are clearly for a row within `close` of the top (both `engineGap` or more above it). Of the
   // rows near the top that neither engine has clearly below that row, Practical's best is taken (the batch
@@ -455,6 +458,8 @@ export interface GrowReply {
   to?: true;
   /** It reaches a position the study continues from (another order, any chapter): where, as a note writes it. */
   note?: string;
+  /** Its share is Maia's likelihood, the games after our move being under the thin bar (deep mode); absent: the games'. */
+  by?: 'maia';
 }
 
 export type NodeKind = 'full' | 'shown';
@@ -492,6 +497,8 @@ export interface GrowNode {
    * Bxf4 7. Qxf4 reached decision 1's position, and each reply got a note of its own).
    */
   into?: string;
+  /** Reached by a reply whose share is Maia's likelihood (deep mode, the games under the thin bar). */
+  by?: 'maia';
   /**
    * Our move's scores at depth, once the lines below are grown (growrun.ts `riskAfter`, risk.ts `prepared`): its score
    * backed up through the tree, the positions of ours counted in, the common reply where we score lowest after preparation,
@@ -525,6 +532,13 @@ export interface GrowSettings {
   /** Our moves below the root, at most. */
   depth: number;
   numbers: GrowNumbers;
+  /**
+   * Deep mode (`--deep-like`, the owner, 2026-12-16): `floor` is then the reach the existing system's lines end at, and
+   * where the games after our move are under `thin` a reply's share is Maia's likelihood (`maia`: the model and rating).
+   */
+  deep?: { thin: number; maia: string };
+  /** The judge's lowest bar, for risk's common replies (deep mode grows below it); absent: `floor`. */
+  bar?: number;
 }
 
 export const growSettings = (o: Partial<GrowSettings> = {}): GrowSettings => ({ floor: lowestBar(), width: WIDTH_DEFAULT, likelyOneIn: LIKELY_ONE_IN, depth: 10, numbers: GROW_DEFAULTS, ...o });
@@ -666,7 +680,7 @@ export function siblingOf(pos: Position, ply: number, at: string, others: readon
  * the position it reaches. A `shown` node has none (our move alone is written); nor has one past the depth asked, with no
  * games after our move, or with the game over (`stop` says which).
  */
-export function readReplies(tree: GrowTree, node: GrowNode, games: CompactExplorer | undefined, s: GrowSettings): void {
+export function readReplies(tree: GrowTree, node: GrowNode, games: CompactExplorer | undefined, s: GrowSettings, likely?: readonly { san: string; prob: number }[]): void {
   const pos = positionAt(node.path);
   const move = pos && node.chosen ? parseSan(pos, node.chosen.move) : undefined;
   if (!pos || !move) throw new Error(`the move chosen does not play at ${node.line}: ${node.chosen?.move}`);
@@ -680,7 +694,24 @@ export function readReplies(tree: GrowTree, node: GrowNode, games: CompactExplor
   if (node.kind === 'shown') return;
   if (pos.isEnd()) node.stop = 'the game is over';
   else if (depthOf(tree, node) >= s.depth) node.stop = `the depth asked (${s.depth} of our moves from the root)`;
-  else if (!games || !games.total) node.stop = games ? 'no games after our move' : 'the games after our move are not known (past a local index\'s plies, or not answered)';
+  if (node.stop) return;
+  // Deep mode: under the thin bar the games' shares are not read; Maia's likelihood is the share (marked `by: 'maia'`).
+  if (s.deep && (!games || games.total < s.deep.thin) && likely?.length) {
+    for (const m of likely) {
+      const reply = parseSan(pos, m.san);
+      if (!reply || m.prob < WALK_SHARE) continue;
+      const after = pos.clone();
+      after.play(reply);
+      if (after.isEnd()) continue;
+      const san = makeSan(pos, reply);
+      const g = games?.moves.find((x) => same(x.san, san));
+      node.replies.push({ san, key: positionKeyOf(after), share: m.prob, games: g ? (g.white ?? 0) + (g.draws ?? 0) + (g.black ?? 0) : 0, reach: node.reach * m.prob, by: 'maia' });
+    }
+    node.replies.sort((a, b) => b.share - a.share);
+    if (!node.replies.length) node.stop = 'no reply of 2% or more by Maia';
+    return;
+  }
+  if (!games || !games.total) node.stop = games ? 'no games after our move' : 'the games after our move are not known (past a local index\'s plies, or not answered)';
   if (node.stop || !games) return;
   for (const m of games.moves) {
     const g = (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0);
@@ -740,7 +771,7 @@ export function link(tree: GrowTree, s: GrowSettings, place: (key: string) => st
       const path = [...node.path, node.chosen.move, r.san];
       const pos = positionAt(path);
       if (!pos) continue;
-      tree.nodes[r.key] = { key: r.key, path, line: lineOfPath(path), fen: fenOf(pos), from: [{ key: node.key, san: r.san }], reach: r.reach, kind };
+      tree.nodes[r.key] = { key: r.key, path, line: lineOfPath(path), fen: fenOf(pos), from: [{ key: node.key, san: r.san }], reach: r.reach, kind, ...(r.by ? { by: r.by } : {}) };
       r.to = true;
       changed = true;
     }
@@ -1002,6 +1033,8 @@ export interface Call {
   deepScore?: number;
   deepWorst?: number;
   worstLine?: string;
+  /** How the reply into the position was weighed: by the games, or by Maia's likelihood where they were thin (deep mode). */
+  share: 'games' | 'Maia';
   source: string;
 }
 
@@ -1039,7 +1072,7 @@ export function callsOf(tree: GrowTree, where: ReadonlyMap<string, Call['where']
   return Object.values(tree.nodes)
     .filter((n) => n.chosen)
     .sort((a, b) => b.reach - a.reach)
-    .map((n) => ({ system: tree.system, line: n.line, move: n.chosen!.move, where: where.get(n.key) ?? 'not written', rule: n.chosen!.rule, numbers: n.chosen!.numbers, decision: n.chosen!.why, flags: n.chosen!.flags, reach: oneIn(n.reach), ...(n.chosen!.practical ? { practical: n.chosen!.practical } : {}), ...(n.chosen!.risk ? { risk: n.chosen!.risk.text, ...(n.chosen!.risk.worst !== undefined ? { worst: Math.round(10 * n.chosen!.risk.worst) / 10, spread: Math.round(10 * (n.chosen!.risk.spread ?? 0)) / 10 } : {}) } : {}), ...(n.deep ? deepCall(n) : {}), source: 'audit.ts grow' }));
+    .map((n) => ({ system: tree.system, line: n.line, move: n.chosen!.move, where: where.get(n.key) ?? 'not written', rule: n.chosen!.rule, numbers: n.chosen!.numbers, decision: n.chosen!.why, flags: n.chosen!.flags, reach: oneIn(n.reach), ...(n.chosen!.practical ? { practical: n.chosen!.practical } : {}), ...(n.chosen!.risk ? { risk: n.chosen!.risk.text, ...(n.chosen!.risk.worst !== undefined ? { worst: Math.round(10 * n.chosen!.risk.worst) / 10, spread: Math.round(10 * (n.chosen!.risk.spread ?? 0)) / 10 } : {}) } : {}), ...(n.deep ? deepCall(n) : {}), share: n.by === 'maia' ? 'Maia' : 'games', source: 'audit.ts grow' }));
 }
 
 /* ------------------------------------------------------------------ the subtree a system cuts, and the notes into it */

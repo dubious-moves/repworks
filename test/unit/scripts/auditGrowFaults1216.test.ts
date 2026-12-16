@@ -4,7 +4,22 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { reusablePool, type Engines } from '../../../scripts/audit/engine.ts';
-import { chooseMove, type ChooseIn, type Row } from '../../../scripts/audit/grow.ts';
+import { Chess } from 'chessops/chess';
+import { parseFen } from 'chessops/fen';
+import { positionKeyOf } from '../../../src/core/chess/positionKey.ts';
+import type { CompactExplorer } from '../../../src/core/explorer/providers.ts';
+import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
+import type { Chapter } from '../../../src/core/study/model.ts';
+import { chooseMove, growSettings, newTree, positionAt, readReplies, type ChooseIn, type Row } from '../../../scripts/audit/grow.ts';
+import { lineEnds, spreadOf, spreadText } from '../../../scripts/audit/growrun.ts';
+import { sansOf } from '../../../scripts/audit/study.ts';
+import { compareTable, THIN_GAMES, type DecisionCell } from '../../../scripts/audit/compare.ts';
+
+function chapterFrom(movetext: string): Chapter {
+  const parsed = parseChapterFile(`[Event "T: C"]\n[StudyName "T"]\n[ChapterName "C"]\n[Orientation "white"]\n\n${movetext}\n`, 'ch');
+  if (!parsed.ok) throw new Error(parsed.reason);
+  return parsed.chapter;
+}
 
 test('a pool quit between a command\'s steps is made again when a later step asks, its counts kept (the sf19 pool grow quit after its first loop)', async () => {
   let made = 0;
@@ -86,7 +101,7 @@ test('a plan move that is Practical\'s own top is the plan move, not the sibling
   assert.notEqual(against.rule, 'the plan move');
 });
 
-test('an edge on a handful of games gives way to the best row on 10+ games within 3 of the top, never over a plan move (H1, 7. Nf3 b6 and 7... c5)', () => {
+test('an edge on a handful of games gives way to the best row on 20+ games within 3 of the top, never over a plan move (H1, 7. Nf3 b6 and 7... c5)', () => {
   // 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. Nf3 b6 (calls-H1-d1.json): the old rule took 8. Bd3
   // (55.9, 108 games) over the top O-O-O (63.2, 9 games), passing over h4 (62.6, 14) and g4 (62.6, 20) that both engines
   // preferred to Bd3. Ne5's depth 7 and the Stockfish numbers of h4, O-O-O and Ne5 made up where the report gives none.
@@ -95,9 +110,11 @@ test('an edge on a handful of games gives way to the best row on 10+ games withi
     { rows7: rows([['O-O-O', 63.2, 9, 60], ['h4', 62.6, 14, 42], ['g4', 62.6, 20, 59], ['Ne5', 60.0, 22, 24], ['Bd3', 55.9, 108, 4]]), sf: { 'O-O-O': 59, h4: 53, g4: 77, Ne5: 30, Bd3: 11 } },
   );
   assert.equal(b6.rule, 'the data-backed move');
-  assert.ok(b6.move === 'g4' || b6.move === 'h4', b6.move);
+  // h4's 14 games are under the thin bar (20, the owner's word of 2026-12-16: "each reply has <20 games. So the win-rate
+  // information isn't very trustworthy"): g4, on 20, is the row with games behind it.
+  assert.equal(b6.move, 'g4');
   assert.ok(!b6.asked.some((a) => a.includes('Bd3')), 'Bd3, 6.0 under at depth 5, is no contender: rows on 10+ games are near the top');
-  assert.match(b6.why, /O-O-O's edge rests on 9 game\(s\).*the best row on 10 or more games within 3 of the top/);
+  assert.match(b6.why, /O-O-O's edge rests on 9 game\(s\).*the best row on 20 or more games within 3 of the top/);
   // 7... c5: h4, the plan move, is the top itself (63.2 on 9 games): it stands.
   const c5 = choose(
     { rows5: rows([['g4', 61.6, 22, 19], ['h4', 59.8, 9, 53], ['dxc5', 59.7, 62, 0], ['O-O-O', 58.4, 32, -18], ['Be2', 56.1, 19, 2]]), prefer: { move: 'h4', reason: 'His line: 7... c5 8. h4 Nc6 9. h5 h6 10. O-O-O.' } },
@@ -151,4 +168,53 @@ test('the words of a choice: a siblings\' move Practical does not read is said s
   // The top kept while the siblings' move is within 3 of it (an engine against it): CLOSE, the batch reads it.
   const sib = choose({ rows5: rows([['Nf3', 60, 5000, 20], ['Bd3', 58.5, 4000, 25]]), sibling: { move: 'Bd3', text: 'x' } }, { rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 25]]), sf: { Nf3: 50, Bd3: 5 } });
   assert.deepEqual([sib.move, sib.flags], ['Nf3', ['CLOSE', 'SIBLING DIFFERS']]);
+});
+
+/* ------------------------------------------------------------------ deep mode (the owner, 2026-12-16) */
+
+test('deep mode: under the thin bar a reply\'s share is Maia\'s likelihood, marked; at or over it the games\'', () => {
+  const s = growSettings({ floor: 1 / 1_000_000, deep: { thin: 20, maia: 'Maia test' } });
+  const tree = newTree({ study: 's', chapter: 'c', system: 'H', root: sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O'), reach: 0.001, stamp: 'x' });
+  const root = tree.nodes[tree.rootKey]!;
+  root.chosen = { move: 'Nf3', rule: 'forced', why: '', numbers: '', flags: [] };
+  const ex = (moves: Record<string, number>, total: number) => ({ total, white: total, draws: 0, black: 0, moves: Object.entries(moves).map(([san, n]) => ({ uci: '', san, white: n, draws: 0, black: 0 })) }) as unknown as CompactExplorer;
+  const maia = [{ san: 'b6', prob: 0.4 }, { san: 'c5', prob: 0.3 }, { san: 'Nbd7', prob: 0.25 }, { san: 'a6', prob: 0.01 }];
+  // 14 games after 7. Nf3 (his words: "after 7. Nf3 8. h4 each reply has <20 games"): Maia's shares, each reply marked.
+  readReplies(tree, root, ex({ b6: 9, c5: 5 }, 14), s, maia);
+  assert.deepEqual(root.replies!.map((r) => [r.san, r.share, r.games, r.by]), [['b6', 0.4, 9, 'maia'], ['c5', 0.3, 5, 'maia'], ['Nbd7', 0.25, 0, 'maia']], 'a6 under 2% is no reply');
+  // 20 games or more: the games'.
+  readReplies(tree, root, ex({ b6: 12, c5: 8 }, 20), s, maia);
+  assert.deepEqual(root.replies!.map((r) => [r.san, r.share, r.by]), [['b6', 0.6, undefined], ['c5', 0.4, undefined]]);
+  // Not in deep mode: Maia is never read, whatever the games.
+  readReplies(tree, root, ex({ b6: 9, c5: 5 }, 14), growSettings({}), maia);
+  assert.ok(root.replies!.every((r) => r.by === undefined));
+});
+
+test('deep mode: the line ends of an existing system by the same measure, and the floor they give', async () => {
+  // Today's 7. g4 tree, made up: its replies after 7. g4 by the games (100 games), one deeper level by Maia (8 games).
+  const ch = chapterFrom('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4 c5 (7... Nfd7 8. h4 { transposes to 1. Nc3 }) 8. g5 Nfd7 9. h4 (9. Nf3) *');
+  const key = (line: string) => positionKeyOf(positionAt(sansOf(line))!);
+  const games = new Map([[key('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4'), { total: 100, white: 50, draws: 0, black: 50, moves: [{ uci: '', san: 'c5', white: 30, draws: 0, black: 30 }, { uci: '', san: 'Nfd7', white: 20, draws: 0, black: 20 }] }]]);
+  const asked: string[] = [];
+  const ends = await lineEnds(ch, sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4'), 0.01, {
+    games: async (fen) => games.get(positionKeyOf(Chess.fromSetup(parseFen(fen).unwrap()).unwrap())) as unknown as CompactExplorer | undefined,
+    likely: async (_fen, path) => {
+      asked.push(path.join(' '));
+      return [{ san: 'Nfd7', prob: 0.5 }];
+    },
+  }, 20);
+  // 7... Nfd7 ends in a note: no end. 7... c5 (60% by the games) 8. g5 Nfd7 (50% by Maia): two ends, 9. h4 and 9. Nf3.
+  assert.deepEqual(ends.map((e) => [e.line, +e.reach.toFixed(6), e.maia]), [['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4 c5 8. g5 Nfd7 9. h4', 0.003, true], ['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. g4 c5 8. g5 Nfd7 9. Nf3', 0.003, true]]);
+  assert.equal(asked.length, 1, 'Maia asked where the games are thin, once');
+  const s = spreadOf([0.003, 0.001, 0.0002, 0.00001]);
+  assert.deepEqual(s && [s.n, s.lowest, s.median, s.highest], [4, 0.00001, 0.001, 0.003]);
+  assert.match(spreadText(s), /^4 line end\(s\): lowest 1 in 100,000, .*median 1 in 1,000/);
+});
+
+test('compare: a win rate on under 20 games is marked THIN and read by nothing (the owner, 2026-12-16)', () => {
+  const cell = (games: number, thinLeft?: number): DecisionCell => ({ move: 'h4', d5: 62, d7: 63, prepared: 62, gamesScore: 70, games, positions: 5, first: [{ n: 10, practical: { mean: 60, valued: 10, of: 10 }, prepared: { mean: 61, valued: 10, of: 10 }, games: { mean: 55, valued: 7, of: 10 }, ...(thinLeft ? { thinLeft } : {}) }] });
+  const table = compareTable(['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. Nf3 b6'], [{ name: 'Now', positions: 10, decisions: [cell(500)] }, { name: 'H1', positions: 12, decisions: [cell(14, 3)] }]);
+  assert.match(table, /\| Prepared, our move in the games \| 62\.0, 70\.0% on 500 \| 62\.0, 70\.0% on 14 \(THIN: under 20 games, not read\) \|/);
+  assert.match(table, /\| First 10: our move in the games \(positions on 20\+ games\) \| 55\.0% \(7 of 10\) \| 55\.0% \(7 of 10\); 3 THIN left out \|/);
+  assert.equal(THIN_GAMES, 20);
 });

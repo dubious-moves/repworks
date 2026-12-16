@@ -47,6 +47,13 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   one of them asked at Practical the same way (the same settings, the same moves asked, every row done, at most
   `--reuse-days` old, audit.json's `screen.reuseDays`, 14) is taken from its report, not searched again; the study's
   batch folders are read too. `--no-reuse` reads none. `grow.md` says how many it took.
+- **Equal depth** (`--deep-like "<the existing system's line, to and with its move>"`, the owner, 2026-12-16): grown as
+  deep as the existing system by one measure of reach (the median reach of its drilled line ends; `--deep-floor N` for 1
+  in N), a reply's share Maia's likelihood where the games after our move are under 20 (`--thin`), and drilled whole down
+  to that depth. Use it whenever systems are compared and one of them is the study's deep hand-built tree. Read grow.md's
+  `Depth`: the existing system's line ends and this tree's, lowest, quartiles, highest; their medians should meet. The
+  tree is several times larger than at the judge's bars: give it a `--minutes` budget and run again to go on, or let it
+  run (30 to 40 s a position with a cold cache).
 - **The cache folder**: a store of 256 MB or more is compacted when a command opens it (each key's last good record,
   a ChessDB record past 7 days dropped; what any read returns is the same), and `cache-pull`/`cache-push` compact the
   folders they read; each says what it dropped. A store past Node's longest string (537 MB, the batch
@@ -104,6 +111,8 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   on a tool's output), and give it in the plan's `sentences`.
 - `Line ends that scored badly`: carried on by the tool; the lines under "For audit.json's width.keep" go
   into `width.keep` when the system is applied. `THE POSITION` is his to weigh (an earlier deviation).
+- `Depth` (deep mode): the floor, the existing system's line ends and this tree's by the same measure, and how many
+  drilled replies were weighed by Maia (calls.json's `share`: `Maia` where the reply into the position was).
 - `Single-move branches` (rules.md section 3, pass 2's rule): at a position with three or more, the tool extends them
   by their most played reply, the most reached first, until two are left (the judge keeps such an extension). Each
   `extended:` line is drilled against the judge's letter for that reason. A position left with two is a judgement: name
@@ -169,7 +178,7 @@ we score lowest, level by level, each bracket its share and our score after it) 
 reach. A system whose averages are level but which has common replies under 50% after preparation, or a
 worst-case line that ends low, is the riskier one; the recommendation quotes the worst-case line of each.
 This is not deeprep's deep score (the games that followed our lines; `--deep`), and not Practical at the decision:
-backed up through our own choices it reads above both (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep
+A win rate on under 20 games reads `THIN` and no row reads it (`--thin N`). Backed up through our own choices, the score reads above both (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep
 score, 54.1 Practical d7 at the decisions). Give each, compare each only with the same measure of another system,
 never one beside the other.
 

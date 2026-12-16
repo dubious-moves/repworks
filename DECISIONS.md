@@ -3328,14 +3328,22 @@ The technical calls, each with its reason:
   data-backed rule and the engines' first, and a plan move that was the top itself lost to the siblings' move. Why: the
   batch h4-plan-2026-12-16 had to force his 8. Qxd6 and 8. h4 for it; a plan move is the system's own, the reason the
   system is grown.
-- **An edge on a handful of games** (under 10) gives way to the best row on 10 or more games within 3 of the top, else
+- **An edge on a handful of games** (under 10) gives way to the best row on 20 or more games within 3 of the top, else
   to the best on 50 or more that neither engine has clearly below the top (asked of him where 3 or more under). Was: the
   best on 50 or more, whatever the gap. Why: 8. Bd3, 7.3 under, was taken over two rows 0.6 under on 14 and 20 games
   that both engines preferred; rules.md's "prefer the data-backed move and Stockfish's best" asks for games behind the
-  move, and 10 games within the audit's 3-point margin are that.
+  move, and 20 games within the audit's 3-point margin are that (20, not 10: the thin bar below, his word).
 - **The engines decide** among the rows they do not have clearly below their favourite, by Practical. Was: their
   favourite itself, though a row 0.5 above it at depth 7 was level at both engines (F's 6. Nge2, the batch's own tree's
   move). Why: inside the margin Practical decides wherever the engines do not clearly disagree.
 - **Single-move branches** at a position with three or more are extended by their most played reply, the most reached
   first, until two are left; never made clickable lines by the tool (the judge drilled each reply). Why: pass 2's rule
   (rules.md section 3) as the judge applies it, which keeps such an extension.
+- **The thin bar, and systems compared at equal depth** (the owner, 2026-12-16, about 06:30 UTC: "Both H1 and H2 needs to
+  be extended similarly to the current 7. g4 for the comparison to make sense ... after 7. Nf3 8. h4 each reply has <20
+  games. So the win-rate information isn't very trustworthy at that point. This is the most common line/branch in the whole
+  repertoire (at least move by move %) - it deserves to be deep, even if we have to use Maia likelihood at the end."): a
+  win rate on under 20 games is read by nothing (no data-backed move rests on it; `compare` marks it THIN); `grow
+  --deep-like` grows a system as deep as the existing one by one measure of reach, a reply's share Maia's likelihood (the
+  app's Maia 3, 23M) where the games after our move are under 20, and drills it whole down to that depth, so two systems'
+  tables compare trees of equal depth. Was: grown to the judge's bars, H1 and H2 stopped by move 9 against 7. g4's 15.

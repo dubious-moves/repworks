@@ -117,7 +117,8 @@ export interface DecisionCell {
   atDepth?: { value: number; positions: number; reported: number };
   /** The worst-case line below our move, with its numbers (risk.ts worstLineText). */
   worstLine?: string;
-  first: { n: number; practical: ReturnType<typeof weighted>; prepared: ReturnType<typeof weighted>; games: ReturnType<typeof weighted>; risk?: ReturnType<typeof riskOver> }[];
+  /** `games`: over the positions with `thin` games or more; `thinLeft`: those with fewer, left out (no verdict reads them). */
+  first: { n: number; practical: ReturnType<typeof weighted>; prepared: ReturnType<typeof weighted>; games: ReturnType<typeof weighted>; thinLeft?: number; risk?: ReturnType<typeof riskOver> }[];
   ends?: { bad: number; of: number };
   judged?: ReturnType<typeof judgeCounts>;
   deep?: string;
@@ -136,8 +137,14 @@ const n1 = (x: number | undefined, unit = '') => (x === undefined || !Number.isF
 const pawns = (cp: number | undefined) => (cp === undefined ? '-' : `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`);
 const mean = (w: ReturnType<typeof weighted>, unit = '') => (w.mean === undefined ? '-' : `${w.mean.toFixed(1)}${unit}${w.valued < w.of ? ` (${w.valued} of ${w.of})` : ''}`);
 
+/**
+ * Games under this many are thin (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information isn't very
+ * trustworthy at that point"): a win rate on them is shown marked and read by nothing.
+ */
+export const THIN_GAMES = 20;
+
 /** The comparison as the bf5 report's table: a column a system, a block a decision, then the cost to learn. */
-export function compareTable(decisions: readonly string[], systems: readonly SystemColumn[]): string {
+export function compareTable(decisions: readonly string[], systems: readonly SystemColumn[], thin = THIN_GAMES): string {
   const out: string[] = [];
   const row = (label: string, cells: readonly string[]) => out.push(`| ${label} | ${cells.join(' | ')} |`);
   out.push(`| | ${systems.map((s) => s.name).join(' | ')} |`, `|---|${systems.map(() => '---').join('|')}|`);
@@ -147,7 +154,7 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
     const cell = (f: (d: DecisionCell) => string) => systems.map((s) => f(s.decisions[i]!));
     row(`**At ${line}**`, cell((d) => d.move ?? '-'));
     row('Practical d5 / d7', cell((d) => `${n1(d.d5)} / ${n1(d.d7)}`));
-    row('Prepared, our move in the games', cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}` : '-'}`));
+    row('Prepared, our move in the games', cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}${d.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}` : '-'}`));
     row('Stockfish 19, ChessDB', cell((d) => `${pawns(d.sf)}, ${pawns(d.cdb)}`));
     row('Our move, backed-up score (Practical through our own lines below: reads above the deep score and Practical, compare it only across systems)', cell((d) => (d.atDepth ? `${n1(d.atDepth.value)} over ${d.atDepth.positions} position(s) of ours${d.atDepth.reported < d.atDepth.positions ? ` (${d.atDepth.reported} with a report)` : ''}` : '-')));
     row(`Common replies after preparation: worst, spread, under ${RISK_DEFAULTS.bad}%`, cell((d) => (d.risk ? `${replyName(d.replyPly, d.risk.worst.san)} ${n1(d.risk.worst.v)} (${Math.round(100 * d.risk.worst.share)}%), ${d.risk.common.length > 1 ? n1(d.risk.spread) : 'the only one'}, ${d.risk.under} of ${d.risk.common.length}${d.risk.trap ? `; TRAP: ${replyName(d.replyPly, d.risk.trap.reply.san)} ${n1(d.risk.trap.reply.v)} carries ${d.risk.trap.part >= 1 ? 'all' : `${Math.round(100 * d.risk.trap.part)}%`} of the edge` : ''}` : '-')));
@@ -157,7 +164,7 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
       if (n === undefined) continue;
       row(`First ${n}: Practical d5`, cell((d) => (d.first[k] ? mean(d.first[k]!.practical) : '-')));
       row(`First ${n}: prepared`, cell((d) => (d.first[k] ? mean(d.first[k]!.prepared) : '-')));
-      row(`First ${n}: our move in the games`, cell((d) => (d.first[k] ? mean(d.first[k]!.games, '%') : '-')));
+      row(`First ${n}: our move in the games (positions on ${thin}+ games)`, cell((d) => (d.first[k] ? `${mean(d.first[k]!.games, '%')}${d.first[k]!.thinLeft ? `; ${d.first[k]!.thinLeft} THIN left out` : ''}` : '-')));
       row(`First ${n}: common replies under ${RISK_DEFAULTS.bad}%`, cell((d) => {
         const r = d.first[k]?.risk;
         return r && r.valued ? `${r.under} of ${r.common}${r.under ? `, after ${r.at} of our moves` : ''}${r.valued < r.of ? ` (${r.valued} of ${r.of})` : ''}` : '-';
@@ -178,5 +185,5 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
 
 /** The positions as a list under the table: what "first N" weighed. */
 export function firstText(name: string, line: string, list: readonly (OurPosition & { practical?: number; prepared?: number; gamesScore?: number; games?: number; risk?: Risk })[]): string {
-  return [`${name}, below ${line}: ${list.length} position(s) shown, the most reached first`, ...list.map((p, i) => `  ${i + 1}. ${oneIn(p.reach)}  ${lineText(Chess.default(), [...p.path, p.ours])}: Practical d5 ${n1(p.practical)}, prepared ${n1(p.prepared)}, games ${p.games ? `${n1(p.gamesScore, '%')} on ${p.games.toLocaleString('en')}` : '-'}${p.risk ? `; worst common reply ${replyName(p.path.length + 1, p.risk.worst.san)} ${n1(p.risk.worst.v)} (${Math.round(100 * p.risk.worst.share)}%)${p.risk.common.length > 1 ? `, spread ${n1(p.risk.spread)}` : ''}${p.risk.trap ? ', TRAP' : ''}` : ''}`)].join('\n');
+  return [`${name}, below ${line}: ${list.length} position(s) shown, the most reached first`, ...list.map((p, i) => `  ${i + 1}. ${oneIn(p.reach)}  ${lineText(Chess.default(), [...p.path, p.ours])}: Practical d5 ${n1(p.practical)}, prepared ${n1(p.prepared)}, games ${p.games ? `${n1(p.gamesScore, '%')} on ${p.games.toLocaleString('en')}${p.games < THIN_GAMES ? ' (THIN)' : ''}` : '-'}${p.risk ? `; worst common reply ${replyName(p.path.length + 1, p.risk.worst.san)} ${n1(p.risk.worst.v)} (${Math.round(100 * p.risk.worst.share)}%)${p.risk.common.length > 1 ? `, spread ${n1(p.risk.spread)}` : ''}${p.risk.trap ? ', TRAP' : ''}` : ''}`)].join('\n');
 }
