@@ -17377,6 +17377,31 @@ data, and not ported.
   (`siblingsAfter`), and a position whose later siblings are met with another move is marked `SIBLING DIFFERS`, and
   `CLOSE` where Practical had that move within 3 of ours (the rule would have kept it). The move is left as chosen: a
   change would drop the subtree grown under it, so the batch settles it with `--prefer` and grows again.
+- **Risk** (the owner, 2026-12-15, in rules.md section 1 since: "In most cases, I'd rather have a branch where all common
+  moves are good for us (53-58%), than to have a branch with a mix of great and mediocre 65% & 47%~."; his example, 4. g4
+  kept over 4. Bg5 at 1. Nc3 d5 2. d4 Bf5 3. f3 Nf6, where 4. Bg5's edge is the trap after 4... e6). Practical's value is
+  an expectation over the replies (with his setting's small risk term), so it cannot tell the two apart. `risk.ts`, pure,
+  reads each candidate reply by reply from what a Practical report already holds (each reply's share and Practical's
+  value after it with our move chosen there: the same measure as the choice, and no request more):
+  - **the common replies**: 10% or more, or 5%+ where still reached at the judge's lowest bar (met as often as a likely
+    reply deeper down; under 5% the comment rules call a reply unlikely and its value rests on too few games to carry a
+    choice); **the worst** of them, **the spread** (the best less the worst), and how many are under 50%;
+  - **clearly safer**: the other move's worst common reply is not good (under 53, the low end of his "53-58%") and this
+    one's is 3 or more above it. Three, because a Practical difference under 3 is read as none everywhere else in the
+    audit, and a reply's value is that measure one move on, on a share of the games; and only against a worst reply that
+    is not good, because he asked for "some" risk aversion: where every common reply is good either way, Practical decides;
+  - **in the choice**: within 3 of the top, the clearly safer move no engine is 0.30+ against is taken (`the safer move`,
+    `RISK`), after the engines' rule and before the top is taken; a plan move, a transposition or the siblings' move is
+    not kept where a row near the top is clearly safer than it (a `--prefer` gives way, a `--force` does not); at depth 5
+    a row within 5 of a top it is clearly safer than goes to depth 7 with it, as a named candidate does;
+  - **trap-driven** (`TRAP`, named whatever rule chose the move): one common reply carries more than half of the move's
+    edge over 50% and is 10 or more above another common reply that is not good. Under 53 and not under 50, because on
+    the numbers kept for his own example no other reply is under 50 (4... e6 78.1 at 39%; 4... Nbd7 52.3, 4... h6 51.0,
+    4... c6 50.6) and it is the trap he named. With `ASK` where a candidate within 5 is clearly safer: outside 3 points
+    the choice is his;
+  - every call carries its move's risk and that of the rows beside it (`risk`, `worst`, `spread`), the tree keeps each
+    row's replies, and `grow.md` has a `Risk` section (how many moves written have a common reply under 50% and under
+    53%, the spread weighted by reach, each `RISK` and `TRAP`). The numbers are `audit.json`'s `grow.risk`.
 - **The replies by the judge's own numbers.** After our move, the games there (the explorer's, as the inventory counts a
   share), each reply of 2% or more: `full` (grown on) where reached at the lowest bar or more and not narrow by the width
   rule; `shown` (our move alone) where the width rule makes it a line, or where it is a likely reply (10%+) under the bar
@@ -17416,8 +17441,10 @@ end the line),
 **`audit.ts compare`** (`compare.ts`, pure, and the command): each system a checkout (the study as it stands first, a
 scratch clone with a system's ops applied for each other), each decision a position where we move. A column a system, as
 the bf5 report's table: our move with Practical d5 and d7, the prepared score, its own score in the games, ChessDB
-(Stockfish with `--sf`); the positions of ours below it and, over the first 10 and 20 by reach, our move's Practical d5,
-prepared score and games' score weighted by reach (a position two orders reach counted once, with the reach of both); the
+(Stockfish with `--sf`), its common replies (the worst, the spread, how many under 50%, `TRAP`); the positions of ours
+below it and, over the first 10 and 20 by reach, our move's Practical d5, prepared score and games' score weighted by
+reach (a position two orders reach counted once, with the reach of both), the common replies under 50% (how many, after
+how many of our moves, of how many) and the worst common reply and the spread weighted by reach; the
 line ends under the bar; the judge's drilled replies, hard and mid, from a round's judge file; the deep score from
 deeprep's output (the owner's tool, on his PC: the command says how it is run); and against the first system the
 positions of ours that go, his among them, his original file's moves and comments that go, and the deck check's lines that
@@ -17431,7 +17458,9 @@ decided 4... Bd6 on depth 5 and was turned by the screen, depth 7 is asked befor
 asks for; the growing loop with made-up answers (order, budget, resume, one request a position, a note); the lines
 (lint finds nothing, apply takes them); the deciding loop with a made-up judge; the cut and the moved subtree; the
 command with a stand-in for `practical.ts` and a made-up local explorer; a sibling pattern that forms late; a reply into
-the study at a line end. Six controls, each undone after it failed its test. Live, in a cloud container: the command with its real judge on that fixture (Maia, Stockfish 18 lite at 1,500,000
+the study at a line end; the risk measure and the rules on it (`auditRisk.test.ts`, on the replies a kept report of
+his repertoire holds for his own example, the two moves' own values made up where a test needs them closer). Nine
+controls, each undone after it failed its test. Live, in a cloud container: the command with its real judge on that fixture (Maia, Stockfish 18 lite at 1,500,000
 nodes, the walk: 42 s, every target met), then the real `apply` on a scratch clone and `inventory`, `difficulty
 --inventory`, `judge --check` there: the same check text, the measure in 4 s from `--sf-cache`. Live on Lichess's
 explorer with the real `practical.ts` (2026-12-15; the N system's root, 1. Nc3 d5 2. d4 Bf5 with 3. Bf4 forced, 3. f3
@@ -17444,6 +17473,10 @@ at Lichess's 16 a minute, so the explorer's limit is nearly all of it (the local
 start reads the cache folder (690,251 answers, 372 MB) in 3.7 s, which is why a run is a batch of 24 positions and not
 one; the screen and the contenders' Stockfish 2 s and 18 s. That run found one fault, fixed and tested: a reply into the
 study shown as a sentence in the comment of a move of ours that ends its line was read by the study as that end's own
-note, which `apply` drops; there the reply is now written as a move with its note. Not checked here: a
+note, which `apply` drops; there the reply is now written as a move with its note. The same three positions grown
+again from the kept reports with the risk measure (20 s, nothing asked): each call carries its move's worst common
+reply and spread (3. Bf4: 3... Nf6 51.8, 13.9 over 5; 4. e3 after 3... e6: 4... Nf6 52.5, 13.2 over 7; 4. e4 after
+3... a6: 4... dxe4 66.2, the only one), no `RISK` or `TRAP` there. Not checked here: the risk rules on a whole grown
+tree (how often they turn a pick is for the first PC batch to report); a
 system grown on the owner's local index (a cloud container cannot reach it); the first batch on his PC that uses it runs
 the comparison with the bf5 trees (the skill's systems.md).

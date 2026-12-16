@@ -195,9 +195,12 @@ export interface AuditState {
    * The numbers `audit.ts grow` chooses a move by (PLAN.md §5.289, grow.ts GROW_DEFAULTS): Practical within `close` points is
    * a close call (3); a named candidate up to `contend` behind at depth 5 is still asked at depth 7 (5); an engine is
    * clearly for a move from `engineGap` centipawns (30); a pick on under `few` games gives way to one on `many` or more
-   * (10, 50); at most `contenders` go to depth 7 (5). Absent, those.
+   * (10, 50); at most `contenders` go to depth 7 (5). Absent, those. `risk` (risk.ts RISK_DEFAULTS; the owner, 2026-12-15):
+   * a reply of `share` (0.1) or more is common, or of `minShare` (0.05) where reached at the lowest bar; a move is clearly
+   * safer when its worst common reply is `margin` (3) points above another's that is under `good` (53); `bad` (50) is what
+   * `compare` counts under; trap-driven where one reply carries more than `part` (0.5) of the edge and is `spread` (10) above another common reply under `good`.
    */
-  grow?: { close?: number; contend?: number; engineGap?: number; few?: number; many?: number; contenders?: number };
+  grow?: { close?: number; contend?: number; engineGap?: number; few?: number; many?: number; contenders?: number; risk?: { share?: number; minShare?: number; margin?: number; good?: number; bad?: number; spread?: number; part?: number } };
   /**
    * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games
    * there on `minGames` games or more; the prepared score is decent from `prepared`%. Absent, 50, 100 and 52.
@@ -296,6 +299,8 @@ export function parseAuditState(text: string): ReadState {
   if (o.grow !== undefined) {
     const g = o.grow as Record<string, unknown>;
     if (!isMap(o.grow) || !['close', 'contend', 'engineGap', 'few', 'many', 'contenders'].every((k) => g[k] === undefined || (typeof g[k] === 'number' && (g[k] as number) > 0))) errors.push('grow must be { close, contend (points), engineGap (centipawns), few, many (games), contenders }, each optional and above 0');
+    const r = g['risk'] as Record<string, unknown> | undefined;
+    if (isMap(o.grow) && r !== undefined && (!isMap(r) || !Object.keys(r).every((k) => ['share', 'minShare', 'margin', 'good', 'bad', 'spread', 'part'].includes(k) && typeof r[k] === 'number' && (r[k] as number) > 0))) errors.push('grow.risk must be { share, minShare (fractions), margin, good, bad, spread (points), part (a fraction) }, each optional and above 0');
   }
   if (o.untouched !== undefined && (!Array.isArray(o.untouched) || !o.untouched.every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('untouched must be a list of lines from move 1');
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');

@@ -220,6 +220,7 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
           ...(n.sf ? { sf: new Map(Object.entries(n.sf)) } : {}),
           ...(n.screen ? { screen: n.screen } : {}),
           ...(n.best ? { best: n.best } : {}),
+          at: { reach: n.reach, bar: o.settings.floor, ply: n.path.length + 1 },
           numbers: o.settings.numbers,
         });
         if ('chosen' in res) {

@@ -3305,3 +3305,13 @@ The technical calls, each with its reason:
   practice game's review opens, written only when the mistake is saved, and saved again once deeper. Why: the owner's
   words, "have this evaluation saved to the mistake" and "only save it if the user saves the mistake"; kept in the
   synced log so a phone judges its cards from a desktop's depth 24. The review's retry is judged as a game card's move.
+- **2026-12-15: a system is grown by `audit.ts grow` under the audit's own rules, compared by `audit.ts compare`, and a
+  choice weighs risk (PLAN.md §5.289).** Was: a batch that compared systems wrote its own tree builder (the ...Bf5 systems
+  batch built both trees twice), and the choice of a move read Practical's value alone inside the close-call rules. Now
+  the growing step is a tested command, and each candidate is also read reply by reply: within 3 points of Practical's
+  pick, a move whose worst common reply is 3 or more above the pick's, itself under 53, is taken; a pick whose edge rests
+  on one reply is named. Why: the owner's words, "we need to be meticulous and make sure that we have the very best (and
+  efficient) tool for the job" and "In most cases, I'd rather have a branch where all common moves are good for us
+  (53-58%), than to have a branch with a mix of great and mediocre 65% & 47%~." The margin of 3 and the lines at 53 and
+  50 are the tool's reading of those words (`audit.json`'s `grow.risk` changes them); outside 3 points the choice stays
+  with Practical and, where a clearly safer move is within 5, is asked of him.

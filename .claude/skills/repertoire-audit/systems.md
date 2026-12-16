@@ -59,6 +59,17 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
 - `SIBLING DIFFERS` with `CLOSE` and "chosen after it" in the reason: the most reached reply was chosen before
   its siblings, which then formed a pattern with another move inside 3 points of ours. The rule keeps the
   siblings' move: give it as `--prefer` and grow again (`--fresh`), or keep ours and write why.
+- `RISK` (the section `Risk` in `grow.md`; his words of 2026-12-15, rules.md section 1: "a branch where all
+  common moves are good for us (53-58%)" over "a mix of great and mediocre 65% & 47%"): the move was taken
+  over Practical's pick, inside 3 points, because its worst common reply is 3 or more above the pick's, which
+  is under 53. `calls.json`'s `risk` has both moves reply by reply. Nothing to do unless the fit says
+  otherwise (then `--force`, with the reason: a `--prefer` gives way to a clearly safer move).
+- `TRAP`: our move's edge rests on one reply (it carries more than half of the edge over 50% and is 10+
+  above another common reply that is under 53). Kept, because no candidate inside 3 points is clearly safer;
+  with `ASK`, one within 5 is: his to weigh, a question in the list with both moves' replies.
+- The measure is Practical's own, read reply by reply from the reports (no request more): a reply is
+  common at 10% or more, or at 5%+ where it is still reached at the judge's lowest bar. The numbers are
+  `audit.json`'s `grow.risk` (`share`, `minShare`, `margin`, `good`, `bad`, `spread`, `part`).
 - `Sentences the tool wrote`: where our move is not the siblings', the tool writes the numbers only. Write
   the reason in words (what in this position makes the other move wrong), check it (rule 2: every claim rests
   on a tool's output), and give it in the plan's `sentences`.
@@ -107,6 +118,11 @@ t compare $A compare $D --study $S --chapter $C --system "Now=$D" --system "F=..
   --deep "Now=$B/engine/deep/eval-now.txt" --deep "F=$B/engine/deep/eval-F.txt" --out $B/compare.md --json
 ```
 
+The risk rows (`Common replies: worst, spread, under 50%` at the decision; `First N: common replies under
+50%` and `First N: worst common reply, spread`, weighted by reach) come from the same reports: a system
+whose averages are level but whose spread is wider, or which has common replies under 50%, is the riskier
+one, and the recommendation says so.
+
 The first system is the study as it stands. `--ask --dir` runs Practical (depth 5; the decisions at depth 7
 too) on the positions no kept report has; without it they read `-` and the command exits 1. The deep score is
 deeprep's `eval` on his PC (`node tools/deeprep.mjs eval <held-out months> <the chapter as each system has
@@ -146,6 +162,7 @@ git -C $D worktree remove ../bf5-base
 ```
 
 Report: the wall time of each (`grow-parts.txt`: which part dominates), the positions asked, the judge's
-rounds; each move that differs from the batch's tree with `calls.json`'s rule and numbers beside the batch's
+rounds; what the risk rules did (`grow.md`'s `Risk`: each `RISK` and `TRAP`, and 4. g4 against 4. Bg5 at
+`$P 3. f3 Nf6` in the base's own tree, his example); each move that differs from the batch's tree with `calls.json`'s rule and numbers beside the batch's
 `calls.json` (the same choice, or the reason for the difference); and whether `round` on each applied
 scratch finds what `grow`'s own judge found.
