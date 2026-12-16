@@ -17795,3 +17795,31 @@ KEEP in `moves`.
   (ASK where the move is his decision), else ASK, never KEEP or CLOSE; `[CONFLICT]`, and the head lists every CONFLICT row,
   so a batch finds them all in the existing chapters. *compare*: a CONFLICT row at each decision (ChessDB's best, and
   Stockfish's with `--sf`; TAKE where the gap is as large). *alternatives*: the main move's CONFLICT line.
+
+#### 5.290 Back to the main line from an alternative in training (the owner, 2026-12-16, built)
+
+"During review, when the user plays an alternative line, we should first make it more obvious they're in an alternative
+line. Also, we should give the option to go back and try to enter the main line. This option should be available the rest
+of the variation until the next."
+
+- **What counts**: at a choice (§5.283) the walk follows another branch the user played; when that branch's move is not
+  the chapter's main move there (`mainMove`: the first branch not suspended, as `optionalLines` has it), the walk is on an
+  alternative line. Playing the main move where the walk planned an alternative is not one (my call: the owner's ask is
+  about getting back to the main line). The first such choice on the walk is the one "back" goes to.
+- **Marked** (`TrainerView.offMain`, the app's `SessionView.offMain`): the note says "Alternative line: Nc6, followed"
+  (or "…, new move found" for a branch never learned), and until the next line the panel holds "Alternative line from
+  2... Nc6: not the main line" with "Back to the main line", and the board is framed in the warning colour (an outline,
+  so nothing moves; on a phone the panel is below the board). It stays at the line's end, held or the session's, and
+  through "Again".
+- **Back** (`backToMain`, the command of the same name, accepted at the session's end too): the board goes back to the
+  choice, the walk's planned line is restored and its move there asked as it was (graded where it was due, else only to
+  pick), "Back at the choice: play the main line's move". Where the planned branch was itself an alternative, the walk
+  follows the main branch's line, as a branch switch does. What was answered on the alternative stays answered and
+  recorded; its mistakes are not retried at the walk's end (their plies are gone); a wait (the opponent's move, the line's
+  end) is dropped. Playing the alternative again marks it again. Not in show and grade or a line from the comments, where
+  no branch is switched.
+
+Tests: `test/unit/core/repertoire/choices.test.ts` (marked to the session's end and back from there, the main line walked
+and graded; back in the middle of the alternative, its wait dropped, the alternative played again and back again; the main
+move played where an alternative was planned is no alternative line), `alternativeLines.spec.ts` (desktop and phone: the
+mark, the frame, back from the session's end, the main line to its end).

@@ -83,12 +83,15 @@ export function noteText(note: Note | undefined, shownRetry = false): string {
     case 'newMove':
       return `New move: play ${note.san}`;
     case 'taught':
-      if (note.branch) return `${note.san}: your other branch, new move found`;
+      if (note.branch) return note.alternative ? `Alternative line: ${note.san}, new move found` : `${note.san}: your other branch, new move found`;
       return note.found ? `New move found: ${note.san}` : `New move learned: ${note.san}`;
     case 'alsoPlays':
       return 'Also in your repertoire. It has another move here too: find it';
     case 'otherBranch':
+      if (note.alternative) return note.ok ? `Alternative line: ${note.san}, followed` : `Alternative line: ${note.san}, followed; it comes back soon`;
       return note.ok ? `${note.san}: your other branch, followed` : `${note.san}: your other branch, followed; it comes back soon`;
+    case 'backToMain':
+      return 'Back at the choice: play the main line’s move';
     case 'alternative':
       return `${note.san}: a good alternative, but your repertoire plays something else: try again`;
     case 'altSaved':
@@ -603,7 +606,7 @@ function Session(props: { s: SessionView }) {
     </button>
   );
   return (
-    <div class="train-grid train-session" data-phase={s.done ? 'done' : s.phase}>
+    <div class={`train-grid train-session${s.offMain ? ' off-main' : ''}`} data-phase={s.done ? 'done' : s.phase}>
       <div class="train-board" onPointerDown={shownLine ? endPreviewOnBoard : undefined}>
         {board && (
           <Board
@@ -684,6 +687,7 @@ function Session(props: { s: SessionView }) {
             </span>
           )}
         </p>
+        {s.offMain && start && <OffMain at={lastMoveNamed(start, s.offMain.path)} disabled={!!aside} />}
         {s.of.kind === 'line' && s.line?.paused && <PausedLine line={s.line} />}
         {s.done && <Done s={s} inline nextNear={!!doneNext} />}
         {/* The buttons stay as they are through a line (the owner's request, 2026-10-11): none
@@ -1212,6 +1216,23 @@ function NothingToTrain(props: { s: SessionView }) {
         </button>
       </div>
     </section>
+  );
+}
+
+/**
+ * On an alternative line taken at a choice (§5.290, the owner, 2026-12-16): marked as one, with a way back to
+ * the choice to play the main line's move, from anywhere on the alternative until the next line.
+ */
+function OffMain(props: { at: string; disabled: boolean }) {
+  return (
+    <p class="train-off-main" data-testid="train-off-main" role="note">
+      <span>
+        <strong>Alternative line</strong> from {props.at}: not the main line
+      </span>
+      <button type="button" class="secondary" disabled={props.disabled} onClick={() => command('backToMain')} title="Back to the position where you chose, to play the main line's move">
+        Back to the main line
+      </button>
+    </p>
   );
 }
 

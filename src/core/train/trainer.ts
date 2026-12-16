@@ -90,7 +90,7 @@ import { repertoireCard, type CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
-import { isChoiceAt } from '../repertoire/choices.ts';
+import { choiceGroups, choiceId, isChoiceAt } from '../repertoire/choices.ts';
 import { alternativesAt } from './alternatives.ts';
 import { grade, selfGrade } from './grade.ts';
 import type { QuizLine } from './commentQuiz.ts';
@@ -194,11 +194,16 @@ export type Note =
   /** Show sequence: `count` new moves are shown, to be replayed. */
   | { kind: 'sequence'; count: number }
   /** A taught move played; `found` when it was found with no arrow, wrong move or hint. */
-  | { kind: 'taught'; san: string; found?: boolean; branch?: true }
+  | { kind: 'taught'; san: string; found?: boolean; branch?: true; alternative?: true }
   /** A conflict move was accepted; the repertoire has another move here, asked now. */
   | { kind: 'alsoPlays' }
-  /** Another branch of a choice was played (§5.283): the walk follows it; `ok` right first time. */
-  | { kind: 'otherBranch'; san: string; ok: boolean }
+  /**
+   * Another branch of a choice was played (§5.283): the walk follows it; `ok` right first time;
+   * `alternative` when the branch is not the chapter's main move there (§5.290).
+   */
+  | { kind: 'otherBranch'; san: string; ok: boolean; alternative?: true }
+  /** Back at the choice the walk left for an alternative (§5.290): the main line's move asked. */
+  | { kind: 'backToMain' }
   /** An alternative saved for the position was played: taken back, for free (§5.18). */
   | { kind: 'alternative'; san: string }
   /** The last wrong move was saved as an alternative (§5.18). */
@@ -297,6 +302,11 @@ export type TrainerCommand =
   | { type: 'quizComments'; key?: string; now: number }
   /** The line from the comments on the board: on to the next, or back to the line's end. */
   | { type: 'skipComment'; now: number }
+  /**
+   * On an alternative line taken at a choice (§5.290), until the next line: back to the choice,
+   * the walk's planned line restored and the main line's move asked.
+   */
+  | { type: 'backToMain'; now: number }
   | { type: 'stop'; now: number };
 
 export interface TrainerSetup {
@@ -386,6 +396,8 @@ interface Pending {
   choice?: true;
   /** The walk switched to the branch played (§5.283). */
   switched?: true;
+  /** The branch switched to is an alternative, not the chapter's main move there (§5.290). */
+  alternative?: true;
   /** The last wrong move, while it can be saved as an alternative (§5.18). */
   lastWrong?: { uci: string; san: string };
   /** The move just saved as an alternative, while it can be undone. */
@@ -417,6 +429,11 @@ export interface TrainerView {
   pass?: { n: number; of: number };
   /** Mistakes retried at a walk's end: how many are left, and the one asked's streak of `need`. */
   retry?: { left: number; streak: number; need: number };
+  /**
+   * The walk left its planned branch at a choice for an alternative (§5.290): the moves to and with
+   * the alternative's move. Kept until the next line; `backToMain` goes back to the choice.
+   */
+  offMain?: { path: string[] };
   /** The lines from the comments met on this walk so far (none before it reaches them): in the end quiz or not, and quizzed already. */
   comments?: { line: QuizLine; on: boolean; done: boolean }[];
   /** At a line's end: the lines from the comments "Quiz lines" plays; the line waits for it or "Next line". */
@@ -457,6 +474,19 @@ interface Resume {
   phase: Phase;
   pending?: Pending;
   elapsed: number;
+}
+
+/** Where a walk left its planned branch for an alternative (§5.290), to go back to: the choice's move asked as it was. */
+interface BranchBack {
+  planned: PlannedLine;
+  ply: number;
+  end: number;
+  fullEnd: number;
+  pending: Pending;
+  /** The chapter's main move at the choice (the first branch not suspended). */
+  main: string;
+  /** The walk's moves to and with the alternative played. */
+  path: string[];
 }
 
 /** The lines from the comments quizzed, the one on the board, and where the walk was. */
@@ -551,6 +581,8 @@ export class Trainer {
   /** "Again": the line walked once more, nothing graded; the session's end it came from, if it did. */
   private replaying: { fromDone: boolean } | undefined;
   /** A route pool's review under way (§5.260): its route's moves answered so far, with their grades. */
+  /** The walk left its planned branch for an alternative (§5.290): where to go back to, until the next line. */
+  private branchBack: BranchBack | undefined;
   private readonly poolAnswers = new Map<CardId, { way: PoolWay; grades: Map<CardId, Grade>; ms: number; hint: boolean }>();
 
   constructor(setup: TrainerSetup) {
@@ -645,6 +677,7 @@ export class Trainer {
     if (this.phase === 'lineDone' && this.upcoming) v.upcoming = this.lines[this.upcoming.at]!;
     if (this.phase === 'lineDone' && this.end < this.fullEnd) v.limit = { ply: this.end, past: this.fullEnd - this.end };
     if (this.seq && !this.seq.replay) v.sequence = { from: this.seq.from, to: this.seq.to };
+    if (this.branchBack) v.offMain = { path: [...this.branchBack.path] };
     const p = this.pending;
     if (p?.lastWrong) v.wrongMove = { ...p.lastWrong };
     if (p?.saved) v.savedAlt = { uci: p.saved.uci, san: p.saved.san };
@@ -669,6 +702,11 @@ export class Trainer {
     const out: TrainerEffect[] = [];
     if (command.type === 'again') {
       this.walkAgain(command.now, out);
+      return out;
+    }
+    // From the session's end too: the last line can be an alternative (§5.290).
+    if (command.type === 'backToMain') {
+      this.backToMain(command.now, out);
       return out;
     }
     if (this.phase === 'sessionDone') return out;
@@ -897,6 +935,7 @@ export class Trainer {
     this.retrying = undefined;
     this.askAgain = new Set();
     this.aside = undefined;
+    this.branchBack = undefined;
     // The lines from the comments met on the walk left are offered once a session.
     for (const q of this.met()) this.offered.add(q.key);
     this.quiz = [];
@@ -1569,13 +1608,86 @@ export class Trainer {
     // A branch never learned is chosen too: its moves are taught as the walk goes on (§5.283).
     const card = repertoireCard(positionKeyOf(before), standardUci(before, move));
     if (this.suspended(card)) return false;
+    const back = { planned, ply: this.ply, end: this.end, fullEnd: this.fullEnd };
+    const main = this.mainMove(planned.line, this.ply, before);
     if (!this.followLine(before, move)) return false;
-    // The branch's due moves, held while another branch was active, are asked now.
+    this.takeHeld();
+    // Off the main line for an alternative (§5.290): the first such choice on the walk is where "Back to the main line" goes.
+    const san = makeSan(before, move);
+    if (main && san !== main) this.pending!.alternative = true;
+    if (!this.branchBack && main && san !== main) {
+      const asked: Pending = { ...p, wrong: [], hint: false, shown: false, also: false };
+      delete asked.lastWrong;
+      delete asked.saved;
+      delete asked.switched;
+      delete asked.alternative;
+      this.branchBack = { ...back, pending: asked, main, path: this.path(this.ply + 1) };
+    }
+    return true;
+  }
+
+  /** The branch's due moves, held while another branch was active, are asked now (§5.283). */
+  private takeHeld() {
     const line = this.lines[this.at]!.line;
     line.cards.forEach((c, i) => {
       if (line.plies[i]! >= this.ply && this.heldDue.has(c)) this.toAsk.add(c);
     });
-    return true;
+  }
+
+  /** The chapter's main move at the choice a walk's line reaches at `ply` (§5.283): its first branch not suspended. */
+  private mainMove(walk: Line, ply: number, before: Position): string | undefined {
+    const { line, n } = walkPlace(walk, ply);
+    const group = choiceGroups(this.setup.index).get(choiceId(line.sid, line.cid, line.path.slice(0, n)));
+    return group?.sans.find((san) => {
+      const move = parseSan(before, san);
+      return !move || !isNormal(move) || !this.suspended(repertoireCard(positionKeyOf(before), standardUci(before, move)));
+    });
+  }
+
+  /**
+   * "Back to the main line" (§5.290): from anywhere on an alternative taken at a choice, until the
+   * next line, the board goes back to the choice and the walk's planned line is restored, its move
+   * there asked as it was (graded where it was, else only to pick). Where the planned branch was
+   * itself not the main one, the walk follows the main branch's line. What was answered on the
+   * alternative stays answered; its mistakes are not retried at the walk's end.
+   */
+  private backToMain(now: number, out: TrainerEffect[]) {
+    const b = this.branchBack;
+    if (!b || this.inAside || this.selfGrading || this.phase === 'ready') return;
+    this.waitId++;
+    this.branchBack = undefined;
+    if (this.retrying) this.askAgain = new Set(this.pass > 1 ? this.taughtOnLine : []);
+    this.retrying = undefined;
+    this.replaying = undefined;
+    this.seq = undefined;
+    this.upcoming = undefined;
+    this.waiting = undefined;
+    for (const ply of [...this.missedOnLine.keys()]) if (ply >= b.ply) this.missedOnLine.delete(ply);
+    const built = this.build(b.planned)!;
+    this.lines[this.at] = b.planned;
+    this.plies = built.plies;
+    this.positions = built.positions;
+    this.fullEnd = b.fullEnd;
+    this.end = b.end;
+    this.ply = b.ply;
+    this.pending = { ...b.pending, since: now };
+    this.phase = 'ask';
+    out.push({ type: 'arrow' });
+    out.push({ type: 'takeback', path: this.path() });
+    if (b.pending.san !== b.main) {
+      const before = this.plies[this.ply]!.before;
+      const move = parseSan(before, b.main);
+      if (move && isNormal(move) && this.followLine(before, move)) {
+        this.takeHeld();
+        const next = this.pending!;
+        if (this.toAsk.has(next.card)) delete next.choice;
+        if (this.needs(next.card) === 'teach') {
+          next.mode = 'teach';
+          delete next.choice;
+        }
+      }
+    }
+    out.push({ type: 'note', note: { kind: 'backToMain' } });
   }
 
   private show(p: Pending, out: TrainerEffect[]) {
@@ -1680,11 +1792,14 @@ export class Trainer {
       const note: Note = found ? { kind: 'taught', san: p.san, found } : { kind: 'taught', san: p.san };
       // Another branch of a choice, never learned, chosen (§5.283).
       if (p.switched && note.kind === 'taught') note.branch = true;
+      if (p.alternative && note.kind === 'taught') note.alternative = true;
       out.push({ type: 'note', note });
     } else {
       const g = this.review(p.card, p, now, out);
       ok = g === 3;
-      out.push({ type: 'note', note: p.switched ? { kind: 'otherBranch', san: p.san, ok } : { kind: ok ? 'correct' : 'played' } });
+      const note: Note = p.switched ? { kind: 'otherBranch', san: p.san, ok } : { kind: ok ? 'correct' : 'played' };
+      if (p.alternative && note.kind === 'otherBranch') note.alternative = true;
+      out.push({ type: 'note', note });
     }
     this.ply++;
     out.push({ type: 'play', uci: p.uci, san: p.san, path: this.path(), by: 'user' });

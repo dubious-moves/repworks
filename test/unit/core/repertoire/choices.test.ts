@@ -292,3 +292,80 @@ test('trainer: started at the first move needed, a line below a choice starts at
   const { plays } = run(t, answering(states, () => t, 'Bxc6'));
   assert.deepEqual(plays, ['opponent:a6', 'user:Bxc6', 'opponent:dxc6', 'user:O-O']);
 });
+
+// "Back to the main line" (§5.290, the owner, 2026-12-16): an alternative taken at a choice is marked, and the walk can go
+// back to the choice for the main line's move, from anywhere on the alternative until the next line.
+test('trainer: an alternative taken is marked until the line’s end; back to the main line from the session’s end asks the main move', () => {
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueEarlier);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const t = trainer(states);
+  const first = run(t, answering(states, () => t, 'Bxc6'));
+  assert.ok(first.effects.some((e) => e.type === 'note' && e.note.kind === 'otherBranch' && e.note.san === 'Bxc6' && e.note.alternative));
+  // The session's end, on the alternative: still marked, and back to the main line is offered.
+  assert.deepEqual(t.view.offMain, { path: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Bxc6'] });
+  const back = t.send({ type: 'backToMain', now: day.now + 60_000 });
+  assert.deepEqual(back.filter((e) => e.type === 'takeback' || e.type === 'note'), [
+    { type: 'takeback', path: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6'] },
+    { type: 'note', note: { kind: 'backToMain' } },
+  ]);
+  assert.equal(t.view.phase, 'ask');
+  assert.equal(t.view.offMain, undefined);
+  // The main line's move, then on to its end: Ba4's due O-O asked and graded; the session ends again.
+  const out = [...t.send({ type: 'move', uci: uci('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), now: day.now + 61_000 })];
+  for (let guard = 0; guard < 20 && (t.view.phase as string) !== 'sessionDone'; guard++) {
+    const wait = [...out].reverse().find((e) => e.type === 'wait');
+    if (t.view.phase === 'ask') out.push(...t.send({ type: 'move', uci: uci([...t.view.path, 'O-O'].join(' ')), now: day.now + 70_000 }));
+    else if (wait?.type === 'wait') out.push(...t.send({ type: 'tick', id: wait.id, now: day.now + 65_000 }));
+  }
+  assert.equal(t.view.phase, 'sessionDone');
+  assert.deepEqual(out.flatMap((e) => (e.type === 'play' ? [`${e.by}:${e.san}`] : [])), ['user:Ba4', 'opponent:Nf6', 'user:O-O']);
+  assert.deepEqual(out.flatMap((e) => (e.type === 'record' && e.event.k === 'review' ? [e.event.card] : [])), [card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O')]);
+  assert.ok(!out.some((e) => e.type === 'note' && e.note.kind === 'otherBranch'));
+});
+
+test('trainer: back to the main line in the middle of the alternative: the opponent’s move waiting is dropped', () => {
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueEarlier);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueNow);
+  const t = trainer(states);
+  let wait: number | undefined;
+  const send = (c: TrainerCommand) => {
+    const out = t.send(c);
+    for (const e of out) if (e.type === 'wait') wait = e.id;
+    return out;
+  };
+  send({ type: 'start', now: day.now });
+  for (let guard = 0; guard < 20 && t.view.phase !== 'ask'; guard++) send({ type: 'tick', id: wait!, now: day.now });
+  assert.deepEqual(t.view.path, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+  assert.equal(t.view.offMain, undefined);
+  send({ type: 'move', uci: uci('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), now: day.now });
+  assert.equal(t.view.phase, 'opponent');
+  assert.ok(t.view.offMain);
+  const stale = wait!;
+  send({ type: 'backToMain', now: day.now });
+  assert.deepEqual(t.view.path, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6']);
+  // The opponent's dxc6, waiting, never comes.
+  assert.deepEqual(t.send({ type: 'tick', id: stale, now: day.now }), []);
+  assert.equal(t.view.phase, 'ask');
+  // The alternative played again: marked again, and back once more.
+  send({ type: 'move', uci: uci('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), now: day.now });
+  assert.ok(t.view.offMain);
+  send({ type: 'backToMain', now: day.now });
+  send({ type: 'move', uci: uci('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), now: day.now });
+  assert.equal(t.view.offMain, undefined);
+  assert.equal(t.view.line!.line.path[6], 'Ba4');
+});
+
+test('trainer: the main move played where the walk planned an alternative is no alternative line', () => {
+  // Bxc6's branch due first: the walk goes by Bxc6; the user plays the main move Ba4.
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O'), dueEarlier);
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueNow);
+  const t = trainer(states);
+  const { plays, effects } = run(t, answering(states, () => t, 'Ba4'));
+  assert.deepEqual(plays.slice(6), ['user:Ba4', 'opponent:Nf6', 'user:O-O']);
+  assert.ok(effects.some((e) => e.type === 'note' && e.note.kind === 'otherBranch' && e.note.san === 'Ba4' && !e.note.alternative));
+  assert.equal(t.view.offMain, undefined);
+  assert.deepEqual(t.send({ type: 'backToMain', now: day.now }), []);
+});

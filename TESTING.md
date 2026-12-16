@@ -2743,3 +2743,12 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - Save one early (at depth 18 or so) and stay on the review: once it reaches 24 the card is saved again (one more
   `saved` event for it in the progress log).
 - Save a storm position as a mistake: its card should judge from the storm's list ("checked at depth" its list's depth).
+
+### Back to the main line from an alternative (PLAN.md §5.290, 2026-12-16)
+
+- In a review (or "Train this line") through a position with two moves of yours, play the second (the alternative): the
+  note should say "Alternative line: …", the board get an orange frame, and the panel "Alternative line from …: not the
+  main line" with "Back to the main line". On the phone, whether the frame is enough without scrolling to the panel.
+- Press it on a later move, and at the line's end (with "At a line's end" on wait, and at the session's last line): the
+  board goes back to the choice and asks the main move; play it and the main line on. Whether the alternative's moves
+  you already answered should count, as they do now.

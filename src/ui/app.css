@@ -2586,6 +2586,29 @@ table.cards td {
   margin: 4px 0 8px;
 }
 
+/* On an alternative line taken at a choice (§5.290): marked, with the way back to the main line. */
+.train-off-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border-left: 3px solid var(--warn);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+}
+
+.train-off-main button {
+  margin: 0;
+}
+
+/* The board framed too, for a phone where the panel is below it: an outline, so nothing moves. */
+.train-session.off-main .train-board .cg-wrap {
+  outline: 3px solid var(--warn);
+  outline-offset: 2px;
+}
+
 /* On a phone the line's name alone (the owner's request, 2026-10-11): the moves grew a line at a
    time and pushed the buttons down; the board shows where the line is. */
 @media (max-width: 599px) {
