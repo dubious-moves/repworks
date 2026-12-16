@@ -16,6 +16,7 @@ import { CHESSDB_URL, compactExplorer, createProviders, EXPLORER_BASE, filterHas
 import { LICHESS_RATE, OWN_BURST } from '../../src/core/explorer/limiter.ts';
 import { fenKey, type ChessdbAnswer, type ChessdbLine } from '../../src/core/explorer/search.ts';
 import { chessdbInFlightFromEnv, createFileCache, limiterFile } from '../practical-lib.ts';
+import type { Compacted } from '../cachefile.ts';
 import { localCacheKey, pastIndex, plyOf, sourceText, type ExplorerSource, type LocalIndex } from '../explorer-source.ts';
 import { createGate, isLocalUrl, localGate, type Gate, type GateOptions } from '../local-gate.ts';
 
@@ -41,6 +42,8 @@ export interface Lookups {
   counts(): LookupCounts;
   /** ChessDB rate-limit refusals found in the cache folder's file and skipped (§5.234). */
   refused(): number;
+  /** The cache folder's stores compacted as they were opened (cachefile.ts), for the command to say. */
+  compacted(): Compacted[];
   /** Keeps the limiter's state for the next run. */
   close(): void;
   /** What looking these positions up in the explorer will do, read from the cache folder before anything is asked (§5.255). */
@@ -250,6 +253,7 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
     },
     stats: () => stats,
     refused: () => file.refused(),
+    compacted: () => file.compacted(),
     close: () => limiter.write(providers.limiterSnapshot()),
     asked: (kind) => fetched[kind],
     async plan(fens) {

@@ -533,14 +533,20 @@ function runAsync(args: string[], env: NodeJS.ProcessEnv, ms = 150_000): Promise
 }
 
 /** A data repo with one chapter, a local explorer with made-up games, and the stand-in's table: the fixture of the command's test (and of a run by hand with the judge). */
-export async function growFixture(dir: string) {
+export async function growFixture(dir: string, o: { badEnd?: boolean } = {}) {
   const games: Record<string, Record<string, number>> = {
     '1. d4': { d5: 600, Nf6: 400 },
     '1. d4 d5 2. c4': { e6: 600, c6: 300, dxc4: 100 },
     '1. d4 d5 2. c4 e6 3. Nc3': { Nf6: 800, c6: 200 },
     '1. d4 d5 2. c4 c6 3. Nf3': { Nf6: 1000 },
+    // A line end that scores badly (`badEnd`): 4. Nc3 after 2... c6 3. Nf3 Nf6, White 40% on 1,000 games, its only reply in
+    // the games 4... e6 (4%, narrow: our move alone, in a comment) until the deciding loop carries the end on by it.
+    ...(o.badEnd ? { '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3': { e6: 40 }, '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. Bg5': { Be7: 500 } } : {}),
   };
+  // Games the moves listed do not account for (the total above their sum), and White's share of the results: by line.
+  const totals: Record<string, { total: number; white: number }> = o.badEnd ? { '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3': { total: 1000, white: 0.4 } } : {};
   const byFen = new Map(Object.entries(games).map(([line, v]) => [fen4(line), v]));
+  const totalsByFen = new Map(Object.entries(totals).map(([line, v]) => [fen4(line), v]));
   const server: Server = createServer((req, res) => {
     const u = new URL(req.url ?? '/', 'http://x');
     if (u.pathname === '/info') return res.end(JSON.stringify({ id: 'grow-test@1', source: 'test.pgn', created: '2026-12-15T00:00:00Z', filter: { speeds: ['blitz', 'rapid', 'classical'], ratings: [1600, 1800, 2000, 2200, 2500] }, plies: 40, minGames: 1, positions: 1, games: 1 }));
@@ -551,8 +557,10 @@ export async function growFixture(dir: string) {
       const m = at ? parseSan(at, san) : undefined;
       return { uci: m && 'from' in m ? `${makeSquare(m.from)}${makeSquare(m.to)}` : '', san, white: Math.round(n * 0.55), draws: 0, black: n - Math.round(n * 0.55), averageRating: 2000 };
     });
-    const total = moves.reduce((a, m) => a + m.white + m.black, 0);
-    return res.end(JSON.stringify({ white: Math.round(total * 0.55), draws: 0, black: total - Math.round(total * 0.55), moves }));
+    const t = totalsByFen.get(fenKey(u.searchParams.get('fen') ?? ''));
+    const total = t?.total ?? moves.reduce((a, m) => a + m.white + m.black, 0);
+    const w = t?.white ?? 0.55;
+    return res.end(JSON.stringify({ white: Math.round(total * w), draws: 0, black: total - Math.round(total * w), moves }));
   });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', () => r()));
   const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -584,6 +592,8 @@ export async function growFixture(dir: string) {
       [fen4('1. d4 d5 2. c4 e6 3. Nc3 Nf6')]: [{ san: 'Bg5', value: 58, cdb: 20 }],
       [fen4('1. d4 d5 2. c4 e6 3. Nc3 c6')]: [{ san: 'e4', value: 57, cdb: 20 }],
       [fen4('1. d4 d5 2. c4 c6 3. Nf3 Nf6')]: [{ san: 'Nc3', value: 56, cdb: 20 }],
+      [fen4('1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6')]: [{ san: 'Bg5', value: 55, cdb: 20 }],
+      [fen4('1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. Bg5 Be7')]: [{ san: 'e3', value: 54, cdb: 20 }],
     },
     7: { [fen4('1. d4 d5 2. c4 e6')]: [{ san: 'Nc3', value: 57.5, cdb: 20 }, { san: 'Nf3', value: 56, cdb: 20 }] },
   };
@@ -634,6 +644,29 @@ test('the command: grown from a position with the system\'s cut, its files writt
     const other = await runAsync([...args, '--force', '1. d4 d5 => c4: the system'], fx.env);
     assert.equal(other.status, 2);
     assert.match(other.stderr, /was grown on other settings/);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the command with its judge: a line end that scores badly is carried on and grown after the first loop, with Stockfish 19 made again (h4-plan-2026-12-16)', { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-judged-'));
+  const fx = await growFixture(dir, { badEnd: true });
+  try {
+    const work = join(dir, 'work');
+    const args = [AUDIT, 'grow', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--line', '1. d4 d5', '--system', 'C', '--cut', '1. d4 d5 2. Nf3', '--dir', work, '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2'];
+    const got = await runAsync(args, fx.env, 280_000);
+    // Before the fix the second loop met the pool the first had quit: "the sf19 engines were quit: no more searches", exit 1, nothing written.
+    assert.doesNotMatch(got.stderr, /engines were quit/);
+    assert.ok(got.status === 0 || got.status === 1, got.stderr);
+    const tree = JSON.parse(readFileSync(join(work, 'tree.json'), 'utf8')) as GrowTree;
+    const carried = tree.nodes[key('1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. Bg5 Be7')];
+    assert.equal(carried?.chosen?.move, 'e3', 'below the reply that carries the bad end on, grown in a second loop');
+    assert.ok(carried.screen, 'screened by Stockfish 19 after the first loop had quit its pool');
+    const md = readFileSync(join(work, 'grow.md'), 'utf8');
+    assert.match(md, /1\. d4 d5 2\. c4 c6 3\. Nf3 Nf6 4\. Nc3: 40\.0% on 1,000 games; carried on: 1\. d4 d5 2\. c4 c6 3\. Nf3 Nf6 4\. Nc3 e6/);
+    for (const f of ['ops.json', 'calls.json', 'judge-check.txt']) readFileSync(join(work, f), 'utf8');
   } finally {
     await fx.close();
     rmSync(dir, { recursive: true, force: true });

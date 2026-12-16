@@ -14,13 +14,14 @@ import { makeSanAndPlay, parseSan } from 'chessops/san';
 import { equalPrepared, equalScore, followPrior, INFLOW, isEqual, moverRating, type EqualBefore } from '../src/core/explorer/equal.ts';
 import type { LimiterSnapshot } from '../src/core/explorer/limiter.ts';
 import { configOf, DEFAULT_PREFS, type ExplorerPrefs } from '../src/core/explorer/prefs.ts';
-import { chessdbRateLimited, type CompactExplorer, type ExplorerCache, type Http, type ProviderStats } from '../src/core/explorer/providers.ts';
+import { type CompactExplorer, type ExplorerCache, type Http, type ProviderStats } from '../src/core/explorer/providers.ts';
 import { autoRows } from '../src/core/explorer/rows.ts';
 import { expectedScore, fenKey, moveKey, UNVALUED_MAX, type ChessdbAnswer, type MaiaMove, type OwnPick, type RowResult, type Side, type Split } from '../src/core/explorer/search.ts';
 import { createExplorerService, type ExplorerConfig, type FromWorker } from '../src/core/explorer/service.ts';
 import { buildTable, type TableRow } from '../src/core/explorer/table.ts';
 import { MAIA_BEFORE } from '../src/core/maia/history.ts';
 import { NO_RATINGS, pastIndex, sourceKey, sourceText, type LocalIndex } from './explorer-source.ts';
+import { CACHE_STORES, COMPACT_BYTES, compactStore, readStoreFile, type Compacted } from './cachefile.ts';
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -185,29 +186,27 @@ export const DEFAULT_SETTINGS: Settings = { prefs: { ...DEFAULT_PREFS }, depth: 
 
 /**
  * The providers' cache in a folder, so runs resume and candidates share subtrees: each store an
- * append-only file of `{k, t, v}` lines, read once at the start; the latest line for a key wins.
+ * append-only file of `{k, t, v}` lines, read once at the start, line by line (cachefile.ts: never as
+ * one string, which stops at Node's longest string); the latest line for a key wins. A store of
+ * `compactBytes` or more (cachefile.ts `COMPACT_BYTES`) is compacted as it is opened: each key's last
+ * good record, what no read can use dropped (`compacted()` says what, for the command to print).
  * TTLs as the app's (the providers pass them), read against each record's time.
  */
-export function createFileCache(dir: string, now: () => number): ExplorerCache & { size(): number; refused(): number; keys(store: 'explorer' | 'chessdb'): Iterable<string> } {
+export function createFileCache(dir: string, now: () => number, o: { compactBytes?: number } = {}): ExplorerCache & { size(): number; refused(): number; keys(store: 'explorer' | 'chessdb'): Iterable<string>; compacted(): Compacted[] } {
   mkdirSync(dir, { recursive: true });
   const stores = { explorer: new Map<string, { t: number; v: unknown }>(), chessdb: new Map<string, { t: number; v: unknown }>() };
   let refused = 0;
-  for (const store of ['explorer', 'chessdb'] as const) {
+  const compacted: Compacted[] = [];
+  for (const store of CACHE_STORES) {
     const path = join(dir, `${store}.jsonl`);
     if (!existsSync(path)) continue;
-    for (const line of readFileSync(path, 'utf8').split('\n')) {
-      if (!line) continue;
-      try {
-        const r = JSON.parse(line) as { k: string; t: number; v: unknown };
-        // ChessDB's rate-limit refusal, kept as an answer before §5.234: none, so an older answer stands.
-        if (store === 'chessdb' && chessdbRateLimited(200, r.v)) {
-          refused++;
-          continue;
-        }
-        stores[store].set(r.k, { t: r.t, v: r.v });
-      } catch {
-        // a line cut short by a stopped run: skipped
-      }
+    const read = readStoreFile(path, store);
+    // ChessDB's rate-limit refusal, kept as an answer before §5.234: none, so an older answer stands.
+    refused += read.refused;
+    for (const r of read.recs.values()) stores[store].set(r.k, { t: r.t, v: r.v });
+    if (read.bytes >= (o.compactBytes ?? COMPACT_BYTES)) {
+      const c = compactStore(dir, store, now(), read);
+      if (c) compacted.push(c);
     }
   }
   return {
@@ -227,6 +226,8 @@ export function createFileCache(dir: string, now: () => number): ExplorerCache &
     size: () => stores.explorer.size + stores.chessdb.size,
     /** ChessDB refusals in the folder's file, skipped when it was read (§5.234). */
     refused: () => refused,
+    /** The stores compacted as they were opened, for the command to say. */
+    compacted: () => compacted,
   };
 }
 

@@ -13,6 +13,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSyn
 import { join } from 'node:path';
 import type { FoundLine, KeptAnswer } from './engine.ts';
 import { chessdbRateLimited } from '../../src/core/explorer/providers.ts';
+import { eachLine, writeLines } from '../cachefile.ts';
 
 export const STORES = ['explorer', 'chessdb'] as const;
 export type Store = (typeof STORES)[number];
@@ -74,12 +75,17 @@ export function isRefusal(store: Store, r: Rec): boolean {
 function readStore(storeDir: string, store: Store): Rec[] {
   const dir = join(storeDir, store);
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((f) => /^[0-9a-f]\.jsonl$/.test(f)).flatMap((f) => records(readFileSync(join(dir, f), 'utf8')));
+  const out: Rec[] = [];
+  for (const f of readdirSync(dir).filter((x) => /^[0-9a-f]\.jsonl$/.test(x))) eachLine(join(dir, f), (line) => out.push(...records(line)));
+  return out;
 }
 
+/** A cache folder's records of a store, read line by line (a folder's file can pass Node's longest string: cachefile.ts). */
 function readCache(cacheDir: string, store: Store): Rec[] {
   const file = join(cacheDir, `${store}.jsonl`);
-  return existsSync(file) ? records(readFileSync(file, 'utf8')) : [];
+  const out: Rec[] = [];
+  if (existsSync(file)) eachLine(file, (line) => out.push(...records(line)));
+  return out;
 }
 
 /**
@@ -92,13 +98,13 @@ export function pull(storeDir: string, cacheDir: string): Record<Store, number> 
   for (const store of STORES) {
     const mine = readCache(cacheDir, store);
     const bad = mine.filter((r) => isRefusal(store, r));
-    if (bad.length) writeFileSync(join(cacheDir, `${store}.jsonl`), mine.filter((r) => !isRefusal(store, r)).map((r) => `${r.line}\n`).join(''));
+    if (bad.length) writeLines(join(cacheDir, `${store}.jsonl`), mine.filter((r) => !isRefusal(store, r)).map((r) => r.line));
     const theirs = readStore(storeDir, store);
     const good = theirs.filter((r) => !isRefusal(store, r));
     added.refused += bad.length + theirs.length - good.length;
     const local = newest(mine.filter((r) => !isRefusal(store, r)));
     const fresh = [...newest(good).values()].filter((r) => (local.get(r.k)?.t ?? -Infinity) < r.t);
-    if (fresh.length) appendFileSync(join(cacheDir, `${store}.jsonl`), fresh.map((r) => `${r.line}\n`).join(''));
+    for (let i = 0; i < fresh.length; i += 10_000) appendFileSync(join(cacheDir, `${store}.jsonl`), fresh.slice(i, i + 10_000).map((r) => `${r.line}\n`).join(''));
     added[store] = fresh.length;
   }
   return added;
@@ -134,7 +140,7 @@ export function push(storeDir: string, cacheDirs: readonly string[], now: number
     for (const hex of '0123456789abcdef') {
       const file = join(dir, `${hex}.jsonl`);
       const recs = (shards.get(hex) ?? []).sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0));
-      if (recs.length) writeFileSync(file, recs.map((r) => `${r.line}\n`).join(''));
+      if (recs.length) writeLines(file, recs.map((r) => r.line));
       else rmSync(file, { force: true });
     }
     out[store] = { kept: keep.length, added: keep.filter((r) => (before.get(r.k)?.t ?? -Infinity) < r.t).length, dropped: all.size - keep.length, refused: read.length - good.length };

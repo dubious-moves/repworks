@@ -97,6 +97,7 @@ import { gateText, isLocalUrl, localGate } from './local-gate.ts';
 import { infoAnswers } from './audit/lookups.ts';
 import { closeFetch, exitWhenWritten, guardEarlyEnd, stepNoted } from './exit.ts';
 import { scrubPaths } from './audit/paths.ts';
+import { COMPACT_BYTES, compactedText } from './cachefile.ts';
 
 // Paths relative or from ~ (PLAN.md §5.243): a batch keeps what this prints (Cache:, Report:, the echoed command).
 const say = (s: string) => {
@@ -300,6 +301,7 @@ async function main(): Promise<void> {
   const cache = createFileCache(cacheDir, () => Date.now());
   say(`Settings: ${settingsText(settings)}`);
   totals.chessdbCachedRefusals = cache.refused();
+  for (const c of cache.compacted()) say(`Cache: compacted, as it passed ${COMPACT_BYTES / 2 ** 20} MB: ${compactedText(c, cacheDir)}`);
   say(`Cache: ${cacheDir} (${cache.size()} answers${cache.refused() ? `; ${cache.refused()} ChessDB rate-limit refusal(s) in its file skipped, never read as answers` : ''})`);
   const maia = settings.maia ? maiaAsk(settings.maia.model, num('threads', 2)) : undefined;
   const watched = index ? watchLocal(http, index) : undefined;

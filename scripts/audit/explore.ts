@@ -486,36 +486,45 @@ export function exploredAreasOf(states: readonly ExploreState[], find: (cid: str
 export const recordFen = (key: string): string => key.replace(/^(pv|ask)\|/, '').split('|')[0]!;
 
 /**
- * A cache folder's ChessDB records with the stale ones taken out: each exploration's covered
- * positions cached before its last explored position. Says how many each exploration dropped, the
- * positions dropped (to count which of them are asked again) and how many records stand.
+ * The stale-record rule one line at a time (a cache file is read line by line, never as one string: cachefile.ts):
+ * `keep(line)` is false for an exploration's covered position cached before its last explored position; `result()` says
+ * how many each exploration dropped, the positions dropped (to count which of them are asked again) and how many stand.
  */
-export function staleRecords(text: string, areas: readonly ExploredArea[]): { text: string; dropped: { name: string; n: number }[]; fens: Set<string>; kept: number } {
+export function staleFilter(areas: readonly ExploredArea[]): { keep(line: string): boolean; result(): { dropped: { name: string; n: number }[]; fens: Set<string>; kept: number } } {
   const by = new Map<string, number>();
   const fens = new Set<string>();
   let kept = 0;
-  const lines = text.split('\n').filter((line) => {
-    if (!line) return false;
-    let r: { k?: unknown; t?: unknown };
-    try {
-      r = JSON.parse(line) as { k?: unknown; t?: unknown };
-    } catch {
-      return false;
-    }
-    const t = r.t;
-    if (typeof r.k === 'string' && typeof t === 'number') {
-      const fen = recordFen(r.k);
-      const area = areas.find((a) => t < a.updated && a.covers(fen));
-      if (area) {
-        by.set(area.name, (by.get(area.name) ?? 0) + 1);
-        fens.add(fen);
+  return {
+    keep: (line) => {
+      if (!line) return false;
+      let r: { k?: unknown; t?: unknown };
+      try {
+        r = JSON.parse(line) as { k?: unknown; t?: unknown };
+      } catch {
         return false;
       }
-    }
-    kept++;
-    return true;
-  });
-  return { text: lines.length ? `${lines.join('\n')}\n` : '', dropped: [...by].map(([name, n]) => ({ name, n })), fens, kept };
+      const t = r.t;
+      if (typeof r.k === 'string' && typeof t === 'number') {
+        const fen = recordFen(r.k);
+        const area = areas.find((a) => t < a.updated && a.covers(fen));
+        if (area) {
+          by.set(area.name, (by.get(area.name) ?? 0) + 1);
+          fens.add(fen);
+          return false;
+        }
+      }
+      kept++;
+      return true;
+    },
+    result: () => ({ dropped: [...by].map(([name, n]) => ({ name, n })), fens, kept }),
+  };
+}
+
+/** `staleFilter` over a text (the tests'): the records that stand, as text. */
+export function staleRecords(text: string, areas: readonly ExploredArea[]): { text: string; dropped: { name: string; n: number }[]; fens: Set<string>; kept: number } {
+  const f = staleFilter(areas);
+  const lines = text.split('\n').filter((line) => f.keep(line));
+  return { text: lines.length ? `${lines.join('\n')}\n` : '', ...f.result() };
 }
 
 /** A cache folder's ChessDB records with those older than `floor` taken out (every position: an exploration whose positions are not known). */

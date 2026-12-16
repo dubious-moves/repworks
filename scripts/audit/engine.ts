@@ -467,6 +467,40 @@ export function createEngines(o: { size?: number; cacheDir?: string; engine?: En
   };
 }
 
+/**
+ * A pool made when first asked and quit between a command's steps (its processes ended while other work runs), then made
+ * again when a later step asks: `grow` quits Stockfish 19 after growing and grows again when the judge or a bad line end
+ * adds positions (the batch h4-plan-2026-12-16: the pool quit after the first loop and handed out again, "the sf19
+ * engines were quit: no more searches", every grow stopped). `counts` add up over every pool it made.
+ */
+export function reusablePool(make: () => Engines): { get(): Engines; quit(): void; counts(): { cached: number; searched: number }; made(): number } {
+  let pool: Engines | undefined;
+  let made = 0;
+  const done = { cached: 0, searched: 0 };
+  return {
+    get: () => {
+      if (!pool) {
+        pool = make();
+        made++;
+      }
+      return pool;
+    },
+    quit: () => {
+      if (!pool) return;
+      const c = pool.counts();
+      done.cached += c.cached;
+      done.searched += c.searched;
+      pool.quit();
+      pool = undefined;
+    },
+    counts: () => {
+      const c = pool?.counts() ?? { cached: 0, searched: 0 };
+      return { cached: done.cached + c.cached, searched: done.searched + c.searched };
+    },
+    made: () => made,
+  };
+}
+
 /** A score as the win chance of `side`, 0 to 100 (Lichess's curve, as the app's eval bar). */
 export const winPct = (score: Score, side: 'white' | 'black'): number => (side === 'white' ? whiteShare(score) : 100 - whiteShare(score));
 

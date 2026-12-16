@@ -362,6 +362,7 @@ import { deckPositions, listed, missesOf, missesText } from './misses.ts';
 import { lostBranches, studyChoices, twoMovesNotChoice } from './studychoices.ts';
 import { ALT_DEFAULTS, altScanNotes, altScanText, scanAlternatives, type AltPorts } from './altscan.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
+import { COMPACT_BYTES, compactedText, compactStore, filterLines } from '../cachefile.ts';
 import { checkComment, checkText, count, countsText, mistakeMark, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
 
@@ -375,10 +376,10 @@ import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH
 import { discussedOf } from './discussed.ts';
 import type { DeviceEvent } from '../../src/core/progress/replay.ts';
 import { contactText, stormEnds, verdictOf, type StormVerdict } from './storms.ts';
-import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, WON_CP, type EngineKind } from './engine.ts';
+import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, reusablePool, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
-import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleRecords, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
+import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleFilter, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
 import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, REUSE_DAYS, reuseWords, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type PracticalSummary, type SiblingMove } from './moves.ts';
 import { alternativesTakenText, changedMovesAll, coverage, moveId, screenedText, type ChangedMoves, type OurMove, type ScreenedMove } from './since.ts';
@@ -663,6 +664,7 @@ async function lookups(): Promise<Lookups> {
   if (!offline && !token && !local) fail('LICHESS_TOKEN is not set: set it, or pass --offline to answer from the cache alone, or ask a local explorer (--explorer localhost:9337)');
   // An explorer answer is good for the audit's counts for longer than the app keeps it.
   const look = createLookups({ cacheDir: need('cache'), token, offline, explorerDays: days, ...(local ? { local } : {}) });
+  for (const c of look.compacted()) note(`cache: compacted, as it passed ${COMPACT_BYTES / 2 ** 20} MB: ${compactedText(c, need('cache'))}`);
   opened.push(look);
   return look;
 }
@@ -1119,10 +1121,12 @@ function dropStale(o: Opened, cacheDir: string): { dropped: number; fens: Set<st
   if (!existsSync(file)) return none;
   const { areas, words } = exploredAreas(o);
   if (!areas.length) return none;
-  const made = staleRecords(readFileSync(file, 'utf8'), areas);
+  // Read and written line by line: a cache file can pass Node's longest string (cachefile.ts).
+  const f = staleFilter(areas);
+  filterLines(file, f.keep);
+  const made = f.result();
   const dropped = made.dropped.reduce((a, d) => a + d.n, 0);
   const said = made.dropped.length ? made.dropped.map((d) => `${d.n} under ${words.find((w) => w.startsWith(`${d.name} `)) ?? d.name}`).join('; ') : 'none';
-  if (dropped) writeFileSync(file, made.text);
   note(`ChessDB: ${made.kept} cached record(s) in ${cacheDir} stand; ${dropped} dropped as stale (${said}), at ${made.fens.size} position(s): a record is dropped only at a position an exploration covers, cached before the last position it explored; such a position is asked again when a command needs it.`);
   return { dropped, fens: made.fens, kept: made.kept, words: said };
 }
@@ -3660,6 +3664,14 @@ function dirsOf(flag: string): string[] {
   return dirs;
 }
 
+/** A cache folder's stores compacted (cachefile.ts: each key's last good record, what no read can use dropped), said. */
+function compactFolder(dir: string): void {
+  for (const s of STORES) {
+    const c = compactStore(dir, s, Date.now());
+    if (c) say(`compacted ${compactedText(c, dir)}`);
+  }
+}
+
 function cachePull(): number {
   const store = home(need('store'));
   if (!flags.has('cache') && !flags.has('sf-cache')) fail(`--cache or --sf-cache is needed\n${USAGE}`);
@@ -3667,6 +3679,7 @@ function cachePull(): number {
     const dir = home(flags.get('cache')!);
     const got = pull(store, dir);
     say(`pulled into ${dir}: ${got.explorer} explorer answer(s), ${got.chessdb} ChessDB answer(s) it lacked or had older; ${got.refused} ChessDB rate-limit refusal(s) kept as answers dropped (the store's not pulled, the folder's removed from its file).`);
+    compactFolder(dir);
   }
   if (flags.has('sf-cache')) {
     const dir = home(flags.get('sf-cache')!);
@@ -3683,7 +3696,9 @@ function cachePush(): number {
   const store = home(need('store'));
   if (!flags.has('cache') && !flags.has('sf-cache')) fail(`--cache or --sf-cache is needed\n${USAGE}`);
   if (flags.has('cache')) {
-    const got = push(store, dirsOf('cache'), Date.now());
+    const dirs = dirsOf('cache');
+    const got = push(store, dirs, Date.now());
+    for (const d of dirs) compactFolder(d);
     for (const s of STORES) say(`${s}: ${got[s].kept} in the store (${got[s].added} new or newer, ${got[s].dropped} dropped as older than ${KEEP_DAYS[s]} days${s === 'chessdb' ? `, ${got[s].refused} rate-limit refusal(s) dropped` : ''}).`);
   }
   if (flags.has('sf-cache')) {
@@ -4952,9 +4967,10 @@ async function growCommand(): Promise<number> {
   }
   const sign = white ? 1 : -1;
   const posOf = (fen: string) => Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
-  let E19: ReturnType<typeof engines> | undefined;
-  const sf19 = () => (E19 ??= createEngines({ engine: 'sf19', ...(flags.has('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {}), ...(flags.has('engines') ? { size: num('engines', 4) } : {}) }));
-  const sfCount = () => ({ cache: E19?.counts().cached ?? 0, asked: E19?.counts().searched ?? 0 });
+  // Quit after each growing loop (its processes ended while the judge runs) and made again when a later loop asks.
+  const E19 = reusablePool(() => createEngines({ engine: 'sf19', ...(flags.has('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {}), ...(flags.has('engines') ? { size: num('engines', 4) } : {}) }));
+  const sf19 = () => E19.get();
+  const sfCount = () => ({ cache: E19.counts().cached, asked: E19.counts().searched });
   // The screen's own node count (audit.ts moves: 1,000,000), so its answers are the ones `moves --since` reads from --sf-cache.
   const screenNodes = num('nodes', 1_000_000);
   // Practical: one report a depth, resumed; every position asked so far in its inputs file beside it.
@@ -5027,7 +5043,7 @@ async function growCommand(): Promise<number> {
   note(`grow: ${system}, from ${tree.root} (reached ${oneIn(rootReach)} over every move order); replies grown from ${oneIn(settings.floor)} at 2%+ (the lowest bar), a likely reply (10%+) shown from 1 in ${settings.likelyOneIn.toLocaleString('en')}; ${widthWords(width.rule)}`);
   const grown = await growLoop(tree, ports, opts);
   ports.save(tree);
-  E19?.quit();
+  E19.quit();
   const stopped: string[] = grown.stopped ? [grown.stopped] : [];
 
   // The judge, in this process: the study with the ops applied in memory, read as `round` reads a checkout.
@@ -5062,8 +5078,7 @@ async function growCommand(): Promise<number> {
         const more = await growLoop(tree, ports, { ...opts, deadline: undefined, maxAsked: undefined });
         if (more.stopped) stopped.push(more.stopped);
         ports.save(tree);
-        E19?.quit();
-        E19 = undefined;
+        E19.quit();
       },
       score: async (fen) => {
         const ex = await ports.games(fen);
