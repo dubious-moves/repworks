@@ -5067,7 +5067,7 @@ async function growCommand(): Promise<number> {
     const j = judgeRowsFor(oR, chapterR, owned, owned, diff, width.rule, practicalFiles, all);
     const singles = singleBranches(chapterR, prefix).filter((x) => !untouchedAt(j.untouched, x.path));
     const check = judgeCheck(j.rows.filter((r) => !r.untouched), singles, undefined, state.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {});
-    return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR) };
+    return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR), singles };
   };
   const endsRule = endsRuleOf(state).rule;
   let decided: Decided | undefined;
@@ -5171,6 +5171,14 @@ async function growCommand(): Promise<number> {
     ...(decided?.ends ?? []).map((e) => `- ${e.line}: ${e.score.toFixed(1)}% on ${e.games.toLocaleString('en')} games${e.prepared !== undefined ? `, prepared ${e.prepared.toFixed(1)}% (${e.prepared >= endsRule.prepared ? 'THE PLAYERS' : 'THE POSITION: an earlier deviation is his to weigh'})` : ''}; ${e.carried.length ? `carried on: ${e.carried.join('; ')}` : `not carried on (${e.why ?? 'no reply to carry it on with'})`}`),
     ...(decided?.keep.length ? ['', `For audit.json's width.keep when this system is applied (the replies carried on at a bad end, drilled against the judge's letter):`, ...decided.keep.map((k) => `- ${k}`)] : []),
     '',
+    `## Single-move branches (${decided?.singles.extended.length ?? 0} extended; ${decided?.singles.pairs.length ?? 0} position(s) left with two or more; rules.md section 3)`,
+    '',
+    'At a position with three or more, the branches are extended by their most played reply, the most reached first, until two are left at most (the judge keeps such an extension). A position left with two is a judgement, as the judge\'s check says: name each branch in the report with its reason (its one move important to know).',
+    '',
+    ...(decided?.singles.extended ?? []).map((l) => `- extended: ${l}`),
+    ...(decided?.singles.pairs ?? []).map((l) => `- ${l}`),
+    ...(decided?.singles.not ?? []).map((l) => `- not extended: ${l}`),
+    '',
     `## Findings (${findings.length})`,
     '',
     ...findings.map((f) => `- ${f}`),
@@ -5184,7 +5192,7 @@ async function growCommand(): Promise<number> {
   writeFileSync(join(dir, 'calls.json'), `${JSON.stringify(calls, null, 1)}\n`);
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
-  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
+  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
   if (decided) writeFileSync(join(dir, 'judge-check.txt'), `${decided.last.text}\n`);
   appendFileSync(join(dir, 'grow-steps.log'), [...parts.values()].map((p) => partSteps('grow', p, Date.now())).join(''));
   say(out.join('\n'));

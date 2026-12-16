@@ -40,6 +40,7 @@ import type { CompactExplorer } from '../../../src/core/explorer/providers.ts';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
 import { WIDTH_DEFAULT } from '../../../scripts/audit/judge.ts';
+import { singleBranches } from '../../../scripts/audit/singles.ts';
 import { lintComment } from '../../../scripts/audit/lint.ts';
 import { applyOps } from '../../../scripts/audit/ops.ts';
 import { lineOf, nodeAtSans, sansOf, theirLeaves, transposeNotes, visits } from '../../../scripts/audit/study.ts';
@@ -487,6 +488,29 @@ test('the deciding loop: what the judge names is drilled with the line up to it,
   assert.ok(d.last.ok);
   assert.equal(readings[0], 'all');
   assert.deepEqual(d.left, []);
+});
+
+test('single-move branches: at a position with three or more, extended by their most played reply, the most reached first, until two are left (h4-plan-2026-12-16)', async () => {
+  const w = world();
+  await growLoop(w.tree, w.ports, w.opts);
+  const tree = w.tree;
+  // The judge, made up: it drills every reply after 2. c4 that the tree has a move for, and nothing below them; on the result
+  // its single-move branches are counted by singles.ts on the lines as written (three or more at a position: a miss).
+  const drilledAt = ['1. d4 d5 2. c4 e6', '1. d4 d5 2. c4 c6', '1. d4 d5 2. c4 Nf6', '1. d4 d5 2. c4 e5'];
+  const judge = async (lines: { lines: string[] }, all: boolean): Promise<Reading> => {
+    const rows = drilledAt.map((l): Judged => ({ path: sansOf(l), drill: true, stand: 'drilled', share: 0.3 }));
+    if (all) return { rows, misses: [], ok: true, text: '' };
+    const ch = applyOps(chapterOf('1. d4 d5'), { chapter: 'ch', lines: lines.lines }).chapter;
+    const singles = singleBranches(ch, []);
+    return { rows, misses: [], ok: !singles.some((x) => x.kind === 'FINDING'), text: '', singles };
+  };
+  const d = await decide(tree, { judge, grow: () => growLoop(tree, w.ports, w.opts).then(() => undefined), score: async () => undefined, note: () => undefined }, { settings: w.settings, rounds: 6, ends: { bad: 50, minGames: 100, prepared: 52, common: 0.2, levels: 3 } });
+  // Four single-move branches at 2. c4 (2... e6 3. Nc3, 2... c6 3. Nc3, 2... Nf6 3. cxd5, 2... e5 3. dxe5): the two most reached
+  // extended by their most played reply; two left, a judgement named for the batch.
+  assert.deepEqual(d.singles.extended, ['1. d4 d5 2. c4 e6 3. Nc3 Nf6', '1. d4 d5 2. c4 c6 3. Nc3 e6']);
+  assert.deepEqual(d.singles.pairs, ['two at 1. d4 d5 2. c4: Nf6 cxd5; e5 dxe5']);
+  assert.ok(d.last.ok, 'the judge\'s check meets its target');
+  assert.ok(d.lines.lines.some((l) => /2\. c4 e6 3\. Nc3 Nf6 4\. Bg5/.test(l.replace(/\s*\{[^}]*\}/g, ''))));
 });
 
 test('a subtree the system cuts: the note that led into it takes it whole, with its comments', () => {

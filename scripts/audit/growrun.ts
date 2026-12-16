@@ -38,6 +38,7 @@ import {
   type TreeLines,
 } from './grow.ts';
 import { prepared, riskOf, worstLine, worstLineText, type PreparedNode } from './risk.ts';
+import { SINGLES_FINDING } from './singles.ts';
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
 const same = (a: string, b: string) => bare(a) === bare(b);
@@ -344,6 +345,8 @@ export interface Reading {
   ok: boolean;
   /** The check as the judge prints it. */
   text: string;
+  /** The positions with two or more single-move branches (singles.ts), as the check counts them: three or more a finding. */
+  singles?: readonly { path: readonly string[]; singles: readonly { reply: string; ours: string }[]; kind: 'FINDING' | 'JUDGEMENT' }[];
 }
 
 export interface DecidePorts {
@@ -393,6 +396,13 @@ export interface Decided {
   keep: string[];
   /** Replies the judge names that the tree could not take in (their position is not below a move of the tree). */
   left: string[];
+  /**
+   * Single-move branches (rules.md section 3; pass 2's rule): `extended`, the branches extended by their most played reply
+   * (as lines from move 1, to and with that reply), the most reached first, until the position has fewer than three;
+   * `pairs`, the positions left with two (a judgement: each named with its reason by the batch); `not`, a branch that could
+   * not be extended and why.
+   */
+  singles: { extended: string[]; pairs: string[]; not: string[] };
 }
 
 /**
@@ -475,6 +485,64 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
   };
   await readResult();
 
+  // Single-move branches (rules.md section 3, pass 2's rule; the judge's check counts a position with SINGLES_FINDING or
+  // more as a miss): at such a position the branches are extended by their most played reply, the most reached first,
+  // until fewer are left; the judge keeps such an extension (judge.ts: "it ends the extension of a single-move branch").
+  // Extended, not made clickable lines: the judge drilled each reply, and a reply it drills in a comment is a miss.
+  const extended = new Set<string>();
+  const notExtended = new Set<string>();
+  const nodeOfPath = (path: readonly string[]) => {
+    const pos = positionAt(path);
+    return pos ? tree.nodes[positionKeyOf(pos)] : undefined;
+  };
+  const settleSingles = async (): Promise<boolean> => {
+    let moved = false;
+    for (const s of last.singles ?? []) {
+      if (s.kind !== 'FINDING') continue;
+      const branches = s.singles.map((b) => ({ b, node: nodeOfPath([...s.path, b.reply]) })).sort((x, y) => (y.node?.reach ?? 0) - (x.node?.reach ?? 0));
+      let left = branches.length;
+      for (const { b, node } of branches) {
+        if (left < SINGLES_FINDING) break;
+        const line = lineOfPath([...s.path, b.reply, b.ours]);
+        if (!node?.chosen || !same(node.chosen.move, b.ours) || node.into !== undefined) {
+          notExtended.add(`${line}: ${node?.into !== undefined ? 'it goes on in the study by a note' : 'not a position of the tree'}`);
+          continue;
+        }
+        if (node.kind === 'shown') {
+          // Its replies are read first (the next growing loop), then it is extended.
+          node.kind = 'full';
+          delete node.replies;
+          moved = true;
+          left--;
+          continue;
+        }
+        const r = (node.replies ?? [])[0];
+        if (!r) {
+          notExtended.add(`${line}: ${node.stop ?? 'no reply of 2% or more in the games after it'}`);
+          continue;
+        }
+        if (r.note === undefined && !r.to) takeIn({ path: [...node.path, node.chosen.move, r.san], drill: true });
+        const kid = r.note === undefined ? tree.nodes[r.key] : undefined;
+        if (kid?.kind === 'shown' && !kid.stop) {
+          kid.kind = 'full';
+          delete kid.replies;
+        }
+        if (!drilled.has(edgeId(node.key, r.san))) {
+          drilled.add(edgeId(node.key, r.san));
+          extended.add(lineOfPath([...node.path, node.chosen.move, r.san]));
+          moved = true;
+        }
+        left--;
+      }
+    }
+    return moved;
+  };
+  for (let i = 0; i < 3 && (await settleSingles()); i++) {
+    await ports.grow();
+    rounds = Math.max(0, rounds - 1);
+    await readResult();
+  }
+
   // The line ends that score badly (his rules of 2026-12-01 and 2026-12-13): carried on by the likeliest reply and every common one.
   for (let level = 0; level < o.ends.levels; level++) {
     let moved = false;
@@ -522,7 +590,13 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
     await ports.grow();
     rounds = Math.max(0, rounds - 1);
     await readResult();
+    for (let i = 0; i < 3 && (await settleSingles()); i++) {
+      await ports.grow();
+      rounds = Math.max(0, rounds - 1);
+      await readResult();
+    }
   }
   write();
-  return { drilled, inTree, lines, rounds, last, first, rows, ends, keep: [...keep], left: [...left] };
+  const pairs = (last.singles ?? []).map((s) => `${s.kind === 'FINDING' ? 'STILL A FINDING' : 'two'} at ${lineOfPath([...s.path])}: ${s.singles.map((b) => `${b.reply} ${b.ours}`).join('; ')}`);
+  return { drilled, inTree, lines, rounds, last, first, rows, ends, keep: [...keep], left: [...left], singles: { extended: [...extended], pairs, not: [...notExtended] } };
 }
