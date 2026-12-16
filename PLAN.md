@@ -16800,8 +16800,12 @@ review those separately.
   level, including a failed line's retry. The history entry carries it too (`HistoryEntry.checklist`, written in `writeHistory`,
   read back by `readHistoryEntry`, set again by `gameOfHistory` as `PracticeGame.checklistLine`), so a mistake saved later from
   a reopened review (`#/games/history/<id>`) is connected as well; the reopened game stays a plain practice game, so it writes
-  no `practice` events onto the line's chip. **Not linked**: sequences made from a review's "Make a sequence" (analysis board),
-  and mistakes saved from real games or practice from a position.
+  no `practice` events onto the line's chip. **A sequence** made from such a review's "Make a sequence" is linked too (the owner,
+  2026-12-16): the analysis board carries the link in its address (`#/analysis?…&seq=*&checklist=<leaf key>&preset=<level>`,
+  mode `analysis`'s `checklist`), and `saveSequence` writes it on the sequence's `TacticItem` (`sequenceItem`'s `checklist`);
+  a sequence made from a saved mistake card that has a link takes that card's line and level, as it takes its priority (§5.171).
+  Tests: `fsm.test.ts`, `saved.test.ts`, `checklist.spec.ts` (the review's Make a sequence, Nb8 saved, the line's fold 0/1, the
+  event synced as a linked sequence). **Not linked**: mistakes saved from real games or practice from a position.
 - **On the checklist page**, under a line's Repertoire lines, Idea cards and Storm, a fourth fold, "Mistakes" (`BranchMistakes`,
   `src/ui/Checklist.tsx`), folded. **Hidden until a mistake is connected to the line.** The summary: a bar, learned/saved
   (`lineMistakes`, `src/core/games/checklistMistakes.ts`: learned means reviewed at least once), "N to learn · M due". Unfolded:

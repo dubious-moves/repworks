@@ -3393,3 +3393,10 @@ The technical calls, each with its reason:
   forced move is flagged, not changed; a sharp position (the engines decide there) and REFUTED stay as they were; a
   refuted move kept for want of one within 5 is weighed too. `compare` and `alternatives` flag it. The numbers in
   `audit.json`'s `grow.conflict` (`rate` 1, `flag` 4). Was: Practical's top at a 3+ lead stood whatever the engines said.
+
+## Revision of 2026-12-16 (a sequence from a checklist drill's review is linked: PLAN.md §5.273)
+- **A sequence made in a checklist drill's review ("Make a sequence", then "Save as a sequence…" on the analysis board) carries the
+  line's `checklist` and `preset` as a saved mistake does; one made from a linked mistake card takes that card's.** Why: the owner
+  asked that saving a sequence in the same situation be connected to the checklist item too. Was: sequences were not linked. The
+  same two optional fields of the saved item, so no data format changes; the analysis board's address gains `checklist=` and
+  `preset=`.

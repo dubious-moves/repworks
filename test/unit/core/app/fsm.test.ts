@@ -29,6 +29,11 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
     ],
     ['#/analysis?fen=8%2F8%2F8%2F8%2F8%2F8%2F8%2FK6k%20w%20-%20-%200%201&seq=abc123XY_17', { name: 'analysis', fen: '8/8/8/8/8/8/8/K6k w - - 0 1', seq: 'abc123XY_17' }],
     ['#/analysis?fen=8%2F8%2F8%2F8%2F8%2F8%2F8%2FK6k%20w%20-%20-%200%201&seq=*', { name: 'analysis', fen: '8/8/8/8/8/8/8/K6k w - - 0 1', seq: '*' }],
+    // From a checklist drill's review: the sequence belongs to the line (§5.273).
+    [
+      '#/analysis?fen=8%2F8%2F8%2F8%2F8%2F8%2F8%2FK6k%20w%20-%20-%200%201&seq=*&side=black&checklist=rnbqkb1r%2Fpp1ppppp%2F5n2%2F2p5%2F4P3%2F2P5%2FPP1P1PPP%2FRNBQKBNR%20w%20KQkq%20-&preset=easy',
+      { name: 'analysis', fen: '8/8/8/8/8/8/8/K6k w - - 0 1', seq: '*', side: 'black', checklist: { leaf: 'rnbqkb1r/pp1ppppp/5n2/2p5/4P3/2P5/PP1P1PPP/RNBQKBNR w KQkq -', preset: 'easy' } },
+    ],
     // From a storm: the move that reached the card as the board's line, shown after it, and the way back.
     [
       '#/analysis?fen=8%2F8%2F8%2F8%2F8%2F8%2F8%2FK6k%20w%20-%20-%200%201&line=Ka2,Kg2&show=1&side=black&back=%23%2Fstorm%2FRep0Najd%2FCh1Najdf%3Fat%3De4%2Cc5',
@@ -105,6 +110,11 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
   // A checklist drill's old address (its place in a list kept on the device) opens that study's list (§5.130).
   assert.deepEqual(parseHash('#/checklist/Rep0Najd/3?preset=hard'), { name: 'checklists', sid: 'Rep0Najd' });
   assert.deepEqual(parseHash('#/checklist/Rep0Najd?side=black&line=e2e4,e9e5'), { name: 'checklists' });
+});
+
+test('the analysis board’s checklist line: a position key, or none (§5.273)', () => {
+  assert.deepEqual(parseHash('#/analysis?seq=*&checklist=nonsense&preset=easy'), { name: 'analysis', seq: '*' });
+  assert.deepEqual(parseHash('#/analysis?checklist=8%2F8%2F8%2F8%2F8%2F8%2F8%2FK6k%20w%20-%20-&preset=extreme'), { name: 'analysis', checklist: { leaf: '8/8/8/8/8/8/8/K6k w - -' } });
 });
 
 test('transitions: open, back, a missing chapter, the move shown', () => {

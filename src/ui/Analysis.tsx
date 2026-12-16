@@ -120,6 +120,7 @@ export function AnalysisHead() {
   }, []);
   const m = mode.value;
   const seq = m.name === 'analysis' ? m.seq : undefined;
+  const link = m.name === 'analysis' ? m.checklist : undefined;
   const line = at.value;
   return (
     <div class="chapter-head analysis-head">
@@ -155,7 +156,7 @@ export function AnalysisHead() {
         Save as a sequence…
       </button>
       {adding && c && <AddDialog targets={targetsFor(c)} sans={line} onClose={() => setAdding(false)} />}
-      {saving && c && <SequenceDialog chapter={c} seq={seq} onClose={() => setSaving(false)} />}
+      {saving && c && <SequenceDialog chapter={c} seq={seq} {...(link ? { checklist: link } : {})} onClose={() => setSaving(false)} />}
     </div>
   );
 }
@@ -215,7 +216,7 @@ function AddDialog(props: { targets: Target[]; sans: readonly string[]; onClose(
 }
 
 /** Saves the board's lines as a sequence (§5.56), once Stockfish has checked them. */
-function SequenceDialog(props: { chapter: Chapter; seq: string | undefined; onClose(): void }) {
+function SequenceDialog(props: { chapter: Chapter; seq: string | undefined; checklist?: { leaf: string; preset?: string }; onClose(): void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [result, setResult] = useState<CheckResult | undefined>(undefined);
   const [progress, setProgress] = useState<[number, number]>([0, 0]);
@@ -245,7 +246,7 @@ function SequenceDialog(props: { chapter: Chapter; seq: string | undefined; onCl
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (check) void saveSequence(check, props.seq, rank).then((card) => card && setSaved(true));
+          if (check) void saveSequence(check, props.seq, rank, props.checklist).then((card) => card && setSaved(true));
         }}
       >
         <h2 id="dialog-sequence">Save as a sequence</h2>

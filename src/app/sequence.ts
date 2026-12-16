@@ -6,7 +6,7 @@
 import { gameCard } from '../core/progress/cards.ts';
 import type { CardRank } from '../core/progress/events.ts';
 import { moverScore, type MoverLine } from '../core/games/grade.ts';
-import { sequenceItem, sequenceLines, sequenceSaved, validateSequence, type SequenceMove, type SequenceNote } from '../core/games/saved.ts';
+import { sequenceItem, sequenceLines, sequenceSaved, validateSequence, type ChecklistLink, type SequenceMove, type SequenceNote } from '../core/games/saved.ts';
 import { positionOf } from '../core/storm/walk.ts';
 import { makeFen } from 'chessops/fen';
 import { startPosition } from '../core/study/tree.ts';
@@ -75,12 +75,14 @@ export function sourceMistake(seq: string | undefined) {
 
 /**
  * Saves the checked sequence at the rank chosen (§5.171); from a mistake, that card is dropped.
- * Returns the new card.
+ * A sequence made in a checklist drill's review belongs to that line (`checklist`, §5.273), as one
+ * made from a mistake of a line's belongs to the mistake's line. Returns the new card.
  */
-export async function saveSequence(check: SequenceCheck, seq: string | undefined, rank: CardRank = 'normal'): Promise<string | undefined> {
+export async function saveSequence(check: SequenceCheck, seq: string | undefined, rank: CardRank = 'normal', checklist?: ChecklistLink): Promise<string | undefined> {
   const source = sourceMistake(seq);
   const now = Date.now();
-  const item = sequenceItem({ startFen: check.startFen, color: check.color, lines: check.lines, wpDrop: source?.wpDrop ?? 0, now, rand: Math.random().toString(36).slice(2, 7), ...(source ? { from: source.pid } : {}) });
+  const link: ChecklistLink | undefined = source?.checklist ? { leaf: source.checklist, ...(source.preset ? { preset: source.preset } : {}) } : checklist;
+  const item = sequenceItem({ startFen: check.startFen, color: check.color, lines: check.lines, wpDrop: source?.wpDrop ?? 0, now, rand: Math.random().toString(36).slice(2, 7), ...(source ? { from: source.pid } : {}), ...(link ? { checklist: link } : {}) });
   if (!item || sequenceSaved(savedDeck.value, check.startFen, check.lines[0]!)) return undefined;
   const t = new Date(now).toISOString();
   const card = gameCard(item.pid);

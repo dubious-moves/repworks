@@ -1433,7 +1433,8 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
   tactic works the same). On the checklist page, under that line, a **Mistakes** fold appears (collapsed; it is not shown on a line with
   none saved): saved/learned, how many to learn or due, and the levels. Is it the right line, and the right level?
 - A mistake saved from a review you reopened later from the history (the games list, a practice game) should be connected as well.
-  Sequences made with "Make a sequence" are not connected (say if they should be).
+  A sequence made with "Make a sequence" in that review (built on the analysis board, then "Save as a sequence…") is connected
+  too (2026-12-16): it shows in the line's fold as "tactic from N…" with the level.
 - **Learn / Review**: does it ask only that line's cards, the new ones too however many you have done today, and does **Back to the
   checklist** show the count moved? The same card answered in the day's game cards counts here too.
 - **Checked**: unit tests; Playwright (desktop and emulated phone) with the fake explorer and engine: drill lost, saved, fold, session,

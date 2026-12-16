@@ -905,7 +905,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
                 <SaveRankSelect value={saveRank?.at === at ? saveRank.r : 'normal'} onPick={(r) => setSaveRank({ at, r })} />
               </>
             )}
-            <button type="button" class="secondary" title="Build the lines that refute it on the analysis board, and drill them as a sequence" onClick={() => analyseFrom({ fen: mv.fenBefore, seq: '*', side: s.color })}>
+            <button type="button" class="secondary" title="Build the lines that refute it on the analysis board, and drill them as a sequence" onClick={() => analyseFrom({ fen: mv.fenBefore, seq: '*', side: s.color, ...(link ? { checklist: link } : {}) })}>
               🔍 Make a sequence
             </button>
           </div>

@@ -257,13 +257,14 @@ const plyBefore = (fen: string) => {
 const strip = (line: readonly SequenceMove[]): TacticMove[] => line.map((m) => ({ uci: m.uci, san: m.san, user: m.user }));
 
 /** A sequence's item (`confirmSaveSequence`'s record): a tactic, its main line the first. */
-export function sequenceItem(a: { startFen: string; color: Color; lines: readonly (readonly SequenceMove[])[]; wpDrop: number; now: number; rand: string; from?: string }): TacticItem | undefined {
+export function sequenceItem(a: { startFen: string; color: Color; lines: readonly (readonly SequenceMove[])[]; wpDrop: number; now: number; rand: string; from?: string; checklist?: ChecklistLink }): TacticItem | undefined {
   if (!a.lines.length || !a.lines[0]![0]?.user) return undefined;
   const gameId = `_practice_tactic_${a.now}_${a.rand}`;
   const before = plyBefore(a.startFen);
   const wp = Math.abs(a.wpDrop);
   const item: TacticItem = { kind: 'tactic', pid: `${gameId}_t${before}`, gameId, ply: before + 1, fenBefore: a.startFen, color: a.color, lines: a.lines.map(strip), wpSwing: wp, wpDrop: wp, found: false, sequence: true, savedAt: a.now };
   if (a.from) item.from = a.from;
+  if (a.checklist) Object.assign(item, linkOf(a.checklist));
   return item;
 }
 

@@ -639,6 +639,84 @@ test('a mistake saved from a checklist drill’s review is kept under its line: 
   }
 });
 
+test('a sequence made in a checklist drill’s review is kept under its line, as a mistake is (§5.273)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const { github, git } = world();
+  const ex = explorer();
+  const g = (sans: string[], san: string) => [{ san, uci: uci(sans, san), white: 500, draws: 0, black: 500 }];
+  const at = (sans: string[]) => [...ALAPIN, ...sans];
+  ex.games.set(key(ALAPIN), g(ALAPIN, 'Na3'));
+  ex.games.set(key(at(['Na3', 'Nc6'])), g(at(['Na3', 'Nc6']), 'Nb1'));
+  const lines: Record<string, [number, number, string][]> = {};
+  const script = (sans: string[], moves: [number, string][]) => (lines[key(at(sans))] = moves.map(([cp, san], i) => [i + 1, cp, uci(at(sans), san)]));
+  script(['Na3'], [[1200, 'd5'], [0, 'Nc6'], [-20, 'h6']]);
+  script(['Na3', 'Nc6', 'Nb1'], [[0, 'Nb8'], [-10, 'h6'], [-300, 'Na5']]);
+  const own = await serveSite({ engine: fakeEngine(SLOW, lines) });
+  try {
+    await serveGithub(page, github);
+    await serveExplorer(page, ex);
+    await lichessLogin(page);
+    await page.goto(`${own.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+    await expect(page.locator('button.chip')).toHaveText(/^synced/);
+    await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+    let section = await block(page);
+    await section.getByLabel('Plies').selectOption('0');
+    await section.getByRole('button', { name: 'Make' }).click();
+    const alapin = () => section.getByTestId('checklist-line').filter({ hasText: 'Alapin' });
+    await expect(alapin().locator('.checklist-line')).toHaveText(/^1\. e4 c5 2\. c3 Nf6/);
+    // No mistake saved yet: no fold.
+    await expect(alapin().getByTestId('checklist-mistakes')).toHaveCount(0);
+    await alapin().getByRole('button', { name: 'Easy' }).click();
+    const drill = page.getByTestId('checklist-drill');
+    for (const [from, to, step] of [['c7', 'c5', '1'], ['g8', 'f6', '3']] as const) {
+      await expect(drill).toHaveAttribute('data-step', step);
+      await clickSquare(page, from, 'black');
+      await clickSquare(page, to, 'black');
+    }
+    const game = page.locator('.practice-game');
+    const play = async (n: number, sans: string[], san: string) => {
+      await expect(game).toHaveAttribute('data-moves', String(n));
+      await expect(game).toHaveAttribute('data-phase', 'user');
+      const u = uci(at(sans), san);
+      await clickSquare(page, u.slice(0, 2), 'black');
+      await clickSquare(page, u.slice(2, 4), 'black');
+    };
+    await play(1, ['Na3'], 'Nc6');
+    await play(3, ['Na3', 'Nc6', 'Nb1'], 'Na5');
+    await expect(game).toHaveAttribute('data-moves', '4');
+    await page.getByRole('button', { name: /^Stop/ }).click();
+    await expect(page.getByTestId('practice-end')).toContainText('Stopped. Counted as a loss.');
+
+    // The review: from the losing move, the refutation built on the analysis board and saved as a sequence.
+    const review = page.getByTestId('practice-review');
+    await review.getByTestId('practice-keys').getByRole('button', { name: /Na5/ }).click();
+    await review.getByTestId('review-move').getByRole('button', { name: '🔍 Make a sequence' }).click();
+    await expect(page).toHaveURL(/#\/analysis\?fen=.*&seq=\*&side=black&checklist=[^&]+&preset=easy&back=/);
+    await clickSquare(page, 'c6', 'black');
+    await clickSquare(page, 'b8', 'black');
+    await expect(page.locator('.notation')).toContainText('Nb8');
+    await page.getByRole('button', { name: 'Save as a sequence…' }).click();
+    const dialog = page.getByTestId('sequence-dialog');
+    await expect(dialog.getByTestId('sequence-main')).toHaveText('Nb8');
+    await dialog.getByRole('button', { name: /^Save/ }).click();
+    await expect(dialog.getByTestId('sequence-saved')).toBeVisible();
+
+    // On the checklist the line carries it: its fold, 0 of 1 learned.
+    await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+    section = await block(page);
+    const fold = alapin().getByTestId('checklist-mistakes');
+    await expect(fold.getByTestId('checklist-mistakes-count')).toHaveText('0/1');
+    await fold.locator('summary').click();
+    await expect(fold.getByTestId('checklist-mistakes-list')).toContainText('tactic from 4…');
+    await expect(section.getByTestId('checklist-line').filter({ hasNotText: 'Alapin' }).getByTestId('checklist-mistakes')).toHaveCount(0);
+    await sync(page);
+    const saved = progress(git).split('\n').filter((l) => l.includes('"k":"saved"')).map((l) => JSON.parse(l) as { item?: Record<string, unknown> });
+    expect(saved.map((e) => [e.item?.['kind'], e.item?.['sequence'], typeof e.item?.['checklist'], e.item?.['preset']])).toEqual([['tactic', true, 'string', 'easy']]);
+  } finally {
+    await own.close();
+  }
+});
+
 test('lines added by hand from the study and the line list, kept by Make again, one taken out', async ({ page }) => {
   test.setTimeout(90_000);
   const { git, github } = world();

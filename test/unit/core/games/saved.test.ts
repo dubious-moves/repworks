@@ -123,6 +123,12 @@ test('a mistake saved from a checklist drill carries its line and level (§5.273
   assert.ok(!('preset' in back({ ...plain, preset: 'easy' })!));
   assert.deepEqual([back({ ...plain, checklist: 'LEAF' })!.checklist, back({ ...plain, checklist: 'LEAF' })!.preset], ['LEAF', undefined]);
   assert.equal(back({ ...plain, checklist: 5 })!.checklist, undefined);
+  // A sequence made in such a review carries it too.
+  const lines = sequenceLines(F, chapterOf(F, [['c3', 'Nf6', 'd4']]).root, 'white');
+  const seq = sequenceItem({ startFen: F, color: 'white', lines, wpDrop: 0, now: 1, rand: 'x', checklist: { leaf: 'LEAF', preset: 'hard' } })!;
+  assert.deepEqual([seq.checklist, seq.preset], ['LEAF', 'hard']);
+  assert.deepEqual(back(seq), seq);
+  assert.ok(!('checklist' in sequenceItem({ startFen: F, color: 'white', lines, wpDrop: 0, now: 1, rand: 'x' })!));
 });
 
 test('a storm position saved as a mistake: its move past 2 points, otherwise none; read back either way (§5.74)', () => {

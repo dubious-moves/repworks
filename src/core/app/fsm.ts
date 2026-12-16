@@ -91,7 +91,7 @@ export type Mode =
    * `seq`, its lines can be saved as a sequence (§5.56): `seq` the mistake card's pid it replaces,
    * or `*` for none.
    */
-  | { name: 'analysis'; fen?: string; from?: { sid: string; cid: string; at: string[] }; seq?: string; line?: string[]; show?: number; side?: 'white' | 'black'; back?: BackMode }
+  | { name: 'analysis'; fen?: string; from?: { sid: string; cid: string; at: string[] }; seq?: string; line?: string[]; show?: number; side?: 'white' | 'black'; checklist?: { leaf: string; preset?: string }; back?: BackMode }
   /** The storm (§5.43): over the repertoire, a study, a chapter, or the lines through `at`. */
   | StormMode
   /** The games (§5.54); with `id`, one game, at `ply` (0 the start). */
@@ -201,6 +201,8 @@ const MAX_LINE = 300;
 const MAX_QUERY = 500;
 /** A game's id: Lichess's eight characters, `chesscom_<n>`, mistake-lab's `_practice_…`. */
 const GAME_ID = /^[A-Za-z0-9_]{1,60}$/;
+/** A checklist line's end, its position key (a FEN's first four fields). */
+const LEAF = /^[1-8pnbrqkPNBRQK/]{15,71} [wb] (?:-|[KQkq]{1,4}) (?:-|[a-h][36])$/;
 
 const decode = (part: string): string | undefined => {
   try {
@@ -324,6 +326,13 @@ export function parseHash(hash: string): Mode {
     }
     const side = /(?:^|&)side=(white|black)(?:&|$)/.exec(query)?.[1];
     if (side === 'white' || side === 'black') mode.side = side;
+    // A sequence made from a checklist drill's review belongs to that line (§5.273): its end and level.
+    const cl = query.split('&').find((q) => q.startsWith('checklist='))?.slice(10);
+    const leaf = cl === undefined ? undefined : decode(cl);
+    if (leaf && LEAF.test(leaf)) {
+      const preset = /(?:^|&)preset=(easy|medium|hard)(?:&|$)/.exec(query)?.[1];
+      mode.checklist = { leaf, ...(preset ? { preset } : {}) };
+    }
     const back = query.split('&').find((q) => q.startsWith('back='))?.slice(5);
     const to = back === undefined ? undefined : decode(back);
     // Any page of the app's but the board itself, and not the list a hash it can't read becomes.
@@ -423,6 +432,7 @@ export function modeHash(mode: Mode): string {
         ...(mode.seq ? [`seq=${mode.seq}`] : []),
         ...(mode.line?.length ? [`line=${mode.line.map(encodeURIComponent).join(',')}`, ...(mode.show !== undefined && mode.show < mode.line.length ? [`show=${mode.show}`] : [])] : []),
         ...(mode.side ? [`side=${mode.side}`] : []),
+        ...(mode.checklist ? [`checklist=${encodeURIComponent(mode.checklist.leaf)}`, ...(mode.checklist.preset ? [`preset=${mode.checklist.preset}`] : [])] : []),
         ...(mode.back ? [`back=${encodeURIComponent(modeHash(mode.back))}`] : []),
       ];
       return `#/analysis${q.length ? `?${q.join('&')}` : ''}`;
