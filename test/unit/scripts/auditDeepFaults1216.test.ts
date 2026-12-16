@@ -176,3 +176,25 @@ test('deep mode aims the line ends\' median at the existing system\'s: the floor
   assert.equal(aimFloor(1 / 6000, 1 / 5300, target), undefined);
   assert.equal(aimFloor(1 / 6000, 1 / 9000, target), undefined);
 });
+
+/* ---------------------------------------------------------------- moves --bands */
+
+import { bandMovesText, parseBands } from '../../../scripts/audit/compare.ts';
+import type { EloRead } from '../../../scripts/audit/equalelo.ts';
+
+test('moves --bands: a flagged row\'s moves by band, THIN read by nothing, the order and where it changes (live numbers of 2026-12-16)', () => {
+  const bands = parseBands('default');
+  const read = (raw: number, games: number, equal: number, se = 2): EloRead => ({ raw, games, se, equal });
+  // 7. h4 against 7. g4 after 6... O-O (the cloud's live check, Lichess's explorer, the owner's filter and the bands).
+  const h4 = [read(57.6, 449, 58.4, 2.3), read(53.1, 272, 54.1, 2.9), read(64.4, 177, 63.2, 3.5), read(73.7, 38, 69.3, 6.9)];
+  const g4 = [read(57.9, 2136, 54.2, 1), read(58.5, 916, 56.6, 1.6), read(57.5, 1220, 54.6), read(66.2, 157, 62.8, 3.6)];
+  const cells = (rs: EloRead[]) => rs.map((r, k) => ({ name: bands[k]!.name, read: r }));
+  const lines = bandMovesText('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O', 'h4', [{ san: 'h4', cells: cells(h4) }, { san: 'g4', cells: cells(g4) }], bands);
+  assert.equal(lines[0], '- At 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O (ours h4):');
+  assert.match(lines[1]!, /^ {2}- all \(.*\): h4 57\.6% ±2\.3 on 449, at equal Elo 58\.4%; g4 57\.9% ±1\.0 on 2,136, at equal Elo 54\.2%$/);
+  assert.match(lines.at(-1)!, /all: h4 58\.4 > g4 54\.2; 1600-1999: g4 56\.6 > h4 54\.1; 2000\+: h4 63\.2 > g4 54\.6; slow1800: h4 69\.3 > g4 62\.8\. THE ORDER CHANGES in 1600-1999 \(against all\)\./);
+  // Under 20 games: THIN, and left out of the order.
+  const thin = bandMovesText('x', 'h4', [{ san: 'h4', cells: cells([h4[0]!, h4[1]!, h4[2]!, read(80, 12, 75)]) }, { san: 'g4', cells: cells(g4) }], bands);
+  assert.match(thin.join('\n'), /h4 80\.0% ±2\.0 on 12, at equal Elo 75\.0% THIN \(under 20 games, not read\)/);
+  assert.match(thin.at(-1)!, /slow1800: g4 62\.8\. THE ORDER CHANGES in 1600-1999 \(against all\)\.$/, "a THIN move left out is no change");
+});

@@ -74,7 +74,9 @@
 //   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
 //                  [--clickables c.json] [--chessdb-offline] [--games-ask] [--no-practical] [--nodes N] [--explorer ADDRESS]
 //                  [--no-practical-screen] [--practical-screen-depth 1|3|5] [--practical-gap N] [--sibling-gap N]
-//                  [--games-disagree P,G,Z] [--reuse-days N] [--no-reuse]
+//                  [--games-disagree P,G,Z] [--reuse-days N] [--no-reuse] [--bands default|"name=spec;…" [--thin 20]]
+//                  --bands: each flagged row's moves in the games by rating band and speed (as compare's: raw ±SE and at
+//                  equal Elo, THIN under --thin games, their order by band and THE ORDER CHANGES), under the table
 //                or --since REV --cache DIR --dir DIR [the same options] (no --chapter: every chapter the working tree changed)
 //                  the screen in two parts (PLAN.md §5.256): Stockfish, then Practical at d3 at every position with a move of
 //                  ours (the panel's own rows and our move, the study's flags; resumed from DIR/practical/p3-screen_out.json):
@@ -424,7 +426,7 @@ import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
-import { bandOrderText, bandText, parseBands, type BandCell } from './compare.ts';
+import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
 import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
@@ -708,6 +710,30 @@ async function ratingsLookups(games?: Lookups): Promise<{ look: Lookups; token: 
 }
 
 /** Our move `san` after `path` at equal Elo, from Lichess's answers (equalelo.ts); undefined: not in Lichess's games (or not cached, with no token). */
+/**
+ * `--bands` (the owner, 2026-12-16, about 09:00 UTC): each band a filter on Lichess's explorer (LICHESS_TOKEN, its limiter,
+ * the cache under the band's own keys), or a local index built for it; for `compare` and `moves`. Close each `L` after.
+ */
+async function bandLookups(cmd: string): Promise<{ bands: Band[]; bandLooks: { b: Band; L: Lookups; ratings: number[] }[] }> {
+  if (!flags.has('bands')) return { bands: [], bandLooks: [] };
+  let bands: Band[];
+  try {
+    bands = parseBands(flags.get('bands')!);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+  const bandLooks = await Promise.all(bands.map(async (b) => {
+    const src = b.source && b.source !== 'lichess' ? await openSource(explorerSetting([{ value: b.source, from: `--bands ${b.name}` }]), nodeHttp).catch((e: unknown) => fail(`--bands ${b.name}: ${e instanceof Error ? e.message : String(e)}`)) : undefined;
+    const local = src?.kind === 'local' ? src.index : undefined;
+    const filter = { speeds: [...(b.speeds ?? local?.filter?.speeds ?? FILTER.speeds ?? [])], ratings: [...(b.ratings ?? local?.filter?.ratings ?? FILTER.ratings ?? [])] };
+    const token = process.env['LICHESS_TOKEN'] ?? '';
+    const L = createLookups({ cacheDir: need('cache'), token, offline: local ? !local.address : !token || flags.has('offline'), explorerDays: num('max-age', 90), filter, ...(local ? { local } : {}) });
+    return { b, L, ratings: filter.ratings };
+  }));
+  note(`${cmd}: ${bands.length} band(s): ${bands.map((b) => `${b.name} (${bandText(b)})`).join('; ')}${process.env['LICHESS_TOKEN'] ? '' : '; no LICHESS_TOKEN: Lichess\'s bands from the cache alone'}`);
+  return { bands, bandLooks };
+}
+
 async function equalAt(L: Lookups, path: readonly string[], san: string, ratings: readonly number[] = FILTER.ratings ?? []): Promise<EloRead | undefined> {
   const pos = positionAt(path);
   const mv = pos ? parseSan(pos, san) : undefined;
@@ -1916,6 +1942,28 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     }
   }
   if (eqs.size) note(`moves: equal Elo for ${eqs.size} candidate(s) from Lichess's explorer${R.token ? '' : ' (the cache folder alone: no LICHESS_TOKEN)'}`);
+  // --bands (the coordinator's item, the batch h4-deep-2026-12-16): each flagged row's candidates by rating band and speed.
+  const { bands, bandLooks } = await bandLookups('moves');
+  const bandLines: string[] = [];
+  if (bands.length) {
+    const thin = num('thin', THIN_GAMES);
+    for (const r of moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree })) {
+      if (!r.games || r.games.missing || r.games.candidates.length < 2) continue;
+      const path = canonical(sansOf(r.before));
+      if (!path) continue;
+      const cands: { san: string; cells: BandCell[] }[] = [];
+      for (const c of r.games.candidates) {
+        const cells: BandCell[] = [];
+        for (const { b, L, ratings: rs } of bandLooks) {
+          const read = await equalAt(L, path, c.san, rs);
+          cells.push({ name: b.name, ...(read ? { read } : {}) });
+        }
+        cands.push({ san: c.san, cells });
+      }
+      bandLines.push(...bandMovesText(r.before || 'the start', r.ours, cands, bands, thin));
+    }
+    for (const x of bandLooks) x.L.close();
+  }
   look.close();
 
   const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`) });
@@ -1932,10 +1980,11 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     `Games: ${look.sourceText}.`,
     ...(altWords ? [altWords] : []),
   ], ...(namedKept.length ? { named: namedKept.map((n) => ({ line: n.line, text: n.text })) } : {}) };
-  const text = movesText(rows, head);
+  const bandText2 = bandLines.length ? `\n\nBy rating band and speed (--bands; our move and the others the games line names, raw ±SE and at equal Elo; THIN under ${num('thin', THIN_GAMES)} games, read by nothing; the order at equal Elo where every move has it):\n${bandLines.join('\n')}` : bands.length ? '\n\nBy rating band and speed (--bands): no flagged row with two moves in the games.' : '';
+  const text = movesText(rows, head) + bandText2;
   const timing = partsText(parts, `Where the time went (this run; a part's answers from the cache or asked)`);
   writeFileSync(join(dir, 'moves.txt'), `${text}\n`);
-  writeFileSync(join(dir, 'moves.md'), movesMarkdown(rows, head));
+  writeFileSync(join(dir, 'moves.md'), movesMarkdown(rows, head) + (bandText2 ? `${bandText2}\n` : ''));
   writeFileSync(join(dir, 'moves.json'), `${JSON.stringify({ chapter: chapter.id, line: lineOf(chapter, prefix), at: o.side.where, ...(scope ? { since: scope.since } : {}), head, rows, parts, screened: screenedMoves }, null, 1)}\n`);
   writeFileSync(join(dir, 'moves-parts.txt'), `${timing}\n`);
   say(text);
@@ -1944,7 +1993,7 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
   // A position past the local index's plies is a known limit (§5.236): its reach is "?", and it is no reason to fail.
   const pastHere = look.missing().explorer.filter(pastOf(look));
   if (pastHere.length) say(`\n${pastHere.length} position(s) past the local index's plies: their reach reads "?" (a known limit, PLAN.md §5.236).`);
-  return { code: look.missing().explorer.length > pastHere.length ? 1 : 0, text, md: movesMarkdown(rows, head), timing, screened: screenedMoves, rows: rows.length };
+  return { code: look.missing().explorer.length > pastHere.length ? 1 : 0, text, md: movesMarkdown(rows, head) + (bandText2 ? `${bandText2}\n` : ''), timing, screened: screenedMoves, rows: rows.length };
 }
 
 /**
@@ -5591,22 +5640,7 @@ async function compareCommand(): Promise<number> {
   const ratingsWord = R.token ? "Lichess's explorer" : "Lichess's explorer, from the cache folder alone (no LICHESS_TOKEN)";
   // Bands (the owner, 2026-12-16, about 09:00 UTC: "It's probably wise to compare different rating bands"): each a filter on
   // Lichess's explorer (LICHESS_TOKEN, its limiter, the cache under the band's own keys), or a local index built for it.
-  const bands = flags.has('bands') ? (() => {
-    try {
-      return parseBands(flags.get('bands')!);
-    } catch (e) {
-      return fail(e instanceof Error ? e.message : String(e));
-    }
-  })() : [];
-  const bandLooks = await Promise.all(bands.map(async (b) => {
-    const src = b.source && b.source !== 'lichess' ? await openSource(explorerSetting([{ value: b.source, from: `--bands ${b.name}` }]), nodeHttp).catch((e: unknown) => fail(`--bands ${b.name}: ${e instanceof Error ? e.message : String(e)}`)) : undefined;
-    const local = src?.kind === 'local' ? src.index : undefined;
-    const filter = { speeds: [...(b.speeds ?? local?.filter?.speeds ?? FILTER.speeds ?? [])], ratings: [...(b.ratings ?? local?.filter?.ratings ?? FILTER.ratings ?? [])] };
-    const token = process.env['LICHESS_TOKEN'] ?? '';
-    const L = createLookups({ cacheDir: need('cache'), token, offline: local ? !local.address : !token || flags.has('offline'), explorerDays: num('max-age', 90), filter, ...(local ? { local } : {}) });
-    return { b, L, ratings: filter.ratings };
-  }));
-  if (bands.length) note(`compare: ${bands.length} band(s): ${bands.map((b) => `${b.name} (${bandText(b)})`).join('; ')}${process.env['LICHESS_TOKEN'] ? '' : '; no LICHESS_TOKEN: Lichess\'s bands from the cache alone'}`);
+  const { bands, bandLooks } = await bandLookups('compare');
   const bandFirst = sizes[0] ?? 10;
   note(`compare: equal Elo from ${ratingsWord}: the ratings${look.source.kind === 'local' ? ' (the local index records none)' : ''}`);
   const riskNumbers = { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) };

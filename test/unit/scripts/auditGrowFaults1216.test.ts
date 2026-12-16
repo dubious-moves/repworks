@@ -320,5 +320,5 @@ test('compare --bands: the bands parsed, our move by band with its standard erro
   // A THIN cell is shown, never ordered: under 20 games.
   assert.match(bandCellText(read(73.7, 6.9, 18, 69.3), 20), /THIN \(under 20 games, not read\)$/);
   const thin = byBand([read(57.9, 1, 2136, 54.2), read(1, 1, 1, 1), read(1, 1, 1, 1), read(1, 1, 1, 1)], [read(57.6, 2.3, 449, 58.4), read(1, 1, 5, 99), read(1, 1, 5, 99), read(1, 1, 5, 99)]);
-  assert.match(bandOrderText(['x'], thin, bands, 20)[1]!, /1600-1999: no system on enough games/);
+  assert.match(bandOrderText(['x'], thin, bands, 20)[1]!, /1600-1999: none on enough games/);
 });

@@ -277,16 +277,31 @@ export function bandCellText(r: EloRead | undefined, thin: number): string {
  */
 export function bandOrders(names: readonly string[], cells: readonly (readonly BandCell[])[], bands: readonly Band[], thin: number): { band: string; order: string; changes: boolean; by: 'equal Elo' | 'raw' }[] {
   const out: { band: string; order: string; changes: boolean; by: 'equal Elo' | 'raw' }[] = [];
-  let first: string | undefined;
+  let first: string[] | undefined;
   bands.forEach((b, k) => {
     const reads = names.map((n, i) => ({ n, r: cells[i]?.[k]?.read })).filter((x) => x.r && x.r.games >= thin);
     const allEqual = reads.length > 0 && reads.every((x) => x.r!.equal !== undefined);
     const value = (x: (typeof reads)[number]) => (allEqual ? x.r!.equal! : x.r!.raw);
     const order = [...reads].sort((a, c) => value(c) - value(a)).map((x) => `${x.n} ${value(x).toFixed(1)}`).join(' > ');
-    const names2 = [...reads].sort((a, c) => value(c) - value(a)).map((x) => x.n).join('>');
-    first ??= names2;
-    out.push({ band: b.name, order: order || 'no system on enough games', changes: names2 !== first && !!names2, by: allEqual ? 'equal Elo' : 'raw' });
+    const ranked = [...reads].sort((a, c) => value(c) - value(a)).map((x) => x.n);
+    first ??= ranked;
+    // A change in the order of those read in both bands (one THIN in a band is left out, not read as a change).
+    const both = (list: readonly string[], other: readonly string[]) => list.filter((n) => other.includes(n)).join('>');
+    out.push({ band: b.name, order: order || 'none on enough games', changes: ranked.length > 1 && both(ranked, first) !== both(first, ranked), by: allEqual ? 'equal Elo' : 'raw' });
   });
+  return out;
+}
+
+/**
+ * `moves --bands` (PLAN.md §5.289, the batch h4-deep-2026-12-16): at one flagged position, each candidate in each band (raw
+ * ±SE and at equal Elo, THIN under `thin` games), then the candidates' order by band and where it changes from the first.
+ */
+export function bandMovesText(line: string, ours: string, candidates: readonly { san: string; cells: readonly BandCell[] }[], bands: readonly Band[], thin = THIN_GAMES): string[] {
+  const out = [`- At ${line} (ours ${ours}):`];
+  bands.forEach((b, k) => out.push(`  - ${b.name} (${bandText(b)}): ${candidates.map((c) => `${c.san} ${bandCellText(c.cells[k]?.read, thin)}`).join('; ')}`));
+  const orders = bandOrders(candidates.map((c) => c.san), candidates.map((c) => c.cells), bands, thin);
+  const changed = orders.filter((o) => o.changes).map((o) => o.band);
+  out.push(`  - Order: ${orders.map((o) => `${o.band}: ${o.order}${o.by === 'raw' ? ' (raw)' : ''}`).join('; ')}. ${changed.length ? `THE ORDER CHANGES in ${changed.join(', ')} (against ${bands[0]!.name}).` : 'The same order in every band.'}`);
   return out;
 }
 

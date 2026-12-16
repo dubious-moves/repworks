@@ -17703,3 +17703,8 @@ bands and time controls."
   above it the floor is lowered by target / median (at most 2.5 times a step, 0.7 more where the median stood still;
   `aimFloor`) and the tree grown on, at most six steps. grow.md's floor line gives each step (`from 1 in N the median 1 in
   M`). `--deep-floor` stays a floor given, not aimed.
+- *`moves --bands`* (the band rows `compare` had alone): under the table, at each flagged row with two moves or more in the
+  games line, each move by band (`bandMovesText`: raw ±SE and at equal Elo, THIN under `--thin` games), their order by band
+  and `THE ORDER CHANGES` where it differs from the first band's. The bands are opened as `compare` opens them
+  (`bandLookups`, one function for both). A move THIN in a band is left out of that band's order, and its absence is no
+  change of order (in `compare` too).
