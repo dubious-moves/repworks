@@ -54,9 +54,20 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   `Depth`: the existing system's line ends and this tree's, lowest, quartiles, highest; their medians should meet. The
   tree is several times larger than at the judge's bars: give it a `--minutes` budget and run again to go on, or let it
   run (30 to 40 s a position with a cold cache).
+- **Two decisions of one system** (a system that changes our move at two positions, as H1 at 7. h4 and at 6. h4):
+  grow the first, then the second with `--after $W/grow-H1-d1` (several times, in the order applied). The second is
+  grown on the study with the first's ops applied: its cut sees what the first moved (an order that met a cut subtree
+  by position is moved whole again, `Moved whole … by position`), its lines meet the first's by position, and the first
+  decision's root is judged again on the result of both (grow.md's `Earlier decisions, judged again with this one`): a
+  reply the first left in a comment that the second's orders now reach enough to drill is drilled to the answer the
+  comment gives, its piece of the comment taken out; one with no answer there is a finding, for a round. Apply both in
+  that order (`apply --ops $W/grow-H1-d1/ops.json,$W/grow-H1-d2/ops.json`). Grown apart, the two missed both (the batch
+  h4-deep-2026-12-16); `apply` now refuses ops that leave an order ending where nothing goes on any more (`--drop-notes`
+  lets them).
 - **The cache folder**: a store of 256 MB or more is compacted when a command opens it (each key's last good record,
-  a ChessDB record past 7 days dropped; what any read returns is the same), and `cache-pull`/`cache-push` compact the
-  folders they read; each says what it dropped. A store past Node's longest string (537 MB, the batch
+  a ChessDB record past 7 days dropped; what any read returns is the same) where 10% of it or more can go, else left as
+  it is and said (`not compacted: … could go`), and `cache-pull`/`cache-push` compact the folders they read whenever
+  anything can go; each says what it dropped. A store past Node's longest string (537 MB, the batch
   h4-plan-2026-12-16) is read line by line.
 - **Time**: with a cold cache, about 16 s a position at Practical depth 5 and 20 s at depth 7 (ChessDB's lookups, three
   in flight, are most of it), about 3 s when the caches hold it; Stockfish runs beside Practical; the judge about 12 s a

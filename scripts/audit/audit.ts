@@ -260,6 +260,11 @@
 //                  [--prefer "<line> => <move>: <reason>" …] [--plan plan.json] [--minutes N] [--positions N] [--batch 24]
 //                  [--depth 10] [--rounds 6] [--no-judge] [--fresh] [--explorer ADDRESS] [--reuse-from DIR …] [--no-reuse]
 //                  [--reuse-days 14] [--thin 20] [--deep-like "<the existing system's line with its move>"] [--deep-floor N]
+//                  [--after <an earlier decision's work folder or ops.json> …]
+//                  --after: grown on the study with that decision's ops applied first (apply both, in that order): its
+//                  moved orders are seen by this run's cuts, and its root is judged again on the result of both (a reply it
+//                  left in a comment that is now to be drilled is drilled to the answer the comment gives; one with none, a
+//                  finding). grow.md's "Earlier decisions" says what; grow.md also says when a decision should have had it.
 //                  deep mode (the owner, 2026-12-16): grown as deep as the existing system (the median reach of its drilled
 //                  line ends; --deep-floor: 1 in N), a reply's share Maia 3's likelihood where the games after our move are under
 //                  --thin, drilled whole to that depth; grow.md's Depth section sets both trees' line ends side by side.
@@ -416,7 +421,7 @@ import { alternativesText, dropAlternatives, type AlternativeLine, type Alternat
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
-import { applied, assignPaths, callsOf, canonical, cutAndReroot, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
+import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandOrderText, bandText, parseBands, type BandCell } from './compare.ts';
@@ -445,7 +450,7 @@ const plain: string[] = [];
  */
 const LISTS = new Set(['practical', 'screen', 'ops', 'clickables', 'judge', 'candidates', 'stands']);
 /** Flags given several times whose values hold commas (a line with its reason, PLAN.md §5.289): kept apart by a line break (`manyOf`). */
-const MANY = new Set(['cut', 'force', 'prefer', 'system', 'at', 'judged', 'deep', 'deck-check', 'reuse-from']);
+const MANY = new Set(['cut', 'force', 'prefer', 'system', 'at', 'judged', 'deep', 'deck-check', 'reuse-from', 'after']);
 for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
   if (!a.startsWith('--')) plain.push(a);
@@ -3594,6 +3599,16 @@ function apply(): number {
     say('Keep the reply the note leads to (judge says KEPT FOR A NOTE), or cut the note\'s line too in the ops; --drop-notes drops the notes as before.');
     return 1;
   }
+  // An order that met what the ops take out by position alone, with no note (PLAN.md §5.289, the batch h4-deep-2026-12-16:
+  // decision 1 moved 7. g4 c6's subtree under 6. g4 for 6... c6 7. g4 O-O, decision 2 cut 6. g4, and no line named it).
+  // Refused as a dropped note is: its line would end where nothing goes on.
+  const orphaned = newOrphans(theirs.chapters, all);
+  if (orphaned.length && !flags.has('drop-notes')) {
+    say(`\nNOTHING WRITTEN: the ops take away what ${orphaned.length} line(s) met by position (their end, with no note, went on elsewhere and now goes on nowhere):`);
+    for (const n of orphaned) say(`  ${n.line} (${n.chapter})`);
+    say('Grow the later decision with --after the earlier one (it moves such a subtree whole to that line), or give the line its subtree in the ops; --drop-notes leaves them ending there.');
+    return 1;
+  }
   // A branch of a choice the ops take out while its position stays (§5.284): alternatives are drilled, and a batch never
   // removes one or merges it into a comment. Refused unless his word is behind it (--drop-alternatives).
   const branches = lostBranches(theirs.chapters, all);
@@ -4978,7 +4993,26 @@ interface GrowPlan {
  * judge-check.txt, grow-parts.txt and practical/.
  */
 async function growCommand(): Promise<number> {
-  const o0 = open();
+  let o0 = open();
+  // An earlier decision's ops (`--after <its work folder or ops.json>`, given in the order applied): the study is grown with
+  // them applied, as `apply --ops a.json,b.json` will apply both (the batch h4-deep-2026-12-16: decision 1 moved an order's
+  // subtree under 6. g4, decision 2's cut of 6. g4 took it away unseen, and a reply decision 1 left in a comment needed
+  // drilling once decision 2 led into it). Each one's root is judged again on the result of both (below).
+  const afters = manyOf('after').map((a) => {
+    const file = existsSync(join(a, 'ops.json')) ? join(a, 'ops.json') : a;
+    if (!existsSync(file)) fail(`grow: --after: no such folder or ops file: ${a}`);
+    const raw = JSON.parse(readFileSync(file, 'utf8')) as Ops | Ops[];
+    const ops = Array.isArray(raw) ? raw : [raw];
+    const info = join(dirname(file), 'grow.json');
+    const meta = existsSync(info) ? (JSON.parse(readFileSync(info, 'utf8')) as { root?: string; chapter?: string; system?: string }) : {};
+    return { file, ops, ...meta };
+  });
+  if (afters.length) {
+    const done = applied(o0.study.chapters, afters.flatMap((a) => a.ops));
+    if (done.errors.length) fail(`grow: --after: the earlier ops do not apply:\n  ${done.errors.join('\n  ')}`);
+    o0 = { ...o0, study: { ...o0.study, chapters: done.chapters } };
+    note(`grow: grown on the study with ${afters.map((a) => `${shownPath(a.file)}${a.root ? ` (${a.root})` : ''}`).join(', then ')} applied first; apply them in that order before this run's ops.json`);
+  }
   const chapter0 = chapterOf(o0);
   const state = stateOf(o0);
   if (header(chapter0, 'FEN')) fail('grow: a chapter from another start position is not grown');
@@ -5248,9 +5282,13 @@ async function growCommand(): Promise<number> {
   const judgeOn = async (lines: TreeLines, all: boolean): Promise<Reading> => {
     const done = applied(o.study.chapters, withLines(based.ops, chapter.id, lines.lines));
     if (done.errors.length) fail(`grow: the tree's lines could not be applied:\n  ${done.errors.join('\n  ')}`);
-    const oR: Opened = { ...o, study: { ...o.study, chapters: done.chapters } };
-    const chapterR = done.chapters.find((c) => c.id === chapter.id)!;
-    const prefix = nodeAtSans(chapterR, rootSans)!.path;
+    return judgeAt(done.chapters, chapter.id, rootSans, all);
+  };
+  /** The judge on a study as given, below a root (this tree's, or an earlier decision's). */
+  const judgeAt = async (chapters: Chapter[], chapterId: string, rootAt: readonly string[], all: boolean): Promise<Reading> => {
+    const oR: Opened = { ...o, study: { ...o.study, chapters } };
+    const chapterR = chapters.find((c) => c.id === chapterId)!;
+    const prefix = nodeAtSans(chapterR, rootAt)!.path;
     judgeRuns++;
     const { inv } = await part('the judge: inventory', 'the games at the result\'s positions, every order into them', () => inventoryFor(oR, chapterR, prefix, look, state), gamesCount);
     const E18 = createEngines({ engine: ENGINE, ...(flags.has('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {}), ...(flags.has('engines') ? { size: num('engines', 4) } : {}) });
@@ -5306,7 +5344,43 @@ async function growCommand(): Promise<number> {
   const deepDrilled = deep && !decided ? new Set(treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge)) : undefined;
   const inTree = decided?.inTree ?? assignPaths(tree, deepDrilled);
   const lines = decided?.lines ?? treeLines({ tree, drilled: deepDrilled ?? new Set(), ...(plan.sentences ? { sentences: plan.sentences } : {}) });
-  const ops = withLines(based.ops, chapter.id, lines.lines);
+  let ops = withLines(based.ops, chapter.id, lines.lines);
+  // The earlier decisions judged again on the result of both: a reply one of them left in a comment that this decision's
+  // orders now reach enough to drill is drilled to our answer the comment gives, its piece of the comment taken out; one
+  // with no answer in a comment, or a reply the chapter lacks, is a finding (grow that decision again, or a round).
+  const earlier: { root: string; drilled: string[]; left: string[] }[] = [];
+  if (afters.length && !flags.has('no-judge')) {
+    for (const a of afters) {
+      if (!a.root) {
+        earlier.push({ root: shownPath(a.file), drilled: [], left: ['its grow.json (beside the ops) names no root: not judged again; run a round on it'] });
+        continue;
+      }
+      const rootAt = sansOf(a.root);
+      const drilledHere: string[] = [];
+      let left: string[] = [];
+      for (let round = 0; round < 4; round++) {
+        const now = applied(o.study.chapters, ops);
+        const ch = (a.chapter ? now.chapters.find((c) => c.id === a.chapter) : undefined) ?? now.chapters.find((c) => nodeAtSans(c, rootAt));
+        if (!ch || !nodeAtSans(ch, rootAt)) {
+          left = [`${a.root} is not in the study with both applied`];
+          break;
+        }
+        const r = await judgeAt(now.chapters, ch.id, rootAt, false);
+        let took = 0;
+        left = [];
+        for (const m of r.misses) {
+          const d = drillFromComment(ch, m.path);
+          if (d) {
+            ops = withMore(ops, ch.id, { lines: [d.line], comments: [{ at: d.at, replace: d.replace }] });
+            drilledHere.push(d.line);
+            took++;
+          } else left.push(lineOf(ch, m.path));
+        }
+        if (!took) break;
+      }
+      earlier.push({ root: a.root, drilled: drilledHere, left });
+    }
+  }
   const check = applied(o.study.chapters, ops);
   const resultChapter = check.chapters.find((c) => c.id === chapter.id)!;
   const choiceCut = lostBranches(o.study.chapters, check.chapters);
@@ -5322,6 +5396,7 @@ async function growCommand(): Promise<number> {
   const commentLint = [...visits(resultChapter)].flatMap((v) => (nodeAtSans(chapter, v.path) ? [] : v.node.comments.flatMap((t) => lintComment(t).map((l) => `${lineOf(resultChapter, v.path)}: ${l.kind}: ${l.text}`))));
   for (const l of commentLint) findings.push(`lint: ${l}`);
   for (const l of decided?.left ?? []) findings.push(`the judge names a reply the tree could not take in: ${l}`);
+  for (const e of earlier) for (const l of e.left) findings.push(`below the earlier decision ${e.root}, with this one applied, the judge names ${l} and no comment there gives our answer: settle it in a round on the scratch with both applied (audit.ts round --line "${e.root}")`);
   if (decided && !decided.last.ok) findings.push('the judge still misses a target on the result (judge-check.txt)');
   for (const s of stopped) findings.push(`NOT COMPLETE: stopped by ${s}`);
   const count = (f: (c: (typeof calls)[number]) => boolean) => calls.filter(f).length;
@@ -5359,6 +5434,7 @@ async function growCommand(): Promise<number> {
     '',
     `- **Grown**: ${all.filter((n) => n.chosen).length} position(s) of ours (${all.filter((n) => n.kind === 'full' && n.chosen).length} with their replies read, ${all.filter((n) => n.kind === 'shown' && n.chosen).length} with our move alone), ${tree.asked} asked at Practical${reusedPositions ? ` (this run took ${reusedPositions} from other systems' kept reports, asked the same way: --reuse-from and the batch folders)` : ''}.`,
     `- **Written**: ${lines.ours} position(s) of ours in the tree, ${lines.drilled} drilled repl(y/ies), ${lines.notes} "transposes to" note(s); ${count((c) => c.where === 'comment')} more of our moves in comment lines and sentences.`,
+    ...(earlier.length ? [`- **Earlier decisions, judged again with this one** (--after): ${earlier.map((e) => `${e.root}: ${e.drilled.length ? `drilled from its comments ${e.drilled.join('; ')}` : 'nothing more to drill'}${e.left.length ? `; left: ${e.left.join('; ')}` : ''}`).join('. ')}.`] : []),
     ...(lines.joined.length ? [`- **Two orders of the tree into one position** (one note on our move, the position written once): ${lines.joined.map((j) => `${j.line} transposes to ${j.to}`).join('; ')}.`] : []),
     `- **Chosen by**: ${byRule}.`,
     `- **The judge** (its own inventory, measure, walk and check, in this process): ${decided ? `${decided.rounds} round(s) on the result; ${decided.last.ok ? 'every target met' : 'A TARGET MISSED'}` : 'NOT RUN (--no-judge, or no move at the root)'}.`,
@@ -5413,7 +5489,7 @@ async function growCommand(): Promise<number> {
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
   saveParts('done');
-  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
+  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
   if (decided) writeFileSync(join(dir, 'judge-check.txt'), `${decided.last.text}\n`);
   appendFileSync(join(dir, 'grow-steps.log'), [...parts.values()].map((p) => partSteps('grow', p, Date.now())).join(''));
   say(out.join('\n'));

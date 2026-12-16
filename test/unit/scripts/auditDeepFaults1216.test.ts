@@ -101,3 +101,59 @@ test('two orders of the grown tree whose moves lead to one position: one note on
   // The reach of both orders counts below the position: each reply at 50% of all of it.
   assert.ok(Math.abs(tree.nodes[keyOf('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Nf3 Be7')]!.reach - 0.5) < 1e-9);
 });
+
+/* ---------------------------------------------------------------- two decisions linked (grow --after) */
+
+import { cutAndReroot, drillFromComment, newOrphans, withMore } from '../../../scripts/audit/grow.ts';
+import { nodeAtSans } from '../../../scripts/audit/study.ts';
+import type { Chapter } from '../../../src/core/study/model.ts';
+
+const chapterOf = (movetext: string, id = 'ch', name = 'Main'): Chapter => {
+  const p = parseChapterFile(`[Event "T"]\n[StudyName "T"]\n[ChapterName "${name}"]\n[Orientation "white"]\n\n${movetext} *\n`, id);
+  if (!p.ok) throw new Error(p.reason);
+  return p.chapter;
+};
+
+test('a reply the judge drills that stands in a comment: drilled to the answer the comment gives, the comment\'s piece taken out', () => {
+  const ch = chapterOf('1. d4 d5 2. c4 {(2... e5 3. dxe5) 2... Nf6 is met by 3. cxd5. (2... c5 3. cxd5 Qxd5 4. Nc3)} e6 3. Nc3');
+  const line = drillFromComment(ch, sansOf('1. d4 d5 2. c4 e5'))!;
+  assert.deepEqual(line, { line: '1. d4 d5 2. c4 e5 3. dxe5', at: '1. d4 d5 2. c4', replace: ['(2... e5 3. dxe5)', ''] });
+  assert.deepEqual(drillFromComment(ch, sansOf('1. d4 d5 2. c4 Nf6')), { line: '1. d4 d5 2. c4 Nf6 3. cxd5', at: '1. d4 d5 2. c4', replace: [' 2... Nf6 is met by 3. cxd5.', ''] });
+  // A line of three moves: drilled through our last move.
+  assert.equal(drillFromComment(ch, sansOf('1. d4 d5 2. c4 c5'))!.line, '1. d4 d5 2. c4 c5 3. cxd5 Qxd5 4. Nc3');
+  assert.equal(drillFromComment(ch, sansOf('1. d4 d5 2. c4 Bf5')), undefined, 'no answer in the comment');
+  // Applied as grow writes it: the line drilled, the comment without it.
+  const ops = withMore([], 'ch', { lines: [line.line], comments: [{ at: line.at, replace: line.replace }] });
+  const done = applied([ch], ops);
+  assert.deepEqual(done.errors, []);
+  const after = done.chapters[0]!;
+  assert.ok(nodeAtSans(after, sansOf('1. d4 d5 2. c4 e5 3. dxe5')));
+  const c = nodeAtSans(after, sansOf('1. d4 d5 2. c4'))!.node as { comments: string[] };
+  assert.doesNotMatch(c.comments.join(' '), /e5 3\. dxe5/);
+  assert.match(c.comments.join(' '), /2\.\.\. Nf6 is met by 3\. cxd5\./);
+});
+
+test('an order that met a subtree by position, lost in two steps (h4-deep-2026-12-16): apply refuses it; grown --after the first, the second cut moves it whole', () => {
+  // Three orders into one position: X (2... e6 3. Nc3 c6 4. Nf3, the subtree below it), Y (2... c6 3. Nf3 e6 4. Nc3) and Z,
+  // in another chapter (1... e6 2. c4 d5 3. Nc3 c6 4. Nf3). Decision 1 cuts X's 3. Nc3: the subtree goes to Y (same chapter
+  // first). Decision 2 cuts Y's 3. Nf3.
+  const main = chapterOf('1. d4 d5 2. c4 e6 (2... c6 3. Nf3 e6 4. Nc3) 3. Nc3 c6 4. Nf3 Nf6 5. Bg5', 'ch');
+  const other = chapterOf('1. d4 e6 2. c4 d5 3. Nc3 c6 4. Nf3', 'z', 'Other');
+  const base = [main, other];
+  const d1 = cutAndReroot(base, main, [sansOf('1. d4 d5 2. c4 e6 3. Nc3')]);
+  assert.deepEqual(d1.moved.map((m) => [m.to, m.by]), [['1. d4 d5 2. c4 c6 3. Nf3 e6 4. Nc3', 'position']]);
+  // Decision 2 grown on the base, unaware of decision 1: its cut moves nothing (the subtree still stands under X there).
+  const d2Alone = cutAndReroot(base, main, [sansOf('1. d4 d5 2. c4 c6 3. Nf3')]);
+  assert.deepEqual(d2Alone.moved, []);
+  // Both applied, in order: Z ends where nothing goes on, and no line named it. apply's check does (newOrphans), and refuses.
+  const both = applied(base, [...d1.ops, ...d2Alone.ops]);
+  assert.deepEqual(both.errors, []);
+  assert.deepEqual(newOrphans(base, both.chapters).map((n) => n.line), ['1. d4 e6 2. c4 d5 3. Nc3 c6 4. Nf3']);
+  // Grown --after decision 1: the study it reads has the subtree under Y, and its cut moves it whole to Z, named.
+  const after1 = d1.chapters;
+  const d2 = cutAndReroot(after1, after1.find((c) => c.id === 'ch')!, [sansOf('1. d4 d5 2. c4 c6 3. Nf3')]);
+  assert.deepEqual(d2.moved.map((m) => [m.to, m.chapter, m.by]), [['1. d4 e6 2. c4 d5 3. Nc3 c6 4. Nf3', 'Other', 'position']]);
+  const done = applied(base, [...d1.ops, ...d2.ops]);
+  assert.deepEqual(newOrphans(base, done.chapters), []);
+  assert.ok(nodeAtSans(done.chapters.find((c) => c.id === 'z')!, sansOf('1. d4 e6 2. c4 d5 3. Nc3 c6 4. Nf3 Nf6 5. Bg5')));
+});

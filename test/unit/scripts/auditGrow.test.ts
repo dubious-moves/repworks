@@ -788,6 +788,38 @@ test('the command: grown from a position with the system\'s cut, its files writt
   }
 });
 
+test('the command --after an earlier decision: grown on the study with its ops applied, its cut a line only they made (h4-deep-2026-12-16)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-after-'));
+  const fx = await growFixture(dir);
+  try {
+    const common = ['--study', fx.sid, '--chapter', 'chMain01', '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2', '--no-judge'];
+    const w1 = join(dir, 'd1');
+    const d1 = await runAsync([AUDIT, 'grow', fx.repo, ...common, '--line', '1. d4 d5', '--system', 'C', '--cut', '1. d4 d5 2. Nf3', '--dir', w1], fx.env);
+    assert.equal(d1.status, 0, d1.stderr);
+    // 2. c4 after 1... d5 is in decision 1's ops only (the study has 2. Nf3): without --after there is no such line.
+    const w2 = join(dir, 'd2');
+    const d2args = [AUDIT, 'grow', fx.repo, ...common, '--line', '1. d4 d5', '--system', 'D', '--cut', '1. d4 d5 2. c4', '--dir', w2];
+    const alone = await runAsync(d2args, fx.env);
+    assert.equal(alone.status, 2);
+    assert.match(alone.stderr, /--cut: no such line/);
+    const d2 = await runAsync([...d2args, '--after', w1], fx.env);
+    assert.equal(d2.status, 0, d2.stderr);
+    assert.match(d2.stderr, /grown on the study with .*d1\/ops\.json \(1\. d4 d5\) applied first; apply them in that order/);
+    const info = JSON.parse(readFileSync(join(w2, 'grow.json'), 'utf8')) as { after: string[]; chapter: string; earlier: unknown[] };
+    assert.equal(info.after.length, 1);
+    assert.equal(info.chapter, 'chMain01');
+    assert.deepEqual(info.earlier, [], '--no-judge: the earlier root is not judged again');
+    // Both ops apply in that order on the study.
+    const parsed = parseChapterFile(readFileSync(join(fx.repo, 'studies', fx.sid, 'chMain01.pgn'), 'utf8'), 'chMain01');
+    if (!parsed.ok) throw new Error(parsed.reason);
+    const ops = [...JSON.parse(readFileSync(join(w1, 'ops.json'), 'utf8')), ...JSON.parse(readFileSync(join(w2, 'ops.json'), 'utf8'))];
+    assert.deepEqual(applied([parsed.chapter], ops).errors, []);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('the command with its judge: a line end that scores badly is carried on and grown after the first loop, with Stockfish 19 made again (h4-plan-2026-12-16)', { timeout: 300_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-judged-'));
   const fx = await growFixture(dir, { badEnd: true });

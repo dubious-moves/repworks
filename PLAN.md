@@ -17682,3 +17682,17 @@ bands and time controls."
   home to most of its drilled replies (the first written on a tie), and the other ends on our move with one "transposes to"
   note; grow.md names each (`Two orders of the tree into one position`), and grow.json has them (`joined`). The reach of
   both orders already flowed into the replies below (`reaches`), so no bar moves.
+- *Two decisions grown apart.* H1 changes our move at 7. h4 (decision 1) and at 6. h4 (decision 2), and 6. h4 Bxf4 7. Qxf4
+  is 7. h4. Grown apart, decision 1 moved 7. g4 c6's subtree under 6. g4 for an order that met it by position (5... Bxf4 6.
+  Qxf4 c6 7. g4 O-O), decision 2's cut of 6. g4 took it away, and nothing named it; and 9... Re8 (1 in 4,442), left in a
+  comment by decision 1, needed drilling once decision 2 led into it, which decision 1's judge could not see. Now `grow
+  --after <the earlier decision's work folder or ops.json>` (several, in the order applied) grows on the study with them
+  applied: the cut sees what the earlier one moved and moves it whole again; and the earlier decision's root (its
+  grow.json's `root`) is judged again on the result of both, a reply it left in a comment that is now to be drilled
+  drilled to the answer the comment gives (a clickable line through our last move, or "… is met by …"), its piece taken
+  out of the comment (`drillFromComment`, at most four rounds); one with no answer there is a finding, for a round. grow.md
+  says so under `Earlier decisions, judged again with this one`. And `apply` now refuses ops that leave an order meeting
+  nothing by position (a line end with no note whose position went on elsewhere before; `newOrphans`), as it refuses a
+  dropped note (`--drop-notes` lets them): the two decisions applied apart are caught there. One grow over several
+  `--line`s was weighed and not built: the two decisions have their own cuts, forces and plans, and `--after` gives the
+  same result with each run as it is.

@@ -1198,18 +1198,7 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
    * way and was left ending on the opponent's move): a line end with no note whose position went on in the study before the
    * cuts, at another place, and goes on nowhere now.
    */
-  const orphans = (chs: readonly Chapter[]): { chapter: string; line: string; by: 'position' }[] => {
-    const nowPlaces = placesOf(chs);
-    const out: { chapter: string; line: string; by: 'position' }[] = [];
-    for (const c of chs) for (const v of visits(c)) {
-      if (v.node.children.length || ('comments' in v.node && v.node.comments.some((t) => isTransposeNote(t)))) continue;
-      const key = positionKeyOf(v.after);
-      const was = places.get(key);
-      if (!was || nowPlaces.has(key) || (was.chapter.id === c.id && was.path.join(' ') === v.path.join(' '))) continue;
-      out.push({ chapter: chapterName(c), line: lineOf(c, v.path), by: 'position' });
-    }
-    return out;
-  };
+  const orphans = (chs: readonly Chapter[]) => orphansOf(places, chs);
   const orphansBefore = new Set(orphans(chapters).map((n) => `${n.chapter}|${n.line}`));
   for (let pass = 0; pass < 6; pass++) {
     const dead = [
@@ -1255,6 +1244,31 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
   return { ops: [...opsBy.values()].map((o) => ({ chapter: o.chapter, ...(o.cut?.length ? { cut: o.cut } : {}), ...(o.lines?.length ? { lines: o.lines } : {}) })), chapters: fixed, moved, lost, errors };
 }
 
+/**
+ * The orders that met a position by position alone and lost it (the batch h4-plan-2026-12-16: 6... c6 7. g4 O-O met 7. g4
+ * c6 that way): a line end with no note whose position went on in the study before (`places`, `placesOf` of it), at another
+ * place, and goes on nowhere in `chs`.
+ */
+export function orphansOf(places: ReturnType<typeof placesOf>, chs: readonly Chapter[]): { chapter: string; line: string; by: 'position' }[] {
+  const nowPlaces = placesOf(chs);
+  const out: { chapter: string; line: string; by: 'position' }[] = [];
+  for (const c of chs) for (const v of visits(c)) {
+    if (v.node.children.length || ('comments' in v.node && v.node.comments.some((t) => isTransposeNote(t)))) continue;
+    const key = positionKeyOf(v.after);
+    const was = places.get(key);
+    if (!was || nowPlaces.has(key) || (was.chapter.id === c.id && was.path.join(' ') === v.path.join(' '))) continue;
+    out.push({ chapter: chapterName(c), line: lineOf(c, v.path), by: 'position' });
+  }
+  return out;
+}
+
+/** The orders a change leaves meeting nothing (`orphansOf`), those already so before it left out: what `apply` refuses. */
+export function newOrphans(before: readonly Chapter[], after: readonly Chapter[]): { chapter: string; line: string }[] {
+  const places = placesOf(before);
+  const had = new Set(orphansOf(places, before).map((n) => `${n.chapter}|${n.line}`));
+  return orphansOf(places, after).filter((n) => !had.has(`${n.chapter}|${n.line}`));
+}
+
 /** The base's ops with a tree's lines put into its chapter's: what `apply` takes for the whole system. */
 export function withLines(base: readonly Ops[], chapter: string, lines: readonly string[]): Ops[] {
   const out = base.map((o) => ({ ...o, ...(o.lines ? { lines: [...o.lines] } : {}) }));
@@ -1283,4 +1297,50 @@ export function applied(chapters: readonly Chapter[], ops: readonly Ops[]): { ch
   const fixed = structuredClone(out);
   const notes = transposeNotes(fixed, true);
   return { chapters: fixed, errors, dead: notes.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter})`) };
+}
+
+/* ------------------------------------------------------------------ two decisions linked: the earlier one judged again */
+
+/**
+ * A reply the judge drills that stands in a comment of our move before it: the line drilled up to and with our answer the
+ * comment gives (a clickable line `(9... Re8 10. Nf3)`, its moves through our last; or a sentence "9... Re8 is met by 10.
+ * Nf3."), and the comment's piece that goes (an op `replace` with ""). Undefined: the comment names no answer to it. The
+ * batch h4-deep-2026-12-16: 9... Re8 (1 in 4,442) in a comment of decision 1's tree became drillable once decision 2's
+ * 6. h4 Bxf4 7. Qxf4 led into it.
+ */
+export function drillFromComment(chapter: Chapter, path: readonly string[]): { line: string; at: string; replace: [string, string] } | undefined {
+  const hit = nodeAtSans(chapter, path.slice(0, -1));
+  const reply = path.at(-1);
+  if (!hit || !reply || !('comments' in hit.node)) return undefined;
+  const before = hit.path;
+  const at = lineOf(chapter, before);
+  const legal = (moves: readonly string[]) => (positionAt([...before, ...moves]) ? moves : undefined);
+  for (const c of hit.node.comments) {
+    for (const m of c.matchAll(/\s?\(([^()]*)\)/g)) {
+      const sans = sansOf(m[1]!);
+      if (!sans.length || !same(sans[0]!, reply)) continue;
+      const moves = legal(sans.slice(0, sans.length - (sans.length % 2)));
+      if (moves && moves.length >= 2 && c.split(m[0]).length === 2) return { line: lineOf(chapter, [...before, ...moves]), at, replace: [m[0], ''] };
+    }
+    const esc = bare(reply).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const said = c.match(new RegExp(`\\s?\\d+\\.(?:\\.\\.)?\\s*${esc}[+#]? is met by \\d+\\.(?:\\.\\.)?\\s*([^\\s]+?)\\.(?=\\s|$)`));
+    if (said) {
+      const moves = legal([reply, said[1]!]);
+      if (moves && c.split(said[0]).length === 2) return { line: lineOf(chapter, [...before, ...moves]), at, replace: [said[0], ''] };
+    }
+  }
+  return undefined;
+}
+
+/** Ops with more lines and comment ops for a chapter, added after what they hold (a copy). */
+export function withMore(base: readonly Ops[], chapter: string, more: { lines?: readonly string[]; comments?: Ops['comments'] }): Ops[] {
+  const out = base.map((o) => ({ ...o, ...(o.lines ? { lines: [...o.lines] } : {}), ...(o.comments ? { comments: [...o.comments] } : {}) }));
+  let mine = out.find((o) => o.chapter === chapter);
+  if (!mine) {
+    mine = { chapter };
+    out.push(mine);
+  }
+  if (more.lines?.length) mine.lines = [...(mine.lines ?? []), ...more.lines];
+  if (more.comments?.length) mine.comments = [...(mine.comments ?? []), ...more.comments];
+  return out;
 }
