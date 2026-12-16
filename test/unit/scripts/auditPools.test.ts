@@ -112,13 +112,18 @@ test('pools: a copy by the opponent\'s move order whose own moves its neighbours
   assert.deepEqual([paused.routes, paused.paused, paused.notPooled.map((n) => n.kind)], [0, 1, ['paused']]);
   assert.equal(poolsReport({ studies: other, sid: 'Study002', max: 3 }).routes, 1);
 
-  // An own move another line plays: the same way in written in a second chapter (one place, two chapters) and paused there, so
-  // its own move lies on a line that is no route; that line is PAUSED, this one SHARED MOVE.
+  // The same way in written in a second chapter (one place, two chapters) and paused there: the paused copy blocks nothing (the
+  // trial study's H1, 2026-12-16), so this line pools and that one is PAUSED. Unpaused, both pool.
   const twice = [study('Study001', 'Gambit', [chapterOf(QG, 'chQg0001', 'QG')]), study('Study002', 'French ways', [chapterOf(OTHER, 'chFr0001', 'French'), chapterOf(OTHER, 'chFr0002', 'French 2')])];
   const sr = poolsReport({ studies: twice, sid: 'Study002', max: 3, marks: new Map([['l|Study002|chFr0002|d4 e6 Nf3', 'paused' as const]]) });
-  assert.deepEqual(sr.notPooled.map((n) => [n.kind, n.moves]), [['shared', 1], ['paused', 1]]);
-  assert.equal(sr.notPooled[0]!.why, 'its own move Nc3 is played too on 1. d4 e6 2. Nf3 d5 3. c4 Nf6 4. Nc3 (French 2), which is no route: that move keeps its own schedule');
+  assert.deepEqual([sr.routes, sr.notPooled.map((n) => [n.kind, n.moves])], [1, [['paused', 1]]]);
   assert.equal(poolsReport({ studies: twice, sid: 'Study002', max: 3 }).routes, 2, 'control: unpaused, both pool');
+  // An own move another live line plays (4. Nc3, French 2 going on past the meeting with 4... Be7 5. Bg5): trained there, the
+  // route adds nothing of its own, as before.
+  const shared = [study('Study001', 'Gambit', [chapterOf(QG, 'chQg0001', 'QG')]), study('Study002', 'French ways', [chapterOf(OTHER, 'chFr0001', 'French'), chapterOf('1. d4 e6 2. e4 (2. Nf3 d5 3. c4 Nf6 4. Nc3 Be7 5. Bg5)', 'chFr0002', 'French 2')])];
+  const sh = poolsReport({ studies: shared, sid: 'Study002', max: 3 });
+  assert.deepEqual(sh.notPooled.map((n) => n.kind), ['free']);
+  assert.match(sh.notPooled[0]!.why, /its own move is a card another line plays, trained there/);
 
   // A reference study makes no cards: refused in words; the other side's chapters are not read.
   assert.throws(() => poolsReport({ studies: [study('Study003', 'Ref', [chapterOf(QG, 'chRef001')], 'reference')], sid: 'Study003', max: 2 }), /reference study: it makes no cards/);

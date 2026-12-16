@@ -111,6 +111,35 @@ test('a move another line plays too keeps its own schedule, and its route is non
   assert.deepEqual(routes(ix), []);
 });
 
+test('paused lines block no route: a paused copy of the lines neither shares their moves nor shortens a route (the trial study, 2026-12-16)', () => {
+  // The case: "h4 plan: H2" reaches 6...O-O 7. h4 by two orders, the second ending at the meeting with
+  // one own move (6. h4); "H1", every line paused, is a copy of both orders that goes on 7. Nf3 there.
+  // With H1 in the index none of H2's orders pooled (H1 played 6. h4 too, a SHARED move, and its copy
+  // made every position "reached by another order"); without it, they did.
+  const H2 = chapter('NNBKzmah', 'white', '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 (5... O-O 6. h4 Bxf4 7. Qxf4) 6. Qxf4 O-O 7. h4 c5 8. h5');
+  const H1 = chapter('oHzctMH1', 'white', '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 (5... O-O 6. h4 Bxf4 7. Qxf4) 6. Qxf4 O-O 7. Nf3 c5 8. h4');
+  const pause = (ix: RepertoireIndex, cid: string): RepertoireIndex => ({ ...ix, lines: ix.lines.map((l) => (l.cid === cid ? { ...l, paused: true as const } : l)) });
+  const meeting = positionKeyOf(position('Nc3 d5 d4 Nf6 Bf4 e6 e3 Bd6 Qf3 Bxf4 Qxf4 O-O h4'));
+  const alone = findPools(index(H2), 2);
+  const withPaused = findPools(pause(index(H2, H1), 'oHzctMH1'), 2);
+  const ways = (p: ReturnType<typeof findPools>) => [...p.pools.values()].map((pool) => ({ at: pool.key, ways: pool.ways.map((w) => `${w.kind} ${w.cid}: ${w.path.join(' ')} | own ${w.cards.length} from ${w.from}`) }));
+  assert.deepEqual(ways(alone), [{ at: meeting, ways: ['drilled NNBKzmah: Nc3 d5 d4 Nf6 Bf4 e6 e3 Bd6 Qf3 Bxf4 Qxf4 O-O h4 | own 2 from 9', 'route NNBKzmah: Nc3 d5 d4 Nf6 Bf4 e6 e3 Bd6 Qf3 O-O h4 Bxf4 Qxf4 | own 2 from 9'] }]);
+  // H1 paused: the same pool, its two ways the same, H1's copy no way of it.
+  assert.deepEqual(ways(withPaused), ways(alone));
+  assert.deepEqual([...withPaused.pooled].sort(), [...alone.pooled].sort());
+  // H1 not paused: its copy is live repertoire, a route of its own into the meeting, as before.
+  assert.deepEqual(ways(findPools(index(H2, H1), 2)), [
+    {
+      at: meeting,
+      ways: [
+        'drilled NNBKzmah: Nc3 d5 d4 Nf6 Bf4 e6 e3 Bd6 Qf3 Bxf4 Qxf4 O-O h4 | own 1 from 12',
+        'route NNBKzmah: Nc3 d5 d4 Nf6 Bf4 e6 e3 Bd6 Qf3 O-O h4 Bxf4 Qxf4 | own 1 from 12',
+        'route oHzctMH1: Nc3 d5 d4 Nf6 Bf4 e6 e3 Bd6 Qf3 O-O h4 Bxf4 Qxf4 | own 1 from 12',
+      ],
+    },
+  ]);
+});
+
 test('routes need a drilled position: a line ending where nothing goes on is a line', () => {
   // Both lines end in the same position; neither goes on from it.
   const ix = index(chapter('A', 'white', '1. d4 d5 2. c4 e6'), chapter('B', 'white', '1. c4 e6 2. d4 d5'));

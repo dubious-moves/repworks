@@ -187,7 +187,7 @@ export function poolsReport(input: PoolsIn): PoolsReport {
   };
 
   const index = indexOf();
-  const candidates = routeCandidates(index);
+  const candidates = routeCandidates(index, true);
   const pools = findPools(index, input.max);
   const routeOut = (line: Line, from: number, cards: number, chapters = chapterAt): RouteOut => {
     const c = chapters.get(`${line.sid}/${line.cid}`)!;
@@ -266,7 +266,7 @@ export function poolsReport(input: PoolsIn): PoolsReport {
     const onRoutes = new Set(c.moves);
     for (const r of p.routeOf.values()) for (let i = r.from; i < r.line.path.length; i++) onRoutes.add(`${r.line.sid}\t${r.line.cid}\t${r.line.path.slice(0, i + 1).join(' ')}`);
     for (const card of c.cards) {
-      const other = (ix.cards.get(card) ?? []).find((o) => !onRoutes.has(occurrenceId(o)));
+      const other = (ix.cards.get(card) ?? []).find((o) => !onRoutes.has(occurrenceId(o)) && active.has(occurrenceId(o)));
       if (other) return { kind: 'shared', why: `its own move ${other.san} is played too on ${lineAt(other.sid, other.cid, other.path, chapters)}, which is no route: that move keeps its own schedule` };
     }
     return { kind: 'shared', why: 'an own move shared with a route that does not pool' };
@@ -331,7 +331,7 @@ export function poolsReport(input: PoolsIn): PoolsReport {
       cutLines[k] = `${input.sid}\t${o.chapter.id}\t${o.path.join(' ')}`;
     }
     const ix = indexOf(changed);
-    const cands = new Map(routeCandidates(ix).map((c) => [`${c.line.sid}\t${c.line.cid}\t${c.line.path.join(' ')}`, c]));
+    const cands = new Map(routeCandidates(ix, true).map((c) => [`${c.line.sid}\t${c.line.cid}\t${c.line.path.join(' ')}`, c]));
     const found = new Map(ats.map((at) => [at, findPools(ix, at)]));
     const out = orders.map((o, k): OrderOut => {
       if (k === home) return { line: lineAt(input.sid, o.chapter.id, o.path), home: true, pools: {} };

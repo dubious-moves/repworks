@@ -135,15 +135,45 @@ function nodesOf(index: RepertoireIndex) {
   return { keyOf, children, sideOf };
 }
 
+/** Every node on a line that is not paused, by node id. */
+function liveNodes(index: RepertoireIndex): Set<string> {
+  const out = new Set<string>();
+  for (const line of index.lines) {
+    if (line.paused) continue;
+    for (let i = line.path.length; i >= 1; i--) {
+      const id = nodeId(line.sid, line.cid, line.path.slice(0, i));
+      if (out.has(id)) break;
+      out.add(id);
+    }
+  }
+  return out;
+}
+
+/**
+ * The nodes a reading counts: every node, or (`live`) only those on a line not paused. A move only
+ * paused lines play blocks no route and no drilled way (the trial study's H1, 2026-12-16): it is
+ * neither learnt nor reviewed, so it has no schedule of its own to keep.
+ */
+function counted(index: RepertoireIndex, live: boolean): (id: string) => boolean {
+  if (!live) return () => true;
+  const set = liveNodes(index);
+  return (id) => set.has(id);
+}
+
 /**
  * Every line, paused ones too, whose last position another node of the same side's repertoire
  * reaches and goes on from (by position key), with where it leaves the lines it shares moves with.
- * Lines with no own move are left out.
+ * Lines with no own move are left out. With `live` (as `findPools` reads them), a node only paused
+ * lines pass through (a paused copy in another chapter) is no other move order: it does not shorten
+ * a line's own moves. The lines it shares moves with, and whether its end is met, are read as ever.
  */
-export function routeCandidates(index: RepertoireIndex): RouteCandidate[] {
+export function routeCandidates(index: RepertoireIndex, live = false): RouteCandidate[] {
   // Each node's position, and the nodes a move goes on from (they have children).
   const { keyOf, children, sideOf } = nodesOf(index);
   const inner = new Set(children.keys());
+  const isCounted = counted(index, live);
+  // How many nodes reach a position, the line's own one always counted (a paused line read live).
+  const reachedBy = (key: PositionKey, own: string) => (index.reached.get(key) ?? []).filter((o) => occId(o) === own || isCounted(occId(o))).length;
 
   const candidates: RouteCandidate[] = [];
   index.lines.forEach((line, j) => {
@@ -169,8 +199,9 @@ export function routeCandidates(index: RepertoireIndex): RouteCandidate[] {
     // Then the last position before the end that another move order reaches.
     let from = shared;
     for (let i = n - 1; i > shared; i--) {
-      const k = keyOf.get(nodeId(line.sid, line.cid, path.slice(0, i)));
-      if (k !== undefined && (index.reached.get(k)?.length ?? 0) > 1) {
+      const id = nodeId(line.sid, line.cid, path.slice(0, i));
+      const k = keyOf.get(id);
+      if (k !== undefined && reachedBy(k, id) > 1) {
         from = i;
         break;
       }
@@ -217,9 +248,9 @@ export function lineEnds(index: RepertoireIndex): Map<Line, LineEnd> {
  * None when no node or several go on (a copy, §5.261), when it has no own move or more than `limit`,
  * when one of its moves is played anywhere else, or when every line through it is paused.
  */
-function drilledWay(index: RepertoireIndex, nodes: ReturnType<typeof nodesOf>, pool: RoutePool, limit: number, pooled: ReadonlyMap<CardId, CardId>): Way | undefined {
+function drilledWay(index: RepertoireIndex, nodes: ReturnType<typeof nodesOf>, isCounted: (id: string) => boolean, pool: RoutePool, limit: number, pooled: ReadonlyMap<CardId, CardId>): Way | undefined {
   const { keyOf, children, sideOf } = nodes;
-  const goers = (index.reached.get(pool.key) ?? []).filter((o) => children.has(occId(o)) && sideOf.get(`${o.sid}\t${o.cid}`) === pool.side);
+  const goers = (index.reached.get(pool.key) ?? []).filter((o) => isCounted(occId(o)) && [...(children.get(occId(o)) ?? [])].some((san) => isCounted(nodeId(o.sid, o.cid, [...o.path, san]))) && sideOf.get(`${o.sid}\t${o.cid}`) === pool.side);
   if (goers.length !== 1) return undefined;
   const o = goers[0]!;
   const path = o.path;
@@ -228,7 +259,8 @@ function drilledWay(index: RepertoireIndex, nodes: ReturnType<typeof nodesOf>, p
   for (let i = n - 1; i >= 1; i--) {
     const id = nodeId(o.sid, o.cid, path.slice(0, i));
     const key = keyOf.get(id);
-    if ((children.get(id)?.size ?? 0) > 1 || (key !== undefined && (index.reached.get(key)?.length ?? 0) > 1)) {
+    const branches = [...(children.get(id) ?? [])].filter((san) => isCounted(nodeId(o.sid, o.cid, [...path.slice(0, i), san]))).length;
+    if (branches > 1 || (key !== undefined && (index.reached.get(key) ?? []).filter((x) => isCounted(occId(x))).length > 1)) {
       from = i;
       break;
     }
@@ -240,21 +272,27 @@ function drilledWay(index: RepertoireIndex, nodes: ReturnType<typeof nodesOf>, p
   if (cards.length === 0 || cards.length > limit) return undefined;
   const segment = new Set<string>();
   for (let i = from; i < n; i++) segment.add(nodeId(o.sid, o.cid, path.slice(0, i + 1)));
-  if (!cards.every((c) => !pooled.has(c) && (index.cards.get(c) ?? []).every((x) => segment.has(occId(x))))) return undefined;
+  if (!cards.every((c) => !pooled.has(c) && (index.cards.get(c) ?? []).every((x) => segment.has(occId(x)) || !isCounted(occId(x))))) return undefined;
   return { pool: pool.card, kind: 'drilled', sid: o.sid, cid: o.cid, path, from, cards, n: 1 };
 }
 
-/** The repertoire's route pools, with routes of at most `max` own moves; none when `max` is 0. */
+/**
+ * The repertoire's route pools, with routes of at most `max` own moves; none when `max` is 0. Paused
+ * lines block no route (the owner's trial study, 2026-12-16): a move only paused lines play is no
+ * other line's card, and a node only paused lines pass through is no other move order and no second
+ * drilled way (`routeCandidates`' `live`). A paused line is still no route itself.
+ */
 export function findPools(index: RepertoireIndex, max: number): Pools {
   const out: Pools = { max, pools: new Map(), routeOf: new Map(), pooled: new Map(), drilledAt: new Map() };
   if (!(max >= 1)) return out;
-  let candidates = routeCandidates(index).filter((c) => !c.line.paused && c.cards.length > 0 && c.cards.length <= max);
+  const isCounted = counted(index, true);
+  let candidates = routeCandidates(index, true).filter((c) => !c.line.paused && c.cards.length > 0 && c.cards.length <= max);
   // A route's cards lie on routes only: one some other line plays keeps its own schedule. Dropping a
   // route can take a card it shared off the routes, so until nothing changes.
   for (;;) {
     const onRoutes = new Set<string>();
     for (const c of candidates) for (const m of c.moves) onRoutes.add(m);
-    const kept = candidates.filter((c) => c.cards.every((card) => (index.cards.get(card) ?? []).every((o) => onRoutes.has(occId(o)))));
+    const kept = candidates.filter((c) => c.cards.every((card) => (index.cards.get(card) ?? []).every((o) => onRoutes.has(occId(o)) || !isCounted(occId(o)))));
     if (kept.length === candidates.length) break;
     candidates = kept;
   }
@@ -269,7 +307,7 @@ export function findPools(index: RepertoireIndex, max: number): Pools {
   // The drilled way into each meeting (§5.262), its moves pooled with the routes'.
   const nodes = nodesOf(index);
   for (const pool of out.pools.values()) {
-    const drilled = drilledWay(index, nodes, pool, max * DRILLED_FACTOR, out.pooled);
+    const drilled = drilledWay(index, nodes, isCounted, pool, max * DRILLED_FACTOR, out.pooled);
     if (drilled) {
       pool.drilled = drilled;
       out.drilledAt.set(nodeId(drilled.sid, drilled.cid, drilled.path), pool.card);
