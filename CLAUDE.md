@@ -327,7 +327,10 @@ last words are quoted where a command it ran fails; a quoted `~` in a flag is th
 one position end one of them with one note; `grow --after <the earlier decision's work folder>` grows a second decision on
 the study with the first applied (its moved orders seen, its root judged again on both, a reply it left in a comment
 drilled); `apply` refuses ops that leave an order meeting nothing by position (`--drop-notes`); `--deep-like` aims the
-line ends' median at the existing system's.
+line ends' median at the existing system's. REFUTED (his rule of 2026-12-16): a move both engines put 0.50+ behind their best
+and at 0.00 or under is never chosen on Practical alone (`grow` takes the best move the engines keep within 5, else ASK;
+`moves` a CHANGE? or ASK, never KEEP; `compare` and `alternatives` flag it), and the engines' best reply after our move is
+named in the risk whatever its share (`REFUTATION`); `audit.json`'s `grow.risk` `refuteGap`, `refuteAt`, `refuteWithin`.
 
 ## Rules the code keeps
 

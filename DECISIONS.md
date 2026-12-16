@@ -3352,3 +3352,18 @@ The technical calls, each with its reason:
   score at equal ratings (§5.126), always from Lichess's games and ratings (a local index has none), its source named;
   `ELO` where the two differ by 2+ points and 2+ standard errors; a rule that decides on a win rate (a bad line end,
   GAMES DISAGREE) reads it where it has one and says so.
+- **REFUTED: a move both engines refute is never chosen on Practical alone** (the owner, 2026-12-16, about 11:10 UTC,
+  through the coordinator; on the batch h4-deep-2026-12-16's H2, where grow took 9. O-O-O at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6
+  4. e3 Bd6 5. Qf3 O-O 6. h4 c5 7. h5 cxd4 8. exd4 Nc6 by Practical d5, 66.1 against Bxd6 62.9, ChessDB -0.73 against
+  Nge2's -0.09: "I saw that the dubious 9. O-O-O was chosen here, despite the -1.25 chessdb eval. The refutation can be
+  hard to spot, but 2 people out of 22 found it and I don't think the risk is worth it when there are other decent
+  alternatives." Offered the rule: "Add refutation rule"). A move of ours both engines (ChessDB and Stockfish 19; the one
+  that has an eval where the other has none; Stockfish asked for it by name when its screen does not list it) put 0.50 or
+  more behind their best and at 0.00 or under: `grow` takes Practical's best of the moves the engines keep where one is
+  within 5 points of its top, else asks (ASK, naming both); a refuted plan move is not kept (ASK, his reason shown);
+  `moves` reads it REFUTED, a CHANGE? where a kept move is within 5 at Practical, else an ASK, never a KEEP; `compare` and
+  `alternatives` flag it (an alternative refuted is never proposed). The engines' best reply after our move is named in
+  the risk whatever its share, where it is worse for us than the worst common reply ("REFUTATION 9... Nxd4: found by 2 of
+  22, ChessDB +1.31 for Black"), a reply that can happen, not counted as a common one. The numbers in `audit.json`'s
+  `grow.risk` (`refuteGap` 50, `refuteAt` 0, `refuteWithin` 5). Was: Practical's top stood whenever it led by 3 or more,
+  whatever the engines said.

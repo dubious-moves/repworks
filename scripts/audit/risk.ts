@@ -43,8 +43,38 @@ export interface RiskNumbers {
   spread: number;
   /** The part of the edge over 50% one reply must carry (more than this). */
   part: number;
+  /**
+   * REFUTED (the owner, 2026-12-16: "I don't think the risk is worth it when there are other decent alternatives"): a move
+   * of ours both engines put `refuteGap` centipawns or more behind their best and at `refuteAt` or below (centipawns, our
+   * side) is never chosen on Practical alone; a move the engines keep is taken where one is within `refuteWithin` points
+   * of Practical's top.
+   */
+  refuteGap: number;
+  refuteAt: number;
+  refuteWithin: number;
 }
-export const RISK_DEFAULTS: RiskNumbers = { share: 0.1, minShare: 0.05, margin: 3, good: 53, bad: 50, spread: 10, part: 0.5 };
+/** An engine's read of our move at a position, centipawns from our side: ours, and its best with its move when known. */
+export interface EngineRead {
+  ours: number;
+  best: number;
+  bestSan?: string;
+}
+
+/**
+ * REFUTED (the owner, 2026-12-16): both engines, or the one that has an eval where the other has none, put our move `gap`
+ * centipawns or more behind their best and at `at` or under (our side). The words, or undefined: not refuted, or no eval.
+ * grow.ts `refutation`, moves.ts `refutedAt`, `compare` and `alternatives` read the rule here.
+ */
+export function refutedBy(san: string, e: { cdb?: EngineRead; sf?: EngineRead }, gap = 50, at = 0): string | undefined {
+  const says = (x: EngineRead) => x.best - x.ours >= gap && x.ours <= at;
+  if (!e.cdb && !e.sf) return undefined;
+  if ((e.cdb && !says(e.cdb)) || (e.sf && !says(e.sf))) return undefined;
+  const p = (cp: number) => `${cp > 0 ? '+' : ''}${(cp / 100).toFixed(2)}`;
+  const one = (name: string, x: EngineRead | undefined, none: string) => (x ? `${name} ${x === e.cdb ? `${san} ` : ''}${p(x.ours)} against its best${x.bestSan ? ` ${x.bestSan}` : ''} ${p(x.best)}` : none);
+  return [one('ChessDB', e.cdb, 'ChessDB no eval'), one('Stockfish 19', e.sf, 'Stockfish not asked')].join(', ');
+}
+
+export const RISK_DEFAULTS: RiskNumbers = { share: 0.1, minShare: 0.05, margin: 3, good: 53, bad: 50, spread: 10, part: 0.5, refuteGap: 50, refuteAt: 0, refuteWithin: 5 };
 
 /** A reply after a candidate of ours, as a Practical report lists it: its share, and Practical's value after it (percent, ours). */
 export interface ReplyValue {

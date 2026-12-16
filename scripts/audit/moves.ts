@@ -17,6 +17,7 @@
 // plus half the draws), the share of it resting on the Practical value (prior) and the games behind
 // it. The readings stay on the Practical value (rules.md section 2). The mean of the Practical value
 // and the prepared score, shown here from §5.232, was taken out by the owner's word (§5.237).
+import { refutedBy } from './risk.ts';
 import { SYSTEM_GAIN, SYSTEM_REACH, type SystemTest } from './systemtest.ts';
 import { practicalGap, type PracticalPosition } from './judge.ts';
 import type { DepthRow } from './explore.ts';
@@ -415,8 +416,44 @@ export interface MoveRow extends MoveFlag {
   games?: GamesRead;
   /** The games prefer the other move than Practical does (§5.259): changes no flag and no verdict. */
   disagree?: GamesDisagree;
+  /** REFUTED (his rule of 2026-12-16): both engines have our move 0.50+ behind their best and at 0.00 or under; the words. */
+  refuted?: string;
   reading: Reading;
   why: string;
+}
+
+/**
+ * Our move refuted at a position (his rule of 2026-12-16; grow.ts `refutation` for the same rule in grow): both engines, or
+ * the one that has an eval, put it `gap` centipawns or more behind their best and at `at` or under, from our side. ChessDB
+ * from its depth rows (the position's best, `san` ''; White's side), Stockfish 19 from the screen (our move searched by name
+ * where its three lines do not have it). Undefined: not refuted, or neither engine has it.
+ */
+export function refutedAt(o: { ours: string; white: boolean; chessdb?: readonly DepthRow[]; sf?: { ours: number; best: number; bestSan: string } }, gap = 50, at = 0): string | undefined {
+  const sign = o.white ? 1 : -1;
+  const best = o.chessdb?.find((r) => r.san === '')?.cp;
+  const mine = o.chessdb?.find((r) => r.san !== '' && bare(r.san) === bare(o.ours))?.cp;
+  return refutedBy(o.ours, { ...(best !== undefined && mine !== undefined ? { cdb: { ours: sign * mine, best: sign * best } } : {}), ...(o.sf ? { sf: o.sf } : {}) }, gap, at);
+}
+
+/**
+ * A REFUTED row read again: CHANGE? where another candidate within `within` points at Practical is not refuted by ChessDB
+ * (its eval less than `gap` behind the best, or above `at`), else ASK; never KEEP, MODEL ONLY or not (his rule of 2026-12-16).
+ */
+export function refutedReading(r: Pick<MoveRow, 'p5' | 'p7' | 'chessdb' | 'his'>, words: string, white: boolean, within = 5, gap = 50, at = 0): { reading: Reading; why: string } {
+  const x = r.p7 ?? r.p5;
+  const d = r.p7 ? 7 : 5;
+  const ours = x?.candidates?.[0];
+  const sign = white ? 1 : -1;
+  const best = r.chessdb?.find((c) => c.san === '')?.cp;
+  const kept = (san: string) => {
+    const cp = r.chessdb?.find((c) => c.san !== '' && bare(c.san) === bare(san))?.cp;
+    return cp !== undefined && best !== undefined && !(sign * (best - cp) >= gap && sign * cp <= at);
+  };
+  const ov = ours?.value ?? x?.ours;
+  const alt = (x?.candidates ?? []).slice(1).filter((c) => c.value !== undefined && ov !== undefined && Number.isFinite(ov) && ov - c.value < within && kept(c.san)).sort((a, b) => b.value! - a.value!)[0];
+  const head = `REFUTED (his rule of 2026-12-16: never kept on Practical alone): ${words}.`;
+  if (alt && !decidedBy(r.his)) return { reading: 'CHANGE?', why: `${head} ${alt.san} ${alt.value!.toFixed(1)} at depth ${d}, within ${within} of ours${ov !== undefined && Number.isFinite(ov) ? ` (${ov.toFixed(1)})` : ''}, and the engines keep it: change it.` };
+  return { reading: 'ASK', why: `${head} ${alt ? `It is ${r.his}: a question to him; ${alt.san} ${alt.value!.toFixed(1)} at depth ${d} is within ${within} and kept by the engines.` : `No candidate the engines keep is within ${within} at Practical: his to weigh.`}` };
 }
 
 /* ------------------------------------------------------------------ the games' own result (§5.259) */
@@ -619,12 +656,17 @@ function readingOf(f: MoveFlag, p5?: PracticalRead, p7?: PracticalRead): { readi
  * The flags with what was gathered for each, read. `games` (§5.259): the explorer's answer at a flag's position, for the
  * games' own result of each candidate and GAMES DISAGREE (`disagree`, its bars; `ratings` false for a local index).
  */
-export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]>; games?: (f: MoveFlag) => CompactExplorer | undefined; ratings?: boolean; disagree?: DisagreeBars; equal?: (f: MoveFlag, san: string) => EloRead | undefined }): MoveRow[] {
+export function moveRows(list: readonly MoveFlag[], o: { report5?: readonly PracticalPosition[]; report7?: readonly PracticalPosition[]; chessdb?: ReadonlyMap<string, DepthRow[]>; games?: (f: MoveFlag) => CompactExplorer | undefined; ratings?: boolean; disagree?: DisagreeBars; equal?: (f: MoveFlag, san: string) => EloRead | undefined; sf?: (f: MoveFlag) => { ours: number; best: number; bestSan: string } | undefined; refute?: { gap: number; at: number; within: number } }): MoveRow[] {
   return list.map((f) => {
     const p5 = o.report5 ? practicalRead(f, o.report5) : undefined;
     const p7 = o.report7 ? practicalRead(f, o.report7) : undefined;
     const cdb = o.chessdb?.get(key(f));
-    const read = reading(f, p5, p7);
+    const white = turnAfter(f.before) === 'white';
+    const rf = o.refute ?? { gap: 50, at: 0, within: 5 };
+    const sfHere = o.sf?.(f);
+    const refutedWords = toSettle(f) ? refutedAt({ ours: f.ours, white, ...(cdb ? { chessdb: cdb } : {}), ...(sfHere ? { sf: sfHere } : {}) }, rf.gap, rf.at) : undefined;
+    const read0r = reading(f, p5, p7);
+    const read = refutedWords ? { ...refutedReading({ p5, p7, chessdb: cdb, his: f.his } as Pick<MoveRow, 'p5' | 'p7' | 'chessdb' | 'his'>, refutedWords, white, rf.within, rf.gap, rf.at), refuted: refutedWords } : read0r;
     const sans = [f.ours, ...f.others, ...((p7 ?? p5)?.candidates ?? []).map((c) => c.san)];
     const read0 = o.games && toSettle(f) ? gamesRead(o.games(f), f.before, sans, o.ratings ?? true) : undefined;
     const games = read0 && o.equal ? { ...read0, candidates: read0.candidates.map((c) => {
@@ -716,7 +758,7 @@ export function movesText(rows: readonly MoveRow[], head: MovesHead): string {
   const sorted = [...rows].sort((a, b) => ORDER.indexOf(a.reading) - ORDER.indexOf(b.reading));
   for (const r of sorted) {
     const model = modelOnlyText(r);
-    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${model ? '  [MODEL ONLY]' : ''}${r.disagree ? '  [GAMES DISAGREE]' : ''}`);
+    out.push(`${r.reading.padEnd(7)} | ${full(r)}${r.where === 'comment' ? `  (in the comment on ${r.comment})` : ''}${r.refuted ? '  [REFUTED]' : ''}${model ? '  [MODEL ONLY]' : ''}${r.disagree ? '  [GAMES DISAGREE]' : ''}`);
     out.push(`        flagged: ${r.sources.map((s) => `${s.kind} ${s.text}`).join('; ')}`);
     if (r.others.length) out.push(`        Practical: depth 5 ${pr(r.p5)}; depth 7 ${pr(r.p7)}`);
     if (model) out.push(`        ${model}`);
@@ -745,7 +787,7 @@ export function movesMarkdown(rows: readonly MoveRow[], head: MovesHead): string
   for (const r of sorted) {
     const cdb = (r.chessdb ?? []).map((c) => `${c.san || 'best'} ${c.cp === undefined ? '?' : (c.cp / 100).toFixed(2)}${c.shallow ? ' SHALLOW' : ''}`).join(', ');
     const model = modelOnlyText(r);
-    out.push(`| ${r.reading}${model ? ' **MODEL ONLY**' : ''}${r.disagree ? ' **GAMES DISAGREE**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} | ${cell(gamesText(r.games)?.replace(/^games:? ?/, '') ?? '-')} |`);
+    out.push(`| ${r.reading}${r.refuted ? ' **REFUTED**' : ''}${model ? ' **MODEL ONLY**' : ''}${r.disagree ? ' **GAMES DISAGREE**' : ''} | ${cell(`${r.line ? r.line.replace(/(\S+)$/, '**$1**') : `${r.before} **${r.ours}**`}${r.where === 'comment' ? ` (comment on ${r.comment})` : ''}`)} | ${cell(r.sources.map((s) => `${s.kind} ${s.text}`).join('; '))} | ${cell(pr(r.p5))} | ${cell(pr(r.p7))} | ${cell(resultsText(r)?.replace(/^results /, '') ?? '-')} | ${cell(cdb || '-')} | ${cell(r.system?.system ?? '-')} | ${r.reach === undefined ? '?' : oneIn(r.reach)} | ${cell(`${model ? `${model}. ` : ''}${r.his ? `${r.his}. ` : ''}${r.writer && !r.his ? `${r.where === 'comment' ? 'The comment' : 'The move'}: ${r.writer}. ` : ''}${r.why}`)} | ${cell(gamesText(r.games)?.replace(/^games:? ?/, '') ?? '-')} |`);
   }
   if (head.named?.length) out.push('', `## Named by the Practical screen, not flagged on their own (${head.named.length})`, '', ...head.named.map((n) => `- ${cell(n.line)}: ${cell(n.text)}`));
   return `${out.join('\n')}\n`;

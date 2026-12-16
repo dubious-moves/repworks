@@ -17708,3 +17708,29 @@ bands and time controls."
   and `THE ORDER CHANGES` where it differs from the first band's. The bands are opened as `compare` opens them
   (`bandLookups`, one function for both). A move THIN in a band is left out of that band's order, and its absence is no
   change of order (in `compare` too).
+
+**REFUTED (the owner, 2026-12-16, about 11:10 UTC; DECISIONS.md).** His words on the case: "I saw that the dubious 9.
+O-O-O was chosen here, despite the -1.25 chessdb eval. The refutation can be hard to spot, but 2 people out of 22 found it
+and I don't think the risk is worth it when there are other decent alternatives", then "Add refutation rule". The batch
+h4-deep-2026-12-16's H2 took 9. O-O-O after 8. exd4 Nc6 by Practical d5 (66.1, 3.3 above Bxd6), ChessDB O-O-O -0.73
+against Nge2 -0.09, the Stockfish screen not listing it; its replies were Maia's, the refutation 9... Nxd4 (+1.31 for
+Black, 2 of 22 games) not among them, so the risk never saw it.
+- *The rule* (`refutation` in grow.ts, `refutedBy` in risk.ts for the other tools): a move of ours both engines put
+  `refuteGap` (50) centipawns or more behind their best and at `refuteAt` (0) or under, from our side; where one engine has
+  no eval, the other decides; ChessDB's evals are the rows', Stockfish 19's the screen's lines and the moves searched by
+  name (grow asks Stockfish for the move by name when the screen lacks it and ChessDB does not already keep it).
+- *grow* (`chooseMove`): Practical's top that is refuted never decides alone; the moves the engines keep within
+  `refuteWithin` (5) points of it join the contenders, and at depth 7 a refuted contender is left out while one the engines
+  keep is there (`REFUTED` and `CLOSE` on the choice, the refuted move named with both engines' numbers). With none kept
+  within 5: Practical's top, `REFUTED` and `ASK`, the best other named. A refuted plan move is not kept: `REFUTED`, `ASK`,
+  his reason shown. grow.md's Risk section lists them.
+- *The engines' best reply* (`bestReply`, ChessDB's first move after our move, else the Stockfish screen's): kept with each
+  choice (`refutation`, with how many of the games after our move found it), and named where it is worse for us than the
+  worst common reply after preparation (or under 50 where there is none): `REFUTATION 9... Nxd4: found by 2 of 22, ChessDB
+  +1.31 for Black` on the worst-case line, the flag `REFUTATION`, calls.json's `refutation`. It counts as a reply that can
+  happen, not as a common one: the worst and the spread stay the common replies'.
+- *moves*: a REFUTED row (ChessDB's depth rows, the screen's Stockfish with our move searched by name) is a CHANGE? where a
+  candidate ChessDB keeps is within 5 at Practical, else an ASK; never a KEEP, MODEL ONLY or not (`[REFUTED]` in the
+  table, a sentence in the head). *compare*: a `REFUTED` row at each decision (ChessDB, and Stockfish with `--sf`).
+  *alternatives*: an alternative refuted is `NO: REFUTED`, never proposed; a refuted main move is named.
+- Tests on the case as calls.json kept it (Stockfish's eval of 9. O-O-O by name made up at -1.10: the batch did not ask it).

@@ -424,7 +424,7 @@ import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves,
 import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
-import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
+import { prepared, RISK_DEFAULTS, refutedBy, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
@@ -1369,7 +1369,7 @@ async function screenRowsOf(chapter: Chapter, jobs: readonly Visited[], E: Retur
       const advice = mark === 'FLAG' && top[0] ? flagAdvice(sign * cpOf(ours.score), sign * cpOf(top[0].score)) : '';
       const ahead = movesAhead(sign * cpOf(ours.score), top.map((t) => ({ san: t.san, cp: sign * cpOf(t.score) })));
       done++;
-      return { line: lineOf(chapter, v.path), before: lineOf(chapter, v.path.slice(0, -1)), san: v.node.san, ours: pawns(ours.score), behind: behindBy / 100, flag: mark === 'FLAG', mark, ahead, ...(advice ? { advice } : {}), top: top.map((t) => `${t.san} ${pawns(t.score)}`) };
+      return { line: lineOf(chapter, v.path), before: lineOf(chapter, v.path.slice(0, -1)), san: v.node.san, ours: pawns(ours.score), behind: behindBy / 100, oursCp: sign * cpOf(ours.score), bestCp: top[0] ? sign * cpOf(top[0].score) : sign * cpOf(ours.score), bestSan: top[0]?.san ?? v.node.san, flag: mark === 'FLAG', mark, ahead, ...(advice ? { advice } : {}), top: top.map((t) => `${t.san} ${pawns(t.score)}`) };
     }),
   ).finally(() => tick.stop());
   return rows;
@@ -1966,7 +1966,13 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
   }
   look.close();
 
-  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`) });
+  // REFUTED (his rule of 2026-12-16): Stockfish from the screen (our move searched by name where its lines lack it), ChessDB from its depth rows.
+  const riskN = { ...RISK_DEFAULTS, ...(state?.grow?.risk ?? {}) };
+  const sfOfFlag = (f: MoveFlag) => {
+    const x = screened.find((r) => r.before === f.before && bareSan(r.san) === bareSan(f.ours));
+    return x ? { ours: x.oursCp, best: x.bestCp, bestSan: x.bestSan } : undefined;
+  };
+  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`), sf: sfOfFlag, refute: { gap: riskN.refuteGap, at: riskN.refuteAt, within: riskN.refuteWithin } });
   const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})${scope ? `: the moves of ours added or changed since ${scope.since}, ${jobs.filter((v) => !fromComment(v.path)).length} in the tree and ${jobs.filter((v) => fromComment(v.path)).length} in comment lines (§5.266)` : ''}`, moves: jobs.length, settings: [
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
     screenWords,
@@ -1976,6 +1982,7 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     flags.has('no-practical') ? 'Practical: NOT RUN (--no-practical).' : `Practical: the study's flags (${(state.practical ?? []).join(' ')}), depth 5 on ${positions.length} position(s), depth 7 on ${close.length}.`,
     `Results beside Practical: each candidate's prepared score from our side (wins plus half the draws), its prior (the share resting on the Practical value), and the games behind it; the readings stay on Practical.`,
     gamesHeadText(rows, disagree, ratings),
+    `REFUTED (his rule of 2026-12-16): our move both engines put ${(riskN.refuteGap / 100).toFixed(2)}+ behind their best and at ${(riskN.refuteAt / 100).toFixed(2)} or under (the one that has an eval where the other has none; Stockfish from the screen, ours searched by name where its lines lack it): ${rows.filter((r) => r.refuted).length} row(s), each a CHANGE? where a move the engines keep is within ${riskN.refuteWithin} at Practical, else an ASK; never a KEEP (audit.json's grow.risk refuteGap, refuteAt, refuteWithin).`,
     `Whose a move is (§5.236): his original file (its moves and its comments' lines), his decisions (corrections.md, audit.json's exceptions), else the commit that brought it (a session's starts "session:"; his device's is his; none known: unknown writer, read as his). Of the ${rows.filter((r) => r.where === 'tree').length} flagged move(s) of the tree: ${rows.filter((r) => r.where === 'tree' && r.his && !r.his.startsWith('a move of no known writer')).length} his, ${rows.filter((r) => r.where === 'tree' && r.his?.startsWith('a move of no known writer')).length} of no known writer (read as his), ${rows.filter((r) => r.where === 'tree' && !r.his).length} a session's.`,
     `Games: ${look.sourceText}.`,
     ...(altWords ? [altWords] : []),
@@ -4926,7 +4933,7 @@ async function alternativesCommand(): Promise<number> {
   const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
   const state = stateOf(o);
   const cfg = state.alternatives ?? {};
-  const settings = { fromMove: num('from-move', cfg.fromMove ?? ALT_DEFAULTS.fromMove), practicalGap: num('practical-gap', cfg.practicalGap ?? ALT_DEFAULTS.practicalGap), sfGap: num('sf-gap', cfg.sfGap ?? ALT_DEFAULTS.sfGap) };
+  const settings = { fromMove: num('from-move', cfg.fromMove ?? ALT_DEFAULTS.fromMove), practicalGap: num('practical-gap', cfg.practicalGap ?? ALT_DEFAULTS.practicalGap), sfGap: num('sf-gap', cfg.sfGap ?? ALT_DEFAULTS.sfGap), refuteGap: state.grow?.risk?.refuteGap ?? ALT_DEFAULTS.refuteGap, refuteAt: state.grow?.risk?.refuteAt ?? ALT_DEFAULTS.refuteAt };
   if (!(settings.fromMove >= 1) || !(settings.practicalGap >= 0) || !(settings.sfGap >= 0)) fail('--from-move takes a move number (1 or more), --practical-gap points and --sf-gap pawns (0 or more)');
   const depth = num('practical-depth', 5);
   if (![1, 3, 5, 7].includes(depth)) fail("--practical-depth is 1, 3, 5 or 7 (the panel's depths)");
@@ -4983,6 +4990,10 @@ async function alternativesCommand(): Promise<number> {
         out.set(fenKey(p.fen), new Map(p.candidates.map((c) => [c.san, practicalValued(c) ? c.value : undefined])));
       }
       return out;
+    },
+    async chessdbScores(pos) {
+      const a = await look.chessdb(makeFen(pos.toSetup()));
+      return a?.status === 'ok' && a.moves?.length ? a.moves.map((m) => ({ san: m.san, cp: m.score })) : undefined;
     },
     async chessdbBest(pos) {
       const a = await look.chessdb(makeFen(pos.toSetup()));
@@ -5304,6 +5315,18 @@ async function growCommand(): Promise<number> {
       }));
       return out;
     }, sfCount),
+    // The engines' best reply after our move (his refutation rule of 2026-12-16): ChessDB's first, else the screen's.
+    bestReply: (fen) => part('the engines\' best reply', "ChessDB's first move after our move, else the Stockfish screen's (the refutation rule)", async () => {
+      const pos = posOf(fen);
+      const cdb = await look.chessdb(fen);
+      const first = cdb?.status === 'ok' ? cdb.moves?.[0] : undefined;
+      if (first) {
+        const m = parseUciMove(pos, first.uci);
+        if (m) return { san: makeSan(pos, m), cp: -first.score, by: 'ChessDB' };
+      }
+      const top = (await ports.screen(fen))[0];
+      return top ? { san: top.san, cp: top.cp, by: 'Stockfish 19' } : undefined;
+    }),
     place: (key) => {
       const p = places.get(key as PositionKey);
       return p ? placeText(p, baseChapter) : undefined;
@@ -5520,13 +5543,16 @@ async function growCommand(): Promise<number> {
     ...flagged('ASK').map((c) => `- ASK ${c.line} **${c.move}** (${c.reach}, ${c.where}): ${c.decision}`),
     ...[...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where === 'tree'), ...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where !== 'tree')].map((c) => `- CLOSE ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision}`),
     '',
-    `## Risk (${flagged('RISK').length} RISK, ${flagged('RISK UNPROVEN').length} of them UNPROVEN; ${flagged('UNDER 50').length} UNDER 50; ${flagged('TRAP').length} TRAP; rules.md section 1: common replies that all stay good, judged on the backed-up scores and the worst-case lines)`,
+    `## Risk (${flagged('RISK').length} RISK, ${flagged('RISK UNPROVEN').length} of them UNPROVEN; ${flagged('UNDER 50').length} UNDER 50; ${flagged('TRAP').length} TRAP; ${flagged('REFUTED').length} REFUTED; ${flagged('REFUTATION').length} REFUTATION; rules.md section 1: common replies that all stay good, judged on the backed-up scores and the worst-case lines)`,
     '',
     riskLine,
     ...rootLine,
     ...flagged('RISK').map((c) => `- RISK${c.flags.includes('RISK UNPROVEN') ? ' UNPROVEN' : ''} ${c.line} **${c.move}** over ${c.practical ?? '?'} (${c.reach}, ${c.where}). At the choice: ${c.risk ?? '-'}. After preparation: ${c.deep ?? '-'}.${c.worstLine ? ` Worst-case line: ${c.worstLine}.` : ''}${c.flags.includes('RISK UNPROVEN') ? ` Not borne out at depth: ${c.practical}'s own lines are not grown; grow it as a system (--force) and compare the two before it stands.` : ''}`),
     ...flagged('UNDER 50').map((c) => `- UNDER 50 ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.deep ?? '-'}.${c.worstLine ? ` Worst-case line: ${c.worstLine}.` : ''}`),
     ...flagged('TRAP').map((c) => `- TRAP ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.risk ?? ''}`),
+    // His refutation rule (2026-12-16): a refuted move passed over, or kept as his to weigh; the engines' best reply named where it is the worst.
+    ...flagged('REFUTED').map((c) => `- REFUTED ${c.line} **${c.move}**${c.flags.includes('ASK') ? ' (ASK)' : ''} (${c.reach}, ${c.where}; ${c.rule}): ${c.decision}`),
+    ...flagged('REFUTATION').map((c) => `- ${c.refutation ?? 'REFUTATION'} after ${c.line} **${c.move}** (${c.reach}, ${c.where}): worse for us than its worst common reply; a reply that can happen, named, not counted in the worst or the spread.`),
     '',
     `## Sentences the tool wrote (${lines.sentences.filter((x) => x.auto).length}): each says only the numbers; put the reason in words with --plan's "sentences"`,
     '',
@@ -5737,11 +5763,23 @@ async function compareCommand(): Promise<number> {
       const cdbAns = c.move ? await look.chessdb(c.fen) : undefined;
       const cdbMove = cdbAns?.moves?.find((x) => bareSan(x.san) === bareSan(c.move ?? ''));
       let sf: number | undefined;
+      let sfBest: { cp: number; san: string } | undefined;
       if (E && c.move) {
         const pos = positionAt(c.d)!;
         const mv = parseSan(pos, c.move);
-        if (mv && isNormal(mv)) sf = (side === 'white' ? 1 : -1) * cpOf((await E.search({ fen: c.fen, nodes: num('nodes', 1_000_000), moves: [standardUci(pos, mv)] }))[0]!.score);
+        const sgn = side === 'white' ? 1 : -1;
+        if (mv && isNormal(mv)) sf = sgn * cpOf((await E.search({ fen: c.fen, nodes: num('nodes', 1_000_000), moves: [standardUci(pos, mv)] }))[0]!.score);
+        // The screen's best, for the refutation rule (his rule of 2026-12-16).
+        const top = (await E.search({ fen: c.fen, nodes: num('nodes', 1_000_000), lines: 1 }))[0];
+        const tm = top?.pv[0] ? parseUciMove(pos, top.pv[0]) : undefined;
+        if (top && tm) sfBest = { cp: sgn * cpOf(top.score), san: makeSan(pos, tm) };
       }
+      // REFUTED (his rule of 2026-12-16): ChessDB's first move against ours, and Stockfish's with --sf.
+      const cdbFirst = cdbAns?.status === 'ok' ? cdbAns.moves?.[0] : undefined;
+      const refutedHere = c.move ? refutedBy(c.move, {
+        ...(cdbMove && cdbFirst && Number.isFinite(cdbMove.score) ? { cdb: { ours: cdbMove.score, best: cdbFirst.score, bestSan: cdbFirst.san } } : {}),
+        ...(sf !== undefined && sfBest ? { sf: { ours: sf, best: Math.max(sfBest.cp, sf), bestSan: sfBest.san } } : {}),
+      }, riskNumbers.refuteGap, riskNumbers.refuteAt) : undefined;
       for (const p of c.firstList) {
         const got = practicalAt(p.fen, p.ours, 5);
         if (got?.value !== undefined) p.practical = got.value;
@@ -5811,6 +5849,7 @@ async function compareCommand(): Promise<number> {
         ...(c.eq ? { equal: c.eq } : {}),
         ...(c.bands ? { bands: c.bands } : {}),
         ...(cdbMove && Number.isFinite(cdbMove.score) ? { cdb: cdbMove.score } : {}),
+        ...(refutedHere ? { refuted: refutedHere } : {}),
         ...(sf !== undefined ? { sf } : {}),
         positions: c.all,
         ...(dRisk ? { risk: dRisk, replyPly: c.d.length + 1 } : {}),

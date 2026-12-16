@@ -9,6 +9,7 @@ import { makeSan, parseSan } from 'chessops/san';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import { oneIn } from './inventory.ts';
+import { winPct } from '../../src/core/games/extract.ts';
 import {
   assignPaths,
   chooseMove,
@@ -20,6 +21,7 @@ import {
   pending,
   positionAt,
   readReplies,
+  refutationText,
   rowsByEdge,
   rowsOf,
   settle,
@@ -63,6 +65,8 @@ export interface GrowPorts {
   screen(fen: string): Promise<ScreenTop[]>;
   /** Stockfish on named moves, centipawns from our side. */
   sf(fen: string, sans: readonly string[]): Promise<Map<string, number>>;
+  /** The engines' best reply in the position after our move (ChessDB's first, else Stockfish's), our side's eval after it (his rule of 2026-12-16). */
+  bestReply?(fen: string): Promise<{ san: string; cp: number; by: string } | undefined>;
   /** Where the study (with what the system cuts taken out) continues a position, as a note writes it. */
   place(key: string): string | undefined;
   /** The replies the study answers at a position with the opponent to move, each with our move after it (the root's siblings). */
@@ -183,7 +187,7 @@ export function riskAfter(tree: GrowTree, s: GrowSettings): { under: GrowNode[];
   for (const n of Object.values(tree.nodes)) {
     const c = n.chosen;
     if (!c) continue;
-    c.flags = c.flags.filter((f) => f !== 'UNDER 50' && f !== 'RISK UNPROVEN');
+    c.flags = c.flags.filter((f) => f !== 'UNDER 50' && f !== 'RISK UNPROVEN' && f !== 'REFUTATION');
     delete n.deep;
     const d = deep.get(n.key);
     if (!d) continue;
@@ -195,6 +199,12 @@ export function riskAfter(tree: GrowTree, s: GrowSettings): { under: GrowNode[];
     if (risk && risk.under > 0) {
       c.flags.push('UNDER 50');
       under.push(n);
+    }
+    // The engines' best reply, at any share: named where it is worse for us than the worst common reply (or under 50 where
+    // there is none), as a reply that can happen; the worst and the spread stay the common replies'.
+    if (c.refutation && winPct(c.refutation.cp) < (n.deep.worst?.v ?? numbers.bad)) {
+      c.flags.push('REFUTATION');
+      n.deep.line = `${n.deep.line ? `${n.deep.line}; ` : ''}${refutationText(n.path.length + 1, c.refutation, n.path.length % 2 === 0)}`;
     }
     if (c.rule === 'the safer move' && c.practical) {
       const pick = riskOf(n.rows7?.find((r) => same(r.san, c.practical!))?.replies, at);
@@ -334,6 +344,15 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
         const deep = o.settings.deep;
         const likely = deep && fen && n.kind === 'full' && n.into === undefined && (!games || games.total < deep.thin) && ports.likely ? await ports.likely(fen, [...n.path, n.chosen!.move]) : undefined;
         readReplies(tree, n, games, o.settings, likely);
+        // The engines' best reply, whatever its share (his refutation rule of 2026-12-16): named in the risk where it is
+        // worse for us than the worst common reply.
+        if (ports.bestReply && fen && n.kind === 'full' && n.into === undefined && !n.chosen!.refutation) {
+          const b = await ports.bestReply(fen);
+          if (b) {
+            const g = games?.moves.find((m) => same(m.san, b.san));
+            n.chosen!.refutation = { ...b, ...(games ? { found: g ? (g.white ?? 0) + (g.draws ?? 0) + (g.black ?? 0) : 0, of: games.total } : {}) };
+          }
+        }
       }));
       continue;
     }

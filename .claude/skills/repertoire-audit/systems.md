@@ -119,6 +119,11 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
     (rules.md), to be measured by growing both.
   - The numbers are `audit.json`'s `grow.risk` (`share`, `minShare`, `margin`, `good`, `bad`, `spread`,
     `part`).
+- `REFUTED` (his rule of 2026-12-16, DECISIONS.md): a move both engines put 0.50+ behind their best and at 0.00 or under
+  is never chosen on Practical alone. With `CLOSE`: the tool took the best move the engines keep within 5 points; read the
+  refuted move's numbers. With `ASK`: none is within 5 (or a plan move was refuted): his question, both moves named.
+  `REFUTATION 9... Nxd4: found by …`: the engines' best reply after our move, worse for us than the worst common reply,
+  named whatever its share; say it in the report where the line is his to weigh.
 - `Sentences the tool wrote`: where our move is not the siblings', the tool writes the numbers only. Write
   the reason in words (what in this position makes the other move wrong), check it (rule 2: every claim rests
   on a tool's output), and give it in the plan's `sentences`.

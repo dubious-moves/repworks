@@ -67,7 +67,7 @@ import {
   type ReportCandidate,
   type Row,
 } from '../../../scripts/audit/grow.ts';
-import { decide, growLoop, siblingsAfter, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from '../../../scripts/audit/growrun.ts';
+import { decide, growLoop, riskAfter, siblingsAfter, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from '../../../scripts/audit/growrun.ts';
 import { replay, wallTimes } from '../../../scripts/audit/growreplay.ts';
 
 /** Rows as the bf5 batch's files hold them: [san, value, games, ChessDB (centipawns, White's side), unvalued]. */
@@ -318,6 +318,27 @@ test('the growing loop: the most reached first, one request a position, a note i
   assert.deepEqual(nodeAt(tree, '1. d4 d5 2. c4 Nf6').replies, []);
   assert.equal(nodeAt(tree, '1. d4 d5').replies!.find((r) => r.san === 'dxc4')!.note, '1. c4 d5 2. d4 dxc4');
   assert.equal(Object.values(tree.nodes).filter((n) => n.chosen).length, 10);
+});
+
+test('the engines\' best reply after our move, whatever its share, kept with the choice and named in the risk where it is the worst (his refutation rule, 2026-12-16)', async () => {
+  const w = world();
+  // After 1. d4 d5 2. c4: the engines' best reply 2... e5, our side -3.00 after it (made up), whatever its share.
+  const asked: string[] = [];
+  w.ports.bestReply = async (fen) => {
+    asked.push(fen);
+    return fen.split(' ').slice(0, 4).join(' ') === fen4('1. d4 d5 2. c4') ? { san: 'e5', cp: -300, by: 'ChessDB' } : undefined;
+  };
+  await growLoop(w.tree, w.ports, w.opts);
+  const root = nodeAt(w.tree, '1. d4 d5');
+  assert.deepEqual(root.chosen!.refutation, { san: 'e5', cp: -300, by: 'ChessDB', found: root.chosen!.refutation!.found, of: root.chosen!.refutation!.of });
+  assert.ok(root.chosen!.refutation!.of! > 0, 'how many games after our move, and how many found it');
+  assert.ok(!asked.includes(fen4('1. d4 d5 2. c4 Nf6 3. cxd5')), 'a shown node is not asked');
+  riskAfter(w.tree, w.settings);
+  assert.ok(root.deep, 'the root has its backed-up score');
+  assert.ok(root.chosen!.flags.includes('REFUTATION'));
+  assert.match(root.deep!.line ?? '', /REFUTATION 2\.\.\. e5: found by [\d,]+ of [\d,]+, ChessDB \+3\.00 for Black/);
+  const call = callsOf(w.tree, new Map()).find((c) => c.line === '1. d4 d5')!;
+  assert.match(call.refutation ?? '', /^REFUTATION 2\.\.\. e5: found by/);
 });
 
 test('a move of ours into a position the study continues from: one note on it, its replies the study\'s (H2\'s 6. h4 Bxf4 7. Qxf4, h4-plan-2026-12-16)', async () => {

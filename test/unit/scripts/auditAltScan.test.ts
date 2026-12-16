@@ -258,3 +258,23 @@ test("audit.json's alternatives: read when well formed, refused otherwise", () =
   assert.equal(bad.ok, false);
   assert.ok(!bad.ok && bad.errors.some((e) => e.startsWith('alternatives must be')));
 });
+
+test('alternatives: an alternative both engines refute is NO: REFUTED, never proposed; a refuted main move is named (his rule of 2026-12-16)', async () => {
+  // Made up: the main 8. Nf3 and 8. h4 both -0.60, the best 8. Bd3 at 0.00 (Stockfish and ChessDB alike).
+  const fakes = exampleFakes({ sf: { [H6]: [['Bd3', 0], ['Nf3', -60], ['h4', -60]] } });
+  const ports = portsOf(fakes);
+  ports.chessdbScores = async (pos) => (keyOf(pos) === keyAfter(H6) ? [{ san: 'Bd3', cp: 0 }, { san: 'Nf3', cp: -60 }, { san: 'h4', cp: -62 }] : undefined);
+  const scan = await scanAlternatives(EXAMPLE, [], ports);
+  const c = scan.candidates.find((x) => x.alt === 'h4')!;
+  assert.equal(c.verdict, 'NO: REFUTED');
+  assert.match(c.why, /8\. h4 is refuted \(his rule of 2026-12-16\): ChessDB h4 -0\.62 against its best Bd3 \+?0\.00, Stockfish 19 -0\.60 against its best Bd3 \+?0\.00/);
+  assert.match(c.refuted?.main ?? '', /^ChessDB Nf3 -0\.60/);
+  const text = altScanText(scan, EXAMPLE, 'Main', (p) => posAfter(p.join(' ')));
+  assert.match(text, /REFUTED: the main move 8\. Nf3 \(his rule of 2026-12-16\)/);
+  assert.match(text, /1 NO: REFUTED; 1 with the main move REFUTED/);
+  // ChessDB keeps h4 (0.30 behind): not refuted, whatever Stockfish says.
+  ports.chessdbScores = async (pos) => (keyOf(pos) === keyAfter(H6) ? [{ san: 'Bd3', cp: 0 }, { san: 'Nf3', cp: -30 }, { san: 'h4', cp: -30 }] : undefined);
+  const kept = (await scanAlternatives(EXAMPLE, [], ports)).candidates.find((x) => x.alt === 'h4')!;
+  assert.notEqual(kept.verdict, 'NO: REFUTED');
+  assert.equal(kept.refuted, undefined);
+});

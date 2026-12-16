@@ -26,6 +26,7 @@ import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKe
 import type { Chapter } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { lineOf, sideOf, visits, type TreeNode } from './study.ts';
+import { RISK_DEFAULTS, refutedBy } from './risk.ts';
 
 export interface AltSettings {
   /** The first move number looked at (`audit.json`'s `alternatives.fromMove`). */
@@ -42,11 +43,14 @@ export interface AltSettings {
   cost: number;
   /** Stockfish's lines at a position of ours (the candidates). */
   lines: number;
+  /** The refutation rule's numbers (audit.json's grow.risk refuteGap, refuteAt; his rule of 2026-12-16). */
+  refuteGap: number;
+  refuteAt: number;
 }
 
-export const ALT_DEFAULTS: AltSettings = { fromMove: 7, practicalGap: 2, sfGap: 0.15, oneIn: 5000, share: 0.1, cost: 0.3, lines: 4 };
+export const ALT_DEFAULTS: AltSettings = { fromMove: 7, practicalGap: 2, sfGap: 0.15, oneIn: 5000, share: 0.1, cost: 0.3, lines: 4, refuteGap: RISK_DEFAULTS.refuteGap, refuteAt: RISK_DEFAULTS.refuteAt };
 
-export type AltVerdict = 'PROPOSE' | 'NO: NOT EQUAL' | 'NO: OTHER PLAN' | 'NO: ONLY AGAINST ONE ORDER';
+export type AltVerdict = 'PROPOSE' | 'NO: NOT EQUAL' | 'NO: OTHER PLAN' | 'NO: ONLY AGAINST ONE ORDER' | 'NO: REFUTED';
 
 export interface PracticalAsk {
   /** The moves to the position from move 1, as practical.ts's `--positions` takes them. */
@@ -62,6 +66,8 @@ export interface AltPorts {
   practical(asks: readonly PracticalAsk[]): Promise<Map<string, Map<string, number | undefined>>>;
   /** ChessDB's best move at a position (SAN), undefined when it has none. */
   chessdbBest(pos: Position): Promise<string | undefined>;
+  /** ChessDB's moves at a position with their scores, centipawns for the side to move, best first (the refutation rule); undefined when it has none. */
+  chessdbScores?(pos: Position): Promise<{ san: string; cp: number }[] | undefined>;
   /** The explorer's replies at a position: each with its share (0 to 1) and games; undefined when not known. */
   replies(pos: Position): Promise<{ san: string; share: number; games: number }[] | undefined>;
   /** The reach (0 to 1, every move order) of the position where the move at `path` (to and with our move) is played. */
@@ -127,6 +133,8 @@ export interface AltCandidate {
   sf: { main: number; alt: number };
   practical: { main?: number; alt?: number };
   hisMiss?: number;
+  /** REFUTED (his rule of 2026-12-16), in words: the main move, the alternative. */
+  refuted?: { main?: string; alt?: string };
   plan?: PlanTest;
   replies?: ReplyCheck[];
   verdict: AltVerdict;
@@ -326,9 +334,19 @@ export async function scanAlternatives(chapter: Chapter, prefix: readonly string
         const cp = top.find((t) => bare(t.san) === san)?.cp ?? (await ports.sf(sp.pos, { moves: [makeSan(sp.pos, parseSan(sp.pos, san)!)] }))[0]?.cp;
         if (cp !== undefined) cands.push({ san: makeSan(sp.pos, parseSan(sp.pos, san)!), cp, miss: n });
       }
-      return { sp, main, cands };
+      // The refutation rule (his rule of 2026-12-16): Stockfish's lines and ChessDB's scores at the position.
+      const cdb = ports.chessdbScores ? await ports.chessdbScores(sp.pos) : undefined;
+      return { sp, main, cands, top, cdb };
     }),
   );
+  const refutedOf = (f: (typeof first)[number], san: string, cp: number | undefined): string | undefined => {
+    const c = f.cdb?.find((x) => bare(x.san) === bare(san));
+    const best = f.top[0];
+    return refutedBy(san, {
+      ...(c && f.cdb?.[0] ? { cdb: { ours: c.cp, best: f.cdb[0].cp, bestSan: f.cdb[0].san } } : {}),
+      ...(cp !== undefined && best ? { sf: { ours: cp, best: Math.max(best.cp, cp), bestSan: best.san } } : {}),
+    }, s.refuteGap, s.refuteAt);
+  };
   // 2. Practical, one run for every position with a candidate.
   const asks: PracticalAsk[] = first.filter((f) => f.cands.length && f.main !== undefined).map((f) => ({ moves: lineOf(chapter, f.sp.path.slice(0, -1)), fen: makeFen(f.sp.pos.toSetup()), candidates: [f.sp.main, ...f.cands.map((c) => c.san)] }));
   const practical = asks.length ? await ports.practical(asks) : new Map<string, Map<string, number | undefined>>();
@@ -350,6 +368,13 @@ export async function scanAlternatives(chapter: Chapter, prefix: readonly string
         practical: { ...(pr?.get(f.sp.main) !== undefined ? { main: pr.get(f.sp.main)! } : {}), ...(pr?.get(c.san) !== undefined ? { alt: pr.get(c.san)! } : {}) },
         ...(c.miss ? { hisMiss: c.miss } : {}),
       };
+      const mainRef = refutedOf(f, f.sp.main, f.main);
+      const altRef = refutedOf(f, c.san, c.cp);
+      if (mainRef || altRef) Object.assign(base, { refuted: { ...(mainRef ? { main: mainRef } : {}), ...(altRef ? { alt: altRef } : {}) } });
+      if (altRef) {
+        out.push({ ...base, verdict: 'NO: REFUTED', why: `${base.altLabel} is refuted (his rule of 2026-12-16): ${altRef}` });
+        continue;
+      }
       const sfGap = Math.abs(c.cp - f.main) / 100;
       if (sfGap > s.sfGap + 1e-9) {
         out.push({ ...base, verdict: 'NO: NOT EQUAL', why: `Stockfish ${pawns(f.main)} for ${base.mainLabel}, ${pawns(c.cp)} for ${base.altLabel}: ${sfGap.toFixed(2)} apart, over ${s.sfGap.toFixed(2)}` });
@@ -410,7 +435,7 @@ export function altScanText(scan: AltScan, chapter: Chapter, chapterLabel: strin
   const out: string[] = [];
   out.push(
     `Alternatives (PLAN.md §5.283, §5.284) in ${chapterLabel}: positions of ours from move ${s.fromMove}, reached ${oneInText(1 / s.oneIn)} or more, where another move is about as good (Stockfish within ${s.sfGap.toFixed(2)}, Practical within ${s.practicalGap}); ${scan.looked} position(s) looked at (${scan.early} before move ${s.fromMove}, ${scan.rare} rarer, ${scan.unknown} of unknown reach, left out).`,
-    `${scan.candidates.length} candidate(s): ${by('PROPOSE')} PROPOSE, ${by('NO: NOT EQUAL')} NO: NOT EQUAL, ${by('NO: OTHER PLAN')} NO: OTHER PLAN, ${by('NO: ONLY AGAINST ONE ORDER')} NO: ONLY AGAINST ONE ORDER; ${scan.candidates.filter((c) => c.hisMiss).length} HIS MISS (he played it in training). The same-plan test: our next three moves in each branch as piece and square, SAME PLAN at two of three or a transposition; ° marks a move past the chapter (ChessDB's best, else Stockfish's). A likely reply: ${100 * s.share}%+ or reached ${oneInText(1 / s.oneIn)}, and Stockfish's own; ONLY AGAINST ONE ORDER at ${s.cost.toFixed(2)}+ worse for us than after the main move. Nothing is added before his OK (rules.md, "Alternative lines").`,
+    `${scan.candidates.length} candidate(s): ${by('PROPOSE')} PROPOSE, ${by('NO: NOT EQUAL')} NO: NOT EQUAL, ${by('NO: OTHER PLAN')} NO: OTHER PLAN, ${by('NO: ONLY AGAINST ONE ORDER')} NO: ONLY AGAINST ONE ORDER, ${by('NO: REFUTED')} NO: REFUTED; ${scan.candidates.filter((c) => c.refuted?.main).length} with the main move REFUTED (both engines 0.50+ behind their best and at 0.00 or under); ${scan.candidates.filter((c) => c.hisMiss).length} HIS MISS (he played it in training). The same-plan test: our next three moves in each branch as piece and square, SAME PLAN at two of three or a transposition; ° marks a move past the chapter (ChessDB's best, else Stockfish's). A likely reply: ${100 * s.share}%+ or reached ${oneInText(1 / s.oneIn)}, and Stockfish's own; ONLY AGAINST ONE ORDER at ${s.cost.toFixed(2)}+ worse for us than after the main move. Nothing is added before his OK (rules.md, "Alternative lines").`,
   );
   for (const c of scan.candidates) {
     const pos = positionAt(c.path.slice(0, -1));
@@ -418,6 +443,7 @@ export function altScanText(scan: AltScan, chapter: Chapter, chapterLabel: strin
     out.push(`${c.hisMiss ? 'HIS MISS · ' : ''}${c.verdict}  ${c.altLabel} beside ${c.mainLabel} at ${c.line || 'the start'} (reached ${oneInText(c.reach)})`);
     out.push(`    Stockfish ${pawns(c.sf.main * 100)} / ${pawns(c.sf.alt * 100)}; Practical ${c.practical.main?.toFixed(1) ?? '–'} / ${c.practical.alt?.toFixed(1) ?? '–'} (${c.mainLabel} / ${c.altLabel})`);
     if (c.hisMiss) out.push(`    his training: played ${c.altLabel} for ${c.mainLabel} ${c.hisMiss} time(s)`);
+    if (c.refuted?.main) out.push(`    REFUTED: the main move ${c.mainLabel} (his rule of 2026-12-16): ${c.refuted.main}`);
     if (c.plan) {
       out.push(`    ${c.plan.same ? 'SAME PLAN' : 'OTHER PLAN'}: ${c.plan.shared.length} of 3 of our moves shared (${c.plan.shared.join(', ') || 'none'})${c.plan.transposes ? `; transposes to ${c.plan.transposes.line}` : ''}`);
       out.push(`      main: ${plyText(c.plan.mainPlies, pos)}`);

@@ -198,3 +198,114 @@ test('moves --bands: a flagged row\'s moves by band, THIN read by nothing, the o
   assert.match(thin.join('\n'), /h4 80\.0% ±2\.0 on 12, at equal Elo 75\.0% THIN \(under 20 games, not read\)/);
   assert.match(thin.at(-1)!, /slow1800: g4 62\.8\. THE ORDER CHANGES in 1600-1999 \(against all\)\.$/, "a THIN move left out is no change");
 });
+
+/* ---------------------------------------------------------------- his refutation rule (2026-12-16) */
+
+import { chooseMove, refutation, refutationText, type ChooseIn, type Row } from '../../../scripts/audit/grow.ts';
+
+/** chooseMove driven as the loop drives it: what it asks for given from the fixture, what was asked kept. */
+function drive(o: ChooseIn, give: { rows7: Row[]; sf: Record<string, number> }) {
+  let input = { ...o };
+  const asked: string[] = [];
+  for (let i = 0; i < 10; i++) {
+    const r = chooseMove(input);
+    if ('chosen' in r) return { chosen: r.chosen, asked };
+    if (r.needs.sf) {
+      asked.push(`sf ${r.needs.sf.join(',')}`);
+      input = { ...input, sf: new Map([...(input.sf ?? []), ...r.needs.sf.map((s) => [s, give.sf[s]!] as const)]) };
+    }
+    if (r.needs.d7) {
+      asked.push(`d7 ${r.needs.d7.join(',')}`);
+      input = { ...input, rows7: give.rows7.filter((x) => r.needs.d7!.includes(x.san)) };
+    }
+    if (r.needs.d5) throw new Error(`d5 ${r.needs.d5.join(',')}`);
+  }
+  throw new Error('no choice');
+}
+
+// H2 at decision 2 (h4-deep-2026-12-16, grow/H2-d2/calls.json, as it kept them): 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5.
+// Qf3 O-O 6. h4 c5 7. h5 cxd4 8. exd4 Nc6, our 9th move. Practical d5 O-O-O 66.1 (11 games), Bxd6 62.9, Nge2 59.1, Qg3 53.2
+// (UNVALUED 57%); ChessDB O-O-O -0.73, Bxd6 -0.20, Nge2 -0.09, Qg3 -0.80; the screen Nge2 -0.23, Bxd6 -0.29, Qg3 -0.83, no
+// O-O-O. Stockfish by name on O-O-O: made up at -1.10 (the batch did not ask it).
+const CASE: ChooseIn = {
+  rows5: [
+    { san: 'O-O-O', value: 66.1, said: 66.1, games: 11, cdb: -73 },
+    { san: 'Bxd6', value: 62.9, said: 62.9, games: 0, cdb: -20 },
+    { san: 'Nge2', value: 59.1, said: 59.1, games: 0, cdb: -9 },
+    { san: 'Qg3', said: 53.2, unvalued: 0.57, short: 'UNVALUED 57%', games: 1, cdb: -80 },
+  ],
+  screen: [{ san: 'Nge2', cp: -23 }, { san: 'Bxd6', cp: -29 }, { san: 'Qg3', cp: -83 }],
+  at: { reach: 1 / 2526, bar: 1 / 5000, ply: 16 },
+};
+const GIVE = { rows7: [{ san: 'O-O-O', value: 65.5, said: 65.5, games: 11, cdb: -73 }, { san: 'Bxd6', value: 63.0, said: 63.0, games: 0, cdb: -20 }, { san: 'Nge2', value: 59.5, said: 59.5, games: 0, cdb: -9 }], sf: { 'O-O-O': -110, Bxd6: -29, Nge2: -23 } };
+
+test('REFUTED (his rule of 2026-12-16): 9. O-O-O, both engines 0.50+ behind and under 0.00, is not chosen on Practical alone; the best the engines keep within 5 is', () => {
+  // Stockfish asked for O-O-O by name: the screen's lines do not have it.
+  assert.equal(refutation('O-O-O', CASE).state, 'need-sf');
+  const got = drive(CASE, GIVE);
+  assert.equal(got.asked[0], 'sf O-O-O');
+  assert.equal(got.chosen.move, 'Bxd6');
+  assert.ok(got.chosen.flags.includes('REFUTED') && got.chosen.flags.includes('CLOSE'), got.chosen.flags.join(','));
+  assert.equal(got.chosen.practical, 'O-O-O');
+  assert.match(got.chosen.why, /REFUTED, so not chosen.*O-O-O \(Practical d7 65\.5; ChessDB O-O-O -0\.73 against its best Nge2 -0\.09, Stockfish 19 -1\.10 against its best Nge2 -0\.23\)/);
+  // ChessDB alone keeps it (0.30 behind): no Stockfish asked, Practical's top stands.
+  const kept = drive({ ...CASE, rows5: CASE.rows5.map((r) => (r.san === 'O-O-O' ? { ...r, cdb: -35 } : r)) }, GIVE);
+  assert.ok(!kept.asked.includes('sf O-O-O') || kept.chosen.move === 'O-O-O');
+  assert.equal(kept.chosen.move, 'O-O-O');
+  assert.ok(!kept.chosen.flags.includes('REFUTED'));
+  // Above 0.00 for us, 0.50+ behind: not refuted (a winning move that is less winning).
+  assert.equal(refutation('O-O-O', { ...CASE, rows5: CASE.rows5.map((r) => ({ ...r, cdb: (r.cdb ?? 0) + 200 })), sf: new Map([['O-O-O', 90]]) }).state, 'no');
+  // No move the engines keep within 5: Practical's top, ASK, the best other named.
+  const alone = drive({ ...CASE, rows5: [CASE.rows5[0]!, { ...CASE.rows5[1]!, value: 58, said: 58 }] }, GIVE);
+  assert.equal(alone.chosen.move, 'O-O-O');
+  assert.deepEqual(alone.chosen.flags.filter((f) => f === 'REFUTED' || f === 'ASK'), ['REFUTED', 'ASK']);
+  assert.match(alone.chosen.why, /no move the engines keep is within 5 of it at Practical \(the best, Bxd6 58\.0, is 8\.1 under\)/);
+  // A plan move that is refuted is not kept: ASK with his reason.
+  const plan = drive({ ...CASE, prefer: { move: 'O-O-O', reason: 'The h-pawn storm wants the king on c1.' } }, GIVE);
+  assert.notEqual(plan.chosen.move, 'O-O-O');
+  assert.ok(plan.chosen.flags.includes('ASK') && plan.chosen.flags.includes('REFUTED'));
+  assert.match(plan.chosen.why, /the plan move O-O-O \(The h-pawn storm wants the king on c1\.\) is not kept/);
+});
+
+test('the engines\' best reply named in the risk where it is worse than the worst common reply: "REFUTATION 9... Nxd4: found by 2 of 22, ChessDB +1.31 for Black"', () => {
+  assert.equal(refutationText(17, { san: 'Nxd4', cp: -131, by: 'ChessDB', found: 2, of: 22 }, true), 'REFUTATION 9... Nxd4: found by 2 of 22, ChessDB +1.31 for Black');
+  assert.equal(refutationText(17, { san: 'Nxd4', cp: -131, by: 'Stockfish 19' }, true), 'REFUTATION 9... Nxd4: no games after our move, Stockfish 19 +1.31 for Black');
+});
+
+import { refutedAt, refutedReading } from '../../../scripts/audit/moves.ts';
+import type { DepthRow } from '../../../scripts/audit/explore.ts';
+
+test('moves: 9. O-O-O REFUTED, a CHANGE? where a move the engines keep is within 5 at Practical, never a KEEP on MODEL ONLY', () => {
+  // ChessDB from White's side (we are White): the position's best -0.09 (Nge2), O-O-O -0.73, Bxd6 -0.20.
+  const dr = (san: string, cp: number): DepthRow => ({ san, cp, plies: 20, shallow: false, why: [] });
+  const chessdb = [dr('', -9), dr('O-O-O', -73), dr('Bxd6', -20), dr('Nge2', -9)];
+  const sf = { ours: -110, best: -12, bestSan: 'Nge2' };
+  const words = refutedAt({ ours: 'O-O-O', white: true, chessdb, sf })!;
+  assert.equal(words, 'ChessDB O-O-O -0.73 against its best -0.09, Stockfish 19 -1.10 against its best Nge2 -0.12');
+  assert.equal(refutedAt({ ours: 'O-O-O', white: true, chessdb, sf: { ...sf, ours: -40 } }), undefined, 'Stockfish keeps it (0.28 behind): not refuted');
+  assert.ok(refutedAt({ ours: 'O-O-O', white: true, sf }), 'ChessDB with no eval: Stockfish alone');
+  assert.equal(refutedAt({ ours: 'O-O-O', white: true }), undefined);
+  // Black's side: the signs turn.
+  assert.ok(refutedAt({ ours: 'Qb6', white: false, chessdb: [dr('', 9), dr('Qb6', 120)], sf: { ours: -110, best: -12, bestSan: 'Nf6' } }));
+  // The row: Practical d5 O-O-O 66.1 against Bxd6 62.9, both priors 0.9+ (MODEL ONLY): KEEP before, CHANGE? now.
+  const p5 = { ours: 66.1, other: 'Bxd6', otherValue: 62.9, gap: 3.2, candidates: [{ san: 'O-O-O', value: 66.1, prior: 0.95 }, { san: 'Bxd6', value: 62.9, prior: 0.93 }, { san: 'a3', value: 64, prior: 0.95 }] };
+  const r = refutedReading({ p5, chessdb: [...chessdb, dr('a3', -80)] }, words, true);
+  assert.equal(r.reading, 'CHANGE?');
+  assert.match(r.why, /^REFUTED \(his rule of 2026-12-16: never kept on Practical alone\): ChessDB O-O-O -0\.73.*Bxd6 62\.9 at depth 5, within 5 of ours \(66\.1\), and the engines keep it: change it\./);
+  // None kept within 5 (a3 is refuted too; Bxd6 8 under): ASK.
+  const far = refutedReading({ p5: { ...p5, candidates: [p5.candidates[0]!, { san: 'Bxd6', value: 58, prior: 0.9 }, p5.candidates[2]!] }, chessdb: [...chessdb, dr('a3', -80)] }, words, true);
+  assert.equal(far.reading, 'ASK');
+  assert.match(far.why, /No candidate the engines keep is within 5 at Practical: his to weigh\./);
+});
+
+import { compareTable } from '../../../scripts/audit/compare.ts';
+import { refutedBy } from '../../../scripts/audit/risk.ts';
+
+test('compare: REFUTED beside each system\'s move at a decision (ChessDB, and Stockfish with --sf)', () => {
+  const words = refutedBy('O-O-O', { cdb: { ours: -73, best: -9, bestSan: 'Nge2' }, sf: { ours: -110, best: -12, bestSan: 'Nge2' } })!;
+  assert.equal(words, 'ChessDB O-O-O -0.73 against its best Nge2 -0.09, Stockfish 19 -1.10 against its best Nge2 -0.12');
+  assert.equal(refutedBy('O-O-O', { cdb: { ours: -73, best: -9 } }), 'ChessDB O-O-O -0.73 against its best -0.09, Stockfish not asked');
+  const cell = { move: 'Bxd6', positions: 1, first: [] };
+  const table = compareTable(['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 O-O 6. h4 c5 7. h5 cxd4 8. exd4 Nc6'], [{ name: 'Now', positions: 1, decisions: [cell] }, { name: 'H2', positions: 1, decisions: [{ ...cell, move: 'O-O-O', refuted: words }] }]);
+  assert.match(table, /\| REFUTED \(his rule of 2026-12-16: both engines 0\.50\+ behind their best and at 0\.00 or under; ChessDB alone without --sf\) \| no \| REFUTED: ChessDB O-O-O -0\.73 against its best Nge2 -0\.09, Stockfish 19 -1\.10/);
+});

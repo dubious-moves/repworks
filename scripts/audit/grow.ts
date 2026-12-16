@@ -180,6 +180,19 @@ export interface Chosen {
   risk?: { text: string; worst?: number; spread?: number; under?: number };
   /** The move Practical would have picked alone, where another rule decided. */
   practical?: string;
+  /**
+   * The engines' best reply to our move (his rule of 2026-12-16): ChessDB's first, else Stockfish 19's, whatever its share,
+   * with our side's eval after it (centipawns) and how many of the games after our move found it. Named in the risk
+   * (`REFUTATION`) where it is worse for us than the worst common reply: a reply that can happen, not a common one.
+   */
+  refutation?: { san: string; cp: number; by: string; found?: number; of?: number };
+}
+
+/** The engines' best reply in words, as the risk names it: "REFUTATION 9... Nxd4: found by 2 of 22, ChessDB +1.31 for Black". */
+export function refutationText(ply: number | undefined, r: NonNullable<Chosen['refutation']>, white: boolean): string {
+  const them = white ? 'Black' : 'White';
+  const eval_ = r.cp <= 0 ? `${pawn(-r.cp)} for ${them}` : `${pawn(r.cp)} for us`;
+  return `REFUTATION ${replyName(ply, r.san)}: ${r.of !== undefined ? `found by ${(r.found ?? 0).toLocaleString('en')} of ${r.of.toLocaleString('en')}` : 'no games after our move'}, ${r.by} ${eval_}`;
 }
 
 /** What `chooseMove` needs asked before it decides: nothing is decided short of it. */
@@ -219,6 +232,32 @@ export function numbersText(o: Pick<ChooseIn, 'rows5' | 'rows7' | 'sf' | 'screen
   if (o.sf?.size) out.push(`Stockfish 19 ${[...o.sf].map(([san, cp]) => `${san} ${pawn(cp)}`).join(', ')}`);
   else if (o.screen?.length) out.push(`Stockfish 19 (the screen) ${o.screen.map((t) => `${t.san} ${pawn(t.cp)}`).join(', ')}`);
   return out.join('; ');
+}
+
+/**
+ * REFUTED (the owner, 2026-12-16, "Add refutation rule"; his words on the case: "I saw that the dubious 9. O-O-O was chosen
+ * here, despite the -1.25 chessdb eval. The refutation can be hard to spot, but 2 people out of 22 found it and I don't
+ * think the risk is worth it when there are other decent alternatives"): a move of ours both engines put `gap` centipawns
+ * or more behind their best and at `at` or below, from our side. ChessDB reads the rows' evals (its best: the best row's);
+ * Stockfish 19 the screen's lines and the moves searched by name (its best: the best of them). Where one engine has no
+ * eval, the other decides alone; where ChessDB already keeps the move, no Stockfish is needed. `need-sf`: Stockfish must
+ * be asked for the move by name (it is not in the screen's lines) before anything is decided.
+ */
+export function refutation(san: string, o: { rows5: readonly Row[]; sf?: ReadonlyMap<string, number>; screen?: readonly ScreenTop[] }, gap = RISK_DEFAULTS.refuteGap, at = RISK_DEFAULTS.refuteAt): { state: 'yes' | 'no' | 'need-sf'; text: string } {
+  const row = find(o.rows5, san);
+  const cdbRows = o.rows5.filter((r) => r.cdb !== undefined);
+  const cdbBest = cdbRows.length ? cdbRows.reduce((a, b) => (b.cdb! > a.cdb! ? b : a)) : undefined;
+  const cdbSays = row?.cdb !== undefined && cdbBest ? cdbBest.cdb! - row.cdb >= gap && row.cdb <= at : undefined;
+  const cdbText = row?.cdb !== undefined && cdbBest ? `ChessDB ${bare(san)} ${pawn(row.cdb)} against its best ${cdbBest.san} ${pawn(cdbBest.cdb)}` : 'ChessDB no eval';
+  if (cdbSays === false) return { state: 'no', text: cdbText };
+  const sfOf = (m: string) => (o.sf ? [...o.sf].find(([k]) => same(k, m))?.[1] : undefined) ?? o.screen?.find((t) => same(t.san, m))?.cp;
+  const mine = sfOf(san);
+  if (mine === undefined) return { state: 'need-sf', text: cdbText };
+  const all = [...(o.screen ?? []).map((t) => ({ san: t.san, cp: t.cp })), ...[...(o.sf ?? [])].map(([k, cp]) => ({ san: k, cp }))].filter((x) => Number.isFinite(x.cp));
+  const best = all.reduce((a, b) => (b.cp > a.cp ? b : a), { san, cp: mine });
+  const sfSays = best.cp - mine >= gap && mine <= at;
+  const text = `${cdbText}, Stockfish 19 ${pawn(mine)} against its best ${best.san} ${pawn(best.cp)}`;
+  return { state: sfSays ? 'yes' : 'no', text };
 }
 
 /**
@@ -331,6 +370,33 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
 
   // 3. The readable rows at depth 5.
   const top5 = readable.reduce((a, b) => (b.value! > a.value! ? b : a));
+  // REFUTED (his rule of 2026-12-16, `refutation`): Practical's top that both engines refute is never chosen on Practical
+  // alone; a plan move that is refuted is not kept.
+  const refuted = (san: string) => refutation(san, o, rn.refuteGap, rn.refuteAt);
+  {
+    const pr = o.prefer ? find(o.rows5, o.prefer.move) : undefined;
+    const ask = [top5, ...(pr && pr !== top5 ? [pr] : [])].filter((r) => refuted(r.san).state === 'need-sf').map((r) => r.san);
+    if (ask.length) return { needs: { sf: ask } };
+    if (pr && refuted(pr.san).state === 'yes') {
+      const got = chooseMove({ ...o, prefer: undefined });
+      if ('needs' in got) return got;
+      const c = got.chosen;
+      return { chosen: { ...c, why: `${c.why} REFUTED: the plan move ${pr.san} (${o.prefer!.reason}) is not kept: ${refuted(pr.san).text} (his rule of 2026-12-16: never on Practical alone).`, flags: [...new Set([...c.flags, 'REFUTED', 'ASK'])] } };
+    }
+  }
+  const topRefuted = refuted(top5.san).state === 'yes';
+  // The moves the engines keep within `refuteWithin` of a refuted top: contenders (depth 7 decides among them).
+  let kept: Row[] = [];
+  if (topRefuted) {
+    const near = readable.filter((r) => r !== top5 && top5.value! - r.value! < rn.refuteWithin).sort((a, b) => b.value! - a.value!);
+    const ask = near.filter((r) => refuted(r.san).state === 'need-sf').map((r) => r.san);
+    if (ask.length) return { needs: { sf: ask } };
+    kept = near.filter((r) => refuted(r.san).state === 'no');
+    if (!kept.length) {
+      const other = readable.filter((r) => r !== top5 && refuted(r.san).state !== 'yes').sort((a, b) => b.value! - a.value!)[0];
+      return withRisk({ move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(top5.value)}. REFUTED: ${refuted(top5.san).text}; no move the engines keep is within ${rn.refuteWithin} of it at Practical${other ? ` (the best, ${other.san} ${v1(other.value)}, is ${v1(top5.value! - other.value!)} under)` : ''}: his to weigh (his rule of 2026-12-16).`, numbers: numbers(), flags: ['REFUTED', 'ASK'], ...(other ? { practical: other.san } : {}) }, other ? [other.san] : []);
+    }
+  }
   const isNamed = (r: Row) => named.some((m) => same(m, r.san)) && !(o.forced && same(o.forced.move, r.san));
   // A top on a handful of games: the rows with games behind it are contenders (the data-backed rule reads them at depth 7).
   const dataBacked5 = top5.games < n.few ? (readable.filter((r) => r.games >= Math.max(n.few, n.thin) && top5.value! - r.value! < n.close).sort((a, b) => b.value! - a.value!)[0] ?? readable.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0]) : undefined;
@@ -347,7 +413,9 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     // A row clearly safer than the top (its worst common reply against the top's, which is under 50): depth 7 reads both.
     ...readable.filter((r) => r !== top5 && top5.value! - r.value! < n.contend && saferThan(r.san, top5.san, false)),
     ...(dataBacked5 ? [dataBacked5] : []),
+    ...kept.slice(0, 2),
   ])].sort((a, b) => b.value! - a.value!).slice(0, n.contenders);
+  if (topRefuted && !contenders.some((r) => kept.includes(r))) contenders.splice(n.contenders - 1, 1, kept[0]!);
   const flags: string[] = flagRow ? ['FLAG'] : [];
   const flagWords = flagRow ? ` The screen has ${top5.san} ${((screenBest!.cp - topAtScreen!.cp) / 100).toFixed(2)} behind ${screenBest!.san}; Practical has ${screenBest!.san} ${v1(flagRow.value ?? flagRow.said)}.` : '';
   if (contenders.length === 1) {
@@ -364,9 +432,15 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   if (sfAsk.length) return { needs: { sf: sfAsk } };
   const at7 = contenders.map((r) => find(o.rows7, r.san)!).filter((r) => r.value !== undefined);
   // Depth 7 read no contender (each UNVALUED or short there): depth 5 stands for them.
-  const rows = at7.length ? at7 : contenders;
+  const rows0 = at7.length ? at7 : contenders;
   const d = at7.length ? 7 : 5;
+  const top0 = rows0.reduce((a, b) => (b.value! > a.value! ? b : a));
+  // A refuted contender is never chosen while one the engines keep is there (his rule of 2026-12-16); each contender has
+  // Stockfish by now.
+  const gone = rows0.filter((r) => refuted(r.san).state === 'yes');
+  const rows = gone.length && gone.length < rows0.length ? rows0.filter((r) => !gone.includes(r)) : rows0;
   const top = rows.reduce((a, b) => (b.value! > a.value! ? b : a));
+  const refutedWords = rows !== rows0 ? ` REFUTED, so not chosen (his rule of 2026-12-16: never on Practical alone): ${gone.map((r) => `${r.san} (Practical d${d} ${v1(r.value)}; ${refuted(r.san).text})`).join('; ')}.` : '';
   const gap = (r: Row) => top.value! - r.value!;
   const within = rows.filter((r) => r !== top && gap(r) < n.close);
   const forIt = (r: Row) => (cdbGap(r, top) ?? -Infinity) >= n.engineGap && (sfGap(r, top) ?? -Infinity) >= n.engineGap;
@@ -379,8 +453,9 @@ export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     // `close` of ours (the batch h4-plan-2026-12-16: 104 of F's 236 positions were CLOSE, most of them the top kept with a
     // row within 3, which calls.json's numbers show and no batch needs to read again).
     const sibRow = differs ? rows.find((x) => same(x.san, o.sibling!.move)) : undefined;
-    const close = r !== top || (sibRow?.value !== undefined && r.value! - sibRow.value < n.close);
-    return withRisk({ move: r.san, rule, why: `${why}${flagWords}`, numbers: numbers(), flags: [...new Set([...flags, ...(close ? ['CLOSE'] : []), ...extra, ...(differs ? ['SIBLING DIFFERS'] : [])])], ...(r === top ? {} : { practical: top.san }) }, rows.map((x) => x.san));
+    const close = r !== top || top !== top0 || (sibRow?.value !== undefined && r.value! - sibRow.value < n.close);
+    const lastRefuted = rows0.length === gone.length && gone.includes(r);
+    return withRisk({ move: r.san, rule, why: `${why}${flagWords}${refutedWords}${lastRefuted ? ` REFUTED: ${refuted(r.san).text}; every contender is: his to weigh.` : ''}`, numbers: numbers(), flags: [...new Set([...flags, ...(close ? ['CLOSE'] : []), ...extra, ...(differs ? ['SIBLING DIFFERS'] : []), ...(refutedWords ? ['REFUTED'] : []), ...(lastRefuted ? ['REFUTED', 'ASK'] : [])])], ...(r === top0 ? {} : { practical: top0.san }) }, rows0.map((x) => x.san));
   };
   // Risk among the rows near the top (the top and those within `close` of it): a row no engine is clearly against that is clearly safer than `r`.
   const field = [top, ...within];
@@ -1079,6 +1154,8 @@ export interface Call {
   deepScore?: number;
   deepWorst?: number;
   worstLine?: string;
+  /** The engines' best reply to our move in words (his rule of 2026-12-16), whatever its share. */
+  refutation?: string;
   /** How the reply into the position was weighed: by the games, or by Maia's likelihood where they were thin (deep mode). */
   share: 'games' | 'Maia';
   source: string;
@@ -1118,7 +1195,7 @@ export function callsOf(tree: GrowTree, where: ReadonlyMap<string, Call['where']
   return Object.values(tree.nodes)
     .filter((n) => n.chosen)
     .sort((a, b) => b.reach - a.reach)
-    .map((n) => ({ system: tree.system, line: n.line, move: n.chosen!.move, where: where.get(n.key) ?? 'not written', rule: n.chosen!.rule, numbers: n.chosen!.numbers, decision: n.chosen!.why, flags: n.chosen!.flags, reach: oneIn(n.reach), ...(n.chosen!.practical ? { practical: n.chosen!.practical } : {}), ...(n.chosen!.risk ? { risk: n.chosen!.risk.text, ...(n.chosen!.risk.worst !== undefined ? { worst: Math.round(10 * n.chosen!.risk.worst) / 10, spread: Math.round(10 * (n.chosen!.risk.spread ?? 0)) / 10 } : {}) } : {}), ...(n.deep ? deepCall(n) : {}), share: n.by === 'maia' ? 'Maia' : 'games', source: 'audit.ts grow' }));
+    .map((n) => ({ system: tree.system, line: n.line, move: n.chosen!.move, where: where.get(n.key) ?? 'not written', rule: n.chosen!.rule, numbers: n.chosen!.numbers, decision: n.chosen!.why, flags: n.chosen!.flags, reach: oneIn(n.reach), ...(n.chosen!.practical ? { practical: n.chosen!.practical } : {}), ...(n.chosen!.risk ? { risk: n.chosen!.risk.text, ...(n.chosen!.risk.worst !== undefined ? { worst: Math.round(10 * n.chosen!.risk.worst) / 10, spread: Math.round(10 * (n.chosen!.risk.spread ?? 0)) / 10 } : {}) } : {}), ...(n.deep ? deepCall(n) : {}), ...(n.chosen!.refutation ? { refutation: refutationText(n.path.length + 1, n.chosen!.refutation, n.path.length % 2 === 0) } : {}), share: n.by === 'maia' ? 'Maia' : 'games', source: 'audit.ts grow' }));
 }
 
 /* ------------------------------------------------------------------ the subtree a system cuts, and the notes into it */
