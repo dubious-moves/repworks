@@ -110,6 +110,8 @@ export interface DecisionCell {
   games?: number;
   /** Our move at equal Elo, from Lichess's games and ratings (equalelo.ts). */
   equal?: EloRead;
+  /** By band (--bands): our move's read in each, and over the first N positions. */
+  bands?: BandCell[];
   cdb?: number;
   sf?: number;
   positions: number;
@@ -147,7 +149,7 @@ const mean = (w: ReturnType<typeof weighted>, unit = '') => (w.mean === undefine
 export const THIN_GAMES = 20;
 
 /** The comparison as the bf5 report's table: a column a system, a block a decision, then the cost to learn. */
-export function compareTable(decisions: readonly string[], systems: readonly SystemColumn[], thin = THIN_GAMES, sources: { games: string; ratings: string } = { games: 'the explorer', ratings: "Lichess's explorer" }): string {
+export function compareTable(decisions: readonly string[], systems: readonly SystemColumn[], thin = THIN_GAMES, sources: { games: string; ratings: string } = { games: 'the explorer', ratings: "Lichess's explorer" }, bands: readonly Band[] = [], bandFirst = 10): string {
   const out: string[] = [];
   const row = (label: string, cells: readonly string[]) => out.push(`| ${label} | ${cells.join(' | ')} |`);
   out.push(`| | ${systems.map((s) => s.name).join(' | ')} |`, `|---|${systems.map(() => '---').join('|')}|`);
@@ -159,6 +161,14 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
     row('Practical d5 / d7', cell((d) => `${n1(d.d5)} / ${n1(d.d7)}`));
     row(`Prepared, our move in the games (${sources.games})`, cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}${d.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}` : '-'}`));
     row(`Our move at equal Elo (${sources.ratings}: its games and ratings; ELO where the score leans on the rating gap)`, cell((d) => `${eloText(d.equal)}${d.equal && d.equal.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}`));
+    // By band (--bands): our move, then the first N positions of ours (weighted by reach; THIN cells left out).
+    bands.forEach((b, k) => {
+      row(`Band ${b.name} (${bandText(b)}): our move, raw ±SE, at equal Elo`, cell((d) => bandCellText(d.bands?.[k]?.read, thin)));
+      row(`Band ${b.name}: first ${bandFirst}, raw / at equal Elo`, cell((d) => {
+        const f = d.bands?.[k]?.first;
+        return f ? `${mean(f.raw, '%')} / ${mean(f.equal, '%')}${f.thinLeft ? `; ${f.thinLeft} THIN left out` : ''}${f.elo ? `; ${f.elo} ELO` : ''}` : '-';
+      }));
+    });
     row('Stockfish 19, ChessDB', cell((d) => `${pawns(d.sf)}, ${pawns(d.cdb)}`));
     row('Our move, backed-up score (Practical through our own lines below: reads above the deep score and Practical, compare it only across systems)', cell((d) => (d.atDepth ? `${n1(d.atDepth.value)} over ${d.atDepth.positions} position(s) of ours${d.atDepth.reported < d.atDepth.positions ? ` (${d.atDepth.reported} with a report)` : ''}` : '-')));
     row(`Common replies after preparation: worst, spread, under ${RISK_DEFAULTS.bad}%`, cell((d) => (d.risk ? `${replyName(d.replyPly, d.risk.worst.san)} ${n1(d.risk.worst.v)} (${Math.round(100 * d.risk.worst.share)}%), ${d.risk.common.length > 1 ? n1(d.risk.spread) : 'the only one'}, ${d.risk.under} of ${d.risk.common.length}${d.risk.trap ? `; TRAP: ${replyName(d.replyPly, d.risk.trap.reply.san)} ${n1(d.risk.trap.reply.v)} carries ${d.risk.trap.part >= 1 ? 'all' : `${Math.round(100 * d.risk.trap.part)}%`} of the edge` : ''}` : '-')));
@@ -191,4 +201,102 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
 /** The positions as a list under the table: what "first N" weighed. */
 export function firstText(name: string, line: string, list: readonly (OurPosition & { practical?: number; prepared?: number; gamesScore?: number; games?: number; eq?: EloRead; risk?: Risk })[]): string {
   return [`${name}, below ${line}: ${list.length} position(s) shown, the most reached first`, ...list.map((p, i) => `  ${i + 1}. ${oneIn(p.reach)}  ${lineText(Chess.default(), [...p.path, p.ours])}: Practical d5 ${n1(p.practical)}, prepared ${n1(p.prepared)}, games ${p.games ? `${n1(p.gamesScore, '%')} on ${p.games.toLocaleString('en')}${p.games < THIN_GAMES ? ' (THIN)' : ''}` : '-'}; ${eloText(p.eq)}${p.risk ? `; worst common reply ${replyName(p.path.length + 1, p.risk.worst.san)} ${n1(p.risk.worst.v)} (${Math.round(100 * p.risk.worst.share)}%)${p.risk.common.length > 1 ? `, spread ${n1(p.risk.spread)}` : ''}${p.risk.trap ? ', TRAP' : ''}` : ''}`)].join('\n');
+}
+
+/* ------------------------------------------------------------------ bands (the owner, 2026-12-16, about 09:00 UTC) */
+
+/**
+ * A band of the games a score is read in: Lichess's explorer under a rating and speed filter, or another explorer (a local
+ * index built for that band, `source`: an address or `local:<id>`). His words: "It's probably wise to compare different
+ * rating bands ... For comparisons, it's also valuable to see if one branch performs better in rapid & classical
+ * (1800+)."
+ */
+export interface Band {
+  name: string;
+  /** Absent: the study's filter (his). */
+  speeds?: string[];
+  ratings?: number[];
+  /** Absent: Lichess's explorer. */
+  source?: string;
+}
+
+/** The bands `--bands default` reads: all (his filter), 1600 to 1999, 2000 and over, rapid and classical at 1800 and over. */
+export const DEFAULT_BANDS = 'all=all;1600-1999=1600,1800;2000+=2000,2200,2500;slow1800=rapid,classical@1800,2000,2200,2500';
+
+const SPEEDS = new Set(['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical', 'correspondence']);
+const RATINGS = new Set([0, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500]);
+
+/**
+ * `--bands "name=spec;…"` (`default`: DEFAULT_BANDS). A spec is `all` (his filter), `ratings` (Lichess's groups, his
+ * speeds: `2000,2200,2500`), or `speeds@ratings` (`rapid,classical@1800,2000,2200,2500`), and may end in `|<explorer>`
+ * (an address or `local:<id>`: an index built for the band, read under its own filter). Throws on anything else.
+ */
+export function parseBands(text: string): Band[] {
+  const spec = text.trim() === 'default' ? DEFAULT_BANDS : text;
+  return spec.split(';').map((s) => s.trim()).filter(Boolean).map((part) => {
+    const eq = part.indexOf('=');
+    if (eq <= 0) throw new Error(`--bands: "${part}" is not name=spec`);
+    const name = part.slice(0, eq).trim();
+    const [filter, source] = part.slice(eq + 1).split('|').map((x) => x.trim()) as [string, string | undefined];
+    const band: Band = { name, ...(source ? { source } : {}) };
+    if (filter === 'all' || filter === '') return band;
+    const [a, b] = filter.includes('@') ? filter.split('@') as [string, string] : [undefined, filter];
+    if (a !== undefined) {
+      const speeds = a.split(',').map((x) => x.trim()).filter(Boolean);
+      if (!speeds.length || !speeds.every((x) => SPEEDS.has(x))) throw new Error(`--bands ${name}: speeds are ${[...SPEEDS].join(', ')}: ${a}`);
+      band.speeds = speeds;
+    }
+    const ratings = b.split(',').map((x) => Number(x.trim()));
+    if (!ratings.length || !ratings.every((r) => RATINGS.has(r))) throw new Error(`--bands ${name}: ratings are Lichess's groups ${[...RATINGS].join(', ')}: ${b}`);
+    band.ratings = ratings;
+    return band;
+  });
+}
+
+/** A band in words: its filter and its source. */
+export const bandText = (b: Band): string => `${b.speeds ? `${b.speeds.join('/')} ` : ''}${b.ratings ? b.ratings.join(',') : "his filter"}${b.source ? `, ${b.source}` : ", Lichess's explorer"}`;
+
+/** One band's read of our move: Lichess's (or the band's explorer's) games, the raw score, at equal Elo where ratings are had. */
+export interface BandCell {
+  name: string;
+  read?: EloRead;
+  /** Over the first N positions: the raw score and at equal Elo weighted by reach, positions on `thin`+ games; how many thin left out. */
+  first?: { raw: ReturnType<typeof weighted>; equal: ReturnType<typeof weighted>; thinLeft: number; elo: number };
+}
+
+/** A band's cell: "57.6% ±2.3 on 449, at equal Elo 58.4%" with THIN and ELO. */
+export function bandCellText(r: EloRead | undefined, thin: number): string {
+  if (!r) return '-';
+  const thinWord = r.games < thin ? ` THIN (under ${thin} games, not read)` : '';
+  return `${r.raw.toFixed(1)}% ±${(r.se ?? 0).toFixed(1)} on ${r.games.toLocaleString('en')}${r.equal !== undefined ? `, at equal Elo ${r.equal.toFixed(1)}%${r.elo ? ' ELO' : ''}` : r.missing === 'unrated' ? ', no ratings' : ''}${thinWord}`;
+}
+
+/**
+ * The systems' order at one decision in each band (by the score at equal Elo where every system has one, else the raw
+ * score; a THIN cell left out), and the bands where it differs from the first band's: "where the systems' order changes".
+ */
+export function bandOrders(names: readonly string[], cells: readonly (readonly BandCell[])[], bands: readonly Band[], thin: number): { band: string; order: string; changes: boolean; by: 'equal Elo' | 'raw' }[] {
+  const out: { band: string; order: string; changes: boolean; by: 'equal Elo' | 'raw' }[] = [];
+  let first: string | undefined;
+  bands.forEach((b, k) => {
+    const reads = names.map((n, i) => ({ n, r: cells[i]?.[k]?.read })).filter((x) => x.r && x.r.games >= thin);
+    const allEqual = reads.length > 0 && reads.every((x) => x.r!.equal !== undefined);
+    const value = (x: (typeof reads)[number]) => (allEqual ? x.r!.equal! : x.r!.raw);
+    const order = [...reads].sort((a, c) => value(c) - value(a)).map((x) => `${x.n} ${value(x).toFixed(1)}`).join(' > ');
+    const names2 = [...reads].sort((a, c) => value(c) - value(a)).map((x) => x.n).join('>');
+    first ??= names2;
+    out.push({ band: b.name, order: order || 'no system on enough games', changes: names2 !== first && !!names2, by: allEqual ? 'equal Elo' : 'raw' });
+  });
+  return out;
+}
+
+/** The lines under the table: at each decision, the systems' order in each band, and where it changes from the first band's. */
+export function bandOrderText(decisions: readonly string[], systems: readonly SystemColumn[], bands: readonly Band[], thin = THIN_GAMES): string[] {
+  const out = [`The systems' order by band (our move at the decision; at equal Elo where every system has it, else raw; THIN left out):`];
+  decisions.forEach((line, i) => {
+    const orders = bandOrders(systems.map((s) => s.name), systems.map((s) => s.decisions[i]?.bands ?? []), bands, thin);
+    const changed = orders.filter((o) => o.changes).map((o) => o.band);
+    out.push(`- At ${line}: ${orders.map((o) => `${o.band}: ${o.order}${o.by === 'raw' ? ' (raw)' : ''}`).join('; ')}. ${changed.length ? `THE ORDER CHANGES in ${changed.join(', ')} (against ${bands[0]!.name}).` : 'The same order in every band.'}`);
+  });
+  return out;
 }

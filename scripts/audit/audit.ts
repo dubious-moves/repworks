@@ -298,6 +298,8 @@
 //   compare      --chapter C --system "Name=<checkout>" … --at "<the line where we move>" … --cache DIR [--practical X.json|folder]
 //                  [--ask --dir W [--ort-node DIR]] [--judged "Name=judge.json"] [--deep "Name=eval.txt"] [--deck-check
 //                  "Name=check.txt"] [--first 10,20] [--sf] [--thin 20] [--out compare.md [--json]] (a win rate on under --thin games: THIN, read by nothing)
+//                  [--bands default|"name=all|ratings|speeds@ratings[|<explorer>];…"] (by rating band and speed: our move raw ±SE
+//                  and at equal Elo at each decision and the first N positions, and where the systems' order changes)
 //                  systems on whole subtrees (PLAN.md §5.289), writing nothing to the study: each system a checkout (the study
 //                  as it stands first; a scratch clone with a system's ops applied for each other), each decision a position
 //                  where we move. A column a system: our move there with Practical d5/d7, the prepared score, its own score in
@@ -417,6 +419,7 @@ import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.
 import { applied, assignPaths, callsOf, canonical, cutAndReroot, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { prepared, RISK_DEFAULTS, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
+import { bandOrderText, bandText, parseBands, type BandCell } from './compare.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
 import { decide, growLoop, lineEnds as systemLineEnds, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
@@ -699,7 +702,7 @@ async function ratingsLookups(games?: Lookups): Promise<{ look: Lookups; token: 
 }
 
 /** Our move `san` after `path` at equal Elo, from Lichess's answers (equalelo.ts); undefined: not in Lichess's games (or not cached, with no token). */
-async function equalAt(L: Lookups, path: readonly string[], san: string): Promise<EloRead | undefined> {
+async function equalAt(L: Lookups, path: readonly string[], san: string, ratings: readonly number[] = FILTER.ratings ?? []): Promise<EloRead | undefined> {
   const pos = positionAt(path);
   const mv = pos ? parseSan(pos, san) : undefined;
   if (!pos || !mv) return undefined;
@@ -716,7 +719,7 @@ async function equalAt(L: Lookups, path: readonly string[], san: string): Promis
   // Most games after the move came by another order: the position before stands in (equal.ts opponentsBefore).
   const parentPos = positionAt(path.slice(0, -1));
   const parent = parentPos ? await L.explorer(makeFen(parentPos.toSetup())) : undefined;
-  const before = beforeOf(here, parent, path.at(-1)!, FILTER.ratings ?? []);
+  const before = beforeOf(here, parent, path.at(-1)!, ratings);
   return before ? (eloRead(m, child, turn, before) ?? r) : r;
 }
 
@@ -5482,9 +5485,28 @@ async function compareCommand(): Promise<number> {
   // Equal Elo (the owner, 2026-12-16): Lichess's games and ratings, whatever explorer the games above come from.
   const R = await ratingsLookups(look);
   const ratingsWord = R.token ? "Lichess's explorer" : "Lichess's explorer, from the cache folder alone (no LICHESS_TOKEN)";
+  // Bands (the owner, 2026-12-16, about 09:00 UTC: "It's probably wise to compare different rating bands"): each a filter on
+  // Lichess's explorer (LICHESS_TOKEN, its limiter, the cache under the band's own keys), or a local index built for it.
+  const bands = flags.has('bands') ? (() => {
+    try {
+      return parseBands(flags.get('bands')!);
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
+    }
+  })() : [];
+  const bandLooks = await Promise.all(bands.map(async (b) => {
+    const src = b.source && b.source !== 'lichess' ? await openSource(explorerSetting([{ value: b.source, from: `--bands ${b.name}` }]), nodeHttp).catch((e: unknown) => fail(`--bands ${b.name}: ${e instanceof Error ? e.message : String(e)}`)) : undefined;
+    const local = src?.kind === 'local' ? src.index : undefined;
+    const filter = { speeds: [...(b.speeds ?? local?.filter?.speeds ?? FILTER.speeds ?? [])], ratings: [...(b.ratings ?? local?.filter?.ratings ?? FILTER.ratings ?? [])] };
+    const token = process.env['LICHESS_TOKEN'] ?? '';
+    const L = createLookups({ cacheDir: need('cache'), token, offline: local ? !local.address : !token || flags.has('offline'), explorerDays: num('max-age', 90), filter, ...(local ? { local } : {}) });
+    return { b, L, ratings: filter.ratings };
+  }));
+  if (bands.length) note(`compare: ${bands.length} band(s): ${bands.map((b) => `${b.name} (${bandText(b)})`).join('; ')}${process.env['LICHESS_TOKEN'] ? '' : '; no LICHESS_TOKEN: Lichess\'s bands from the cache alone'}`);
+  const bandFirst = sizes[0] ?? 10;
   note(`compare: equal Elo from ${ratingsWord}: the ratings${look.source.kind === 'local' ? ' (the local index records none)' : ''}`);
   const riskNumbers = { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) };
-  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; allList?: OurPosition[]; ends?: { bad: number; of: number }; reach?: number; eq?: EloRead }[] }[] = [];
+  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; allList?: OurPosition[]; ends?: { bad: number; of: number }; reach?: number; eq?: EloRead; bands?: BandCell[] }[] }[] = [];
   for (const sys of opened) {
     const cells = [];
     for (const d of decisions) {
@@ -5516,7 +5538,19 @@ async function compareCommand(): Promise<number> {
       const equalEnds = await endsAtEqual(R.look, sys.chapter, ends, (f) => games.get(f), rule);
       const rows = endRows({ chapter: sys.chapter, ends, games: (f) => games.get(f), reach: (p) => via(sys.chapter, p), rootOf: () => below, past: pastOf(look), untouched: [], rule, equal: equalEnds });
       const eqHere = await equalAt(R.look, d, move);
-      cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d), ...(eqHere ? { eq: eqHere } : {}) });
+      // Each band: our move at the decision, and over the first N positions (raw and at equal Elo, weighted by reach).
+      const bandCells: BandCell[] = [];
+      for (const { b, L, ratings } of bandLooks) {
+        const read = await equalAt(L, d, move, ratings);
+        const reads: { reach: number; r?: EloRead }[] = [];
+        for (const p of firstList.slice(0, bandFirst)) {
+          const r = await equalAt(L, p.path, p.ours, ratings);
+          reads.push({ reach: p.reach, ...(r ? { r } : {}) });
+        }
+        const ok = (x: (typeof reads)[number]) => x.r !== undefined && x.r.games >= thinGames;
+        bandCells.push({ name: b.name, ...(read ? { read } : {}), first: { raw: weighted(reads, (x) => (ok(x) ? x.r!.raw : undefined)), equal: weighted(reads, (x) => (ok(x) ? x.r!.equal : undefined)), thinLeft: reads.filter((x) => x.r && !ok(x)).length, elo: reads.filter((x) => ok(x) && x.r!.elo).length } });
+      }
+      cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d), ...(eqHere ? { eq: eqHere } : {}), ...(bandCells.length ? { bands: bandCells } : {}) });
       for (const depth of [5, 7]) if (!practicalAt(fen, move, depth)) toAsk.set(`${fenKey(fen)}|${bareSan(move)}|${depth}`, { moves: lineOfPath(d), candidates: [move] });
     }
     work.push({ sys, cells });
@@ -5537,6 +5571,7 @@ async function compareCommand(): Promise<number> {
     reports = reportsOf();
     reportIndex = undefined;
   }
+  for (const x of bandLooks) x.L.close();
   const baseSys = opened[0]!;
   // Every position where a system has a move of ours, in any of its chapters: the line to it and with it.
   const oursBySys = new Map<string, Map<string, string[]>>();
@@ -5636,6 +5671,7 @@ async function compareCommand(): Promise<number> {
         ...((p7 ?? p5)?.prepScore !== undefined ? { prepared: 100 * (p7 ?? p5)!.prepScore! } : {}),
         ...(m && score !== undefined ? { gamesScore: score, games: (m.white ?? 0) + (m.draws ?? 0) + (m.black ?? 0) } : {}),
         ...(c.eq ? { equal: c.eq } : {}),
+        ...(c.bands ? { bands: c.bands } : {}),
         ...(cdbMove && Number.isFinite(cdbMove.score) ? { cdb: cdbMove.score } : {}),
         ...(sf !== undefined ? { sf } : {}),
         positions: c.all,
@@ -5679,7 +5715,8 @@ async function compareCommand(): Promise<number> {
     '',
     `Chapter "${chapterName(chapter0)}" (${o0.study.meta.name}). Games: ${look.sourceText}. Practical from the kept reports (the study's flags, over what each report asked). "First N": the positions of ours below the decision, the most reached first (every move order, each position once), our move's Practical d5 value, prepared score and own score in the games, weighted by reach. Common replies (risk.ts; his words of 2026-12-15, rules.md section 1): after our move, each reply of ${Math.round(100 * riskNumbers.share)}% or more, or of ${Math.round(100 * riskNumbers.minShare)}%+ where still reached at the judge's lowest bar, with our score after it at depth: where the system has our move after the reply, that move's score, which is the mean of its own replies' scores by their shares, down to the last move prepared (Practical's value there, depth 5; the decision's from depth 7 where asked); Practical's value after the reply where nothing is prepared or no report has the position. "worst" and "spread" are the lowest of them and the best less the lowest, over the first N weighted by reach; the worst-case line follows that lowest reply level by level, each bracket the reply's share and our score after it; TRAP: one reply carries more than half of the move's edge over 50% while another common reply is under ${riskNumbers.bad}%. Not the games' raw score after one move, and not deeprep's deep score (given with --deep). A line end scores badly under ${endsRuleOf(state).rule.bad}% on ${endsRuleOf(state).rule.minGames}+ games.`,
     '',
-    compareTable(decisions.map((d) => lineOfPath(d)), columns, thinGames, { games: look.source.kind === 'local' ? 'the local index' : "Lichess's explorer", ratings: ratingsWord }),
+    compareTable(decisions.map((d) => lineOfPath(d)), columns, thinGames, { games: look.source.kind === 'local' ? 'the local index' : "Lichess's explorer", ratings: ratingsWord }, bands, bandFirst),
+    ...(bands.length ? ['', ...bandOrderText(decisions.map((d) => lineOfPath(d)), columns, bands, thinGames)] : []),
     '',
     ...(missing.length ? [`NOT COMPLETE: Practical has no kept report for ${missing.length} position(s) (a "-" or "N of M" above): --ask --dir <work folder> runs it (depth 5; the decisions at depth 7 too).`, ''] : []),
     `Deep score: deeprep's eval is the owner's own tool (qchess_extension, on his PC): node tools/deeprep.mjs eval <held-out months> <the chapter as each system has it> --side ${side} --moves "<the decision's line>", its output given as --deep "Name=<file>".`,

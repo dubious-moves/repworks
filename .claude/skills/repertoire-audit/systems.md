@@ -182,7 +182,11 @@ A win rate on under 20 games reads `THIN` and no row reads it (`--thin N`). Besi
 `Our move at equal Elo` (and its first-N row) gives Lichess's score for its own games with the rating gap taken out,
 `ELO` where the gap moves it 2+ points and 2+ standard errors: with LICHESS_TOKEN set it asks Lichess for the ratings
 (the local index has none; its 16 a minute), without it reads only what the cache holds. Read a games score marked
-`ELO` at equal Elo, never raw. Backed up through our own choices, the score reads above both (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep
+`ELO` at equal Elo, never raw. `--bands default` adds our move by rating band and speed (all, 1600-1999, 2000+, rapid and
+classical at 1800+), at each decision and over the first 10 positions, with each score's standard error and `THIN` under
+20 games, and under the table where the systems' order changes between bands; a band may be read from a local index
+built for it (`name=spec|<address>`). Lichess's bands need LICHESS_TOKEN (16 requests a minute; the cache otherwise).
+Give the order by band in the report: a system that leads only in one band is the owner's to weigh. Backed up through our own choices, the score reads above both (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep's deep
 score, 54.1 Practical d7 at the decisions). Give each, compare each only with the same measure of another system,
 never one beside the other.
 

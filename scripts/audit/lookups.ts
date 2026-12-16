@@ -101,7 +101,9 @@ export async function infoAnswers(http: Http, address: string): Promise<boolean>
  * given). Only reading is stretched: an answer is stamped with the time it was fetched, so
  * Practical reads it by its own rule and a ChessDB answer is never older than its seven days.
  */
-export function createLookups(o: { cacheDir: string; token: string; offline?: boolean; http?: Http; now?: () => number; sleep?: (ms: number) => Promise<void>; explorerDays?: number; local?: LocalIndex; gate?: GateOptions }): Lookups {
+export function createLookups(o: { cacheDir: string; token: string; offline?: boolean; http?: Http; now?: () => number; sleep?: (ms: number) => Promise<void>; explorerDays?: number; local?: LocalIndex; gate?: GateOptions; filter?: ExplorerFilter }): Lookups {
+  // The explorer's filter: his (FILTER) unless a band of ratings or speeds is asked (compare --bands, the owner, 2026-12-16).
+  const F: ExplorerFilter = o.filter ?? FILTER;
   const now = o.now ?? Date.now;
   const file = createFileCache(o.cacheDir, now);
   const stretch = Math.max(0, (o.explorerDays ?? 0) * DAY - TTL.explorer);
@@ -146,7 +148,7 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
   const localIdsOf = (k: string): ReadonlySet<string> | undefined => {
     if (!localIds) {
       localIds = new Map();
-      const tail = `#${filterHash(FILTER)}`;
+      const tail = `#${filterHash(F)}`;
       for (const key of file.keys('explorer')) {
         if (!key.startsWith('local|') || !key.endsWith(tail)) continue;
         const rest = key.slice('local|'.length, -tail.length);
@@ -160,13 +162,13 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
     }
     return localIds.get(k);
   };
-  const lichessKey = (k: string) => `${k}#${filterHash(FILTER)}`;
+  const lichessKey = (k: string) => `${k}#${filterHash(F)}`;
   // The local server's requests go through the gate (local-gate.ts): a few open at once, timed from sending, tried again after a pause.
   const gate: Gate | undefined = local?.address ? (o.http || o.gate ? createGate((u, init) => (o.http ?? nodeHttp)(u, init as Parameters<Http>[1]), o.gate) : localGate(local.address)) : undefined;
   const source: ExplorerSource = local ? { kind: 'local', index: local } : { kind: 'lichess' };
   /** The local index's answer: the cache's under its own key, else the server's (kept); past its plies: missing. */
   async function fromIndex(index: LocalIndex, fen: string): Promise<CompactExplorer | undefined> {
-    const key = localCacheKey(index.id, fen, filterHash(FILTER));
+    const key = localCacheKey(index.id, fen, filterHash(F));
     const hit = (await cache.get('explorer', key, Infinity)) as CompactExplorer | undefined;
     if (hit) return hit;
     if (o.offline || !index.address) {
@@ -179,7 +181,7 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
     stats.localRequests = (stats.localRequests ?? 0) + 1;
     fetched.explorer.add(fenKey(fen));
     try {
-      const res = await gate!.http(localExplorerUrl(fen, FILTER, index.address));
+      const res = await gate!.http(localExplorerUrl(fen, F, index.address));
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       raw = await res.json();
     } catch (e) {
@@ -209,13 +211,13 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
       }
       if (o.offline) {
         // Straight from the cache, under the clients' own keys: nothing is queued behind the rate limit.
-        const hit = (await cache.get('explorer', `${fenKey(fen)}#${filterHash(FILTER)}`, TTL.explorer)) as CompactExplorer | undefined;
+        const hit = (await cache.get('explorer', `${fenKey(fen)}#${filterHash(F)}`, TTL.explorer)) as CompactExplorer | undefined;
         if (!hit) missing.explorer.add(fen);
         else tally('explorer', fen);
         return hit;
       }
       try {
-        const v = await providers.explorer(fen, FILTER);
+        const v = await providers.explorer(fen, F);
         tally('explorer', fen);
         return v;
       } catch (e) {
@@ -262,7 +264,7 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
       let cached = 0;
       const rest: string[] = [];
       for (const k of keys) {
-        const hit = local ? await cache.get('explorer', localCacheKey(local.id, k, filterHash(FILTER)), Infinity) : await cache.get('explorer', lichessKey(k), TTL.explorer);
+        const hit = local ? await cache.get('explorer', localCacheKey(local.id, k, filterHash(F)), Infinity) : await cache.get('explorer', lichessKey(k), TTL.explorer);
         if (hit !== undefined) cached++;
         else rest.push(k);
       }

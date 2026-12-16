@@ -13,7 +13,7 @@ import type { Chapter } from '../../../src/core/study/model.ts';
 import { chooseMove, growSettings, newTree, positionAt, readReplies, type ChooseIn, type Row } from '../../../scripts/audit/grow.ts';
 import { lineEnds, spreadOf, spreadText } from '../../../scripts/audit/growrun.ts';
 import { sansOf } from '../../../scripts/audit/study.ts';
-import { compareTable, THIN_GAMES, type DecisionCell } from '../../../scripts/audit/compare.ts';
+import { bandCellText, bandOrderText, bandText, compareTable, parseBands, THIN_GAMES, type DecisionCell, type SystemColumn } from '../../../scripts/audit/compare.ts';
 import { eloRead, eloText } from '../../../scripts/audit/equalelo.ts';
 import { disagreeText, gamesDisagree, type GamesCandidate } from '../../../scripts/audit/moves.ts';
 import type { PracticalRead } from '../../../scripts/audit/moves.ts';
@@ -287,4 +287,38 @@ test('a line end read at equal Elo where it is had: BAD by it, said on the row',
   assert.match(endRowText(rows[0]!), /our last move: Lichess 57\.9% on 2,136, at equal Elo 54\.2% \(its players \+36\) ELO; the kind read at equal Elo/);
   // Under the bar's games at Lichess: the games' own score decides.
   assert.equal(endRows({ ...base, rule: { ...ENDS_DEFAULT, bad: 56 }, equal: () => ({ raw: 57.9, games: 40, equal: 50, se: 5 }) })[0]!.kind, 'OK');
+});
+
+/* ------------------------------------------------------------------ bands (the owner, 2026-12-16, about 09:00 UTC) */
+
+test('compare --bands: the bands parsed, our move by band with its standard error, THIN, and where the systems\' order changes', () => {
+  const bands = parseBands('default');
+  assert.deepEqual(bands.map((b) => [b.name, b.speeds?.join(',') ?? '', b.ratings?.join(',') ?? '', b.source ?? '']), [
+    ['all', '', '', ''],
+    ['1600-1999', '', '1600,1800', ''],
+    ['2000+', '', '2000,2200,2500', ''],
+    ['slow1800', 'rapid,classical', '1800,2000,2200,2500', ''],
+  ]);
+  assert.deepEqual(parseBands('2000+=2000,2200,2500|localhost:9338')[0], { name: '2000+', ratings: [2000, 2200, 2500], source: 'localhost:9338' }, 'a band read from a local index built for it');
+  assert.throws(() => parseBands('x=1700'), /Lichess's groups/);
+  assert.throws(() => parseBands('x=fast@2000'), /speeds are/);
+  assert.equal(bandText(bands[3]!), "rapid/classical 1800,2000,2200,2500, Lichess's explorer");
+  // The live numbers of 2026-12-16 (Lichess's explorer) at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O.
+  const read = (raw: number, se: number, games: number, equal: number, elo = false) => ({ raw, se, games, equal, ...(elo ? { elo } : {}) });
+  const byBand = (g4: ReturnType<typeof read>[], h4: ReturnType<typeof read>[]): SystemColumn[] => [
+    { name: 'Now', positions: 1, decisions: [{ move: 'g4', positions: 1, first: [], bands: bands.map((b, k) => ({ name: b.name, read: g4[k]! })) }] },
+    { name: 'H2', positions: 1, decisions: [{ move: 'h4', positions: 1, first: [], bands: bands.map((b, k) => ({ name: b.name, read: h4[k]! })) }] },
+  ];
+  const systems = byBand(
+    [read(57.9, 1.0, 2136, 54.2, true), read(58.5, 1.6, 916, 56.6), read(57.5, 1.4, 1220, 54.6, true), read(66.2, 3.6, 157, 62.8)],
+    [read(57.6, 2.3, 449, 58.4), read(53.1, 2.9, 272, 54.1), read(64.4, 3.5, 177, 63.2), read(73.7, 6.9, 38, 69.3)],
+  );
+  const table = compareTable(['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O'], systems, 20, undefined, bands, 10);
+  assert.match(table, /\| Band 2000\+ \(2000,2200,2500, Lichess's explorer\): our move, raw ±SE, at equal Elo \| 57\.5% ±1\.4 on 1,220, at equal Elo 54\.6% ELO \| 64\.4% ±3\.5 on 177, at equal Elo 63\.2% \|/);
+  const lines = bandOrderText(['1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O'], systems, bands, 20);
+  assert.match(lines[1]!, /all: H2 58\.4 > Now 54\.2; 1600-1999: Now 56\.6 > H2 54\.1; 2000\+: H2 63\.2 > Now 54\.6; slow1800: H2 69\.3 > Now 62\.8\. THE ORDER CHANGES in 1600-1999 \(against all\)\./);
+  // A THIN cell is shown, never ordered: under 20 games.
+  assert.match(bandCellText(read(73.7, 6.9, 18, 69.3), 20), /THIN \(under 20 games, not read\)$/);
+  const thin = byBand([read(57.9, 1, 2136, 54.2), read(1, 1, 1, 1), read(1, 1, 1, 1), read(1, 1, 1, 1)], [read(57.6, 2.3, 449, 58.4), read(1, 1, 5, 99), read(1, 1, 5, 99), read(1, 1, 5, 99)]);
+  assert.match(bandOrderText(['x'], thin, bands, 20)[1]!, /1600-1999: no system on enough games/);
 });

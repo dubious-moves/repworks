@@ -17638,3 +17638,26 @@ comparison. In repworks, 7. h4 seem to perform significantly better than the res
   opponents); O-O-O 56.7% on 931, 54.9% (+19); g4 57.9% on 2,136, 54.2% (+36) `ELO`; Nf3 53.5% on 918, 52.9% (+7). So
   at equal Elo 7. h4 leads, by 3.5 over O-O-O and 4.2 over g4, as he read the panel. Tests: `auditGrowFaults1216.test.ts`
   (the score and `ELO`, compare's rows, GAMES DISAGREE at equal Elo, a line end read at equal Elo).
+
+**Rating bands and speeds (the owner, 2026-12-16, about 09:00 UTC, through the coordinator).** His words: "It's probably
+wise to compare different rating bands. The difference is lower if I include 1600s (but h4 is still ahead). If I zoom in on
+2000+, h4 is even further ahead (61% vs 52% & 54%) For comparisons, it's also valuable to see if one branch performs better
+in rapid & classical (1800+). For now we can use lichess explorer for this at specific points. Seeing how much the
+1600-1800 players affected the scores - I think we need to build multiple indexes so that we can compare different rating
+bands and time controls."
+- `compare --bands "name=spec;…"` (`--bands default`: `all=all;1600-1999=1600,1800;2000+=2000,2200,2500;slow1800=rapid,
+  classical@1800,2000,2200,2500`): a spec is `all` (his filter), Lichess's rating groups (his speeds), or
+  `speeds@ratings`, and may end in `|<explorer>` (an address or `local:<id>`: an index built for that band, read under
+  its own filter, for when he has built them). For each band, at each decision and over the first N (10) positions of
+  each system: our move's games, its raw score with its standard error, and at equal Elo where the band has ratings
+  (Lichess's), each cell `THIN` under 20 games and left out of the averages and the order; under the table, at each
+  decision, the systems' order in each band (at equal Elo where every system has one, else raw) and `THE ORDER CHANGES`
+  where it differs from the first band's. Lichess's bands ask with LICHESS_TOKEN, at the app's 16 a minute, each band's
+  answers cached under its own filter's keys; without the token, the cache alone. Not in `moves` yet: its rows read one
+  filter (said in the report).
+- Live from a cloud container on Lichess's explorer at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O
+  (our move raw ±SE on games, at equal Elo): all: h4 57.6 ±2.3 on 449, 58.4; g4 57.9 ±1.0 on 2,136, 54.2 ELO; O-O-O 54.9;
+  Nf3 52.9. 1600-1999: h4 53.1 ±2.9 on 272, 54.1; g4 58.5 ±1.6 on 916, 56.6; O-O-O 53.6; Nf3 50.4. 2000+: h4 64.4 ±3.5 on
+  177, 63.2; g4 57.5 on 1,220, 54.6 ELO; O-O-O 57.2; Nf3 58.2. Rapid and classical, 1800+: h4 73.7 ±6.9 on 38, 69.3; g4
+  66.2 ±3.6 on 157, 62.8; O-O-O 59.2; Nf3 46.8. So the order changes with the band: under 2000 g4 leads, from 2000 and in
+  the slow games h4 does. Test: the bands, a band's cell, THIN, the order and its change, on those numbers.
