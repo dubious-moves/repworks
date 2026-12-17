@@ -169,6 +169,12 @@ that writes nothing to the repo; each step reads the file the one before wrote, 
 `policy-report`, `popularity` (the likelihoods). Ask Maia at equal ratings (`maia --before 0 --mid`) to compare
 with a bucket's results: Ms carries the rating gap.
 
+Which number predicts what people score from a position without games, sharp positions and quiet ones apart (PLAN.md §5.294), a
+report that writes nothing to the repo: Ms, Ms settled where Stockfish's line comes to rest, Stockfish by Lichess's curve, Ms
+after sampled Maia play and their blends, on a Lichess dump part, each step reading the one before's file: `node
+scripts/score-compare.ts sample <dump.pgn.zst> --out sample.json`, then `engine` (`--cache DIR`), `maia`, `rollout --engine
+engine.json --limit 900` (about 2 s a position), `report --sample … --engine … --maia … [--rollout …]`.
+
 What changed between two versions of a study's chapters (PLAN.md §5.214), a change list that writes
 nothing: every line in full, and a link at each item that opens the app at that move when the new
 side is a study in a data repo. Each side is a PGN file, a data repo checkout, or `<checkout>@<rev>`:

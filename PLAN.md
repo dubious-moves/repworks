@@ -18035,3 +18035,56 @@ and its main move suspended; the trainer walking an alternative's other lines, h
 nested alternative left out, the choice not asked again, and "Back to the main line" dropping them), `goOn.test.ts` (the
 main branch active without a walk today; the one-branch-a-session test on an alternative walked today);
 `test/e2e/alternativeLines.spec.ts` (desktop and phone: the alternative's other line next, its marks). Live: TESTING.md.
+
+#### 5.294 Which number predicts what people score where a position has no games: a comparison harness (the owner, 2026-12-17, built)
+
+The owner, on the scan of the chapter h4 plan: H2 with Maia's score (Ms): "For chapters like this where we enter 'rare
+territory' quite early, I like the concept of Maia score. But as you've seen, it is not accurate in tactical/sharp
+positions. Can you do some research on other alternatives similar to this?", then asked for a harness to compare them on
+Lichess games, sharp and quiet positions apart. The scan had found Ms dipping inside half-played exchanges (0.32 after a
+capture, 0.55 once the recapture was played), so the question was whether anything beats Ms in sharp positions.
+
+**`scripts/score-compare.ts`** (pure parts in `score-compare-lib.ts`, tests `test/unit/scripts/scoreCompare.test.ts`), a
+report that writes nothing to the repo; each step reads the file the one before wrote and resumes from its own:
+`sample <dump.pgn.zst>`, `engine`, `maia`, `rollout`, `report` (the head of the file has the flags).
+
+- **The sample**: one position a game from rapid and classical games of two players within 50 rating points of each other,
+  both within 100 of 1500, 1900 or 2300, no game lost on time, fullmoves 6 to 25, 16 pieces or more, the mover's clock 30 s or
+  more: where a repertoire has left the explorer's games, the positions are mostly unique. The outcome is White's score.
+- **The predictors** (White's expected score): Ms as the app asks it (23M model, seven positions before, the players' ratings);
+  **Ms settled**, asked where Stockfish's line from the position comes to rest (no capture, check or promotion next, at most
+  8 plies), so that no exchange is scored half played; Stockfish (the vendored 18 lite, one thread, 100,000 nodes, so every
+  run gives the same numbers) by Lichess's curve and the same fitted on the sample; **Ms after sampled Maia play** (`rollout`:
+  the mean of Ms at the end of 10 continuations of 8 plies, each move drawn from Maia's own policy); and blends by logistic
+  regression, each scored on folds it was not fitted on.
+- **Sharp** is what a shallow look misses: the deep search moved White's share 10 points or more from a 400-node search
+  (swing), or the best move is worth 15 points over the second (an only move).
+- **Scored** by Brier against the result, as skill over the band's mean; differences with a 95% interval from a bootstrap over
+  games.
+
+**First run** (2026-12-17, the dump `lichess_db_standard_rated_2026-11` first 400 MB, 1.2 million games read; 4,568 positions:
+2,000 at 1500, 2,000 at 1900, only 568 at 2300 (equal-rated 2300 games are few in that part); 588 sharp, 13%; the rollout on
+900 of them, half sharp; the engine and Ms steps took 3 minutes each, the rollout 31):
+- **Ms is as good as the engine, sharp positions included.** Brier skill 14.9% (Ms fitted), 14.7% (engine by Lichess's curve);
+  quiet 14.6 against 14.5; sharp 16.8 against 15.6 (the interval of the difference, −6 to +12 thousandths of Brier, holds
+  zero); an only move 11.1 against 8.9. Ms was not worse where the shallow search is wrong; the expected difference did not show.
+- **Ms settled is worse where it matters.** Sharp: 13.2 against 16.8, Brier worse by 8.5 thousandths (1.8 to 14.8); only
+  move 6.0 against 11.1. In quiet positions it makes no difference (14.9 against 14.6). The line it plays out is the
+  engine's best, which people do not play: asked after it, Ms scores a game that is not the one played.
+- **Sampled Maia play does not help**: sharp 18.5 against 18.9, quiet 9.2 against 9.9 (the 900); no interval leaves zero.
+  It costs about 2 s a position.
+- **The one gain is the blend** of the engine and Ms: skill 15.6 against 14.9, Brier better by 1.6 thousandths (0.7 to 2.6)
+  over all positions, 1.3 in quiet ones; in sharp ones 3.6 better but the interval holds zero (588 positions).
+- **Where the two disagree by 12 points or more**, people sided with Ms where it was lower than the engine (quiet: people
+  55.1, Ms 52.1, engine 69.0; sharp 59.2, 50.1, 70.5) and with the engine where Ms was higher (people 40.6, Ms 51.2, engine
+  34.1; sharp 46.2, 49.9, 28.0): the engine's lead is not believed in full and neither is Ms's level there; a flag from the
+  gap says where the number is least sure, not which is right.
+- **Not shown by this test**: a prepared side plays accurately, and in the sample both sides are people. Where the opponent
+  alone errs the engine's weight should be higher than here. The sample is games at equal ratings; it cannot say how a
+  prepared side's lines do. A run with the stronger side much stronger (`--gap 300`, Ms asked at the real ratings) is the
+  nearest proxy, not run. One dump part, one position a game, 588 sharp positions: the sharp intervals are wide.
+
+Not changed in the app, the audit or any decision (the scan of H2 stands as it was: Ms as it is). The research behind the list
+of predictors (Allie's search over a human model, Lc0's Elo-calibrated WDL, Maia-2's outcome head, ChessMimic, Otter,
+Chessbook's model) was read from search summaries and READMEs only: arxiv.org, Substack and Lichess's blogs were outside the
+cloud container's network.
