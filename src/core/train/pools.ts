@@ -381,10 +381,14 @@ export function waysIn(pool: RoutePool, scope?: string): Way[] {
   return scope === undefined ? pool.ways : pool.ways.filter((w) => w.sid === scope);
 }
 
-/** Which ways a walk may take: in `scope`, and those `usable` says (when none is, every way in scope). */
+/**
+ * Which ways a walk may take: in `scope`, and those `usable` says (when none is, every way in scope);
+ * of those, the ones `prefer` says where it says any (§5.291: on the branches active today).
+ */
 export interface WayChoice {
   scope?: string;
   usable?: (way: Way) => boolean;
+  prefer?: (way: Way) => boolean;
 }
 
 /**
@@ -395,7 +399,9 @@ export interface WayChoice {
 export function eligibleWays(pool: RoutePool, choice: WayChoice = {}): Way[] {
   const ways = waysIn(pool, choice.scope).filter((w) => !w.line?.paused);
   const usable = choice.usable ? ways.filter(choice.usable) : ways;
-  return usable.length ? usable : ways;
+  const some = usable.length ? usable : ways;
+  const preferred = choice.prefer ? some.filter(choice.prefer) : some;
+  return preferred.length ? preferred : some;
 }
 
 /** Whether a way was trained, by its own moves' states: one taught or reviewed and not suspended. */
@@ -445,14 +451,72 @@ export function routeToWalk(pool: RoutePool, state: CardState | undefined, scope
 }
 
 /**
- * The line a pool's own review walks by `way` when nothing below it is due: the route's own line, or
- * the drilled way's first active line in scope (walked to the meeting).
+ * The line a pool's own review walks by `way`: the route's own line (the walk goes on past the meeting,
+ * §5.291), or a line through the drilled way in scope, walked on below the meeting: of the lines `ok`
+ * takes (default: every line), the first `prefer` picks (a line with a move due below: the pool is
+ * graded on its walk), else the first; else the first active line.
  */
-export function homeLine(index: RepertoireIndex, way: Way, scope?: string): Line | undefined {
+export function homeLine(index: RepertoireIndex, way: Way, scope?: string, ok: (line: Line) => boolean = () => true, prefer: (line: Line) => boolean = () => false): Line | undefined {
   if (way.line) return way.line.paused ? undefined : way.line;
   const n = way.path.length;
-  return index.lines.find((l) => !l.paused && (scope === undefined || l.sid === scope) && l.sid === way.sid && l.cid === way.cid && l.path.length > n && common(l.path, way.path) === n);
+  const through = index.lines.filter((l) => !l.paused && (scope === undefined || l.sid === scope) && l.sid === way.sid && l.cid === way.cid && l.path.length > n && common(l.path, way.path) === n);
+  const fine = through.filter(ok);
+  return fine.find(prefer) ?? fine[0] ?? through[0];
 }
+
+/**
+ * Where a walk goes on past a transposition (the owner, 2026-12-17, §5.291: "some lines end where they
+ * should continue in a transposition ... make both structures lead to the same reviewing result"): a
+ * line whose last position another node of the same side's repertoire reaches and goes on from (a
+ * "transposes to" note, a pool's route, or none) is walked on from there, as a copy of the drilled
+ * line written out under it would be. The node: one in the line's chapter first, then its study, then
+ * any, in the index's order; below it, of the lines not paused that `ok` takes (`at`: the node's moves),
+ * the first `prefer` picks (one holding a move due), else the first. None where no node goes on, where
+ * the position is met earlier on the line itself, or where it is one of `seen` (a walk goes through a
+ * position once).
+ */
+export function goOnFrom(index: RepertoireIndex, line: Line, ok: (l: Line, at: number) => boolean = () => true, prefer: (l: Line, at: number) => boolean = () => false, seen: Set<PositionKey> = new Set()): { line: Line; at: number } | undefined {
+  const end = lineEnds(index).get(line);
+  if (!end?.transposes || seen.has(end.key) || line.cards.length === 0) return undefined;
+  seen.add(end.key);
+  const side = sideOfCard(line.cards[0]!);
+  const n = line.path.length;
+  const rank = (o: Occurrence) => (o.sid === line.sid ? (o.cid === line.cid ? 0 : 1) : 2);
+  const goers = (index.reached.get(end.key) ?? [])
+    .filter((o) => !(o.sid === line.sid && o.cid === line.cid && o.path.length <= n && common(o.path, line.path) === o.path.length))
+    .map((o, i) => ({ o, i }))
+    .sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i);
+  for (const { o } of goers) {
+    const at = o.path.length;
+    const below = index.lines.filter((l) => !l.paused && l.sid === o.sid && l.cid === o.cid && l.path.length > at && common(l.path, o.path) === at && l.cards.length > 0 && sideOfCard(l.cards[0]!) === side && ok(l, at));
+    const pick = below.find((l) => prefer(l, at)) ?? below[0];
+    if (pick) return { line: pick, at };
+  }
+  return undefined;
+}
+
+/**
+ * A walk joined to `next` from its ply `at` (§5.291): the walk's moves, then `next`'s from the same
+ * position on, as a walk by another way is (`via`: the line of the study it stands for stays the
+ * walk's, each stretch in its own chapter).
+ */
+export function joinWalk(walk: Line, next: Line, at: number): Line {
+  const from = walk.path.length;
+  const cards = [...walk.cards];
+  const plies = [...walk.plies];
+  next.cards.forEach((c, i) => {
+    const p = next.plies[i]!;
+    if (p >= at) {
+      cards.push(c);
+      plies.push(from + p - at);
+    }
+  });
+  const parts = walk.via?.parts ?? [{ line: walk, from: 0, at: 0 }];
+  return { sid: walk.sid, cid: walk.cid, known: walk.known, path: [...walk.path, ...next.path.slice(at)], cards, plies, via: { line: studyLine(walk), parts: [...parts, { line: next, from, at }] } };
+}
+
+/** The line of the study under a walk's last moves (§5.262, §5.291): the last stretch's line. */
+export const lastLine = (walk: Line): Line => walk.via?.parts.at(-1)?.line ?? walk;
 
 /**
  * Each way's share of the walks from its reach in the games (§5.262): reach over the pool's total,

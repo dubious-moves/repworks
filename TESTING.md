@@ -2763,3 +2763,14 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   Windows: the order of the closes was tested on Linux only.
 - `grow` at a line of his that ends on Black's move past the games should run, its grow.md head saying "past the games"
   with Maia's shares, on his local index too (checked from the cloud on Lichess's explorer only).
+
+### Transpositions and choices reviewed alike (PLAN.md §5.291, 2026-12-17)
+
+- Today's queue of "1. Nc3: trials": a line ending in a transposition (for one, 5... O-O 6. h4 Bxf4 7. Qxf4, or 6... Nc6
+  7. Bg5 Be7 8. O-O-O into Jobava simplified) should no longer end there: the walk goes on along the line it meets to an
+  end, the chapter's name above the board changing to that chapter's once past the note. Whether the moves past the note
+  should be asked or played for you is worth a word (they follow your auto-play setting, as a copy's would).
+- A choice (two moves of yours at a position): after finishing one branch, the queue should not bring a line through the
+  other branch the same day, even if you missed a move on the one you walked (that move comes back on the same branch).
+  Playing the main move where an alternative is asked should no longer replay a line you have just done.
+

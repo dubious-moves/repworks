@@ -441,7 +441,8 @@ test('random repertoires: every planned ask graded once, every teach taught once
     assert.equal(new Set(reviewed_).size, reviewed_.length, `seed ${seed}: a card reviewed twice`);
     assert.equal(new Set(taught).size, taught.length, `seed ${seed}: a card taught twice`);
     for (const c of plan.lines.flatMap((l) => l.ask)) assert.ok(reviewed_.includes(c) || leftForItsBranch(w.ix, a.effects, c), `seed ${seed}: ask ${c} not graded`);
-    for (const c of plan.lines.flatMap((l) => l.teach)) assert.ok(taught.includes(c), `seed ${seed}: teach ${c} not taught`);
+    // A move to teach below a choice is left for its branch too, where the answer took another one.
+    for (const c of plan.lines.flatMap((l) => l.teach)) assert.ok(taught.includes(c) || leftForItsBranch(w.ix, a.effects, c), `seed ${seed}: teach ${c} not taught`);
     for (const c of taught) assert.ok(statusOf(states.get(c)) === 'fresh', `seed ${seed}`);
     for (const e of a.effects) if (e.type === 'wait') assert.ok(e.ms >= MIN_PACE_MS);
     asks += reviewed_.length;

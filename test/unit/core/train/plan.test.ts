@@ -82,7 +82,8 @@ test('a due card on a transposition is asked once, on the first line that reache
   const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
   states.set(card('d4 Nf6 c4 e6 Nf3'), dueNow);
   const { plan: p } = plan(ix, states);
-  assert.deepEqual(show(p), ['review: d4 Nf6 c4 e6 Nf3 | ask 1 teach 0']);
+  // Chapter1's line ends where Chapter2 goes on: its walk goes on there (§5.291), and Chapter2 is not walked again.
+  assert.deepEqual(show(p), ['review: d4 Nf6 c4 e6 Nf3 b6 | ask 1 teach 0']);
 });
 
 test('a move never answered on a review line is taught there, and not again on a new line', () => {

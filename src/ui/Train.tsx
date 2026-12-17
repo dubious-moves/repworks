@@ -567,7 +567,9 @@ function Session(props: { s: SessionView }) {
   const moves = start ? numbered(start, s.path) : s.path.join(' ');
   const aside = s.aside;
   const asideMoves = aside && aside.ply > 0 ? numbered(aside.line.positions[0]!, aside.line.sans.slice(0, aside.ply)) : '';
-  const chapterName = s.chapter ? (header(s.chapter, 'ChapterName') ?? s.chapter.id) : '';
+  // A walk by another way, or on past a transposition (§5.262, §5.291): the chapter of the stretch on the board.
+  const named = s.line?.via ? (studyAt(s, s.path).chapter ?? s.chapter) : s.chapter;
+  const chapterName = named ? (header(named, 'ChapterName') ?? named.id) : '';
   const commentPositions = () => {
     const at = studyAt(s, commentPath);
     const was = commentPath.length ? studyAt(s, commentPath.slice(0, -1)) : undefined;

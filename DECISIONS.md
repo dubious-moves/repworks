@@ -3415,3 +3415,16 @@ The technical calls, each with its reason:
   order. And `apply` writes only the chapters its ops name, refusing ops that would change a note elsewhere. Why: `apply`
   with ops for H2 alone rewrote two of H2's notes into H1 (paused) and wrote H1's file. Was: the most moves below it, then
   the first chapter, and every chapter whose notes changed was written.
+
+## Revision of 2026-12-17 (transpositions and choices reviewed alike: PLAN.md §5.291)
+- **A review walk that reaches a transposition goes on past it**, along a line from the position it meets (its own chapter
+  first, then its study, then any; one with a due move first), to that line's end, as a copy of the line under the note would
+  be walked. A pool due with nothing below it due walks on past its meeting too. Why: the owner, reviewing his H2 trial, met
+  lines ending at their transposition where the same chapter written with copies would go on, and asked that both ways of
+  writing it review alike. Was: a line ended at its note, and a pool's own walk stopped at the meeting (§5.262).
+- **A choice is one review item in a session, and a branch walked today stays its branch for the day.** The planner walks a
+  due move on a line through the branches active today; the active branch is one walked today, else (as before) one learned
+  with nothing due, else the earliest due. Why: the owner met an alternative's line right after finishing the main line, and
+  choosing the main move there walked the same line again. Was: a due move was walked on the first line holding it, through
+  any branch, and a move missed on the branch just walked, due again later that day, could hand the choice to the other branch.
+

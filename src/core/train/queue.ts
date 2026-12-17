@@ -12,7 +12,8 @@
 //   one by one (their moves are still taught, and counted, as new moves).
 // - Alternative lines (§5.283, ../repertoire/choices.ts): where a chapter's tree branches on a move of
 //   ours, one branch is active and the others' due moves are held, left out of `due` and `later`
-//   (counted in `heldByChoice`) until the user chooses that branch.
+//   (counted in `heldByChoice`) until the user chooses that branch. A branch walked today stays the
+//   active one for the rest of the day (§5.291); `activeByChoice` tells the planner which.
 // Core has no clock: the app passes in the day's bounds (the device's local midnights) and now.
 import type { CardId } from '../progress/cards.ts';
 import { retrievability } from '../progress/fsrs.ts';
@@ -95,6 +96,8 @@ export interface DailyQueue {
   pausedLines: number;
   /** Due moves held because their choice is reviewed through another branch (§5.283), the earliest first. */
   heldByChoice: CardId[];
+  /** The branch active at each choice today (its move's SAN, by the choice's id): the planner walks these (§5.291). */
+  activeByChoice?: Map<string, string>;
 }
 
 export interface QueueOptions {
@@ -142,7 +145,12 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
   // due. A move whose learning step ends later today counts as due for which branch is active.
   const dueBy = new Map<CardId, number>();
   for (const d of [...due, ...later]) dueBy.set(d.card, d.due);
-  const { held: byChoice } = activeBranches(index, dueBy, (card) => statusOf(states.get(card)) !== 'fresh');
+  const answeredToday = (card: CardId) => {
+    const state = states.get(card);
+    const at = Math.max(state?.card.lastReview ?? -Infinity, state?.taught ?? -Infinity);
+    return at >= day.start && at < day.end;
+  };
+  const { held: byChoice, active: activeByChoice } = activeBranches(index, dueBy, (card) => statusOf(states.get(card)) !== 'fresh', answeredToday);
   const heldByChoice = due.filter((d) => byChoice.has(d.card)).sort((a, b) => a.due - b.due).map((d) => d.card);
   for (const list of [due, later]) for (let i = list.length - 1; i >= 0; i--) if (byChoice.has(list[i]!.card)) list.splice(i, 1);
   const byDue = (a: DueCard, b: DueCard) => a.due - b.due || (a.card < b.card ? -1 : a.card > b.card ? 1 : 0);
@@ -203,6 +211,7 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
 
   const pausedLines = lines.filter((l) => l.paused).length;
   const queue: DailyQueue = { due, later, taughtToday, room, newLines, newCards, knownLines, knownCards, orphaned, pausedLines, heldByChoice };
+  if (activeByChoice.size) queue.activeByChoice = activeByChoice;
   if (scope !== undefined) queue.scope = scope;
   return queue;
 }

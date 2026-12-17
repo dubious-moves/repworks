@@ -9,8 +9,10 @@
 // - By the chapter's tree, not by position: two chapters that play different moves in one position
 //   (1. d4 in one, 1. e4 in another) are separate chapters, not a choice, and stay as before (D3:
 //   both accepted, the other then asked).
-// - One branch of a choice is active (`activeBranches`): a branch learned with nothing due (the first
-//   such in tree order), else the branch with the earliest due move. The other branches' moves are
+// - One branch of a choice is active (`activeBranches`): a branch walked today (the first such in tree
+//   order: the choice was reviewed today, and stays reviewed through that branch for the rest of the
+//   day, §5.291), else a branch learned with nothing due (the first such), else the branch with the
+//   earliest due move. The other branches' moves are
 //   held: never due while their choice is reviewed through another branch, and asked again only when
 //   the user chooses that branch. A branch with nothing learned is new material, taught as new lines
 //   are, and holds nothing.
@@ -111,9 +113,12 @@ export interface ChoiceHold {
 /**
  * Which branch of each choice is active today, and the moves the others hold back. `due`: the moves
  * due by their own schedules, with when (a move in its learning step counts once the step has
- * passed); `learned`: whether a move has been taught or reviewed.
+ * passed); `learned`: whether a move has been taught or reviewed; `today`: whether it was answered
+ * (reviewed or taught) today. A branch walked today is the choice's for the rest of the day (the
+ * owner, 2026-12-17, §5.291: a move of it missed and due again later today no longer hands the choice
+ * to the other branch, which would walk the same line twice when he chooses the main move again).
  */
-export function activeBranches(index: Pick<RepertoireIndex, 'lines'>, due: ReadonlyMap<CardId, number>, learned: (card: CardId) => boolean): ChoiceHold {
+export function activeBranches(index: Pick<RepertoireIndex, 'lines'>, due: ReadonlyMap<CardId, number>, learned: (card: CardId) => boolean, today: (card: CardId) => boolean = () => false): ChoiceHold {
   const held = new Set<CardId>();
   const active = new Map<string, string>();
   const groups = choiceGroups(index);
@@ -132,24 +137,26 @@ export function activeBranches(index: Pick<RepertoireIndex, 'lines'>, due: Reado
   const sorted = [...groups.values()].sort((a, b) => b.path.length - a.path.length);
   for (const group of sorted) {
     // Each branch's moves at and below the choice: whether one was learned, and the earliest due.
-    const branches = new Map<string, { due: number; learned: boolean }>();
-    for (const san of group.sans) branches.set(san, { due: Infinity, learned: false });
+    const branches = new Map<string, { due: number; learned: boolean; today: boolean }>();
+    for (const san of group.sans) branches.set(san, { due: Infinity, learned: false, today: false });
     for (const c of group.crossings) {
       const b = branches.get(c.san)!;
       for (let i = c.at; i < c.line.cards.length; i++) {
         const card = c.line.cards[i]!;
         if (learned(card)) b.learned = true;
+        if (today(card)) b.today = true;
         if (due.has(card) && !held.has(card)) b.due = Math.min(b.due, due.get(card)!);
       }
     }
-    let pick: string | undefined;
-    for (const san of group.sans) {
-      const b = branches.get(san)!;
-      if (b.learned && b.due === Infinity) {
-        pick = san;
-        break;
+    let pick = group.sans.find((san) => branches.get(san)!.today);
+    if (pick === undefined)
+      for (const san of group.sans) {
+        const b = branches.get(san)!;
+        if (b.learned && b.due === Infinity) {
+          pick = san;
+          break;
+        }
       }
-    }
     if (pick === undefined) {
       // The earliest due; a tie goes to the first in tree order.
       let best = Infinity;
@@ -175,6 +182,26 @@ export function activeBranches(index: Pick<RepertoireIndex, 'lines'>, due: Reado
     }
   }
   return { held, active };
+}
+
+/**
+ * Each line that goes through a branch not active at its choice (§5.283's `active`), with the ply of
+ * the first such move: the planner walks a due move on a line through the active branches, so that a
+ * choice is one review item in a session (the owner, 2026-12-17, §5.291).
+ */
+export function offBranches(index: Pick<RepertoireIndex, 'lines'>, active: ReadonlyMap<string, string>): Map<Line, number> {
+  const out = new Map<Line, number>();
+  if (!active.size) return out;
+  for (const group of choiceGroups(index).values()) {
+    const pick = active.get(group.id);
+    if (pick === undefined) continue;
+    for (const c of group.crossings) {
+      if (c.san === pick) continue;
+      const ply = c.line.plies[c.at]!;
+      if (ply < (out.get(c.line) ?? Infinity)) out.set(c.line, ply);
+    }
+  }
+  return out;
 }
 
 /**

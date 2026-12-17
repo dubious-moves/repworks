@@ -19,8 +19,17 @@
 //   drilled way goes by one of the pool's ways (`walkVia`), the t-th walk through the pool taking
 //   the way the weighted turn names (t: the pool's reviews not Again, plus the walks through it
 //   earlier in the plan). The first walk through a pool asks its way's own moves and grades the
-//   pool once; a later walk takes its way with nothing of the pool asked. A pool due with nothing
-//   below it due walks its way alone, to the meeting (`homeLine`).
+//   pool once; a later walk takes its way with nothing of the pool asked. A pool due walks its way
+//   (`homeLine`) on below the meeting, by a line with a move due there if one has.
+// - Past a transposition (§5.291, the owner, 2026-12-17): a review walk that reaches its line's end
+//   where the position is drilled elsewhere (a "transposes to" note, a pool's route, or none) goes on
+//   along a line from there (`goOnFrom`: one holding a move due first, else the drilled line), to its
+//   end, as a copy of that line written out under the note would: so the two ways of writing a
+//   transposition are reviewed alike.
+// - Choices (§5.283, §5.291): a due move is walked on a line through the branches active today
+//   (`queue.activeByChoice`); a line through another branch is walked only for a due move no such
+//   line holds. So a choice is one review item in a session: its other branch is not walked after
+//   it, which would bring the same line again when the user chooses the main move.
 // On the way, a card never answered is taught where it is first met (§5.6), or asked if it is
 // known; every card is asked or taught at most once in a plan. A line left with nothing to ask or
 // teach is dropped. The plan is data: the trainer may still change course when a conflict move
@@ -29,7 +38,9 @@ import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import type { RankOf } from '../repertoire/priorityFile.ts';
-import { homeLine, trainedWay, walkVia, wayAt, waysIn, type RoutePool, type Way, type WayChoice } from './pools.ts';
+import type { PositionKey } from '../chess/positionKey.ts';
+import { offBranches } from '../repertoire/choices.ts';
+import { goOnFrom, homeLine, joinWalk, lastLine, trainedWay, walkVia, wayAt, waysIn, type RoutePool, type Way, type WayChoice } from './pools.ts';
 import { knownCardsOf, statusOf, type DailyQueue } from './queue.ts';
 
 /** `pick`: a line picked from the training screen's list (§5.16). */
@@ -80,7 +91,6 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
   const handled = new Set<CardId>();
   const out: PlannedLine[] = [];
   const pools = index.pools;
-  const choice: WayChoice = { ...(queue.scope !== undefined ? { scope: queue.scope } : {}), usable: trainedWay(states) };
   const turns = (pool: RoutePool) => states.get(pool.card)?.turns ?? 0;
   // The walks through each pool so far in the plan, and the pools graded (once a plan).
   const met = new Map<CardId, number>();
@@ -90,15 +100,25 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
     met.set(pool.card, k + 1);
     return wayAt(pool, turns(pool) + k, choice);
   };
+  // The lines through a branch not active today at a choice (§5.291), with the ply of that move.
+  const off = queue.activeByChoice ? offBranches(index, queue.activeByChoice) : new Map<Line, number>();
+  const onActive = (line: Line, from = 0) => (off.get(line) ?? Infinity) < from || !off.has(line);
+  const holdsDue = (line: Line, from = 0) => line.cards.some((c, i) => line.plies[i]! >= from && due.has(c) && !handled.has(c));
+  // The ways a walk takes into a pool: trained ones, and of those the ones on the branches active today (§5.291).
+  const onActiveWay = (way: Way) => {
+    const line = way.line ?? homeLine(index, way, undefined, (l) => onActive(l));
+    return line !== undefined && onActive(line);
+  };
+  const choice: WayChoice = { ...(queue.scope !== undefined ? { scope: queue.scope } : {}), usable: trainedWay(states), ...(off.size ? { prefer: onActiveWay } : {}) };
   // Each due pool's own walk, by the way its next turn names: that line, the way's moves as its due
   // cards, and the pool's recall.
-  const homes = new Map<Line, { pool: RoutePool; cards: Set<CardId>; end: number; recall: number }>();
+  const homes = new Map<Line, { pool: RoutePool; cards: Set<CardId>; recall: number }>();
   for (const d of queue.due) {
     const pool = pools?.pools.get(d.card);
     const way = pool && wayAt(pool, turns(pool), choice);
-    const home = way && homeLine(index, way, queue.scope);
+    const home = way && homeLine(index, way, queue.scope, (l) => onActive(l), (l) => holdsDue(l, way.path.length));
     if (!pool || !way || !home) continue;
-    homes.set(home, { pool, cards: new Set(way.cards.filter((c) => !states.get(c)?.suspended)), end: way.path.length, recall: d.recall });
+    homes.set(home, { pool, cards: new Set(way.cards.filter((c) => !states.get(c)?.suspended)), recall: d.recall });
   }
   const isDue = (line: Line, card: CardId) => due.has(card) || homes.get(line)?.cards.has(card) === true;
 
@@ -123,6 +143,18 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
         const pool = pools.pools.get(route.pool)!;
         met.set(pool.card, (met.get(pool.card) ?? 0) + 1);
         ways = [{ pool, way: route }, ...ways];
+      }
+    }
+    // Past a transposition the walk goes on along a line from there (§5.291), by a line through the
+    // branches active today, one with a move due first; each position once.
+    if (kind === 'review') {
+      const seen = new Set<PositionKey>();
+      while (walkEnd >= walked.path.length) {
+        const next = goOnFrom(index, lastLine(walked), (l, at) => onActive(l, at), (l, at) => holdsDue(l, at), seen);
+        if (!next) break;
+        const before = walked.path.length;
+        walked = joinWalk(walked, next.line, next.at);
+        walkEnd = tailEnd(walked, before);
       }
     }
     // The ways' own moves of the pools not graded yet in the plan: asked, the pool's one review.
@@ -180,13 +212,12 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
 
   const pooledRecall = new Map<Line, number>([...homes].map(([line, w]) => [line, w.recall]));
   for (const chapter of rankOf ? byPriority(lines, queue, rankOf, pooledRecall) : byRecall(lines, queue, pooledRecall)) {
-    for (const line of chapter) {
+    // The lines through the branches active today first; one through another branch only for a due
+    // move none of them held (§5.291). A pool's own walk goes on past its meeting (§5.291).
+    for (const line of [...chapter.filter((l) => onActive(l)), ...chapter.filter((l) => !onActive(l))]) {
       const end = endAt(line, (c) => isDue(line, c));
       if (end <= 0) continue;
-      // A pool's own walk with nothing else due on its line stops at the meeting (§5.262).
-      const home = homes.get(line);
-      const alone = home !== undefined && endAt(line, (c) => due.has(c)) === 0;
-      walk('review', line, alone ? Math.max(end, Math.min(home.end, line.path.length)) : tailEnd(line, end));
+      walk('review', line, tailEnd(line, end));
     }
   }
   for (const line of queue.newLines) walk('new', line, line.path.length);

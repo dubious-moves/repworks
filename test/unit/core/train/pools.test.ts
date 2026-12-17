@@ -211,9 +211,10 @@ test('a pooled move is never due on its own; its pool is, from its weakest way m
   assert.deepEqual(queue.due.map((d) => d.card), [POOL]);
   const plan = planSession(ix, queue, all);
   assert.equal(plan.lines.length, 1);
-  // Its first turn is the drilled way (route 1 of 3): the QGD walked to the meeting, its two own moves asked.
+  // Its first turn is the drilled way (route 1 of 3): the QGD walked, its two own moves asked, and on past
+  // the meeting to the line's end (§5.291: no longer stopping there).
   const [walk] = plan.lines;
-  assert.deepEqual(walk!.line.path.slice(0, walk!.end), ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6']);
+  assert.deepEqual(walk!.line.path.slice(0, walk!.end), ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5', 'Be7', 'e3', 'O-O', 'Nf3']);
   assert.deepEqual(walk!.ask, DRILLED);
   assert.deepEqual(walk!.ways, [{ card: POOL, route: 1, routes: 3, cards: DRILLED }]);
   // The list shows both routes, numbered after the drilled way, the pool due on the line walked next.
@@ -288,8 +289,10 @@ test('a way never trained is not walked in review; one half trained teaches its 
   for (const c of DRILLED) states.get(c)!.suspended = true;
   const all = withPoolStates(states, ix.pools, eventsOf, DEFAULT_PARAMS);
   // Route 2 (A) was never taught: the pool is due by B, and its walk goes by B (route 3), A waiting as new material.
+  // Past the meeting it goes on along the QGD to its end, as a copy written out under B would (§5.291).
   const plan = planSession(ix, todaysQueue(ix, all, { ...DEFAULT_TRAIN, newPerDay: 0 }, day), all);
-  assert.deepEqual(plan.lines.map((l) => [l.line.path.join(' '), l.ask, l.teach.length, l.ways]), [['d4 Nf6 c4 d5 Nc3 e6', [routeB], 0, [{ card: POOL, route: 3, routes: 3, cards: [routeB] }]]]);
+  assert.deepEqual(plan.lines.map((l) => [l.line.path.join(' '), l.ask, l.teach.length, l.ways]), [['d4 Nf6 c4 d5 Nc3 e6 Bg5 Be7 e3 O-O Nf3', [routeB], 0, [{ card: POOL, route: 3, routes: 3, cards: [routeB] }]]]);
+  assert.equal(plan.lines[0]!.end, 11);
   // A route of two own moves, 2. c4 and 3. Nc3, only the first ever taught: the walk teaches the second.
   const ix1 = withPools(index(QGD, INDIAN1), 2);
   const own = ix1.pools!.pools.get(POOL)!.routes[0]!.cards;

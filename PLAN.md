@@ -16365,7 +16365,7 @@ Nf6, sometimes 4. Nc3 Nf6 5. Nf3 e5), by the games. The details below are this s
   whether the pool is due or not, an early review as §5.106 has for a move asked on the way: without it the default start
   ("one move before the first move asked") would start past the meeting and the way would never be seen. A pool due with
   nothing below it due walks its way alone to the meeting (`homeLine`: the route, or the drilled way's first active line,
-  stopped there).
+  stopped there). Changed by §5.291: it walks on past the meeting to a line's end.
 - **In turn, by the games** (`wayAt`, `weightedTurn`): the t-th walk through a pool takes the way of the t-th turn of a
   smooth weighted round robin over the ways' weights (a way weighted twice another comes twice as often, evenly spread:
   2:1 gives 1, 2, 1, 1, 2, 1). t is the pool's reviews not Again (`turns`, §5.260) plus the walks through it earlier in
@@ -17053,7 +17053,8 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
   one position stay as D3 had them (both accepted, the other then asked). The audit's `[ALTERNATIVE]` mark (§5.255) is
   untouched: it says what the audit drills, and its lines are choices here like any other.
 - **One review item** (`activeBranches`, used by `todaysQueue`): each choice has one active branch, a branch learned with
-  nothing due (the first in tree order), else the one with the earliest due move (a move whose learning step ends later
+  nothing due (the first in tree order), else the one with the earliest due move (since §5.291, a branch walked today
+  first, and the planner walks only the active branches) (a move whose learning step ends later
   today counts). The other branches' due moves are held: left out of `due` and `later`, listed in the queue's
   `heldByChoice` and the plan's `held`. A move is held only when every line it lies on reaches it through a held branch,
   so a move shared with another chapter or a line outside the choice stays due; nested choices are decided deepest first.
@@ -17874,3 +17875,55 @@ Tests: `test/unit/core/repertoire/choices.test.ts` (marked to the session's end 
 and graded; back in the middle of the alternative, its wait dropped, the alternative played again and back again; the main
 move played where an alternative was planned is no alternative line), `alternativeLines.spec.ts` (desktop and phone: the
 mark, the frame, back from the session's end, the main line to its end).
+
+#### 5.291 Transpositions and choices reviewed alike however a chapter is written (the owner, 2026-12-17, built)
+
+"When I review "Today's queue" of the H2 chapter in 1. Nc3 trials - some lines end where they should continue in a
+transposition (route or pooling). This might be fixable by only adjusting the chapter structure/comments, but it's
+probably better to make both structures lead to the same reviewing result. I also think that alternative lines are being
+drilled even though I've just completed the main line, so if I choose the main line again I basically get the exact same
+line twice in a row (even auto-played)."
+
+Reproduced on his data (the trial study's queue after his morning's sync, with a script over the app's own index, queue
+and planner): a due route pool's own walk stopped at the meeting (§5.262's `homeLine`, "walked to the meeting"), as on his
+phone that morning (5... O-O 6. h4 c5 7. h5 Bxf4 8. Qxf4, then the session's end); the two lines that transpose into
+Jobava simplified in the 1. Nc3 study (7. Bg5 Be7 8. O-O-O and 7. Bg5 h6 8. O-O-O Be7) ended at their notes; and a due
+move above a choice was walked on the first line in the tree, through whichever branch: 6... h6 7. g4 stopped short of the
+main move 8. exf4, never learned, then 7. g4 was walked again for 8. Qxf4's line. And the choice's active branch changed
+under him: a move of the branch he had just walked, missed, is due again later the same day, so the branch's earliest due
+move was now the other branch's, which became active; its line came next, and choosing the main move there walked the
+same line again, every move answered already.
+
+- **Past a transposition** (`goOnFrom`, `joinWalk`, `lastLine` in `src/core/train/pools.ts`; `planSession`): a review walk
+  that reaches its line's end where another node of the same side's repertoire reaches that position and goes on (§5.264's
+  `lineEnds`: a "transposes to" note, a pool's route, or none) goes on from there along a line, to its end or short of a
+  move never answered (as §5.106's tail), as a copy of that line written under the note would be walked. The node: one in
+  the line's own chapter first, then its study, then any, in the index's order, out of the queue's scope too (his notes
+  into Jobava simplified go on into the 1. Nc3 study). Below it, a line not paused and through the branches active today,
+  one holding a due move not yet asked first (the two walked as one), else the first. Again where that line's end
+  transposes too, each position once. The walk is a walk of its own as §5.262's is (`via`: it stands for the line in the
+  list, each stretch's comments, arrows and choices read in its own chapter); the training screen names the chapter of the
+  stretch on the board. Moves past the note are asked or played as on any review line (by the auto-play mode). Only review
+  walks: a new line is still learned to its note.
+- **A pool's own walk** goes on past the meeting too: its home is a line through the way's meeting holding a due move if
+  one does (the pool graded on that walk), else the first, and a route's walk goes on by the drilled line.
+- **A choice is one review item in a session** (`offBranches` in `choices.ts`, `DailyQueue.activeByChoice`): the planner
+  walks each chapter's lines through the branches active today first, so a due move above a choice is asked on the
+  active branch's line; a line through another branch is walked only for a due move none of them held (one shared with
+  another chapter). A pool's way into a meeting is taken on the active branches where one is (`WayChoice.prefer`).
+- **A branch walked today stays the choice's for the day** (`activeBranches`' `today`: a move at or below the choice on that
+  branch reviewed or taught since the day's start): its moves due again later that day are asked on it, and the other
+  branches' due moves stay held until another day. Before: a branch learned with nothing due, else the earliest due.
+- Measured on his data before and after (the trial study's queue on 2026-12-17 and on the same states 1 to 8 days on):
+  review walks ending at a transposition or short of a move through another branch, 4 or 5 a day before, none after; walks
+  through two branches of a choice in one plan, 0 in the trial study and 1 in the 1. Nc3 study before, none after; the
+  day's plan 28 walks against 32 (the branches walked that morning holding three more due moves of the others).
+
+Tests: `test/unit/core/train/goOn.test.ts` (a note's line walked on by the drilled line, its parts and place; a line due
+below it walked as one; a pool's own walk by the drilled way and by the route, on past the meeting; into another study out
+of scope; nothing to go on by; `joinWalk`; a branch walked today kept with a missed move due again; a due move above a choice
+walked on the active branch, and with the main branch never learned; the trainer walking a joined walk to its end); the
+older tests that read a walk stopping at a meeting or a note now read it going on (`plan.test.ts`, `pools.test.ts`,
+`poolWays.test.ts`), and the trainer's random repertoires leave a move to teach below a choice to its branch as they did a
+move to ask. `test/e2e/goOn.spec.ts` (desktop and phone: a Réti line's "transposes to" note into the QGD chapter, its last
+move due: the walk goes on to the QGD's end, the chapter named there, one review pushed). Live: TESTING.md.

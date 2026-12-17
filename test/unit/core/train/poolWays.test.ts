@@ -160,9 +160,9 @@ test("his old reviews of the drilled moves carry into the pool: its first state 
   assert.deepEqual(all.get(POOL)!.card, states.get(D_CARDS[1]!)!.card);
   const queue = todaysQueue(ix, all, DEFAULT_TRAIN, day);
   assert.deepEqual(queue.due.map((d) => d.card), [POOL]);
-  // Due alone, its walk goes to the meeting and stops there.
+  // Due alone, its walk goes through the meeting and on to the line's end (§5.291), asking only the pool.
   const plan = planSession(ix, queue, all);
-  assert.deepEqual(plan.lines.map((l) => [l.end, l.ask, l.ways?.[0]?.cards]), [[10, D_CARDS, D_CARDS]]);
+  assert.deepEqual(plan.lines.map((l) => [l.end, l.line.path.length, l.ask, l.ways?.[0]?.cards]), [[12, 12, D_CARDS, D_CARDS]]);
   // The list: the pool due on the line its next review walks, the drilled way's first; not on the other.
   const rows = chapterRows(ix, all, DEFAULT_TRAIN, day)[0]!.lines;
   assert.deepEqual(rows.map((r) => [r.line.path.slice(6).join(' '), r.due, r.route?.n]), [
