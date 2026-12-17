@@ -8,14 +8,51 @@ import { effect } from '@preact/signals';
 import { lastCursor, stepComments, playedLines, type CommentsCursor, type PlayedLine } from '../core/repertoire/lines.ts';
 import { nodeAt, positionAt } from '../core/study/tree.ts';
 import type { Press } from '../core/train/showGrade.ts';
-import { commentId, endPreview, preview, showLine } from './preview.ts';
-import { linesMode, press, quizzedLater, releaseHeld, session, studyAt, type SessionView } from './train.ts';
+import { findRefutation, type RefutationSource } from '../core/train/refutation.ts';
+import { moveMs, pausesOf } from './pace.ts';
+import { commentId, endPreview, playPreviewOn, preview, showLine } from './preview.ts';
+import { linesMode, playMove, press, quizzedLater, releaseHeld, session, studyAt, type SessionView } from './train.ts';
 import { trainPrefs } from './trainPrefs.ts';
 
 /** A press of show and grade's keys, the lines mode's first. */
 export function pressKey(p: Press): void {
   if ((p === 'next' || p === 'wrong') && linesPress(p)) return;
   press(p);
+}
+
+/**
+ * A move played on the training board (PLAN.md §5.295, the owner, 2026-12-17): a wrong move that a
+ * comment at the move asked refutes (a line from it, the move marked `?`, `?!` or `??`) puts that line
+ * on the board from the wrong move, played on at the pace of a look to its end, where it waits; ← →
+ * step it, and Back, Escape, a click on the board or ← past its first move go back to the move asked.
+ * The move is still a wrong move, graded as one.
+ */
+export function playTrainMove(uci: string): void {
+  const was = session.peek()?.miss?.n;
+  playMove(uci);
+  const s = session.peek();
+  if (!s || s.done || s.aside || !s.miss || s.miss.n === was) return;
+  const found = refutationHere(s, s.miss.uci);
+  if (!found) return;
+  showLine('train', found.key, [found.line], { line: 0, ply: 1 }, 'refutation');
+  playPreviewOn(pausesOf().lookMs ?? 2 * moveMs());
+}
+
+/** The refutation of `uci` at the move asked: in the comment of the move before it, else of the move (or moves) asked. */
+function refutationHere(s: SessionView, uci: string) {
+  // A walk by another way (§5.262) reads each stretch's comments in its own chapter.
+  const at = studyAt(s, s.path);
+  const was = s.path.length ? studyAt(s, s.path.slice(0, -1)) : undefined;
+  const node = at.chapter && nodeAt(at.chapter, at.path);
+  const here = at.chapter && positionAt(at.chapter, at.path);
+  if (!node || !here) return undefined;
+  const before = was?.chapter ? positionAt(was.chapter, was.path) : undefined;
+  const sources: RefutationSource[] = node.comments.map((text) => ({ key: commentId(s.path.join(' '), text), text, after: here, before }));
+  for (const child of node.children) {
+    const after = positionAt(at.chapter!, [...at.path, child.san]);
+    if (after) for (const text of child.comments) sources.push({ key: commentId([...s.path, child.san].join(' '), text), text, after, before: here });
+  }
+  return findRefutation(sources, here, uci);
 }
 
 /** Whether the session is at a line's end in show and grade, where the mode works. */

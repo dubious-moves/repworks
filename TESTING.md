@@ -710,6 +710,16 @@ led to the one asked about. The first model ignores them, so nothing changes the
 
 ## 3. Training
 
+### A wrong move refuted in a comment (PLAN.md §5.295, 2026-12-17)
+
+- In a review, play the move a comment at that position refutes (a line from it marked `?!`, `?` or `??`, e.g. your
+  "(15. Qg3?! f6 16. exf6 Qxg3)"): the move should stay on the board and the line play on to its end ("Refuted in the
+  comment: …" under the board), then wait. Is the pace right (it is your "look" pause between moves)?
+- ← → (◀ ▶ on the phone) step it; Escape, Back, ← past the first move or a tap on the board go back to the move asked,
+  and the move still counts as wrong. Does that read well, or should it go back by itself at the line's end?
+- Does it find your real refutations? It reads the comments of the opponent's move before and of the move asked. One
+  written elsewhere (an earlier move's comment, another chapter) is not found: tell me where yours are.
+
 ### Alternative lines: two moves of yours at a node are one choice (PLAN.md §5.283, 2026-12-12)
 
 - The study page: a variation that starts with a second move of yours (e.g. 5. O-O (5. d3 …)) is folded to its first

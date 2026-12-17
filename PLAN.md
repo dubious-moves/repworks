@@ -18129,3 +18129,34 @@ Not changed in the app, the audit or any decision (the scan of H2 stands as it w
 of predictors (Allie's search over a human model, Lc0's Elo-calibrated WDL, Maia-2's outcome head, ChessMimic, Otter,
 Chessbook's model) was read from search summaries and READMEs only: arxiv.org, Substack and Lichess's blogs were outside the
 cloud container's network.
+
+#### 5.295 A wrong move refuted in a comment: the refutation shown in training (the owner, 2026-12-17, built)
+
+The owner: "When the most natural move in a position is bad/worse, I try to show it in a clickable line. For example:
+'Qg3 is not as good - the pawn is pinned to the queen: (15. Qg3?! f6 16. exf6 Qxg3)'. I have an idea to show this as a
+refutation in review. When reviewing a variation and I play a move marked with '?!', '??', '?' in a clickable line - this
+line should be shown to me. Instead undoing the move (like we do currently), we would animate the continuation.
+Alternatively, we would make the first move of the continuation and allow the user to navigate."
+
+Both, one after the other (decided here):
+
+- **Where it is found**: the comments at the move asked: those of the move before it (written after the opponent's move,
+  a line from the position after it), then those of the move or moves asked (a line from the position before it, as an
+  alternative to it), in that order and then as written. A line counts when it starts at the position asked with the move
+  just played, that move marked `?`, `?!` or `??` as written (not `!?`), and goes on past it. Castling in either spelling.
+  A walk by another way (§5.262) reads the stretch's own chapter. Pure: `src/core/train/refutation.ts` (`findRefutation`).
+- **What it does**: the wrong move stays on the board (in the board's comment-line preview, "Refuted in the comment: …"),
+  and the line plays on by itself, a move every "look" pause (the pace settings' look, else two paces), to its end, where
+  it waits. ← → (◀ ▶ on the phone) step it, and any step stops the playing; Back, Escape, a click on the board or ← past
+  its first move go back to the move asked. Only the refuting line is shown: its own branches and the comment's other
+  lines are left out of the stepping. The red mark of §5.158 is shown on return.
+- **What it does not change**: the move is a wrong move, graded and recorded as one (a misclick still takes it back); the
+  second wrong move still shows the move asked. Not in a line from the comments being quizzed (§5.98), where wrong moves
+  are not graded. The Chessnut Move stays on the session's position, as for any comment line previewed (§5.192).
+- Where: `playTrainMove` in `src/app/trainLines.ts` (every move on the training board: a click, a promotion, the Chessnut
+  Move), `playPreviewOn` in `src/app/preview.ts`, the bar's label in `src/ui/CommentText.tsx`.
+
+Tests: `test/unit/core/train/refutation.test.ts` (each mark, a line on the move asked, unmarked, `!?`, another move, a
+lone move, another position, the first that fits with its branches left out, castling); `test/e2e/refutation.spec.ts`
+(desktop and phone: 1... e5 refuted by 1. e4's comment, played on to the line's end and waiting, ← back a move, Escape or
+Back to the move asked, then an unrefuted wrong move only taken back). Live: TESTING.md.

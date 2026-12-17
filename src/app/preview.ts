@@ -16,8 +16,11 @@ export interface Preview {
   key: string;
   lines: PlayedLine[];
   cursor: Cursor;
-  /** An engine's line (§5.31) rather than a comment's: the chapter view can add it. */
-  source?: 'engine';
+  /**
+   * An engine's line (§5.31) rather than a comment's: the chapter view can add it. A refutation
+   * (§5.295): a comment's line shown in training after the wrong move it starts with.
+   */
+  source?: 'engine' | 'refutation';
 }
 
 /** A comment's identity: its node's path key and its text. */
@@ -31,12 +34,33 @@ export const preview = signal<Preview | undefined>(undefined);
  */
 export const sequenceAsked = signal(false);
 
-export function showLine(owner: PreviewOwner, key: string, lines: PlayedLine[], cursor: Cursor, source?: 'engine'): void {
+export function showLine(owner: PreviewOwner, key: string, lines: PlayedLine[], cursor: Cursor, source?: Preview['source']): void {
   preview.value = { owner, key, lines, cursor, ...(source ? { source } : {}) };
 }
 
 export function endPreview(): void {
   preview.value = undefined;
+}
+
+let playing: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * The preview shown plays itself on (§5.295), a move every `ms`, to its line's end, where it stays.
+ * Any other change to it (a step by hand, its end, another line) stops the playing.
+ */
+export function playPreviewOn(ms: number): void {
+  if (playing !== undefined) clearTimeout(playing);
+  playing = undefined;
+  const from = preview.peek();
+  if (!from) return;
+  const line = from.lines[from.cursor.line];
+  if (!line || from.cursor.ply >= line.ucis.length) return;
+  playing = setTimeout(() => {
+    playing = undefined;
+    if (preview.peek() !== from) return;
+    preview.value = { ...from, cursor: { line: from.cursor.line, ply: from.cursor.ply + 1 } };
+    playPreviewOn(ms);
+  }, ms);
 }
 
 /** The preview of `owner`, if one is shown. */

@@ -252,7 +252,7 @@ export function PreviewBar(props: { owner: PreviewOwner; side?: 'white' | 'black
   return (
     <div class="preview-bar" role="group" aria-label={engine ? 'Line from the engine' : 'Line from the comment'}>
       <span class="preview-moves">
-        {engine ? 'Engine' : 'From the comment'}: <strong>{shown.join(' ')}</strong>
+        {engine ? 'Engine' : p.source === 'refutation' ? 'Refuted in the comment' : 'From the comment'}: <strong>{shown.join(' ')}</strong>
       </span>
       <span class="preview-buttons">
         <button type="button" aria-label="Previous move in the line" onClick={() => stepPreview(-1)}>

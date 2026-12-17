@@ -17,8 +17,8 @@ import { beginTraining } from '../app/state.ts';
 import { dataVersion } from '../app/sync.ts';
 import { decidingNow, timeOffset } from '../app/time.ts';
 import { goOnMs, moveMs, PACE_NAMES, paceSettings } from '../app/pace.ts';
-import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, playMove, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setAutoNext, setSelfGrade, setSpeech, speech, trainData, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
-import { browsedComment, browseStep, canBrowse, endBrowse, pressKey } from '../app/trainLines.ts';
+import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setAutoNext, setSelfGrade, setSpeech, speech, trainData, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
+import { browsedComment, browseStep, canBrowse, endBrowse, playTrainMove, pressKey } from '../app/trainLines.ts';
 import { plyLimitMove, saveTrainPrefs, trainPrefs } from '../app/trainPrefs.ts';
 import type { Line, RepertoireIndex } from '../core/repertoire/index.ts';
 import type { Mode } from '../core/app/fsm.ts';
@@ -498,11 +498,11 @@ function Session(props: { s: SessionView }) {
     if (!pos) return;
     const piece = pos.board.get(parseSquare(orig)!);
     if (piece?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1')) return setPromotion({ orig, dest });
-    playMove(makeUci(normalizeMove(pos, { from: parseSquare(orig)!, to: parseSquare(dest)! })));
+    playTrainMove(makeUci(normalizeMove(pos, { from: parseSquare(orig)!, to: parseSquare(dest)! })));
   };
   const promote = (role: Role) => {
     if (!promotion) return;
-    playMove(makeUci({ from: parseSquare(promotion.orig)!, to: parseSquare(promotion.dest)!, promotion: role }));
+    playTrainMove(makeUci({ from: parseSquare(promotion.orig)!, to: parseSquare(promotion.dest)!, promotion: role }));
     setPromotion(undefined);
   };
 
@@ -539,7 +539,7 @@ function Session(props: { s: SessionView }) {
           fen: board.fen,
           movable: asking && !shownLine,
           orientation: s.side,
-          onMove: playMove,
+          onMove: playTrainMove,
           marks: {
             lastUci,
             arrows: shapes,
