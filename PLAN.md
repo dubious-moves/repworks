@@ -17083,7 +17083,7 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
   as the main lines. For example, if I start "Review/Learn all" of a checklist item, I shouldn't have to learn all the
   alternative lines."; `optionalLines`): a line through a branch of a choice never learned (none of its moves at or below
   the choice taught or reviewed) is optional where another branch is learned, or, none learned yet, where the branch is
-  not the main move. A branch whose move at the choice is suspended is out of the choice (played for the user, never
+  not the main move (since §5.292: every line through an alternative, learned or not). A branch whose move at the choice is suspended is out of the choice (played for the user, never
   chosen): never optional, satisfying nothing, and the first branch not suspended is the main one (the fixture's 2... d6
   is suspended, so its 2... Nc6 is learned as before). So a choice's main move is learned as a new line, its alternatives are learned by choosing them in
   training, and once any branch is learned the others never come as new material. Optional lines are left out of the
@@ -17959,3 +17959,31 @@ older tests that read a walk stopping at a meeting or a note now read it going o
 `poolWays.test.ts`), and the trainer's random repertoires leave a move to teach below a choice to its branch as they did a
 move to ask. `test/e2e/goOn.spec.ts` (desktop and phone: a Réti line's "transposes to" note into the QGD chapter, its last
 move due: the walk goes on to the QGD's end, the chapter named there, one review pushed). Live: TESTING.md.
+
+#### 5.292 An alternative is an alternative, learned or not: out of "Learn k/n" (the owner, 2026-12-17, built)
+
+"When adding an alternative line to a study, it seems like it's not registered as an alternative line right away and I'm
+expected to learn it like a main line. Or is it registered as "Alternative" after you learn it? Either way, fix this. Not
+sure exactly how this works currently but alternative lines should not be part of a study's "Learn 42/44" button."
+
+What happened, from his data: on his phone he added 9. Nf3 beside 9. g4 at 7... Nc6 8. h5 h6 of H2, with 9... Qd6 10. Ne5
+Nd7 11. Nd3 Qxf4 12. Nxf4 below it. 9. Nf3 was taught when he chose it in training (§5.283: choosing a branch never learned
+teaches it). From then the branch counted as learned, and §5.283's rule made only a branch *never* learned optional, so
+the line below it came back as new material and into the chapter's "Learn 42/44". Its other learned alternatives were in
+that count too, each as a line to learn.
+
+- **Decided**: every line through a choice's alternative (a branch that is not its main move, the first branch not
+  suspended) is optional, learned or not (`optionalLines`). The main move's lines are optional as before only where the
+  main branch was never learned and another branch was. So an alternative, and any line added below one, is never the
+  day's new material, Learn's, a checklist line's Learn, or the known pool's. Its moves are learned by choosing it at the
+  choice (§5.283) or by "Train this line", and reviewed when its branch is walked (§5.291), as before.
+- **The counts**: a chapter's "Learn k/n" and "k/n", its unique ends and its transpositions count the lines that are not
+  alternatives; "N alt" beside it counts every alternative line (its tooltip says so). In the list, an alternative with a
+  move never answered reads "Alternative" as before; a learned one keeps its due label and reads "· alternative" after its
+  number. A checklist line's progress counts the same way ("N alternative lines left out of the count"), its due count
+  taking in a learned alternative's due moves. H2 now reads Learn 29/30 with 32 alternative lines (it read 42/44).
+- **Where**: `src/core/repertoire/choices.ts` (`optionalLines`), `src/core/train/browse.ts` (`LineRow.alternative`,
+  `chapterRows`, `branchProgress`), `src/ui/LineList.tsx`, `src/ui/Checklist.tsx`. Tests: `choices.test.ts` (an alternative
+  chosen and a line added below it: out of the count, not new, taught when picked; a line added below the main move still
+  new; both branches learned, the alternative still optional), `branch.test.ts` (a checklist line's progress).
+

@@ -206,13 +206,16 @@ export function offBranches(index: Pick<RepertoireIndex, 'lines'>, active: Reado
 
 /**
  * The lines that are optional as new material (§5.283, the owner, 2026-12-13: "Alternative lines
- * shouldn't be expected to be learnt the same way as the main lines"): a line through a branch of a
- * choice that is never learned (none of its moves at or below the choice taught or reviewed), where
- * another branch is learned, or, none learned yet, the branch is not the main move. Such a line is
- * not taught as a new line, nor counted as one to learn: the user learns it by choosing its branch
- * at the choice. `learned`: whether a move has been taught or reviewed. A branch whose move at the
- * choice is suspended is out of the choice (that move is played for the user, never chosen): its
- * lines are never optional, it satisfies nothing, and the first branch not suspended is the main one.
+ * shouldn't be expected to be learnt the same way as the main lines"; §5.292, 2026-12-17: "alternative
+ * lines should not be part of a study's "Learn 42/44" button"): every line through a branch of a choice
+ * that is not its main move, learned or not (a branch chosen once in training, or added below a branch
+ * learned, stays an alternative), and a line through the main move's branch where that branch was never
+ * learned (none of its moves at or below the choice taught or reviewed) and another branch was. Such a
+ * line is not taught as a new line, nor counted as one to learn: the user learns it by choosing its
+ * branch at the choice, or by training the line itself. `learned`: whether a move has been taught or
+ * reviewed. A branch whose move at the choice is suspended is out of the choice (that move is played for
+ * the user, never chosen): its lines are never optional, it satisfies nothing, and the first branch not
+ * suspended is the main one.
  */
 export function optionalLines(index: Pick<RepertoireIndex, 'lines'>, learned: (card: CardId) => boolean, suspended: (card: CardId) => boolean = () => false): Set<Line> {
   const out = new Set<Line>();
@@ -228,8 +231,10 @@ export function optionalLines(index: Pick<RepertoireIndex, 'lines'>, learned: (c
           break;
         }
     }
-    const required = known.size ? undefined : group.sans.find((san) => !suspendedAt.has(san));
-    for (const c of group.crossings) if (!known.has(c.san) && !suspendedAt.has(c.san) && c.san !== required) out.add(c.line);
+    const main = group.sans.find((san) => !suspendedAt.has(san));
+    // The main move's branch is required unless it was never learned and another branch was.
+    const mainRequired = main !== undefined && (known.has(main) || known.size === 0);
+    for (const c of group.crossings) if (!suspendedAt.has(c.san) && (c.san !== main || !mainRequired)) out.add(c.line);
   }
   return out;
 }

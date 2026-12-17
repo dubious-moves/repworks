@@ -2774,3 +2774,10 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   other branch the same day, even if you missed a move on the one you walked (that move comes back on the same branch).
   Playing the main move where an alternative is asked should no longer replay a line you have just done.
 
+### Alternatives out of "Learn k/n" (PLAN.md §5.292, 2026-12-17)
+
+- H2's line list should read "Learn 29/30" (with "32 alt"), not 42/44: 9. Nf3 Qd6 10. Ne5 (below the 9. Nf3 you added)
+  reads "Alternative" and is not in Learn or today's new lines; a learned alternative reads "· alternative" beside its number.
+- Add another move of yours beside a learned one: its line should read "Alternative" at once, and come up only when you
+  choose it in training (or "Train this line").
+

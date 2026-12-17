@@ -118,7 +118,8 @@ test('due moves reviewed on the lines through it, a due move of another line lef
   assert.ok(!plan.lines.some((l) => l.ask.includes(card('e4 c5 Nf3'))));
   assert.ok(!plan.lines.some((l) => l.ask.includes(card('e4 e5 Nf3 Nc6 Bc4 Bc5 c3'))));
   const p = branchProgress(ix, states, DEFAULT_TRAIN, day, lines, 'Study001');
-  assert.deepEqual([p.lines, p.toLearn, p.due, p.learned], [3, 1, 2, 2]);
+  // The 3. Bc4 line is an alternative (§5.292): outside the lines and the learned, its due move still counted.
+  assert.deepEqual([p.lines, p.toLearn, p.due, p.learned, p.optional], [2, 1, 2, 1, 1]);
   // Everything answered and nothing due: nothing to do.
   const done = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
   assert.deepEqual(branchPlan(ix, done, DEFAULT_TRAIN, day, lines, 'Study001').lines, []);

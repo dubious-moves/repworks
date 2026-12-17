@@ -3428,3 +3428,11 @@ The technical calls, each with its reason:
   choosing the main move there walked the same line again. Was: a due move was walked on the first line holding it, through
   any branch, and a move missed on the branch just walked, due again later that day, could hand the choice to the other branch.
 
+## Revision of 2026-12-17 (an alternative is an alternative, learned or not: PLAN.md §5.292)
+- **Every line through a choice's alternative is optional, learned or not**: never new material (the day's queue, Learn,
+  a checklist line's Learn), and outside a chapter's "Learn k/n" count, its ends and its transpositions; learned by choosing
+  it in training or by "Train this line". Why: the owner, 2026-12-17, met a line he had added below an alternative he had
+  chosen once offered as a main line to learn, and asked that alternatives not be part of "Learn 42/44". Was (§5.283): only
+  a branch never learned was optional, so choosing an alternative once made it, and every line added below it, new material
+  counted like a main line.
+

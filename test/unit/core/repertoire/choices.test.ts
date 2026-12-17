@@ -140,15 +140,16 @@ test('optional lines: an alternative never chosen; nothing learned, only the mai
   assert.deepEqual(show([...optionalLines(ix, learned(new Map()))]), ['e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O']);
   const q = todaysQueue(ix, new Map(), { ...DEFAULT_TRAIN, newPerDay: 20 }, day);
   assert.deepEqual(show(q.newLines), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
-  // The alternative chosen (its first move learned), the main move never: the main move is optional.
+  // The alternative chosen (its first move learned), the main move never: the main move is optional too.
   const chosen = new Map<string, CardState>([[card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), notDue]]);
-  assert.deepEqual(show([...optionalLines(ix, learned(chosen))]), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
+  assert.deepEqual(show([...optionalLines(ix, learned(chosen))]), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O', 'e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O']);
   // The main move suspended: out of the choice (played for the user, never chosen), so the alternative is learned.
   const suspendedMain = (c: CardId) => c === card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4');
   assert.deepEqual([...optionalLines(ix, learned(new Map()), suspendedMain)], []);
-  // Both learned: neither optional, and a move added below either is new material.
+  // Both learned: the main move's line is not optional, the alternative's still is (§5.292): a move added
+  // below the main move is new material, one added below the alternative is learned by choosing it.
   chosen.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), notDue);
-  assert.deepEqual([...optionalLines(ix, learned(chosen))], []);
+  assert.deepEqual(show([...optionalLines(ix, learned(chosen))]), ['e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O']);
   // The line list says so: "optional", not new; Learn and the checklist's Learn leave it out.
   const rows = chapterRows(ix, new Map(), DEFAULT_TRAIN, day)[0]!.lines.map((r) => r.state);
   assert.deepEqual(rows, ['new', 'optional']);
@@ -368,4 +369,29 @@ test('trainer: the main move played where the walk planned an alternative is no 
   assert.ok(effects.some((e) => e.type === 'note' && e.note.kind === 'otherBranch' && e.note.san === 'Ba4' && !e.note.alternative));
   assert.equal(t.view.offMain, undefined);
   assert.deepEqual(t.send({ type: 'backToMain', now: day.now }), []);
+});
+
+test('an alternative stays one, learned or not (§5.292): out of Learn k/n and never new material, a line added below it too', () => {
+  // His case: 9. Nf3 added beside 9. g4, chosen once in training (taught), then a line below it added.
+  const ix = index(chapter('Ruy', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 (4. Bxc6 dxc6 5. O-O f6 (5... Bg4 6. h3)) 4... Nf6 5. O-O'));
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.delete(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O Bg4 h3'));
+  const rows = chapterRows(ix, states, DEFAULT_TRAIN, day)[0]!;
+  // The main line learned and counted; the alternative's two lines apart: one learned, one with a move never answered.
+  assert.deepEqual(rows.lines.map((r) => [r.line.path.at(-1), r.state, r.alternative ?? false]), [
+    ['O-O', 'learned', false],
+    ['f6', 'learned', true],
+    ['h3', 'optional', true],
+  ]);
+  assert.deepEqual([rows.learned, rows.lines.length - rows.paused - rows.optional, rows.optional], [1, 1, 2]);
+  // Not the day's new material, nor Learn's; picked by hand it is taught.
+  assert.deepEqual(todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 20 }, day).newLines, []);
+  assert.deepEqual(learnPlan(ix, states, 'Study001', 'Ruy').lines, []);
+  const added = ix.lines.find((l) => l.path.at(-1) === 'h3')!;
+  assert.deepEqual(pickedPlan(ix, states, DEFAULT_TRAIN, day, added).lines[0]!.teach, [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O Bg4 h3')]);
+  // A line added below the main move is new material as before.
+  const main = index(chapter('Ruy', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 (4. Bxc6 dxc6 5. O-O) 4... Nf6 5. O-O Be7 (5... d6 6. c3)'));
+  const s2 = new Map<string, CardState>([...main.cards.keys()].map((c) => [c, notDue]));
+  s2.delete(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O d6 c3'));
+  assert.deepEqual(show(todaysQueue(main, s2, { ...DEFAULT_TRAIN, newPerDay: 20 }, day).newLines), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O d6 c3']);
 });

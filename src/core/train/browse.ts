@@ -34,7 +34,7 @@ import type { TrainSettings } from './settings.ts';
 import { isDifficult } from './trainer.ts';
 import { leaveOutKey, leavesThrough } from '../games/leaveOut.ts';
 
-/** `optional`: an alternative never chosen, with moves never answered (§5.283): learned by choosing it, not as a new line. */
+/** `optional`: an alternative with moves never answered (§5.283, §5.292): learned by choosing it, not as a new line. */
 export type LineState = 'new' | 'optional' | 'due' | 'learning' | 'learned' | 'paused';
 
 export interface LineRow {
@@ -53,6 +53,11 @@ export interface LineRow {
   route?: { n: number; of: number; next: boolean };
   /** Its end is drilled in another line (§5.264): a transposition, pooled (`route`) or not. */
   transposes?: true;
+  /**
+   * Through a choice's alternative (§5.283, `optionalLines`): learned by choosing it in training, never as
+   * a new line, and outside the chapter's "Learn k/n" whether learned or not (§5.292).
+   */
+  alternative?: true;
 }
 
 export interface ChapterRows {
@@ -64,7 +69,7 @@ export interface ChapterRows {
   dueLines: number;
   /** Paused lines (§5.70): outside `learned` and the chapter's count. */
   paused: number;
-  /** Alternatives never chosen (§5.283, `optional`): outside `learned` and the chapter's count too. */
+  /** Lines through a choice's alternative (§5.283, §5.292), learned or not: outside `learned` and the chapter's count too. */
   optional: number;
   /** Unique ends (§5.264): the positions the active lines end in without transposing, each once; and those whose lines are all learned. */
   ends: number;
@@ -173,13 +178,18 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
       current.paused++;
       continue;
     }
-    const state: LineState = freshCount > 0 ? (optional.has(line) ? 'optional' : 'new') : due > 0 ? 'due' : learning ? 'learning' : 'learned';
-    const row: LineRow = { line, number: current.lines.length + 1, state, fresh: freshCount, due, fork, ...routeOf };
+    const alternative = optional.has(line);
+    const state: LineState = freshCount > 0 ? (alternative ? 'optional' : 'new') : due > 0 ? 'due' : learning ? 'learning' : 'learned';
+    const row: LineRow = { line, number: current.lines.length + 1, state, fresh: freshCount, due, fork, ...routeOf, ...(alternative ? { alternative: true as const } : {}) };
     if (next !== undefined) row.next = next;
     current.lines.push(row);
-    if (state === 'optional') current.optional++;
-    else if (state !== 'new') current.learned++;
     if (due > 0) current.dueLines++;
+    // An alternative, learned or not, is outside the chapter's count, its ends and its transpositions (§5.292).
+    if (alternative) {
+      current.optional++;
+      continue;
+    }
+    if (state !== 'new') current.learned++;
     if (routeOf.transposes) {
       current.transposing++;
       if (route) current.routes++;
@@ -401,7 +411,7 @@ export function branchAllPlan(index: RepertoireIndex, states: States, settings: 
   return { ...base, lines: [...base.lines, ...extra] };
 }
 
-/** How far a checklist line's lines are learned (§5.267): active lines, those still to learn, those due today, and paused; alternatives never chosen apart (§5.283). */
+/** How far a checklist line's lines are learned (§5.267): active lines, those still to learn, those due today, and paused; alternatives apart (§5.283, §5.292). */
 export interface BranchProgress {
   lines: number;
   toLearn: number;
@@ -416,9 +426,10 @@ export interface BranchProgress {
 export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string): BranchProgress {
   const out: BranchProgress = { lines: 0, toLearn: 0, due: 0, learned: 0, paused: 0, optional: 0, chapters: [] };
   for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope)) {
-    const active = c.lines.filter((r) => r.state !== 'paused' && r.state !== 'optional');
+    const active = c.lines.filter((r) => r.state !== 'paused' && !r.alternative);
     const toLearn = active.filter((r) => r.state === 'new').length;
-    const due = active.filter((r) => r.state !== 'new' && r.due > 0).length;
+    // A learned alternative due today is reviewed with the rest (§5.292).
+    const due = c.lines.filter((r) => r.state !== 'paused' && r.state !== 'new' && r.state !== 'optional' && r.due > 0).length;
     out.lines += active.length;
     out.toLearn += toLearn;
     out.due += due;

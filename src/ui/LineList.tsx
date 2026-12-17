@@ -48,7 +48,7 @@ function endsSaid(g: ChapterRows): string {
 function label(row: LineRow, today: { start: number; end: number }): { text: string; tone: string } {
   if (row.state === 'paused') return { text: 'Paused', tone: 'paused' };
   if (row.state === 'new') return { text: `New · ${row.fresh}`, tone: 'new' };
-  // An alternative never chosen (§5.283): learned by choosing it at its choice, not as a new line.
+  // An alternative with moves never answered (§5.283, §5.292): learned by choosing it at its choice, not as a new line.
   if (row.state === 'optional') return { text: 'Alternative', tone: 'optional' };
   if (row.due > 0) return { text: 'Due now', tone: 'due' };
   if (row.next === undefined) return { text: '', tone: 'learned' };
@@ -186,7 +186,7 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
           </span>
         )}
         {g.optional > 0 && (
-          <span class="line-list-paused" title={`${g.optional} alternative${g.optional === 1 ? '' : 's'} never chosen: learned by choosing ${g.optional === 1 ? 'it' : 'them'} at the choice in training, not as new lines`}>
+          <span class="line-list-paused" title={`${g.optional} alternative line${g.optional === 1 ? '' : 's'}: learned by choosing ${g.optional === 1 ? 'it' : 'them'} at the choice in training, not as new lines, and outside the Learn count`}>
             {g.optional} alt
           </span>
         )}
@@ -281,6 +281,12 @@ function ChapterBlock(props: { group: ChapterRows; data: TrainData; open: boolea
                       <span class="line-list-route" data-testid="line-transposes" title="Its end is drilled in another line: a transposition, not pooled (more own moves than Transposition routes allows, a move another line plays too, or routes off), so it trains as a line of its own">
                         {' '}
                         · transposes
+                      </span>
+                    )}
+                    {row.alternative && row.state !== 'optional' && (
+                      <span class="line-list-route" data-testid="line-alternative" title="Through an alternative at a choice: reviewed when you choose it, outside the chapter's Learn count">
+                        {' '}
+                        · alternative
                       </span>
                     )}
                     {row.line.must && (
