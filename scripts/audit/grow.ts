@@ -28,6 +28,7 @@ import { FLAG_CP } from './judge.ts';
 import { WON_CP } from './engine.ts';
 import { WALK_SHARE } from './beyond.ts';
 import type { PositionKey } from '../../src/core/chess/positionKey.ts';
+import { parseGames } from '../../src/core/pgn/parse.ts';
 import { writeChapter } from '../../src/core/pgn/write.ts';
 import type { Chapter, MoveNode, RootNode } from '../../src/core/study/model.ts';
 import { placesOf } from './notes.ts';
@@ -1367,13 +1368,16 @@ export function rerooted(chapter: Chapter, from: readonly string[], to: readonly
  * cut that drops a note). Of several notes into one position the first takes the subtree (the same chapter first, then the
  * shortest line); `apply` writes the others to it. Repeated while a moved subtree's own notes led into what was cut.
  */
-export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cuts: readonly (readonly string[])[]): Based {
+export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cuts: readonly (readonly string[])[], below: readonly (readonly string[])[] = []): Based {
   const errors: string[] = [];
   const opsBy = new Map<string, Ops>();
   const opsOf = (c: Chapter) => {
     if (!opsBy.has(c.id)) opsBy.set(c.id, { chapter: c.id, cut: [], lines: [] });
     return opsBy.get(c.id)!;
   };
+  // `below`: moves of ours whose subtree goes and that stay themselves, with their comments (a choice's branch grown again
+  // below it, the batch oo-replies-2026-12-17): the choice stands.
+  for (const b of below) opsOf(chapter).cut!.push({ at: lineOf(chapter, b), mode: 'children' });
   for (const cut of cuts) opsOf(chapter).cut!.push({ at: lineOf(chapter, cut), mode: 'node' });
   const deadBefore = new Set(transposeNotes(chapters).dead.map((n) => `${n.chapter}|${n.line}`));
   const places = placesOf(chapters);
@@ -1460,6 +1464,34 @@ export function newOrphans(before: readonly Chapter[], after: readonly Chapter[]
   const places = placesOf(before);
   const had = new Set(orphansOf(places, before).map((n) => `${n.chapter}|${n.line}`));
   return orphansOf(places, after).filter((n) => !had.has(`${n.chapter}|${n.line}`));
+}
+
+/**
+ * A tree grown below a branch of a choice (two moves of ours at the root, PLAN.md §5.283 and §5.284; the batch
+ * oo-replies-2026-12-17): the branch's move stays in the study with his comment, which a line giving it another would make
+ * `apply` refuse, so the lines carry no comment on it and the tree's comment there is appended after his (an op `append`).
+ * `branch`: the moves from move 1 to and with the branch's move.
+ */
+export function onBranch(ops: readonly Ops[], chapter: string, branch: readonly string[]): Ops[] {
+  const said: string[] = [];
+  const out = ops.map((o) => {
+    if (o.chapter !== chapter || !o.lines?.length) return o;
+    return {
+      ...o,
+      lines: o.lines.map((text) => {
+        const game = parseGames(`\n${text} *\n`, () => 'line')[0];
+        // A line that does not read: apply says so.
+        if (!game?.ok) return text;
+        const at = nodeAtSans(game.chapter, branch);
+        if (!at || !at.path.length || !at.node.comments.length) return text;
+        const t = at.node.comments.join(' ').trim();
+        if (t && !said.includes(t)) said.push(t);
+        at.node.comments = [];
+        return writeChapter({ id: chapter, headers: [], root: game.chapter.root }).trim().replace(/\s*\*\s*$/, '');
+      }),
+    };
+  });
+  return said.length ? withMore(out, chapter, { comments: said.map((t) => ({ at: lineOfPath(branch), append: t })) }) : out;
 }
 
 /** The base's ops with a tree's lines put into its chapter's: what `apply` takes for the whole system. */

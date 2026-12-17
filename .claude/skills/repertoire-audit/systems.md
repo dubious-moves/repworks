@@ -68,6 +68,18 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   each step on the floor's line); give no `--deep-floor` with `--deep-like` unless a floor is what you want. The
   tree is several times larger than at the judge's bars: give it a `--minutes` budget and run again to go on, or let it
   run (30 to 40 s a position with a cold cache).
+- **An alternative's replies** (a branch of a choice: two moves of ours at the root, the batch oo-replies-2026-12-17):
+  `--line "<the position where we move>" --force "<that line> => <the branch's move>: <reason>"`, no `--cut`. The tree is
+  grown below that branch: its move and comments stay (the tree's comment on it is appended after his), what stood below
+  it is cut and grown again, the other branches and the choice stand, and `apply` takes `ops.json` without
+  `--drop-alternatives`. His moves of ours below the branch are kept (forced) and listed in `grow.md`; a `--force` or
+  `--prefer` at one of those positions takes its place, and `--cut "<a line to and with one, below the branch>"` grows that
+  position afresh. Read `grow.md`'s "His words below the branch": his comments there go with the cut; put back what still
+  holds (an op `append` beside `ops.json`, applied with it).
+- **An order into a line end of the study** (a drilled position the study goes on from nowhere, as 6. O-O-O Nc6 7. g4 into
+  6. g4 Nc6 7. O-O-O): grow ends it with one "transposes to" note and grows nothing below it, as into any drilled
+  position; `grow.md` names each ("Into a line end of the study"). The replies there are the line end's own: judge it with
+  both orders in (`round --line "<the line end>"`, or a grow at it, `--after` this one).
 - **Two decisions of one system** (a system that changes our move at two positions, as H1 at 7. h4 and at 6. h4):
   grow the first, then the second with `--after $W/grow-H1-d1` (several times, in the order applied). The second is
   grown on the study with the first's ops applied: its cut sees what the first moved (an order that met a cut subtree

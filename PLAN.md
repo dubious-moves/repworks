@@ -17848,6 +17848,38 @@ H2 (NNBKzmah) beside H1 (oHzctMH1), a copy he paused whole.
   a move that only paused lines play is still accepted in review ("Also in your repertoire", no penalty), since he pauses
   lines he has not learned yet, not only rejected ones.
 
+**The batch oo-replies-2026-12-17's two faults (its report's "Faults of the tool"; fixed the same day).** The case: chapter
+k2kyJU1R of 1. Nc3, at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 c5 the main move 6. g4 and his alternative 6. O-O-O.
+- *An alternative's replies.* `grow` refused a root the study continues from ("one position, one move"), so it could not
+  grow 6. O-O-O's replies: the batch grew each reply from its own position and wrote the ops by hand. Now `--force "<the
+  root> => <move>: <reason>"` naming a branch of the choice at the root (two moves of ours there, read by
+  `studychoices.ts`, §5.283 and §5.284) grows below that branch: the branch's move stays with its comments (an op `cut`
+  with `"mode": "children"`, `cutAndReroot`'s `below`), what stood below it is cut and grown again, and the other branches
+  and the choice stand, so `apply` takes `ops.json` without `--drop-alternatives`. The tree's comment on the branch's move
+  goes in an op `append` after his (`grow.ts onBranch`; a line giving an existing move another comment is refused by
+  `apply`). The study's moves of ours below the branch are kept as forced moves (as the batch forced them), each named in
+  `grow.md`; a `--force` or `--prefer` at one of those positions takes its place, and `--cut` a line to and with one below
+  the branch grows that position afresh (the children cut covers it; no second cut). His comments below the branch go with
+  the cut and are listed in `grow.md` ("His words below the branch") to put back what still holds; a move of ours beside
+  the first at a position below it (a choice there) is not kept and named, for `apply` to refuse at his word. Without
+  `--force` the refusal now names this way. `--cut` of the branch itself with `--force` on it is refused in words; `--after`
+  works as before (tested: a decision inside the branch, then the branch grown `--after` it, both ops apply in order).
+- *A transposition to a line end.* At 6. O-O-O Nc6, grow did not see that 7. g4 reaches the position of 6. g4 Nc6 7.
+  O-O-O, and wrote a second comment there. The cause: that position is a line end of the study (no moves below it), and a
+  place, for grow (`placesOf`) as for the notes (`transposeNotes`' continuations), was only a position with moves below
+  it; that the line end stood in the other branch of a choice played no part (`visits` walks every branch). Now a line end
+  of ours with no note (`notes.ts lineEndsOf`) is a place too, after every place with moves below it: grow ends an order
+  into it with one "transposes to" note and grows nothing below it, as into any drilled position, and the transposition
+  rule reads it as lines we already play; `transposeNotes` (`apply`, `check`, grow's `applied`) reads a note into one as
+  leading there, where it was read as leading nowhere and dropped. The branch's own move, a line end once its subtree is
+  cut, is never one. `grow.md` names each such order ("Into a line end of the study"): the replies there are the line
+  end's own, judged with both orders in by a `round` or a grow at it (the batch's grow-home). Tests on fixtures of both
+  shapes (a 1. d4 study with a choice 2. Nf3 / 2. c4, his lines under 2. c4, and 2. c4 Nf6 3. Nf3 meeting the main branch's
+  line end 2. Nf3 Nf6 3. c4), each failing with its fix undone. The command a batch runs:
+  `audit.ts grow <data> --study JX3v8kXM --chapter k2kyJU1R --line "1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 c5"
+  --force "1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 c5 => O-O-O: his alternative, its replies grown" --system OOO
+  --dir <W> --cache <dir> [--plan plan.json]`.
+
 #### 5.290 Back to the main line from an alternative in training (the owner, 2026-12-16, built)
 
 "During review, when the user plays an alternative line, we should first make it more obvious they're in an alternative

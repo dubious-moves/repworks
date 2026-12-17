@@ -40,6 +40,24 @@ export function placesOf(chapters: readonly Chapter[]): Map<PositionKey, Place> 
   return out;
 }
 
+/**
+ * The line ends of ours with no note (our move last, nothing below it), by the position they reach: a drilled position the
+ * study continues nowhere. grow ends an order into one with a "transposes to" note, as into any drilled position (the batch
+ * oo-replies-2026-12-17: 6. O-O-O Nc6 7. g4 met 6. g4 Nc6 7. O-O-O, a line end, and grew a second comment there); `placesOf`
+ * comes first wherever it has the position. The first in study and tree order.
+ */
+export function lineEndsOf(chapters: readonly Chapter[]): Map<PositionKey, Place> {
+  const out = new Map<PositionKey, Place>();
+  for (const c of chapters) {
+    for (const v of visits(c)) {
+      if (v.node.children.length || !v.ours || v.node.comments.some(isTransposeNote)) continue;
+      const key = positionKeyOf(v.after);
+      if (!out.has(key)) out.set(key, { chapter: c, path: v.path, size: 0 });
+    }
+  }
+  return out;
+}
+
 /** A place in words: its line from move 1, and its chapter when that is not `from`. */
 export const placeText = (p: Place, from?: Chapter): string => `${lineOf(p.chapter, p.path)}${from && p.chapter.id === from.id ? '' : ` ${chapterRef(chapterName(p.chapter))}`}`;
 

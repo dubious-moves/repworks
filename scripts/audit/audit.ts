@@ -395,7 +395,7 @@ const bareSan = (s: string) => s.replace(/[+#!?]/g, '');
 import { costOf, costText, moveKey, ownerMoves } from './cost.ts';
 import { commentInventory, commentPositions, graftComments, measureWithComments, withChapter } from './commentlines.ts';
 import { frontiersOf, NEXT_PLIES, walkBeyond, type Beyond } from './beyond.ts';
-import { measureOn, noteEnds, noteTargets, placesOf, placeText, WINDOW, type NoteRecord } from './notes.ts';
+import { measureOn, noteEnds, noteTargets, lineEndsOf, placesOf, placeText, WINDOW, type NoteRecord } from './notes.ts';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, lowestBar, MID_REACH, NODES, ratedText, rateLine, rateSubtree, setHardBar, type MoveRow, type ReplyRow } from './difficulty.ts';
 import { discussedOf } from './discussed.ts';
@@ -430,7 +430,7 @@ import { alternativesText, dropAlternatives, type AlternativeLine, type Alternat
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
-import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
+import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, onBranch, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { CONFLICT_DEFAULTS, conflictOf, enginesGap, prepared, RISK_DEFAULTS, refutedBy, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
@@ -446,7 +446,7 @@ import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { gateOf, gatePaths, gateWords, hisWordNote, withHisWord, type Gate, type GateCommit, type HisWord } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
-import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
+import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, isTransposeNote, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
 const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge']);
@@ -5190,21 +5190,68 @@ async function growCommand(): Promise<number> {
     if (!at.path.length || at.path.length % 2 !== (white ? 1 : 0)) fail(`grow: --cut takes a line to and with a move of ours (it goes with all below it): ${c}`);
     return at.path;
   });
-  const based = cutAndReroot(o.study.chapters, chapter, cutPaths);
-  if (based.errors.length) fail(`grow: the cuts could not be made:\n  ${based.errors.join('\n  ')}`);
-  const baseChapter = based.chapters.find((c) => c.id === chapter.id)!;
-  const places = placesOf(based.chapters);
-  const rootKey = positionKeyOf(rootPos);
-  const there = places.get(rootKey);
-  if (there) fail(`grow: the study continues from ${lineOfPath(rootSans)} already (${placeText(there, baseChapter)}): one position, one move. Give the move the system replaces with --cut "<the line to and with it>"; its subtree is cut, and the notes that lead into it take what stood below them.`);
   const keyOfLine = (line: string, flag: string) => {
     const path = canonical(sansOf(line)) ?? fail(`--${flag}: not a line from move 1: ${line}`);
     return positionKeyOf(positionAt(path)!);
   };
+  const rootKey = positionKeyOf(rootPos);
   const forces = [...manyOf('force').map((f) => moveAt(f, 'force')), ...(plan.force ?? [])];
   const prefers = [...manyOf('prefer').map((f) => moveAt(f, 'prefer')), ...(plan.prefer ?? [])];
   const forced = new Map(forces.map((f) => [keyOfLine(f.at, 'force'), { move: f.move, reason: f.reason }] as const));
   const prefer = new Map(prefers.map((f) => [keyOfLine(f.at, 'prefer'), { move: f.move, reason: f.reason }] as const));
+  // A branch of a choice (two moves of ours at the root, PLAN.md §5.283 and §5.284) forced at the root: the tree is grown
+  // below that branch (the batch oo-replies-2026-12-17 grew 6. O-O-O's replies one by one and wrote the ops by hand). The
+  // branch's move stays with its comments, its subtree is cut and grown again, the other branches and the choice stand; the
+  // study's moves of ours below it are kept (forced) unless the batch forces or prefers another there, or cuts it (--cut a
+  // line to and with it below the branch: that position is grown afresh).
+  const rootAt = nodeAtSans(chapter, rootSans);
+  const rootForced = forced.get(rootKey);
+  const sanAt = (pos: Position, san: string) => {
+    const m = parseSan(pos, san);
+    return m ? makeSan(pos, m) : undefined;
+  };
+  const choiceHere = rootAt ? studyChoices(o.study.chapters).find((c) => c.cid === chapter.id && c.path.join(' ') === rootAt.path.join(' ')) : undefined;
+  const branchSan = choiceHere && rootForced ? [choiceHere.main, ...choiceHere.alternatives].find((m) => sanAt(rootPos, m) !== undefined && sanAt(rootPos, m) === sanAt(rootPos, rootForced!.move)) : undefined;
+  const branchPath = branchSan !== undefined ? [...rootAt!.path, branchSan] : undefined;
+  const isUnder = (p: readonly string[], top: readonly string[]) => p.length >= top.length && top.every((x, i) => p[i] === x);
+  if (branchPath && cutPaths.some((c) => isUnder(branchPath, c))) fail(`grow: --cut takes out the branch ${lineOf(chapter, branchPath)} that --force names at the root: give --force alone to grow below the branch (the choice stands), or cut it and grow another move.`);
+  const below = (p: readonly string[]) => branchPath !== undefined && p.length > branchPath.length && isUnder(p, branchPath);
+  const cutsInside = cutPaths.filter(below);
+  // The study's moves of ours below the branch, kept as they stand (forced): each position's first move left after --cut.
+  const kept: { line: string; move: string }[] = [];
+  const notKept: string[] = [];
+  const unsaid: string[] = [];
+  if (branchPath) {
+    const branchLine = lineOf(chapter, branchPath);
+    for (const v of visits(chapter)) {
+      if (!below(v.path)) continue;
+      if (v.node.comments.some((t) => t.trim() && !isTransposeNote(t))) unsaid.push(`${lineOf(chapter, v.path)}: "${v.node.comments.filter((t) => !isTransposeNote(t)).join(' ').replace(/\s+/g, ' ').slice(0, 300)}"`);
+      if (!v.ours || cutsInside.some((c) => isUnder(v.path, c))) continue;
+      const first = v.parent.children.find((x) => !cutsInside.some((c) => isUnder([...v.path.slice(0, -1), x.san], c)));
+      if (first !== v.node) {
+        notKept.push(lineOf(chapter, v.path));
+        continue;
+      }
+      const key = positionKeyOf(v.before);
+      if (forced.has(key) || prefer.has(key)) continue;
+      const move = sanAt(v.before, v.node.san)!;
+      forced.set(key, { move, reason: `The study's move below the branch ${branchLine}, kept as it stands (--cut ${lineOf(chapter, v.path)} grows this position afresh).` });
+      kept.push({ line: lineOf(chapter, v.path.slice(0, -1)), move });
+    }
+  }
+  const based = cutAndReroot(o.study.chapters, chapter, cutPaths.filter((c) => !below(c)), branchPath ? [branchPath] : []);
+  if (based.errors.length) fail(`grow: the cuts could not be made:\n  ${based.errors.join('\n  ')}`);
+  const baseChapter = based.chapters.find((c) => c.id === chapter.id)!;
+  const places = placesOf(based.chapters);
+  // A drilled position the study continues nowhere (a line end of ours, no note) is a place too: an order into it ends with
+  // a note, as into any other (oo-replies-2026-12-17). The branch's own end is the tree's root move, never one.
+  const ends = lineEndsOf(based.chapters);
+  const branchKey = branchPath ? positionKeyOf(nodeAtSans(chapter, branchPath)!.pos) : undefined;
+  if (branchKey) ends.delete(branchKey);
+  const there = places.get(rootKey);
+  if (there && !branchPath) fail(`grow: the study continues from ${lineOfPath(rootSans)} already (${placeText(there, baseChapter)}): one position, one move. Give the move the system replaces with --cut "<the line to and with it>"; its subtree is cut, and the notes that lead into it take what stood below them.${choiceHere ? ` Or, to grow below one branch of the choice here (${[choiceHere.main, ...choiceHere.alternatives].join(', ')}) and keep the choice, --force "${lineOfPath(rootSans)} => <the branch's move>: <the reason>".` : ''}`);
+  const branchThere = branchKey ? places.get(branchKey) : undefined;
+  if (branchThere) fail(`grow: the position after the branch ${lineOf(chapter, branchPath!)} goes on at ${placeText(branchThere, baseChapter)} as well: one position, one place. Grow it there.`);
   const width = widthOf(state);
   const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) }, sharp: { ...GROW_DEFAULTS.sharp, ...(state.grow?.sharp ?? {}) }, conflict: { ...GROW_DEFAULTS.conflict, ...(state.grow?.conflict ?? {}) } };
   // The thin bar (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information isn't very trustworthy"):
@@ -5330,7 +5377,7 @@ async function growCommand(): Promise<number> {
     settings = { ...settings, floor: floor!, bar: settings.floor, depth: flags.has('depth') ? num('depth', 10) : 30, deep: { thin: numbers.thin, maia: maiaName } };
   }
 
-  const stamp = JSON.stringify({ root: lineOfPath(rootSans), cuts: cutPaths.map((c) => lineOfPath(c)), forces, prefers, practical: state.practical ?? [], explorer: sourceKey(look.source), floor: Math.round(1 / settings.floor), width: [width.rule.narrow, width.rule.wide, width.rule.oneIn, width.rule.floor ?? 0], likely: settings.likelyOneIn, depth: settings.depth, numbers, ...(deep ? { deep: { floor: Math.round(1 / deep.floor), thin: numbers.thin, maia: maiaName } } : {}) });
+  const stamp = JSON.stringify({ root: lineOfPath(rootSans), cuts: cutPaths.map((c) => lineOfPath(c)), forces, prefers, ...(branchPath ? { branch: lineOfPath(branchPath), kept } : {}), practical: state.practical ?? [], explorer: sourceKey(look.source), floor: Math.round(1 / settings.floor), width: [width.rule.narrow, width.rule.wide, width.rule.oneIn, width.rule.floor ?? 0], likely: settings.likelyOneIn, depth: settings.depth, numbers, ...(deep ? { deep: { floor: Math.round(1 / deep.floor), thin: numbers.thin, maia: maiaName } } : {}) });
   const treeFile = join(dir, 'tree.json');
   let tree: GrowTree;
   if (existsSync(treeFile) && !flags.has('fresh')) {
@@ -5446,7 +5493,7 @@ async function growCommand(): Promise<number> {
       return top ? { san: top.san, cp: top.cp, by: 'Stockfish 19' } : undefined;
     }),
     place: (key) => {
-      const p = places.get(key as PositionKey);
+      const p = places.get(key as PositionKey) ?? ends.get(key as PositionKey);
       return p ? placeText(p, baseChapter) : undefined;
     },
     studyReplies: (key) => answered.get(key) ?? [],
@@ -5492,8 +5539,13 @@ async function growCommand(): Promise<number> {
   const practicalFiles = [5, 7].map((d) => join(pdir, `grow-d${d}_out.json`)).filter((f) => existsSync(f));
   const quiet = (_: string) => undefined;
   let judgeRuns = 0;
+  // The base's ops with the tree's lines; below a choice's branch, the tree's comment on the branch's move appended to his.
+  const opsFor = (ls: readonly string[]) => {
+    const withTree = withLines(based.ops, chapter.id, ls);
+    return branchPath ? onBranch(withTree, chapter.id, [...rootSans, tree.nodes[tree.rootKey]!.chosen?.move ?? branchSan!]) : withTree;
+  };
   const judgeOn = async (lines: TreeLines, all: boolean): Promise<Reading> => {
-    const done = applied(o.study.chapters, withLines(based.ops, chapter.id, lines.lines));
+    const done = applied(o.study.chapters, opsFor(lines.lines));
     if (done.errors.length) fail(`grow: the tree's lines could not be applied:\n  ${done.errors.join('\n  ')}`);
     return judgeAt(done.chapters, chapter.id, rootSans, all);
   };
@@ -5557,7 +5609,7 @@ async function growCommand(): Promise<number> {
   const deepDrilled = deep && !decided ? new Set(treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge)) : undefined;
   const inTree = decided?.inTree ?? assignPaths(tree, deepDrilled);
   const lines = decided?.lines ?? treeLines({ tree, drilled: deepDrilled ?? new Set(), ...(plan.sentences ? { sentences: plan.sentences } : {}) });
-  let ops = withLines(based.ops, chapter.id, lines.lines);
+  let ops = opsFor(lines.lines);
   // The earlier decisions judged again on the result of both: a reply one of them left in a comment that this decision's
   // orders now reach enough to drill is drilled to our answer the comment gives, its piece of the comment taken out; one
   // with no answer in a comment, or a reply the chapter lacks, is a finding (grow that decision again, or a round).
@@ -5652,6 +5704,22 @@ async function growCommand(): Promise<number> {
     `- **Chosen by**: ${byRule}.`,
     `- **The judge** (its own inventory, measure, walk and check, in this process): ${decided ? `${decided.rounds} round(s) on the result; ${decided.last.ok ? 'every target met' : 'A TARGET MISSED'}` : 'NOT RUN (--no-judge, or no move at the root)'}.`,
     ...(cutPaths.length ? [`- **Cut**: ${cutPaths.map((c) => lineOf(chapter, c)).join('; ')}.`] : []),
+    // Grown below a branch of a choice (the batch oo-replies-2026-12-17): the choice stands, the branch's subtree grown again.
+    ...(branchPath && choiceHere ? [
+      `- **Below a branch of a choice**: ${lineOf(chapter, branchPath)}, ${sanAt(rootPos, branchSan!) === sanAt(rootPos, choiceHere.main) ? 'the main move' : 'an alternative'} of the choice after ${lineOfPath(rootSans)} (${[choiceHere.main, ...choiceHere.alternatives].join(', ')}). The branch's move and its comments stay; the tree's comment on it is appended after them; what stood below it is cut and grown again; the other branches and the choice stand, so apply takes ops.json without --drop-alternatives.`,
+      `- **His moves below the branch, kept** (forced, ${kept.length}): ${kept.length ? kept.map((k) => `${k.line} ${k.move}`).join('; ') : 'none'}. A --force or --prefer at one of those positions takes its place; --cut a line to and with one below the branch grows that position afresh${cutsInside.length ? ` (cut here: ${cutsInside.map((c) => lineOf(chapter, c)).join('; ')})` : ''}.`,
+      ...(notKept.length ? [`- **Not kept below the branch** (another move of ours at a position, a choice there: apply will name it): ${notKept.join('; ')}.`] : []),
+      ...(unsaid.length ? [`- **His words below the branch**, cut with what stood there and not written by the tree: put back what still holds. ${unsaid.join('; ')}.`] : []),
+    ] : []),
+    ...(() => {
+      // Orders into a line end of the study (a drilled position it continues nowhere): the note leads there, and the replies
+      // there are the home's, judged with both orders in by a round or a grow at the home.
+      const intoEnds = all.filter((n) => n.chosen && n.into !== undefined && (writtenAt(tree, inTree).get(n.key) ?? 'not written') === 'tree' && (() => {
+        const k = positionAt([...n.path, n.chosen!.move]);
+        return k !== undefined && !places.has(positionKeyOf(k)) && ends.has(positionKeyOf(k));
+      })());
+      return intoEnds.length ? [`- **Into a line end of the study** (${intoEnds.length}; one note each, as into any drilled position): ${intoEnds.map((n) => `${lineOfPath([...n.path, n.chosen!.move])} transposes to ${n.into}`).join('; ')}. The replies there are the line end's own: judge it with both orders in (\`audit.ts round --line "<the line end>"\`, or grow at it).`] : [];
+    })(),
     // A cut of a branch of a choice (two moves of ours at one node, §5.284): apply refuses it without his word.
     ...choiceCut.map((b) => `- **apply needs --drop-alternatives**: the cut takes ${b.move} (${b.main ? 'the main move' : 'an alternative'} of the choice after ${b.line || 'the start'}, ${b.chapter}) out while the position stays; apply refuses that without --drop-alternatives, which is his word to give (PLAN.md §5.284): name it in the report's question.`),
     ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: ${m.by === 'position' ? 'that order met it by position, with no note (its line ended where the cut subtree went on)' : 'a "transposes to" note led there'}.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),

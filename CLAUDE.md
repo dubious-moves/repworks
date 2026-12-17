@@ -345,7 +345,7 @@ after letting go, in order, of its Practical runs, lookups, engines, Maia and fe
 open; untested on Windows); every write of practical.ts and audit.ts is tried again on UNKNOWN, EBUSY, EPERM or EACCES
 (`scripts/fsretry.ts`); a note's home is a place not all paused, then its own chapter, then the most moves below, then
 study order, and `apply` writes only the chapters its ops name (an entry with only `"chapter"` names one), refusing ops
-that would change a note elsewhere; paused lines block no route pool (the app and `pools`).
+that would change a note elsewhere; paused lines block no route pool (the app and `pools`). Since oo-replies-2026-12-17: `grow --force "<the root> => <a branch's move>: <reason>"` at a choice grows below that branch (its move and comments kept, what stood below it grown again with his moves kept as forced, the choice standing; `apply` needs no `--drop-alternatives`), and a line end of ours with no note is a place, so grow ends an order into it with a note and `apply`/`check` read that note as leading there.
 
 ## Rules the code keeps
 

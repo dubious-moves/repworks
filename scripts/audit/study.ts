@@ -249,6 +249,23 @@ function continuations(chapters: readonly Chapter[]): Map<PositionKey, Continuat
   return out;
 }
 
+/**
+ * The line ends of ours with no note (our move last, nothing below it), by the position they reach: where a note leads when
+ * the study continues its position nowhere (the batch oo-replies-2026-12-17: 6. O-O-O Nc6 7. g4 meets 6. g4 Nc6 7. O-O-O,
+ * a line end of the study, and its note was read as leading nowhere). Places with moves below them come first (`transposeNotes`).
+ */
+function lineEnds(chapters: readonly Chapter[]): Map<PositionKey, Continuation[]> {
+  const out = new Map<PositionKey, Continuation[]>();
+  chapters.forEach((chapter, index) => {
+    for (const v of visits(chapter)) {
+      if (v.node.children.length || !v.ours || v.node.comments.some(isTransposeNote)) continue;
+      const key = positionKeyOf(v.after);
+      out.set(key, [...(out.get(key) ?? []), { chapter, index, path: v.path, size: 0 }]);
+    }
+  });
+  return out;
+}
+
 /** How a note's home is chosen (`transposeNotes`): which places are paused, and which chapters' notes are read. */
 export interface NoteHomes {
   /** Whether every line of the chapter through `path` is paused (the progress log's line marks, as the app reads them). */
@@ -282,6 +299,7 @@ function best(list: readonly Continuation[], from: Chapter, homes: NoteHomes): C
  */
 export function transposeNotes(chapters: readonly Chapter[], fix = false, others: readonly Chapter[] = [], homes: NoteHomes = {}): { notes: number; stale: NoteFinding[]; dead: NoteFinding[]; below: NoteFinding[]; elsewhere: number } {
   const conts = continuations(chapters);
+  let ends: ReturnType<typeof lineEnds> | undefined;
   // Notes into another study of the data repo (the batch polish-h2-2026-12-16: a trial study's notes into Jobava simplified
   // were read as continuing nowhere, or rewritten to a chapter of the trial): a note that names a chapter of another study
   // where its position goes on, or whose position goes on only in another study, is left as it stands.
@@ -315,7 +333,9 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false, others
         out.elsewhere++;
         continue;
       }
-      const to = best(conts.get(positionKeyOf(v.after)) ?? [], chapter, homes);
+      // Where the position goes on; else a line end of ours with no note there (an order into a position the study drills
+      // and ends: the note leads to that end, never dropped as leading nowhere).
+      const to = best(conts.get(positionKeyOf(v.after)) ?? [], chapter, homes) ?? best((ends ??= lineEnds(chapters)).get(positionKeyOf(v.after)) ?? [], chapter, homes);
       const where = { chapter: chapterName(chapter), line: lineOf(chapter, v.path), was };
       if (!to) {
         out.dead.push(where);
