@@ -63,6 +63,11 @@ export interface PlannedLine {
    * the pool's one review (none: the pool is not graded on this walk).
    */
   ways?: PoolWay[];
+  /**
+   * A line below an alternative the user took at a choice, walked after it (§5.293): `path`, the moves to
+   * and with the alternative's move (no choice is offered there or above it); the n-th of `of` such lines.
+   */
+  below?: { path: string[]; n: number; of: number };
 }
 
 export interface PoolWay {

@@ -88,7 +88,7 @@ export function noteText(note: Note | undefined, shownRetry = false): string {
     case 'alsoPlays':
       return 'Also in your repertoire. It has another move here too: find it';
     case 'otherBranch':
-      if (note.alternative) return note.ok ? `Alternative line: ${note.san}, followed` : `Alternative line: ${note.san}, followed; it comes back soon`;
+      if (note.alternative) return note.ok ? `Alternative line: ${note.san}, followed` : `Alternative line: ${note.san}, followed; it comes back when you choose it again`;
       return note.ok ? `${note.san}: your other branch, followed` : `${note.san}: your other branch, followed; it comes back soon`;
     case 'backToMain':
       return 'Back at the choice: play the main line’s move';
@@ -689,7 +689,7 @@ function Session(props: { s: SessionView }) {
             </span>
           )}
         </p>
-        {s.offMain && start && <OffMain at={lastMoveNamed(start, s.offMain.path)} disabled={!!aside} />}
+        {s.offMain && start && <OffMain at={lastMoveNamed(start, s.offMain.path)} then={s.offMain.then} of={s.offMain.of} disabled={!!aside} />}
         {s.of.kind === 'line' && s.line?.paused && <PausedLine line={s.line} />}
         {s.done && <Done s={s} inline nextNear={!!doneNext} />}
         {/* The buttons stay as they are through a line (the owner's request, 2026-10-11): none
@@ -1225,13 +1225,32 @@ function NothingToTrain(props: { s: SessionView }) {
  * On an alternative line taken at a choice (§5.290, the owner, 2026-12-16): marked as one, with a way back to
  * the choice to play the main line's move, from anywhere on the alternative until the next line.
  */
-function OffMain(props: { at: string; disabled: boolean }) {
+/**
+ * On an alternative taken at a choice (§5.290), with "Back to the main line"; at its end, how many of its
+ * other lines come next (§5.293); on one of those, which of how many, with no way back.
+ */
+function OffMain(props: { at: string; then?: number | undefined; of?: { n: number; of: number } | undefined; disabled: boolean }) {
+  const { then, of } = props;
+  if (of)
+    return (
+      <p class="train-off-main" data-testid="train-off-main" role="note">
+        <span>
+          <strong>Alternative line</strong> from {props.at}: its lines, {of.n} of {of.of}
+        </span>
+      </p>
+    );
   return (
     <p class="train-off-main" data-testid="train-off-main" role="note">
       <span>
         <strong>Alternative line</strong> from {props.at}: not the main line
+        {then ? (
+          <span data-testid="train-off-main-then">
+            {' '}
+            · next, its {then} other line{then === 1 ? '' : 's'}
+          </span>
+        ) : null}
       </span>
-      <button type="button" class="secondary" disabled={props.disabled} onClick={() => command('backToMain')} title="Back to the position where you chose, to play the main line's move">
+      <button type="button" class="secondary" disabled={props.disabled} onClick={() => command('backToMain')} title={then ? "Back to the position where you chose, to play the main line's move: the alternative's other lines are left out" : "Back to the position where you chose, to play the main line's move"}>
         Back to the main line
       </button>
     </p>

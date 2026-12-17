@@ -3436,3 +3436,21 @@ The technical calls, each with its reason:
   a branch never learned was optional, so choosing an alternative once made it, and every line added below it, new material
   counted like a main line.
 
+## Revision of 2026-12-17 (the main move is a choice's home: PLAN.md §5.293)
+- **A choice's active branch is the main move's once it is learned, whatever is due on the others**: the alternatives are
+  never proposed; they are reviewed only when the user chooses them (and stay the day's branch once walked, §5.291). Why:
+  the owner, 2026-12-17: "the main move should be the home branch and the alternatives shouldn't be proposed." Was
+  (§5.283): a branch learned with nothing due, else the earliest due, which steered the plan toward the branch held
+  longest, the one most likely forgotten, while §5.290 marked that branch as off the main line.
+- **The main move's lines are never optional**, even where an alternative was learned first: the main move is new
+  material until learned. Was (§5.283, §5.292): optional where never learned and another branch was. Why: a home branch
+  that is never taught would leave the choice reviewed by an alternative for ever.
+- **An alternative taken and kept to its walk's end brings its other lines next in the session**: those below it, not
+  paused, by the main move at any choice inside it, that have a due move (held ones asked as due) or a move never
+  learned (taught); "Back to the main line" leaves them out. Why: the owner, the same day: "If I choose an alternative line
+  and I don't retry the main line, maybe I should be forced to complete the sub branches of the alternative line" (if he
+  forgets the main move in review he may in a game too, and wants the alternative's continuations practised). My calls:
+  only lines with something to ask or teach (a line all known and not due would be practice with nothing recorded); an
+  alternative inside the alternative left to his choice there, as any alternative; also on a line picked from the list.
+- Not decided: how often each branch is chosen is not recorded (a pick is graded only where its move was due), so the
+  suggestion to make an often-chosen alternative the main move waits for his choice of a record (asked, §5.293).

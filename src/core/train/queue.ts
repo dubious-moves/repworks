@@ -13,7 +13,8 @@
 // - Alternative lines (§5.283, ../repertoire/choices.ts): where a chapter's tree branches on a move of
 //   ours, one branch is active and the others' due moves are held, left out of `due` and `later`
 //   (counted in `heldByChoice`) until the user chooses that branch. A branch walked today stays the
-//   active one for the rest of the day (§5.291); `activeByChoice` tells the planner which.
+//   active one for the rest of the day (§5.291); else the main move's, once learned (§5.293: the
+//   alternatives are never proposed); `activeByChoice` tells the planner which.
 // Core has no clock: the app passes in the day's bounds (the device's local midnights) and now.
 import type { CardId } from '../progress/cards.ts';
 import { retrievability } from '../progress/fsrs.ts';
@@ -150,7 +151,7 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
     const at = Math.max(state?.card.lastReview ?? -Infinity, state?.taught ?? -Infinity);
     return at >= day.start && at < day.end;
   };
-  const { held: byChoice, active: activeByChoice } = activeBranches(index, dueBy, (card) => statusOf(states.get(card)) !== 'fresh', answeredToday);
+  const { held: byChoice, active: activeByChoice } = activeBranches(index, dueBy, (card) => statusOf(states.get(card)) !== 'fresh', answeredToday, (card) => states.get(card)?.suspended === true);
   const heldByChoice = due.filter((d) => byChoice.has(d.card)).sort((a, b) => a.due - b.due).map((d) => d.card);
   for (const list of [due, later]) for (let i = list.length - 1; i >= 0; i--) if (byChoice.has(list[i]!.card)) list.splice(i, 1);
   const byDue = (a: DueCard, b: DueCard) => a.due - b.due || (a.card < b.card ? -1 : a.card > b.card ? 1 : 0);

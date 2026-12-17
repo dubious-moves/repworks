@@ -29,6 +29,7 @@
 //   the pools' ways not yet met are left, ungraded on this walk). Otherwise (another chapter's move in the same
 //   position, a move never learned, or the move asked is taught), as with conflicting moves (D3):
 //   it is accepted, graded on its own card if due, and the line's own move asked in the same position.
+//   An alternative kept to its walk's end brings its other lines next (§5.293, `queueBranch`).
 //   With `follow` (the Interactive view, §5.10): a move that starts another line of the chapter from
 //   the board's moves is right, and the walk goes on along that line.
 // - Alternative moves (§5.18, Chessable's): a move saved as an alternative for the position,
@@ -90,7 +91,7 @@ import { repertoireCard, type CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
 import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
-import { choiceGroups, choiceId, isChoiceAt } from '../repertoire/choices.ts';
+import { branchLines, choiceGroups, choiceId, isChoiceAt } from '../repertoire/choices.ts';
 import { alternativesAt } from './alternatives.ts';
 import { grade, selfGrade } from './grade.ts';
 import type { QuizLine } from './commentQuiz.ts';
@@ -431,9 +432,11 @@ export interface TrainerView {
   retry?: { left: number; streak: number; need: number };
   /**
    * The walk left its planned branch at a choice for an alternative (§5.290): the moves to and with
-   * the alternative's move. Kept until the next line; `backToMain` goes back to the choice.
+   * the alternative's move. Kept until the next line; `backToMain` goes back to the choice. `then`: at
+   * the walk's end, how many of the alternative's other lines come next (§5.293). `of`: this walk is one
+   * of those lines, the n-th of how many (no going back from there).
    */
-  offMain?: { path: string[] };
+  offMain?: { path: string[]; then?: number; of?: { n: number; of: number } };
   /** The lines from the comments met on this walk so far (none before it reaches them): in the end quiz or not, and quizzed already. */
   comments?: { line: QuizLine; on: boolean; done: boolean }[];
   /** At a line's end: the lines from the comments "Quiz lines" plays; the line waits for it or "Next line". */
@@ -487,6 +490,11 @@ interface BranchBack {
   main: string;
   /** The walk's moves to and with the alternative played. */
   path: string[];
+  /** The choice's id, and the alternative played there: its other lines are walked after this one (§5.293). */
+  id: string;
+  alt: string;
+  /** Those lines, once queued at the walk's end; gone again with "Back to the main line". */
+  queued?: PlannedLine[];
 }
 
 /** The lines from the comments quizzed, the one on the board, and where the walk was. */
@@ -677,7 +685,10 @@ export class Trainer {
     if (this.phase === 'lineDone' && this.upcoming) v.upcoming = this.lines[this.upcoming.at]!;
     if (this.phase === 'lineDone' && this.end < this.fullEnd) v.limit = { ply: this.end, past: this.fullEnd - this.end };
     if (this.seq && !this.seq.replay) v.sequence = { from: this.seq.from, to: this.seq.to };
-    if (this.branchBack) v.offMain = { path: [...this.branchBack.path] };
+    const b = this.branchBack;
+    const below = this.lines[this.at]?.below;
+    if (b) v.offMain = { path: [...b.path], ...(b.queued?.length ? { then: b.queued.length } : {}) };
+    else if (below && this.at >= 0) v.offMain = { path: [...below.path], of: { n: below.n, of: below.of } };
     const p = this.pending;
     if (p?.lastWrong) v.wrongMove = { ...p.lastWrong };
     if (p?.saved) v.savedAlt = { uci: p.saved.uci, san: p.saved.san };
@@ -1127,6 +1138,7 @@ export class Trainer {
     this.replaying = undefined;
     this.phase = 'lineDone';
     out.push({ type: 'lineDone' });
+    this.queueBranch();
     this.upcoming = this.findNext();
     const quiz = this.endQuiz().length > 0;
     // Stopped at the ply limit (§5.194): the session's last line waits for "Continue" or "Finish".
@@ -1590,6 +1602,8 @@ export class Trainer {
     if (this.setup.follow || this.selfGrading || this.setup.askOnly || this.setup.askAll) return false;
     const planned = this.lines[this.at];
     if (!planned || !choosing(planned) || ply >= end - 1) return false;
+    // An alternative's line walked after it (§5.293): the choice was made, at and above its move.
+    if (planned.below && ply < planned.below.path.length) return false;
     return choiceUnder(this.setup.index, planned.line, ply);
   }
 
@@ -1605,11 +1619,14 @@ export class Trainer {
     // The Interactive view (`askAll`) follows the user's line by `follow`, or keeps the line's own moves without it.
     if (this.setup.follow || this.selfGrading || this.setup.askOnly || this.setup.askAll) return false;
     if (!choiceUnder(this.setup.index, planned.line, this.ply)) return false;
+    if (planned.below && this.ply < planned.below.path.length) return false;
     // A branch never learned is chosen too: its moves are taught as the walk goes on (§5.283).
     const card = repertoireCard(positionKeyOf(before), standardUci(before, move));
     if (this.suspended(card)) return false;
     const back = { planned, ply: this.ply, end: this.end, fullEnd: this.fullEnd };
     const main = this.mainMove(planned.line, this.ply, before);
+    const at = walkPlace(planned.line, this.ply);
+    const id = choiceId(at.line.sid, at.line.cid, at.line.path.slice(0, at.n));
     if (!this.followLine(before, move)) return false;
     this.takeHeld();
     // Off the main line for an alternative (§5.290): the first such choice on the walk is where "Back to the main line" goes.
@@ -1621,7 +1638,7 @@ export class Trainer {
       delete asked.saved;
       delete asked.switched;
       delete asked.alternative;
-      this.branchBack = { ...back, pending: asked, main, path: this.path(this.ply + 1) };
+      this.branchBack = { ...back, pending: asked, main, path: this.path(this.ply + 1), id, alt: san };
     }
     return true;
   }
@@ -1645,6 +1662,43 @@ export class Trainer {
   }
 
   /**
+   * At the end of a walk that took an alternative at a choice and stayed on it (§5.293, the owner,
+   * 2026-12-17: "If I choose an alternative line and I don't retry the main line, maybe I should be forced
+   * to complete the sub branches of the alternative line"; if he forgets the main move in review, he may in
+   * a game too, and then wants the alternative's continuations practised): the alternative's other lines
+   * (`branchLines`: not paused, by the main move at any choice below it) with a move to ask or teach are
+   * walked next, in the chapter's order, before the rest of the plan. Their held due moves are asked as
+   * due moves, their moves never answered taught. Once a walk; "Back to the main line" takes them out.
+   */
+  private queueBranch() {
+    const b = this.branchBack;
+    if (!b || b.queued || this.redo.has(this.lines[this.at]!)) return;
+    b.queued = [];
+    const walk = this.lines[this.at]!.line;
+    const followed = walkPlace(walk, b.ply).line;
+    const from = b.path.length - 1;
+    const found: { line: Line; ask: CardId[]; teach: CardId[] }[] = [];
+    for (const line of branchLines(this.setup.index, b.id, b.alt, (c) => this.suspended(c))) {
+      if (line === followed || line === walk) continue;
+      const ask: CardId[] = [];
+      const teach: CardId[] = [];
+      line.cards.forEach((c, i) => {
+        if (line.plies[i]! < from || this.answered.has(c) || this.suspended(c)) return;
+        const need = this.heldDue.has(c) ? 'ask' : this.needs(c);
+        if (need === 'ask') ask.push(c);
+        else if (need === 'teach') teach.push(c);
+      });
+      if (ask.length + teach.length) found.push({ line, ask, teach });
+    }
+    found.forEach(({ line, ask, teach }, i) => {
+      for (const c of ask) this.toAsk.add(c);
+      const planned: PlannedLine = { kind: 'review', line, end: line.path.length, ask, teach, below: { path: [...b.path], n: i + 1, of: found.length } };
+      b.queued!.push(planned);
+    });
+    this.lines.splice(this.at + 1, 0, ...b.queued);
+  }
+
+  /**
    * "Back to the main line" (§5.290): from anywhere on an alternative taken at a choice, until the
    * next line, the board goes back to the choice and the walk's planned line is restored, its move
    * there asked as it was (graded where it was, else only to pick). Where the planned branch was
@@ -1656,6 +1710,11 @@ export class Trainer {
     if (!b || this.inAside || this.selfGrading || this.phase === 'ready') return;
     this.waitId++;
     this.branchBack = undefined;
+    // The alternative's other lines, queued at its end, go with it (§5.293).
+    for (const q of b.queued ?? []) {
+      const i = this.lines.indexOf(q);
+      if (i > this.at) this.lines.splice(i, 1);
+    }
     if (this.retrying) this.askAgain = new Set(this.pass > 1 ? this.taughtOnLine : []);
     this.retrying = undefined;
     this.replaying = undefined;

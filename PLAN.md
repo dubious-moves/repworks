@@ -17054,7 +17054,8 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
   untouched: it says what the audit drills, and its lines are choices here like any other.
 - **One review item** (`activeBranches`, used by `todaysQueue`): each choice has one active branch, a branch learned with
   nothing due (the first in tree order), else the one with the earliest due move (since §5.291, a branch walked today
-  first, and the planner walks only the active branches) (a move whose learning step ends later
+  first, and the planner walks only the active branches; since §5.293, else the main move's once learned, so an
+  alternative is never proposed) (a move whose learning step ends later
   today counts). The other branches' due moves are held: left out of `due` and `later`, listed in the queue's
   `heldByChoice` and the plan's `held`. A move is held only when every line it lies on reaches it through a held branch,
   so a move shared with another chapter or a line outside the choice stays due; nested choices are decided deepest first.
@@ -17083,7 +17084,8 @@ it'd probably be some forgotten analysis"; and for the review, "any branch satis
   as the main lines. For example, if I start "Review/Learn all" of a checklist item, I shouldn't have to learn all the
   alternative lines."; `optionalLines`): a line through a branch of a choice never learned (none of its moves at or below
   the choice taught or reviewed) is optional where another branch is learned, or, none learned yet, where the branch is
-  not the main move (since §5.292: every line through an alternative, learned or not). A branch whose move at the choice is suspended is out of the choice (played for the user, never
+  not the main move (since §5.292: every line through an alternative, learned or not; since §5.293 the main move's lines
+  are never optional). A branch whose move at the choice is suspended is out of the choice (played for the user, never
   chosen): never optional, satisfying nothing, and the first branch not suspended is the main one (the fixture's 2... d6
   is suspended, so its 2... Nc6 is learned as before). So a choice's main move is learned as a new line, its alternatives are learned by choosing them in
   training, and once any branch is learned the others never come as new material. Optional lines are left out of the
@@ -17987,3 +17989,49 @@ that count too, each as a line to learn.
   chosen and a line added below it: out of the count, not new, taught when picked; a line added below the main move still
   new; both branches learned, the alternative still optional), `branch.test.ts` (a checklist line's progress).
 
+#### 5.293 The main move is a choice's home; an alternative's other lines walked after it (the owner, 2026-12-17, built)
+
+The owner, on the review of choices (§5.283): "Yes, the main move should be the home branch and the alternatives shouldn't
+be proposed. The alternative lines are meant for situations where multiple moves are good enough and follow the same
+plan. In that scenario, I prefer the alternative line approach over alternative moves - because if I'm forgetting the
+move while reviewing, it's not unlikely that I wont forget it in a real game. Then I'll be happy that I've also practiced
+some continuations in that line. I'm not sure how it works with sub/nested branches of alternative lines. If I choose an
+alternative line and I don't retry the main line, maybe I should be forced to complete the sub branches of the
+alternative line? Do we save data on the frequency of each line being chosen? In case an alternative line is chosen every
+time, we could suggest to the user to convert the alternative line into the main line."
+
+What it was, read from the code (not measured on his data): the active branch was a learned one with nothing due, else
+the earliest due, so a choice came due only once every learned branch had a due move, and then the plan walked the one
+held longest (the likeliest forgotten), alternating between branches; §5.290 then framed that walk as off the main line.
+Choosing an alternative followed one line below it (the chapter's first); its other lines were walked only by "Train this
+line", and a nested choice inside it offered its own branches as any choice does.
+
+- **Home branch** (`activeBranches` in `src/core/repertoire/choices.ts`, `mainOf`): a branch walked today (§5.291), else the
+  main move's (the first branch not suspended) once learned, whatever is due on the others; only a main move never learned
+  falls back to the old rule. So the alternatives' due moves stay held until he chooses one at the choice.
+- **The main move is always material to learn** (`optionalLines`): its lines are never optional; every line through an
+  alternative is (§5.292). Was: optional where never learned and another branch was, which would have left a choice with
+  no home.
+- **An alternative's other lines** (`branchLines`; the trainer's `queueBranch`): when a walk took an alternative at a choice
+  (§5.290's mark) and reached its end on it, the alternative's other lines (in its chapter, not paused, through the main
+  move of any choice inside it) that have a move to ask (a due one, held ones included) or to teach (never learned) are
+  walked next, in the chapter's order, ahead of the rest of the session. The choice is not offered again at or above the
+  alternative's move on them (`PlannedLine.below`); a choice inside it is, and taking an alternative there queues that
+  one's lines in turn. Lines with nothing to ask or teach are left out (walking them would record nothing). "Back to the
+  main line" at the alternative's end takes them out. Also on a line picked from the list and a checklist line's walks.
+- **Shown** (`TrainerView.offMain`'s `then` and `of`, `src/ui/Train.tsx`'s `OffMain`): at the alternative's end the panel
+  reads "Alternative line from 2... Nc6: not the main line · next, its N other lines" beside "Back to the main line"; on
+  each of them "Alternative line from 2... Nc6: its lines, k of N", the board framed, no way back. A miss on an
+  alternative's move now says "it comes back when you choose it again" (was "soon": from the next day the main move is
+  active and the move is held).
+- **Not built: how often each branch is chosen.** It is not recorded: a pick at a choice is graded only where its move was
+  due, so the progress log cannot count choices. Counting them needs a new kind of progress event (older readers skip
+  unknown kinds and compaction keeps them, `src/core/progress/events.ts`); asked of the owner, with the suggestion to make an
+  alternative chosen nearly every time the main move.
+
+Tests: `test/unit/core/repertoire/choices.test.ts` (the home branch over an earlier due alternative, a branch walked today,
+the main move suspended, the main move never learned; the main move never optional; `branchLines` with a nested choice
+and its main move suspended; the trainer walking an alternative's other lines, held due move asked, new move taught, the
+nested alternative left out, the choice not asked again, and "Back to the main line" dropping them), `goOn.test.ts` (the
+main branch active without a walk today; the one-branch-a-session test on an alternative walked today);
+`test/e2e/alternativeLines.spec.ts` (desktop and phone: the alternative's other line next, its marks). Live: TESTING.md.

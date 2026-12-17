@@ -2781,3 +2781,14 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - Add another move of yours beside a learned one: its line should read "Alternative" at once, and come up only when you
   choose it in training (or "Train this line").
 
+### The main move is a choice's home; an alternative's other lines walked after it (PLAN.md §5.293, 2026-12-17)
+
+- A choice whose alternative you reviewed some days ago: today's queue should walk the main move's branch (the board
+  asks the choice as before), never offer the alternative's line as the day's walk, however long its moves have waited.
+- Choose an alternative in a review and keep to it to its end: the panel should read "… not the main line · next, its N
+  other lines" where some of its other lines have a due move or a move never learned, and "Next line" (or the pause)
+  should walk them, each reading "Alternative line from …: its lines, k of N" with no "Back to the main line". An
+  alternative inside the alternative (a second move of yours below it) should not be walked unless you choose it there.
+  "Back to the main line" at the alternative's end should leave them out.
+- A main move never learned beside an alternative you learned first: the main move's line should now be new material
+  (in Learn and "Learn k/n"); the alternative's should not.

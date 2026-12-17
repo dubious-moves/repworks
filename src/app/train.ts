@@ -271,8 +271,11 @@ export interface SessionView {
   canReplay?: true;
   /** Show sequence, while shown: the plies it spans. */
   sequence?: { from: number; to: number };
-  /** On an alternative line taken at a choice (§5.290), until the next line: the moves to and with it; "Back to the main line". */
-  offMain?: { path: string[] };
+  /**
+   * On an alternative line taken at a choice (§5.290), until the next line: the moves to and with it; "Back to the main line".
+   * `then`: its other lines walked next (§5.293); `of`: one of those lines, with no way back.
+   */
+  offMain?: TrainerView['offMain'];
   /** A line walked again (repetitions), and the mistakes retried at a walk's end (§5.77). */
   pass?: { n: number; of: number };
   retry?: { left: number; streak: number; need: number };

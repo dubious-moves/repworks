@@ -11,11 +11,11 @@
 //   both accepted, the other then asked).
 // - One branch of a choice is active (`activeBranches`): a branch walked today (the first such in tree
 //   order: the choice was reviewed today, and stays reviewed through that branch for the rest of the
-//   day, §5.291), else a branch learned with nothing due (the first such), else the branch with the
-//   earliest due move. The other branches' moves are
-//   held: never due while their choice is reviewed through another branch, and asked again only when
-//   the user chooses that branch. A branch with nothing learned is new material, taught as new lines
-//   are, and holds nothing.
+//   day, §5.291), else the main move's branch once learned (its home, the owner's word of 2026-12-17,
+//   §5.293: the alternatives are never proposed), else, the main move never learned, a branch learned
+//   with nothing due (the first such), else the branch with the earliest due move. The other branches'
+//   moves are held: never due while their choice is reviewed through another branch, and asked again
+//   only when the user chooses that branch. A branch with nothing learned holds nothing.
 // - A move is held only when every line it lies on reaches it through a held branch, so a move
 //   shared with a line outside the choice (another chapter, a transposition) stays due. Nested
 //   choices are decided deepest first, so an inner choice's held moves don't keep its outer branch
@@ -103,6 +103,13 @@ export function isAlternative(childIndex: number, siblings: number, sideToMove: 
   return childIndex > 0 && siblings > 1 && sideToMove === side;
 }
 
+/** A choice's main move: its first branch whose move there is not suspended (a suspended move is played for the user, never chosen). */
+export function mainOf(group: ChoiceGroup, suspended: (card: CardId) => boolean = () => false): string | undefined {
+  const out = new Set<string>();
+  for (const c of group.crossings) if (suspended(c.line.cards[c.at]!)) out.add(c.san);
+  return group.sans.find((san) => !out.has(san));
+}
+
 export interface ChoiceHold {
   /** Moves held: due by their own schedule, but their choice is reviewed through another branch. */
   held: Set<CardId>;
@@ -114,11 +121,20 @@ export interface ChoiceHold {
  * Which branch of each choice is active today, and the moves the others hold back. `due`: the moves
  * due by their own schedules, with when (a move in its learning step counts once the step has
  * passed); `learned`: whether a move has been taught or reviewed; `today`: whether it was answered
- * (reviewed or taught) today. A branch walked today is the choice's for the rest of the day (the
- * owner, 2026-12-17, §5.291: a move of it missed and due again later today no longer hands the choice
- * to the other branch, which would walk the same line twice when he chooses the main move again).
+ * (reviewed or taught) today; `suspended`: a move played for the user, whose branch is never the main
+ * one. A branch walked today is the choice's for the rest of the day (the owner, 2026-12-17, §5.291: a
+ * move of it missed and due again later today no longer hands the choice to the other branch, which
+ * would walk the same line twice when he chooses the main move again). Else the main move's branch,
+ * once learned, whatever is due on either (the owner, 2026-12-17, §5.293: "the main move should be the
+ * home branch and the alternatives shouldn't be proposed").
  */
-export function activeBranches(index: Pick<RepertoireIndex, 'lines'>, due: ReadonlyMap<CardId, number>, learned: (card: CardId) => boolean, today: (card: CardId) => boolean = () => false): ChoiceHold {
+export function activeBranches(
+  index: Pick<RepertoireIndex, 'lines'>,
+  due: ReadonlyMap<CardId, number>,
+  learned: (card: CardId) => boolean,
+  today: (card: CardId) => boolean = () => false,
+  suspended: (card: CardId) => boolean = () => false,
+): ChoiceHold {
   const held = new Set<CardId>();
   const active = new Map<string, string>();
   const groups = choiceGroups(index);
@@ -149,6 +165,8 @@ export function activeBranches(index: Pick<RepertoireIndex, 'lines'>, due: Reado
       }
     }
     let pick = group.sans.find((san) => branches.get(san)!.today);
+    const main = mainOf(group, suspended);
+    if (pick === undefined && main !== undefined && branches.get(main)!.learned) pick = main;
     if (pick === undefined)
       for (const san of group.sans) {
         const b = branches.get(san)!;
@@ -209,32 +227,42 @@ export function offBranches(index: Pick<RepertoireIndex, 'lines'>, active: Reado
  * shouldn't be expected to be learnt the same way as the main lines"; §5.292, 2026-12-17: "alternative
  * lines should not be part of a study's "Learn 42/44" button"): every line through a branch of a choice
  * that is not its main move, learned or not (a branch chosen once in training, or added below a branch
- * learned, stays an alternative), and a line through the main move's branch where that branch was never
- * learned (none of its moves at or below the choice taught or reviewed) and another branch was. Such a
- * line is not taught as a new line, nor counted as one to learn: the user learns it by choosing its
- * branch at the choice, or by training the line itself. `learned`: whether a move has been taught or
- * reviewed. A branch whose move at the choice is suspended is out of the choice (that move is played for
- * the user, never chosen): its lines are never optional, it satisfies nothing, and the first branch not
- * suspended is the main one.
+ * learned, stays an alternative). Such a line is not taught as a new line, nor counted as one to learn:
+ * the user learns it by choosing its branch at the choice, or by training the line itself. The main
+ * move's lines are never optional, even where an alternative was learned first (§5.293: the main move is
+ * the choice's home branch, so it is learned as new material). `learned` is no longer read; kept for
+ * the callers. A branch whose move at the choice is suspended is out of the choice (that move is played
+ * for the user, never chosen): its lines are never optional, it satisfies nothing, and the first branch
+ * not suspended is the main one.
  */
-export function optionalLines(index: Pick<RepertoireIndex, 'lines'>, learned: (card: CardId) => boolean, suspended: (card: CardId) => boolean = () => false): Set<Line> {
+export function optionalLines(index: Pick<RepertoireIndex, 'lines'>, _learned: (card: CardId) => boolean, suspended: (card: CardId) => boolean = () => false): Set<Line> {
   const out = new Set<Line>();
   for (const group of choiceGroups(index).values()) {
-    const known = new Set<string>();
-    const suspendedAt = new Set<string>();
-    for (const c of group.crossings) if (suspended(c.line.cards[c.at]!)) suspendedAt.add(c.san);
-    for (const c of group.crossings) {
-      if (known.has(c.san) || suspendedAt.has(c.san)) continue;
-      for (let i = c.at; i < c.line.cards.length; i++)
-        if (learned(c.line.cards[i]!)) {
-          known.add(c.san);
-          break;
-        }
-    }
-    const main = group.sans.find((san) => !suspendedAt.has(san));
-    // The main move's branch is required unless it was never learned and another branch was.
-    const mainRequired = main !== undefined && (known.has(main) || known.size === 0);
-    for (const c of group.crossings) if (!suspendedAt.has(c.san) && (c.san !== main || !mainRequired)) out.add(c.line);
+    const main = mainOf(group, suspended);
+    for (const c of group.crossings) if (c.san !== main && !suspended(c.line.cards[c.at]!)) out.add(c.line);
   }
   return out;
+}
+
+/**
+ * The lines below an alternative taken at a choice (§5.293, the owner, 2026-12-17: "If I choose an
+ * alternative line and I don't retry the main line, maybe I should be forced to complete the sub branches
+ * of the alternative line"): the chapter's lines through the branch `san` of the choice `id`, not paused,
+ * that play the main move at every choice below it (an alternative inside it is taken only by choosing it,
+ * as any alternative). In the chapter's order.
+ */
+export function branchLines(index: Pick<RepertoireIndex, 'lines'>, id: string, san: string, suspended: (card: CardId) => boolean = () => false): Line[] {
+  const groups = choiceGroups(index);
+  const group = groups.get(id);
+  if (!group) return [];
+  const below = new Set<Line>();
+  for (const c of group.crossings) if (c.san === san && !c.line.paused) below.add(c.line);
+  const depth = group.path.length;
+  for (const inner of groups.values()) {
+    if (inner.sid !== group.sid || inner.cid !== group.cid || inner.path.length <= depth || inner.path[depth] !== san) continue;
+    if (group.path.some((m, i) => inner.path[i] !== m)) continue;
+    const main = mainOf(inner, suspended);
+    for (const c of inner.crossings) if (c.san !== main) below.delete(c.line);
+  }
+  return index.lines.filter((l) => below.has(l));
 }

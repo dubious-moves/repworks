@@ -164,19 +164,22 @@ test('a branch walked today stays the choice’s for the day: a move of it misse
   assert.deepEqual([...q.activeByChoice!.values()], ['h5']);
   assert.deepEqual(q.heldByChoice, [ALT]);
   assert.deepEqual(walks(planSession(ix, q, states)), [`review: ${P} Bxf4 Qxf4 O-O h4 c5 h5 cxd4 exd4 | ask 1`]);
-  // Not walked today: the earliest due decides, as before (§5.283).
+  // Not walked today: the main move's branch, its home (§5.293), though the alternative was due first.
   states.set(MAIN, reviewed(day.now + HOUR, start - 2 * DAY));
   const before = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
-  assert.deepEqual([...before.activeByChoice!.values()], ['dxc5']);
+  assert.deepEqual([...before.activeByChoice!.values()], ['h5']);
+  assert.deepEqual(before.heldByChoice, [ALT]);
 });
 
 test('a due move above a choice is walked on a line through the active branch, never the other: one branch a session', () => {
   const ix = indexStudies([{ sid: 'Trial001', kind: 'repertoire', chapters: [CHOICE] }]);
   const states = known(ix);
-  // 7. h4 due above the choice; both branches due, the alternative first (so active), the main branch held.
+  // 7. h4 due above the choice; both branches due, the alternative walked this morning (so active for the
+  // day, §5.291), the main branch held.
   states.set(ABOVE, dueNow);
   states.set(MAIN, dueNow);
   states.set(ALT, dueEarlier);
+  states.set(card(`${P} Bxf4 Qxf4 O-O h4 c5 dxc5`), reviewed(start + 5 * DAY, start + 2 * HOUR));
   const q = todaysQueue(ix, states, { ...DEFAULT_TRAIN, newPerDay: 0 }, day);
   assert.deepEqual([...q.activeByChoice!.values()], ['dxc5']);
   // Before: the first line in the tree (8. h5) walked for 7. h4, then 8. dxc5's for its own move: the

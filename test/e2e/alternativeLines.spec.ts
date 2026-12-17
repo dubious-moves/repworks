@@ -3,7 +3,8 @@
 // is a second move of Black's at the node: folded in the notation until ▸ or the board goes into
 // it, and marked "alt" in the explorer's games tab and in its Study tab. With 2... d6 not suspended (the
 // fixture suspends it, which takes it out of the choice), 2... Nc6 is an alternative never chosen: not
-// new material, "Alternative" in the line list (the owner, 2026-12-13).
+// new material, "Alternative" in the line list (the owner, 2026-12-13); kept to its end, its other lines come next
+// (§5.293).
 import { test, expect, type Page } from '@playwright/test';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
 import { clickSquare } from './board.ts';
@@ -168,4 +169,61 @@ test('an alternative played in training is marked, and "Back to the main line" a
   await play('c5', 'd4');
   await expect(page.getByRole('region', { name: 'Session done' })).toBeVisible();
   await expect(offMain).toHaveCount(0);
+});
+
+// An alternative's other lines (§5.293, the owner, 2026-12-17): an alternative taken and kept walks its other lines next.
+test('an alternative kept to its end: its other line comes next, marked as one of its lines', async ({ page }) => {
+  await lichessLogin(page);
+  await page.clock.install({ time: new Date('2026-12-01T10:00:00Z') });
+  await page.addInitScript(() => {
+    if (localStorage.getItem('repworks.trainPrefs') === null) localStorage.setItem('repworks.trainPrefs', JSON.stringify({ repetitions: 1, mistakeRetries: 0, lineEnd: 'wait' }));
+  });
+  // 2... Nc6 with two lines below it: 3. d4 cxd4 and 3. Bb5 g6, neither move of ours there learned. The main
+  // line's moves due: the day's review walks it, 2... d6 its home (§5.293).
+  const files = fixtureFiles();
+  for (const [path] of files) if (path.startsWith('progress/')) files.delete(path);
+  const pgn = 'studies/Rep0Najd/Ch1Najdf.pgn';
+  files.set(pgn, files.get(pgn)!.replace('(2... Nc6 3. d4)', '(2... Nc6 3. d4 (3. Bb5 g6) 3... cxd4)'));
+  const after = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq -';
+  const cards = [
+    'r|rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -|c7c5',
+    `r|${after}|d7d6`,
+    `r|${after}|b8c6`,
+    'r|rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq -|c5d4',
+  ];
+  files.set('progress/Desktop1/2026-11-01.jsonl', cards.map((card, i) => JSON.stringify({ v: 1, n: i + 1, t: '2026-11-01T10:00:00.000Z', k: 'review', card, g: 3, ms: 2000 })).join('\n') + '\n');
+  const github = new FakeGithub(new FakeGit(files), { repo: REPO, branch: 'main', token: TOKEN });
+  await serveGithub(page, github);
+  await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
+  await expect(page.locator('.chip')).toHaveText(/^synced/);
+  await page.goto(`${site.url}#/train/Rep0Najd`);
+  const phase = page.locator('.train-grid');
+  const offMain = page.getByTestId('train-off-main');
+  const play = async (from: string, to: string) => {
+    await clickSquare(page, from, 'black');
+    await clickSquare(page, to, 'black');
+  };
+  await expect(phase).toHaveAttribute('data-phase', 'ask');
+  await expect(page.locator('.train-line')).toContainText('1. e4');
+  await play('c7', 'c5');
+  await expect(page.locator('.train-line')).toContainText('2. Nf3');
+  await expect(phase).toHaveAttribute('data-phase', 'ask');
+  // The alternative, then its first line's new move taught.
+  await play('b8', 'c6');
+  await expect(offMain).toContainText('Alternative line from 2... Nc6: not the main line');
+  await expect(phase).toHaveAttribute('data-phase', 'teach');
+  await play('c5', 'd4');
+  // At its end: its other line comes next, and "Back to the main line" is still there.
+  await expect(phase).toHaveAttribute('data-phase', 'lineDone');
+  await expect(offMain).toContainText('Alternative line from 2... Nc6: not the main line · next, its 1 other line');
+  await expect(offMain.getByRole('button', { name: 'Back to the main line' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next line' }).first().click();
+  await expect(offMain).toContainText('Alternative line from 2... Nc6: its lines, 1 of 1');
+  await expect(offMain.getByRole('button')).toHaveCount(0);
+  await expect(phase).toHaveClass(/off-main/);
+  await expect(phase).toHaveAttribute('data-phase', 'teach');
+  await expect(page.locator('.train-line')).toContainText('3. Bb5');
+  await play('g7', 'g6');
+  await expect(phase).toHaveAttribute('data-phase', 'lineDone');
+  await expect(offMain).toContainText('its lines, 1 of 1');
 });
