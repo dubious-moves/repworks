@@ -18036,7 +18036,7 @@ nested alternative left out, the choice not asked again, and "Back to the main l
 main branch active without a walk today; the one-branch-a-session test on an alternative walked today);
 `test/e2e/alternativeLines.spec.ts` (desktop and phone: the alternative's other line next, its marks). Live: TESTING.md.
 
-#### 5.294 Which number predicts what people score where a position has no games: a comparison harness (the owner, 2026-12-17, built)
+#### 5.294 Which number predicts what people score where a position has no games: two comparison harnesses (the owner, 2026-12-17, built)
 
 The owner, on the scan of the chapter h4 plan: H2 with Maia's score (Ms): "For chapters like this where we enter 'rare
 territory' quite early, I like the concept of Maia score. But as you've seen, it is not accurate in tactical/sharp
@@ -18044,7 +18044,7 @@ positions. Can you do some research on other alternatives similar to this?", the
 Lichess games, sharp and quiet positions apart. The scan had found Ms dipping inside half-played exchanges (0.32 after a
 capture, 0.55 once the recapture was played), so the question was whether anything beats Ms in sharp positions.
 
-**`scripts/score-compare.ts`** (pure parts in `score-compare-lib.ts`, tests `test/unit/scripts/scoreCompare.test.ts`), a
+**First harness, levels: `scripts/score-compare.ts`** (pure parts in `score-compare-lib.ts`, tests `test/unit/scripts/scoreCompare.test.ts`), a
 report that writes nothing to the repo; each step reads the file the one before wrote and resumes from its own:
 `sample <dump.pgn.zst>`, `engine`, `maia`, `rollout`, `report` (the head of the file has the flags).
 
@@ -18083,6 +18083,47 @@ report that writes nothing to the repo; each step reads the file the one before 
   alone errs the engine's weight should be higher than here. The sample is games at equal ratings; it cannot say how a
   prepared side's lines do. A run with the stronger side much stronger (`--gap 300`, Ms asked at the real ratings) is the
   nearest proxy, not run. One dump part, one position a game, 588 sharp positions: the sharp intervals are wide.
+
+**The owner's correction, after the first run**: "To be clear, I'm not expecting an accurate estimation of win rate. I'm more
+interested in estimating which move has the highest win rate." The first harness scored levels (Brier over positions), which
+rewards a number for being right about how good a position is, not for ordering two moves from one position. It is kept, but
+the answer to his question is the second harness.
+
+**Second harness, which move scores better: `scripts/score-rank.ts`** (`explorer`, `candidates`, `rollout`, `report`; the
+head of the file has the flags). The truth is the Lichess explorer's score for the player who made each move at the app's
+filter (blitz, rapid and classical, 1600 to 2500), over the positions of the repertoire studies in the data repo (every move
+and variation, shallow first, asked about only where the line to it still had 200 games), the moves of 200 games or more at
+each, the repertoire's own or not. Each predictor is asked about the position after each move, from the mover's side, at
+equal ratings (Maia 2150). Scored on pairs of moves of one position whose results differ by 2 standard errors or more
+("sure pairs"): the share ordered as the games order them; and per position whether the predictor's best move is the games'
+best, and what it gives up in points. Intervals by a bootstrap over positions. Blends are a pairwise logistic fit on the
+differences, on folds by position.
+
+**First run** (2026-12-17; 801 positions with two moves or more of 200+ games, 91,165 pairs of moves, 60,216 sure pairs; the
+positions are plies 0 to 7 of the lines (mostly 2 to 6), the shallowest the explorer's games reach: it was asked about 920
+positions, at the app's rate and then 2.6 s apart, 90 minutes in all; 196 of the 801 sharp):
+- **Ordering moves, the engine beats Ms**: 80.5% of sure pairs against 72.6% (sharp positions: 83.2 against 77.7; quiet 78.9
+  against 69.8). Stockfish at 100,000 nodes by Lichess's curve; the paired difference is 7.7 points (6.7 to 8.9). Ms settled
+  adds 0.6 (0.1 to 1.2) to Ms and sampled Maia play nothing (66.9 against Ms 65.6 on the pairs it covers).
+- **Sharp is not where Ms is worst for ordering**: Ms 77.7% in sharp positions against 69.8% in quiet ones, the engine 83.2
+  against 78.9; the sharp positions have bigger gaps between their moves.
+- **Where the engine cannot tell the moves apart** (its two scores within 3 points, 26,160 pairs): the engine orders 67.3%,
+  Ms 63.9%, **engine + Ms 69.7% (69 to 71)**; in sharp positions 67.0, 65.2 and **70.5 (69 to 72)**. Ms carries a signal
+  the engine does not there, and the blend is the best of the predictors tried. Where the engine puts the moves 3 to 8 points
+  apart it is 87.3% and the blend adds nothing; Ms alone 74.0.
+- **The pick among the moves the engine keeps within 3 points of its best** (the choice a preparation has; 407 positions where
+  the games separate the best of them by 2+ standard errors, chance 27%): the games' best is found by Ms 46%, the engine 45%,
+  **engine + Ms 50%**; they give up 1.84, 1.89 and **1.59** points. In the 102 sharp ones: Ms 57%, engine 44%, engine + Ms 56%,
+  giving up 1.18, 1.65 and **0.87**. Few positions, so no interval is given for the pick.
+- **What the games say is the moves' own results**, so who plays a move (its players' ratings, a trap that works on weaker
+  players) is in them; the explorer's score is no experiment.
+- **Not shown**: the positions are the popular ones (plies 0 to 7), where Maia is at its best: a position nobody has played
+  is where Ms is least known (the "Out of Book" paper's finding, read in a summary only: Maia 3's perplexity 1.6 to 1.9
+  times higher on Chess960). Where the repertoire's lines end below the games, the ranking has nothing to be checked
+  against; a run on deeper positions needs a local index (`explorerdb`, on the owner's PC; `scripts/score-rank.ts explorer`
+  asks Lichess's explorer only).
+- **Use**: where the engine and Ms disagree on two moves the engine calls equal, ask both: the blend (the engine's pawns and
+  the logit of Ms, weights fitted on this run) ordered those best. Nothing is built on it in the app or the audit.
 
 Not changed in the app, the audit or any decision (the scan of H2 stands as it was: Ms as it is). The research behind the list
 of predictors (Allie's search over a human model, Lc0's Elo-calibrated WDL, Maia-2's outcome head, ChessMimic, Otter,

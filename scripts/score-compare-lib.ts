@@ -43,6 +43,14 @@ export function sharpness(shallow: Score, deep: Score, second?: Score): Sharpnes
   return { swing, gap, sharp: swing >= SHARP_SWING || gap >= SHARP_GAP };
 }
 
+/* ------------------------------------------------------------------ moves of one position */
+
+/** How many standard errors a's score (over n games) lies above b's (a score is win + draw / 2, 0 to 1). */
+export function pairZ(a: { score: number; games: number }, b: { score: number; games: number }): number {
+  const v = (a.score * (1 - a.score)) / a.games + (b.score * (1 - b.score)) / b.games;
+  return v > 0 ? (a.score - b.score) / Math.sqrt(v) : 0;
+}
+
 /* ------------------------------------------------------------------ logistic fits */
 
 /** Solves `a x = b` by Gaussian elimination with pivoting (a is small: a model has a few features). */

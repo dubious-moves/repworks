@@ -173,7 +173,11 @@ Which number predicts what people score from a position without games, sharp pos
 report that writes nothing to the repo: Ms, Ms settled where Stockfish's line comes to rest, Stockfish by Lichess's curve, Ms
 after sampled Maia play and their blends, on a Lichess dump part, each step reading the one before's file: `node
 scripts/score-compare.ts sample <dump.pgn.zst> --out sample.json`, then `engine` (`--cache DIR`), `maia`, `rollout --engine
-engine.json --limit 900` (about 2 s a position), `report --sample … --engine … --maia … [--rollout …]`.
+engine.json --limit 900` (about 2 s a position), `report --sample … --engine … --maia … [--rollout …]`; and which of two moves
+a position's games score better, the question a preparation asks (§5.294's second harness, the explorer's results of each
+move as the truth, a Lichess token in `LICHESS_TOKEN`): `node scripts/score-rank.ts explorer --data ../repworks-data --out
+explorer.json --n 1500 --delay 2600` (the repertoire studies' positions, shallow first), `candidates` (Stockfish and Maia
+on the position after each move; 6 minutes for 200 positions), `rollout` (sampled Maia play, 2 s a candidate) and `report`.
 
 What changed between two versions of a study's chapters (PLAN.md §5.214), a change list that writes
 nothing: every line in full, and a link at each item that opens the app at that move when the new

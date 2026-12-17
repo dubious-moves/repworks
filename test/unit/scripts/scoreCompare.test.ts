@@ -2,7 +2,7 @@
 // sharpness of a position and where a line of play comes to rest.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { crossValidated, engineP, fitLogistic, logit, mean, pawnsOf, playLine, predictLogistic, settle, sharpness, sigmoid, solve, squaredErrors } from '../../../scripts/score-compare-lib.ts';
+import { pairZ, crossValidated, engineP, fitLogistic, logit, mean, pawnsOf, playLine, predictLogistic, settle, sharpness, sigmoid, solve, squaredErrors } from '../../../scripts/score-compare-lib.ts';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
@@ -93,4 +93,13 @@ test('playLine: exactly so many plies, fewer where the line or the game ends', (
   const m = playLine(fen, ['d8h4', 'a2a3'], 2);
   assert.equal(m.plies, 1);
   assert.equal(m.result, 0);
+});
+
+test('pairZ: standard errors between two moves\' scores', () => {
+  assert.equal(pairZ({ score: 0.5, games: 100 }, { score: 0.5, games: 100 }), 0);
+  // 55% against 45% over 1000 games each: a gap of 10 points over a standard error of 2.2 points.
+  const z = pairZ({ score: 0.55, games: 1000 }, { score: 0.45, games: 1000 });
+  assert.ok(Math.abs(z - 0.1 / Math.sqrt(2 * 0.2475 / 1000)) < 1e-9 && z > 4.4);
+  assert.equal(pairZ({ score: 0.45, games: 1000 }, { score: 0.55, games: 1000 }), -z);
+  assert.equal(pairZ({ score: 1, games: 10 }, { score: 1, games: 10 }), 0);
 });
