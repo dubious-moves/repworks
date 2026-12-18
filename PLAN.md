@@ -18229,3 +18229,42 @@ again"). systems.md names it among a batch's checks.
 
 Not done: nothing of the five. Not checked live: grow with `--keep-below` and a plain-move root on his PC (tests only, with
 made-up answers); `lines --since` on the trial study (tests only).
+
+#### 5.297 Two systems compared by simulated games: `scripts/audit/sim.ts` (the owner, 2026-12-18, built)
+
+The owner, to the coordinator: "Start a session that compares the H2 vs the current by simulating the repertoire with
+Maia. Let Maia play against itself with appropriate settings (low random blunders for example). Not sure what the best
+approach is - to start games from a specific ply, or variation ends, or something else." The coordinator's method, built
+here and first run by the batch sim-h2-2026-12-18 on his PC:
+
+- **Roots** (`simrun.ts roots`, `findRoots`): every position where the systems' main moves of ours differ (or one goes on
+  and the other's line ends), found by walking from the start over every order: our side on the moves both share, the
+  opponent's over the games' shares (Maia's policy under 20 games), each root's reach summed over its orders. Where both
+  leave the repertoire at the same place, or play the same, nothing is simulated: it would score the same.
+- **A game** (`playGame`): our side plays the system's move (a choice's main move: an alternative is a run of its own,
+  `--alternative "<root> => <move>"`); the opponent's move is drawn from the local index's shares where the position has
+  20+ games, else from Maia 3 (23M, the positions before read) at the run's rating. Past the line end (our move made and
+  no reply drilled, or a reply the system does not answer) both sides are Maia 3 at one rating and temperature
+  (`--their-temp` for the opponent apart), to mate, stalemate, insufficient material, threefold repetition, the fifty-move
+  rule, or the judge after `--plies` (40) plies past the line end: Stockfish 19 at a fixed node count by Lichess's curve,
+  with Maia 3's own value at the same position kept beside it.
+- **Common random numbers**: every draw is a function of the game's seed, the position, how often the game met it and the
+  side, never of the move number; the systems play with the same seeds, so the difference has a paired standard error and
+  a transposition gives the same game.
+- **The weights**: each root's games about proportional to its reach (at least `--min-root`), its score and the paired
+  difference weighted by reach (`weighted`).
+- **Calibration** (`simrun.ts calibrate`): positions of the chapter with 300+ games (its line ends and the positions
+  before them, the most played first), each played out by Maia against Maia at each rating and temperature, against the
+  games' own score there: the mean gap, its spread and the spread net of the simulation's own noise.
+- **The report** (`simrun.ts report`): by setting, by root (with each root's share of the difference), each system's
+  replies at each root, where each system loses most (with PGN of the worst games), where the repertoire was left (at a
+  line end or at a move of theirs it does not answer) and the simulated score against the games' at those exits, and the
+  judge beside Maia's own value. `judge-check` sets the judge at a higher node count beside a run's own.
+- **On his PC**: Maia 3 23M costs about 20 ms a position on its 4 cores (8 threads); a game of 40 plies past the line end
+  about a second of the whole machine. Maia's asks are handed to the batcher together once the turn's games have all
+  asked: without that the batcher's runs held about one position each (22 positions a second).
+
+Tests: `test/unit/scripts/auditSim.test.ts` (the book with a choice, the draws, the temperature and the pick, the games'
+shares, a game in the book from the games and from Maia, past the line end to the judge, leaving at a move of theirs, a
+mate, a threefold repetition, the same seed and a transposition, the roots and their reach over two orders, the paired and
+weighted numbers, the calibration's rows), on made-up chapters and fake players. Live: the batch's report.
