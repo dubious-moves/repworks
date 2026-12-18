@@ -18160,3 +18160,72 @@ Tests: `test/unit/core/train/refutation.test.ts` (each mark, a line on the move 
 lone move, another position, the first that fits with its branches left out, castling); `test/e2e/refutation.spec.ts`
 (desktop and phone: 1... e5 refuted by 1. e4's comment, played on to the line's end and waiting, ← back a move, Escape or
 Back to the move asked, then an unrefuted wrong move only taken back). Live: TESTING.md.
+
+#### 5.296 The batch h2-sidelines-2026-12-18's five faults: a stale note into another study, grow below what stands, a note at an added part, `lines --since` (built)
+
+The batch h2-sidelines-2026-12-18 (on his PC; its report's section 6, its helper scripts read as data in
+`notes/JX3v8kXM/batches/h2-sidelines-2026-12-18/scripts/`) found five faults in the audit's tools. Each fixed, by a test on
+small made-up studies (`test/unit/scripts/auditH2Sidelines.test.ts`, and for grow `auditGrow.test.ts`), each test failing
+with its fix undone.
+
+**1. A stale note read as good because another study went on from its position.** After the H2 swap the note at 5... c5 6.
+g4 cxd4 7. exd4 Nc6 8. O-O-O O-O 9. Bxd6 Qxd6 still named "6. g4 c5 7. Bxd6 …", a line the chapter no longer had, and
+`check` counted it "into another study of the data repo, read there" because the old compare study "Jobava: Bxd6 or keep"
+(a reference study) still went on from its position; `apply` let the cut through for the same reason. Now (`transposeNotes`,
+`noteChapters` in `audit.ts`):
+- the other studies a note may lead into are the **repertoire studies, not archived**, and of them only the chapters of the
+  note's own side: a reference study trains nothing, so a position that goes on only there goes on nowhere the app drills;
+- a note into another study is read there only where it **names that study's chapter** and the position goes on in it (the
+  rule of polish-h2-2026-12-16 kept). A note naming a line of its own study (no chapter, or one of this study's) is read
+  here, whatever goes on elsewhere: where its position now goes on only in another repertoire study of the side, it is
+  stale (`away`), its fix leading there (`transposes to … (chapter X)`);
+- `check` names such a note ("names a line this study no longer has, and its position goes on only in another study");
+  `apply` refuses ops that make one, as it refuses ops that leave a note leading nowhere, and `--drop-notes` lets them
+  (the note dropped where nothing goes on, or rewritten to lead into the other study where it does, said in the output).
+
+**The batch's deps.ts folded in** (`scripts/audit/deps.ts`, `wentNowhere`): every move of the study after a change, in its
+trees and in its comments' clickable lines grafted as moves, whose position the study went on from before and goes on from
+nowhere now. Another repertoire study that still goes on from it is said beside it, never read as the study's own: the
+batch's four places all went on in the trial study, which held copies of those lines, and the study had lost them all the
+same. `apply` prints them after it writes (`WENT NOWHERE`, not refused: a comment's line may rightly end there, the batch
+reads each), and `check --base <rev>` makes them a check ("went nowhere", a miss when any). Read live on a scratch clone of
+the data repo: the batch's `ops-1-h2-swap.json` on base 3e6056da is now refused for that note; with `--drop-notes` it
+writes, and `WENT NOWHERE` and `check --base` name the batch's four places in three, as its `checks/deps-A.txt` did; the
+five ops together name none (its `deps-final`). `check` on the main and the trial study reads the same as before.
+
+**2 and 3. `grow` below what stands.** `grow --force "<root> => <branch>"` below a choice's branch cut what stood below it and
+grew it again: his drilled 8... Ne8 9. Nf3 below 8. g5, with his comment, went into a comment line, and the batch wrote its
+ops by hand. And a root with one move of ours that is no choice was refused ("one position, one move"), so the subtree
+re-homed under 9. h4 in 5... c5 could not be grown on; the batch ran the judge by hand. Now:
+- **A root with one move of ours** (no choice, the move not cut) is grown on below that move, as below a choice's branch:
+  the move kept (forced, "The study's move at the root, kept") with its comments, the tree's comment on it appended after
+  his, his moves of ours below it kept (forced). `--cut` of the move grows another in its place, as before; `--force` of
+  another move without that cut is refused in words.
+- **`--keep-below`** (for a choice's branch or the root's one move): what stands below stays drilled as it is, every move
+  and comment of it, and the tree only adds. The tree is grown as before (its places and line ends the rest of the study's,
+  his moves of ours forced); the ops carry no cut there (but the `--cut`s given inside it), the tree's lines merge onto his
+  moves, a reply he drills is no line or sentence in our move's comment where the tree does not drill it, and the tree's
+  words on a move of his are an `append` after his text (`onStanding` in `grow.ts`), so `apply` takes the lines. The judge
+  in the same process reads the result with his lines in. A flag rather than the default: below a branch the audit's rules
+  judge his undiscussed replies as a session's (§5.258), and that stays the default; `--keep-below` is for a line re-homed
+  whole or a branch whose replies he has decided.
+
+**4. A review note at an added part's first move.** The note stays at the move it names: an added part's item is at the
+part's first move (`at`), where the panel's board goes, and the batch's note at 6... a6 was there. What surprised the batch
+is that the panel's head shows the whole part to its last move, and `lint --list` read the note's words against that line
+alone, so "7. h4" at 6... a6 (another move at 7, read against 9. Qg5) wanted a line from move 1, while `lint --notes` read
+the same note against its own move. Now `lint --list` reads an item's words and summary against its own position and the
+line shown above them: a run placed by either stands (`positionWords`'s `shown`). So a note on an added part names the
+part's first move in `"moves"` (as the batch did), and may name another move there or a move further down the part without
+writing it from move 1.
+
+**5. `lines --since <rev>`, line by line.** `lines` already took `--since REV` (the comments new or changed since REV; pass 1
+and pass 2 run it so), but it checked a changed comment whole, and systems.md did not name it, so the batch ran `lines --sf`
+over the whole trial chapter (12 minutes) for 86 added moves. Now, of a comment new or changed since REV, only the clickable
+lines no comment of the study had at REV are checked, by the position each starts from and its moves with their marks, as
+`moves --since` reads moves: a line re-homed under another order, or a comment that gained a sentence, is not checked again.
+The end line counts what was left out ("N line(s) in them as the study had them at REV (by position and moves), not checked
+again"). systems.md names it among a batch's checks.
+
+Not done: nothing of the five. Not checked live: grow with `--keep-below` and a plain-move root on his PC (tests only, with
+made-up answers); `lines --since` on the trial study (tests only).

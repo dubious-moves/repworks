@@ -71,8 +71,9 @@ one verdict:
 - **Kept, not a cut** (`judge --check`'s "kept"): a reply whose line ends in a "transposes to" note, one
   a note of another move order leads into (`KEPT FOR A NOTE`), and a single-move branch of his below a
   deeper line of his that the judge reads as a line (`THE END OF HIS DEEPER LINE`). `apply` refuses ops
-  that remove the position a note leads to (`--drop-notes` where that is meant), and `check` names a
-  note in the tools' form with moves below it.
+  that remove the position a note leads to, or the line of this study it names where its position goes on only in
+  another study (`--drop-notes` where that is meant; PLAN.md §5.296), and `check` names a note in the tools' form with
+  moves below it. After `apply`, `WENT NOWHERE` names what leads into a position the study no longer goes on from.
 - **`OUR MOVE FROM THE WALK`**: the reply's class comes from the walk's move of ours (the engine's) at a
   position the study has without one. Settle that move at Practical (the app's rows beside the walk's move, rule 13) before the
   round, or the verdict turns once the move is chosen (5. Qf3 or 5. Qg4; 13. O-O-O or 13. Rh3).

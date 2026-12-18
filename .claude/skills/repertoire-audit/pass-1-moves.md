@@ -250,7 +250,9 @@ lines."); the text gives the numbers that decide, in a few sentences. **One rule
 both** (`lint --notes`): the reader sees the position's full line above them, so a move or a line
 that is on it, or branches off at its last two moves (the example's 6. Bb5 and 6. Nb5), stands as
 it is; anything that branches off earlier is written from move 1, or comes after a line from move 1
-in the same sentence. **Every note gives its position's `"priority"`** (SKILL.md's "Priority in a
+in the same sentence. A note on an **added part** goes at the part's first move (`moves` to and with it: the item's
+position, where the board goes); the panel's head shows the part to its end, and `lint --list` reads the words against
+both, so a move further down the part or another move at its first stands as it is (PLAN.md §5.296). **Every note gives its position's `"priority"`** (SKILL.md's "Priority in a
 review list", PLAN.md §5.265): questions and proposals are high (a question at an unchanged move is
 shown as one; **every question is high**, with your recommendation); high too: a move of his not
 discussed, a change away from the system move or against one of the measures, a close call (within 3

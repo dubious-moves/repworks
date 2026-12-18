@@ -93,7 +93,7 @@ test('apply writes only the chapters its ops name; a note it would change in ano
     assert.match(ok.stdout, /Dry run: would write 1 chapter file\(s\)/);
     // check: both notes right, H1 paused.
     const chk = await run(AUDIT, ['check', repo, '--study', sid]);
-    assert.match(chk.stdout, /transposition notes.*2 notes \(0 into another study of the data repo, read there\), 0 pointing to the wrong place/);
+    assert.match(chk.stdout, /transposition notes.*2 notes \(0 into another repertoire study of the side, read there\), 0 pointing to the wrong place/);
 
     // Ops that cut H2's 7. h4: H1's note (into H2) would lead into H1 now, a chapter the ops do not name: refused, nothing written.
     const cut = join(dir, 'cut.json');

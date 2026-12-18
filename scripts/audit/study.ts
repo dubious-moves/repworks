@@ -227,6 +227,12 @@ export interface NoteFinding {
   was: string;
   /** What the note should say; undefined when the position continues nowhere. */
   now?: string;
+  /**
+   * The note names a line of its own study that is no longer there, and its position goes on only in another repertoire
+   * study of the side (`now` leads there). Never fine as it stands (the batch h2-sidelines-2026-12-18): `apply` refuses a
+   * cut that makes one, as it refuses a note into nowhere.
+   */
+  away?: true;
 }
 
 interface Continuation {
@@ -296,23 +302,31 @@ function best(list: readonly Continuation[], from: Chapter, homes: NoteHomes): C
  * not paused, the note's own chapter, the most moves below it, the earliest chapter, the shortest
  * line); "(chapter X)" when that is another chapter. `fix` rewrites the stale ones and drops the dead
  * ones, in place, in the chapters `homes.only` names (every chapter when unset).
+ *
+ * `others`: the chapters of the data repo's other studies a note may lead into, the caller's to choose (audit.ts gives the
+ * repertoire studies, not archived: a reference study, as an old compare study, trains nothing, so a note into it leads
+ * nowhere the app drills); of them only the chapters of the note's own side are read.
  */
 export function transposeNotes(chapters: readonly Chapter[], fix = false, others: readonly Chapter[] = [], homes: NoteHomes = {}): { notes: number; stale: NoteFinding[]; dead: NoteFinding[]; below: NoteFinding[]; elsewhere: number } {
   const conts = continuations(chapters);
   let ends: ReturnType<typeof lineEnds> | undefined;
   // Notes into another study of the data repo (the batch polish-h2-2026-12-16: a trial study's notes into Jobava simplified
   // were read as continuing nowhere, or rewritten to a chapter of the trial): a note that names a chapter of another study
-  // where its position goes on, or whose position goes on only in another study, is left as it stands.
+  // where its position goes on is left as it stands. A note that names a line of its own study (no chapter, or one of this
+  // study's) is read here, whatever goes on elsewhere (the batch h2-sidelines-2026-12-18: a note whose named line a cut took
+  // away passed as "into another study" because an old compare study still went on from its position): where its position
+  // now goes on only in another study, it is stale (`away`), never fine.
   const here = new Set(chapters.map((c) => chapterName(c)));
   let otherConts: ReturnType<typeof continuations> | undefined;
-  const elsewhere = (key: PositionKey, was: string): boolean => {
-    if (!others.length) return false;
+  const thereOf = (key: PositionKey, side: Colour): Continuation[] => {
+    if (!others.length) return [];
     otherConts ??= continuations(others);
-    const there = otherConts.get(key) ?? [];
-    if (!there.length) return false;
-    const named = chapterRefs(was).map((r) => was.slice(r.from + 1, r.to - 1).replace(/^chapter\s+/, '').trim());
-    if (named.some((n) => !here.has(n) && there.some((c) => chapterName(c.chapter) === n))) return true;
-    return !(conts.get(key) ?? []).length;
+    return (otherConts.get(key) ?? []).filter((c) => sideOf(c.chapter) === side);
+  };
+  const named = (was: string) => chapterRefs(was).map((r) => was.slice(r.from + 1, r.to - 1).replace(/^chapter\s+/, '').trim());
+  const elsewhere = (key: PositionKey, was: string, side: Colour): boolean => {
+    const there = thereOf(key, side);
+    return there.length > 0 && named(was).some((n) => !here.has(n) && there.some((c) => chapterName(c.chapter) === n));
   };
   const out = { notes: 0, stale: [] as NoteFinding[], dead: [] as NoteFinding[], below: [] as NoteFinding[], elsewhere: 0 };
   for (const chapter of chapters) {
@@ -329,14 +343,23 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false, others
       if (i < 0) continue;
       out.notes++;
       const was = v.node.comments[i]!;
-      if (elsewhere(positionKeyOf(v.after), was)) {
+      const key = positionKeyOf(v.after);
+      if (elsewhere(key, was, sideOf(chapter))) {
         out.elsewhere++;
         continue;
       }
       // Where the position goes on; else a line end of ours with no note there (an order into a position the study drills
       // and ends: the note leads to that end, never dropped as leading nowhere).
-      const to = best(conts.get(positionKeyOf(v.after)) ?? [], chapter, homes) ?? best((ends ??= lineEnds(chapters)).get(positionKeyOf(v.after)) ?? [], chapter, homes);
+      const to = best(conts.get(key) ?? [], chapter, homes) ?? best((ends ??= lineEnds(chapters)).get(key) ?? [], chapter, homes);
       const where = { chapter: chapterName(chapter), line: lineOf(chapter, v.path), was };
+      // Not in this study, but in another repertoire study of the side: the line the note named is gone (h2-sidelines).
+      const away = to ? undefined : best(thereOf(key, sideOf(chapter)), chapter, {});
+      if (away) {
+        const now = `transposes to ${lineOf(away.chapter, away.path)} ${chapterRef(chapterName(away.chapter))}`;
+        out.stale.push({ ...where, now, away: true });
+        if (fix) v.node.comments[i] = now;
+        continue;
+      }
       if (!to) {
         out.dead.push(where);
         if (fix) v.node.comments.splice(i, 1);

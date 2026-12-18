@@ -1038,6 +1038,11 @@ export interface LinesIn {
   cost?(node: GrowNode, r: GrowReply): number | undefined;
   /** A sentence for our move at a node, by the line to and with it: the batch's own words in place of the tool's. */
   sentences?: Readonly<Record<string, string>>;
+  /**
+   * A reply the study drills there already, where what stands is kept (`grow --keep-below`, §5.296): not drilled by the
+   * tree, it is left out of our move's comment (no line, sentence or note for a move the study has as a move).
+   */
+  standing?(node: GrowNode, r: GrowReply): boolean;
 }
 
 /** The tool's own sentence where our move is not the siblings' (rules.md section 2: "we need to explain why"): the numbers, no claim beyond them. */
@@ -1135,6 +1140,7 @@ export function treeLines(o: LinesIn): TreeLines {
     for (const r of node.replies ?? []) {
       const to = r.to ? tree.nodes[r.key] : undefined;
       const isDrilled = drills(node, r);
+      if (!isDrilled && o.standing?.(node, r)) continue;
       const how = o.shown?.(node, r) ?? (r.share >= UNLIKELY ? 'line' : 'none');
       const weight = r.share * Math.max(o.cost?.(node, r) ?? 0, MID);
       if (r.note !== undefined) {
@@ -1492,6 +1498,53 @@ export function onBranch(ops: readonly Ops[], chapter: string, branch: readonly 
     };
   });
   return said.length ? withMore(out, chapter, { comments: said.map((t) => ({ at: lineOfPath(branch), append: t })) }) : out;
+}
+
+/**
+ * A tree grown below what stands, kept (`grow --keep-below`, PLAN.md §5.296; the batch h2-sidelines-2026-12-18): the lines
+ * add to the study's moves below `top` (the branch's or the root's move, from move 1) and change none of them. On a move the
+ * study has (`standing`, the chapter as the ops' cuts leave it), the tree's comment is appended after his where his text
+ * does not hold it already, and a "transposes to" note is dropped where his line goes on below it; so `apply` takes the
+ * lines without refusing "another comment".
+ */
+export function onStanding(ops: readonly Ops[], chapter: string, standing: Chapter, top: readonly string[]): Ops[] {
+  const appends = new Map<string, string[]>();
+  const out = ops.map((o) => {
+    if (o.chapter !== chapter || !o.lines?.length) return o;
+    return {
+      ...o,
+      lines: o.lines.map((text) => {
+        const game = parseGames(`\n${text} *\n`, () => 'line')[0];
+        if (!game?.ok) return text;
+        let changed = false;
+        const walk = (n: { children: MoveNode[] }, path: string[]) => {
+          for (const c of n.children) {
+            const here = [...path, c.san];
+            const his = here.length >= top.length && top.every((x, i) => here[i] === x) ? nodeAtSans(standing, here) : undefined;
+            if (his && c.comments.length) {
+              const hisText = his.node.comments.join('\n');
+              if (c.comments.join('\n') !== hisText) {
+                for (const t of c.comments) {
+                  const note = isTransposeNote(t);
+                  if (note && his.node.children.length) continue;
+                  if (hisText.includes(t.trim())) continue;
+                  const at = lineOfPath(here);
+                  const had = appends.get(at) ?? [];
+                  if (!had.includes(t.trim())) appends.set(at, [...had, t.trim()]);
+                }
+                c.comments = [];
+                changed = true;
+              }
+            }
+            walk(c, here);
+          }
+        };
+        walk(game.chapter.root, []);
+        return changed ? writeChapter({ id: chapter, headers: [], root: game.chapter.root }).trim().replace(/\s*\*\s*$/, '') : text;
+      }),
+    };
+  });
+  return appends.size ? withMore(out, chapter, { comments: [...appends].map(([at, ts]) => ({ at, append: ts.join(' ') })) }) : out;
 }
 
 /** The base's ops with a tree's lines put into its chapter's: what `apply` takes for the whole system. */

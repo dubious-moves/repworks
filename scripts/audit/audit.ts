@@ -14,7 +14,11 @@
 //                  is listed under "alternatives" (its position, the main move, the alternatives), and only two moves of
 //                  ours at a position that no one choice holds (two chapters, or two move orders, each with its own
 //                  move) count against audit.json's targets.twoMoves (absent: 0); his "[ALTERNATIVE]" lines (§5.255) left
-//                  out of the count and listed (§5.269)
+//                  out of the count and listed (§5.269). A "transposes to" note is read against this study and the other
+//                  repertoire studies of its side (not a reference or archived study); one naming a line this study no longer
+//                  has is stale even where its position goes on in another study (§5.296). [--base REV]: "went nowhere", what
+//                  leads into a position the study went on from at REV and goes on from nowhere now (a comment's line, a
+//                  line end, a note; another study that still goes on from it said beside it)
 //   ledger       write the generated parts of notes/<sid>/ledger.md  [--check: exit 1 when stale; a part that
 //                  is only behind what others wrote since (his edits and answers, an exploration's report) is said, exit 0]
 //   base         the commit the next merge starts from: the session's last one to the study
@@ -126,6 +130,8 @@
 //   put-chapter  --chapter C --from REV|file.pgn [--dry-run]: the chapter put back to that version (needs the lock)
 //   lines        [--chapter C] [--line "<moves>"] [--since REV] [--sf [--nodes N] [--sf-cache DIR]] [--out lines.txt]
 //                  --out: the file says NOT COMPLETE until the last comment is in (a cut-off run can't pass for whole)
+//                  --since REV: the comments new or changed since REV, and of them only the lines no comment of the study had
+//                  at REV, by the position each starts from and its moves (§5.296; a line re-homed is not checked again)
 //                  --line without --chapter: every chapter that has it; --sf: no FLAG on a move marked ?!, ? or ?? (its mark
 //                  against the bands is lint --since --cache's MARK and CLAIM)
 //   cost         --line "<moves to and with a move>" [--chapter C] [--json] [--out cost.json]: what changing the move costs
@@ -150,7 +156,11 @@
 //                  --judge (audit.ts judge --out): the judge's word on each line, DRILL when it would drill a reply the line shows
 //   apply        --ops ops.json[,more.json] [--base REV] [--dry-run]: the ops written against --base, applied onto it and merged
 //                  with HEAD; several files (batches prepared on one base) applied in the order given, merged once (PLAN.md §5.233);
-//                  refused when they remove the position a "transposes to" note leads to ([--drop-notes] drops it, §5.242);
+//                  refused when they remove the position a "transposes to" note leads to ([--drop-notes] drops it, §5.242),
+//                  or the line of this study it names where its position goes on only in another repertoire study (§5.296;
+//                  --drop-notes rewrites it to lead there); then WENT NOWHERE names what leads into a position the study
+//                  went on from before the ops and goes on from nowhere after (a comment's line, a line end; another study
+//                  that still goes on from it said beside it; §5.296), not refused;
 //                  refused when they take a branch out of a choice whose position stays (an alternative removed or merged
 //                  into a comment, or the main move; [--drop-alternatives] where his word is behind it, §5.284);
 //                  a base per file, --ops a.json@REV,b.json@REV2 (§5.258): each file's chapters must have no commit since its
@@ -262,7 +272,10 @@
 //                  [--prefer "<line> => <move>: <reason>" …] [--plan plan.json] [--minutes N] [--positions N] [--batch 24]
 //                  [--depth 10] [--rounds 6] [--no-judge] [--fresh] [--explorer ADDRESS] [--reuse-from DIR …] [--no-reuse]
 //                  [--reuse-days 14] [--thin 20] [--deep-like "<the existing system's line with its move>"] [--deep-floor N]
-//                  [--after <an earlier decision's work folder or ops.json> …] [--explore-out sharp.pgn]
+//                  [--after <an earlier decision's work folder or ops.json> …] [--explore-out sharp.pgn] [--keep-below]
+//                  A root with one move of ours (no choice) is grown on below that move, kept (forced), as below a choice's
+//                  branch given by --force; --cut it to grow another in its place (§5.296). --keep-below: what stands below
+//                  the branch or that move stays drilled as it is, his comments with it, and the tree only adds to it
 //                  No row, or Practical's top UNVALUED: Practical with Maia's replies (--maia-only) first; a move that still
 //                  rests on the engines alone is ENGINE ONLY, or SHARP where the position passes the test (an only move,
 //                  1.00+ ahead of the second; a check, capture or promotion 0.50+ ahead; in check: audit.json's grow.sharp
@@ -372,7 +385,7 @@ import { parseChapterFile, parseGames } from '../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../src/core/pgn/write.ts';
 import { playedLines } from '../../src/core/repertoire/lines.ts';
 import { freshId } from '../../src/core/study/ids.ts';
-import { header, type Chapter, type MoveNode, type RootNode } from '../../src/core/study/model.ts';
+import { header, type Chapter, type MoveNode, type RootNode, type StudyMeta } from '../../src/core/study/model.ts';
 import { answerOf, newestFirst, parseReviewList, positionKey, reviewCard, type ReviewList } from '../../src/core/study/reviewList.ts';
 import { writeStudyMeta } from '../../src/core/study/studyMeta.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
@@ -430,7 +443,7 @@ import { alternativesText, dropAlternatives, type AlternativeLine, type Alternat
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
-import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, onBranch, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
+import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, onBranch, onStanding, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowNode, type GrowReply, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { CONFLICT_DEFAULTS, conflictOf, enginesGap, prepared, RISK_DEFAULTS, refutedBy, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
@@ -446,10 +459,11 @@ import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { gateOf, gatePaths, gateWords, hisWordNote, withHisWord, type Gate, type GateCommit, type HisWord } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
+import { wentNowhere, wentNowhereText } from './deps.ts';
 import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, isTransposeNote, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge']);
+const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below']);
 const [command, ...args] = process.argv.slice(2);
 const flags = new Map<string, string>();
 const plain: string[] = [];
@@ -942,7 +956,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const manyTarget = state.targets.singlesMany ?? 0;
   add('single-move branches', many.length <= manyTarget, `${many.length} position(s) with ${SINGLES_FINDING} or more single-move branches (target at most ${manyTarget}: a batch leaves none in its subtree, judge --check, and lowers the target in audit.json by those it took out)`, many.map(({ c, s }) => `${singlesText(s, c)} (${chapterName(c)})`));
 
-  const notes = transposeNotes(chapters, false, otherStudies(o).flatMap((x) => x.chapters), { paused: pausedPlaces(o, chapters) });
+  const notes = transposeNotes(chapters, false, noteChapters(o), { paused: pausedPlaces(o, chapters) });
   // ENGINE ONLY (his rule of 2026-12-16): moves grow marked as resting on the engines alone, found in the study from the
   // batch folders' calls.json; a repertoire study holds none unless targets.engineOnly says otherwise (a trial may).
   {
@@ -950,7 +964,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
     const target = state.targets.engineOnly ?? (o.study.meta.kind === 'repertoire' ? 0 : Infinity);
     add('engine-only moves', engine.length <= target, `${engine.length} move(s) of the study that grow marked ENGINE ONLY (resting on the engines alone; his rule of 2026-12-16: never in the repertoire unless explored deeply or the line is sharp; target ${Number.isFinite(target) ? `at most ${target}` : 'none: not a repertoire study'})`, engine.map((c) => `${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}`));
   }
-  add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes (${notes.elsewhere} into another study of the data repo, read there), ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => `${n.line} (${n.chapter}): should be "${n.now}"`), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
+  add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes (${notes.elsewhere} into another repertoire study of the side, read there), ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => (n.away ? `${n.line} (${n.chapter}): "${n.was}" names a line this study no longer has, and its position goes on only in another study: give it back its line here, or "${n.now}"` : `${n.line} (${n.chapter}): should be "${n.now}"`)), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
 
   const twice = continuedTwice(chapters);
   const twiceTarget = state.targets.continuedTwice ?? 0;
@@ -1148,6 +1162,15 @@ async function check(): Promise<number> {
   const o = open();
   const state = stateOf(o);
   const results = structuralChecks(o, state, o.study.chapters);
+  // --base <rev> (§5.296): what leads into a position that went on at that revision and goes on nowhere now (a cut's
+  // dependants: a comment's line, a line end, a note), in this study or another repertoire study of the side.
+  if (flags.has('base')) {
+    const rev = flags.get('base')!;
+    const side = openSide(`${o.side.dir}@${rev}`) ?? fail(`check --base: no commit ${rev} in ${o.side.dir}`);
+    const then = readStudy(side.tree, side.where, o.sid);
+    const nowhere = wentNowhere(then.chapters, o.study.chapters, noteChapters(o));
+    results.push({ name: 'went nowhere', ok: nowhere.length === 0, text: `${nowhere.length} place(s) lead into a position that went on in the study at ${rev} and goes on nowhere in it now (a comment's line, a line end, a note; where another repertoire study of the side goes on from it, said beside it)`, ...(nowhere.length ? { details: nowhere.map(wentNowhereText) } : {}) });
+  }
   if (flags.has('deck')) results.push(await deckCheck(o, state));
   const ok = printResults(results);
   if (!flags.has('deck') && state.deck) say('NOT RUN  the idea deck (pass --deck --cache DIR: the sixth check, needed after every batch)');
@@ -1220,17 +1243,24 @@ function exploreStates(o: Opened): ExploreState[] {
  * an exploration that changed nothing makes nothing stale; only one whose chapter is nowhere covers every position.
  */
 /** Every other study of the same data repo checkout (or revision), read; one that cannot be read is left out. */
-function otherStudies(o: Pick<Opened, 'side' | 'sid'>): { name: string; id: string; chapters: Chapter[] }[] {
+function otherStudies(o: Pick<Opened, 'side' | 'sid'>): { name: string; id: string; kind: StudyMeta['kind']; archived: boolean; chapters: Chapter[] }[] {
   return o.side.tree.list('studies').flatMap((sid) => {
     if (sid === o.sid) return [];
     try {
       const s = readStudy(o.side.tree, o.side.where, sid);
-      return s.meta.id === sid ? [{ name: s.meta.name, id: sid, chapters: s.chapters }] : [];
+      return s.meta.id === sid ? [{ name: s.meta.name, id: sid, kind: s.meta.kind, archived: s.meta.archived === true, chapters: s.chapters }] : [];
     } catch {
       return [];
     }
   });
 }
+
+/**
+ * The chapters of the data repo's other studies a "transposes to" note may lead into: the repertoire studies, not archived
+ * (transposeNotes reads those of the note's side). A reference study (an old compare study) trains nothing: a note whose
+ * position goes on only there leads nowhere the app drills (the batch h2-sidelines-2026-12-18).
+ */
+const noteChapters = (o: Pick<Opened, 'side' | 'sid'>): Chapter[] => otherStudies(o).filter((s) => s.kind === 'repertoire' && !s.archived).flatMap((s) => s.chapters);
 
 function exploredAreas(o: Opened): { areas: ExploredArea[]; words: string[] } {
   let others: { name: string; id: string; chapters: Chapter[] }[] | undefined;
@@ -3041,11 +3071,27 @@ async function linesCommand(): Promise<number> {
   const total = list.length;
   const head = E ? `Scores: ${await pool!.name()}, ${nodes.toLocaleString('en')} nodes, one thread, from White's side. "behind": our move against the engine's best there.\n` : '';
   const since = flags.has('since') ? ` new or changed since ${flags.get('since')}` : '';
+  // --since REV, line by line (§5.296, the batch h2-sidelines-2026-12-18 ran the whole chapter, 12 minutes, for 86 added
+  // moves): of a comment new or changed since REV only its clickable lines that no comment of the study had at REV, by the
+  // position each starts from and its moves with their marks (moves --since's rule: a line re-homed under another order, or
+  // a comment that gained a sentence, is not checked again).
+  const lineId = (p: ReturnType<typeof playedLines>[number], after: Position) => `${fenKey(makeFen((p.placed && p.positions[0] ? p.positions[0] : after).toSetup()))}|${p.placed ? '' : 'unplaced|'}${p.line.moves.map((m) => `${m.san}${m.glyph ?? ''}`).join(' ')}`;
+  const hadLines = new Set<string>();
+  if (flags.has('since')) {
+    const side = openSide(`${o.side.dir}@${flags.get('since')!}`) ?? fail(`no commit ${flags.get('since')}`);
+    for (const c of readStudy(side.tree, side.where, o.sid).chapters) for (const v of visits(c)) for (const text of v.node.comments) for (const p of playedLines(text, v.after, v.before)) hadLines.add(lineId(p, v.after));
+  }
+  let unchangedLines = 0;
 
   const blockOf = async (c: (typeof list)[number]): Promise<string> => {
     const out = [`\n${lineOf(c.chapter, c.v.path)}  (${chapterName(c.chapter)})`, `   {${c.text.replace(/\n/g, ' / ')}}`];
     const side = sideOf(c.chapter);
+    let same = 0;
     for (const p of playedLines(c.text, c.v.after, c.v.before)) {
+      if (hadLines.has(lineId(p, c.v.after))) {
+        same++;
+        continue;
+      }
       const of = p.line.moves.length;
       let tail = '';
       if (E && p.placed && p.positions.length) {
@@ -3073,6 +3119,10 @@ async function linesCommand(): Promise<number> {
         }
       }
       out.push(`   ${p.ucis.length === of ? 'plays' : `PLAYS ${p.ucis.length} OF ${of}`}: ${c.text.slice(p.line.from, p.line.to)}${tail}`);
+    }
+    if (same) {
+      unchangedLines += same;
+      out.push(`   (${same} line(s) as the study had them at ${flags.get('since')}, not checked again)`);
     }
     return `${out.join('\n')}\n`;
   };
@@ -3115,7 +3165,7 @@ async function linesCommand(): Promise<number> {
     }),
   );
   pool?.quit();
-  const end = linesStand(total, total, true, since);
+  const end = `${linesStand(total, total, true, since)}${flags.has('since') ? ` ${unchangedLines} line(s) in them as the study had them at ${flags.get('since')} (by position and moves), not checked again.` : ''}`;
   if (file) {
     put(`${head}${written()}\n${end}\n`);
     say(`wrote ${file}: ${end}`);
@@ -3489,11 +3539,13 @@ async function lint(): Promise<number> {
       const text = o.side.tree.read(`${reviewDir(o.sid)}${flags.get('list')}.json`) ?? fail(`no list ${flags.get('list')}`);
       const r = parseReviewList(text);
       if (!r.ok) fail(r.error);
-      for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, [...positionWords(item.text, sansOf(`${item.lead} ${item.part}`)), ...lintLength(item.text, 'note')]);
+      // An item's words sit at its position (`at`: an added part's first move, as the note was placed and the board goes) and
+      // are read under the line the panel shows (its lead and part, an added part to its last move): either places a run (§5.296).
+      for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, [...positionWords(item.text, item.at, sansOf(`${item.lead} ${item.part}`)), ...lintLength(item.text, 'note')]);
       const summed = new Set<string>();
       for (const item of r.list.items) if (item.summary && !summed.has(item.summary)) {
         summed.add(item.summary);
-        show(`the summary at ${item.lead} ${item.part}`, [...positionWords(item.summary, sansOf(`${item.lead} ${item.part}`)), ...lintLength(item.summary, 'summary')]);
+        show(`the summary at ${item.lead} ${item.part}`, [...positionWords(item.summary, item.at, sansOf(`${item.lead} ${item.part}`)), ...lintLength(item.summary, 'summary')]);
       }
       // The lines a summary names, against the chapter as it stands: its moves, and every line of its comments (one that starts with our move too) with all that leads to it.
       const inComments = new Map<string, Set<string>>();
@@ -3688,13 +3740,18 @@ function apply(): number {
   // A note whose position the ops remove (§5.242): the line it ends would end on the opponent's move, its note dropped without a
   // word. Refused unless the batch means it (--drop-notes): keep the reply the note leads to, or cut the note's line too.
   // Notes into the data repo's other studies are read there (the batch polish-h2-2026-12-16), never dropped or rewritten here.
-  const elsewhereChapters = otherStudies(o).flatMap((x) => x.chapters);
-  const deadBefore = new Set(transposeNotes(theirs.chapters, false, elsewhereChapters).dead.map((n) => `${n.chapter}|${n.line}`));
-  const lost = transposeNotes(all, false, elsewhereChapters).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`));
+  // Only the repertoire studies of the side (noteChapters): a position that goes on only in a reference study (an old compare
+  // study) leads nowhere the app drills (the batch h2-sidelines-2026-12-18). A note whose named line of this study the ops
+  // take away while its position goes on in another repertoire study (`away`) is refused the same way: its line is gone.
+  const elsewhereChapters = noteChapters(o);
+  const notesBefore = transposeNotes(theirs.chapters, false, elsewhereChapters);
+  const deadBefore = new Set([...notesBefore.dead, ...notesBefore.stale.filter((n) => n.away)].map((n) => `${n.chapter}|${n.line}`));
+  const notesAfter = transposeNotes(all, false, elsewhereChapters);
+  const lost = [...notesAfter.dead, ...notesAfter.stale.filter((n) => n.away)].filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`));
   if (lost.length && !flags.has('drop-notes')) {
-    say(`\nNOTHING WRITTEN: the ops remove the position ${lost.length} "transposes to" note(s) lead to; each would be dropped and its line end on the opponent's move:`);
-    for (const n of lost) say(`  ${n.line} (${n.chapter}): "${n.was}"`);
-    say('Keep the reply the note leads to (judge says KEPT FOR A NOTE), or cut the note\'s line too in the ops; --drop-notes drops the notes as before.');
+    say(`\nNOTHING WRITTEN: the ops remove the position ${lost.length} "transposes to" note(s) lead to (or the line of this study a note names, its position going on only in another study); each would be dropped and its line end on the opponent's move, or lead out of this study:`);
+    for (const n of lost) say(`  ${n.line} (${n.chapter}): "${n.was}"${n.away ? `: its line is gone from this study, and its position goes on only in another study (it would become "${n.now}")` : ''}`);
+    say('Keep the reply the note leads to (judge says KEPT FOR A NOTE), or cut the note\'s line too in the ops; --drop-notes drops the notes as before (one whose position goes on in another repertoire study of the side is rewritten to lead there).');
     return 1;
   }
   // An order that met what the ops take out by position alone, with no note (PLAN.md §5.289, the batch h4-deep-2026-12-16:
@@ -3745,7 +3802,7 @@ function apply(): number {
   }
   const notes = transposeNotes(all, true, elsewhereChapters, { paused: pausedNow, only: named });
   if (notes.elsewhere) say(`  ${notes.elsewhere} note(s) into another study of the data repo left as they stand`);
-  for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}`);
+  for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}${n.away ? ' (its line is gone from this study; it leads into another study now: --drop-notes)' : ''}`);
   for (const n of notes.dead) say(`  note dropped at ${n.line} (${n.chapter}): its position continues nowhere now`);
   let written = 0;
   for (const c of all) {
@@ -3761,7 +3818,16 @@ function apply(): number {
       writeFileSync(path, text);
     }
   }
-  say(`\n${flags.has('dry-run') ? 'Dry run: would write' : 'Wrote'} ${written} chapter file(s) (base ${baseRev.slice(0, 7)}, the owner's side ${head.slice(0, 7)}). Next: audit.ts check, then scripts/validate-data.ts.`);
+  // What led into a position the ops take away (§5.296, the batch h2-sidelines-2026-12-18's deps.ts): a comment's line, a
+  // line end or a note whose position the study went on from before and goes on from nowhere now (another study holding a
+  // copy is said, never read as the study's own). Named, not refused: a comment's line may rightly end there; each is the
+  // batch's to read (check --base <rev> names them again).
+  const nowhere = wentNowhere(theirs.chapters, all, elsewhereChapters);
+  if (nowhere.length) {
+    say(`\nWENT NOWHERE: ${nowhere.length} place(s) of the study lead into a position that went on in it before the ops and goes on nowhere in it now (where another repertoire study of the side goes on from it, said beside it):`);
+    for (const w of nowhere) say(`  ${wentNowhereText(w)}`);
+  }
+  say(`\n${flags.has('dry-run') ? 'Dry run: would write' : 'Wrote'} ${written} chapter file(s) (base ${baseRev.slice(0, 7)}, the owner's side ${head.slice(0, 7)}). Next: audit.ts check${nowhere.length ? ` --base ${head.slice(0, 7)}` : ''}, then scripts/validate-data.ts.`);
   return 0;
 }
 
@@ -5211,10 +5277,23 @@ async function growCommand(): Promise<number> {
     return m ? makeSan(pos, m) : undefined;
   };
   const choiceHere = rootAt ? studyChoices(o.study.chapters).find((c) => c.cid === chapter.id && c.path.join(' ') === rootAt.path.join(' ')) : undefined;
-  const branchSan = choiceHere && rootForced ? [choiceHere.main, ...choiceHere.alternatives].find((m) => sanAt(rootPos, m) !== undefined && sanAt(rootPos, m) === sanAt(rootPos, rootForced!.move)) : undefined;
-  const branchPath = branchSan !== undefined ? [...rootAt!.path, branchSan] : undefined;
   const isUnder = (p: readonly string[], top: readonly string[]) => p.length >= top.length && top.every((x, i) => p[i] === x);
+  // One move of ours at the root, no choice (§5.296, the batch h2-sidelines-2026-12-18: a subtree re-homed under 9. h4 could
+  // not be grown on, "one position, one move"): grown on below it as below a choice's branch, the move kept (forced) with
+  // its comments. --cut of the move grows another in its place; --force of another move without that cut is refused.
+  const plainSan = !choiceHere && rootAt && rootAt.node.children.length === 1 && !cutPaths.some((c) => c.length === rootAt.path.length + 1 && isUnder(c, rootAt.path) && c.at(-1) === rootAt.node.children[0]!.san) ? rootAt.node.children[0]!.san : undefined;
+  if (plainSan !== undefined) {
+    if (rootForced && sanAt(rootPos, rootForced.move) !== sanAt(rootPos, plainSan)) fail(`grow: the study plays ${plainSan} at ${lineOfPath(rootSans)} already: one position, one move. To grow ${rootForced.move} in its place, give --cut "${lineOf(chapter, [...rootAt!.path, plainSan])}" with the --force; without either, the tree is grown on below ${plainSan}, kept.`);
+    if (!rootForced) forced.set(rootKey, { move: sanAt(rootPos, plainSan)!, reason: `The study's move at the root, kept: the tree is grown on below it (--cut ${lineOf(chapter, [...rootAt!.path, plainSan])} grows another in its place).` });
+  }
+  const branchSan = plainSan ?? (choiceHere && rootForced ? [choiceHere.main, ...choiceHere.alternatives].find((m) => sanAt(rootPos, m) !== undefined && sanAt(rootPos, m) === sanAt(rootPos, rootForced!.move)) : undefined);
+  const branchPath = branchSan !== undefined ? [...rootAt!.path, branchSan] : undefined;
   if (branchPath && cutPaths.some((c) => isUnder(branchPath, c))) fail(`grow: --cut takes out the branch ${lineOf(chapter, branchPath)} that --force names at the root: give --force alone to grow below the branch (the choice stands), or cut it and grow another move.`);
+  // --keep-below (§5.296, the batch h2-sidelines-2026-12-18: below 8. g5 his drilled 8... Ne8 9. Nf3 went into a comment line
+  // with his comment, and the batch wrote the ops by hand): what stands below the branch (or the root's move) stays drilled
+  // as it is, his comments with it, and the tree only adds to it. Without it, what stood below is cut and grown again.
+  const keepBelow = flags.has('keep-below');
+  if (keepBelow && !branchPath) fail(`grow: --keep-below keeps what stands below the root's move (a branch of a choice given by --force, or the study's one move there), and ${lineOfPath(rootSans)} has none in ${chapterName(chapter)}`);
   const below = (p: readonly string[]) => branchPath !== undefined && p.length > branchPath.length && isUnder(p, branchPath);
   const cutsInside = cutPaths.filter(below);
   // The study's moves of ours below the branch, kept as they stand (forced): each position's first move left after --cut.
@@ -5241,6 +5320,11 @@ async function growCommand(): Promise<number> {
   }
   const based = cutAndReroot(o.study.chapters, chapter, cutPaths.filter((c) => !below(c)), branchPath ? [branchPath] : []);
   if (based.errors.length) fail(`grow: the cuts could not be made:\n  ${based.errors.join('\n  ')}`);
+  // With --keep-below the tree is grown as if below the branch were empty (its places and line ends are the rest of the
+  // study's), but what is written leaves it standing: only the cuts given (one inside the branch grows that position afresh).
+  const written0 = keepBelow ? cutAndReroot(o.study.chapters, chapter, cutPaths, []) : based;
+  if (written0.errors.length) fail(`grow: the cuts could not be made:\n  ${written0.errors.join('\n  ')}`);
+  const standing = keepBelow ? (written0.chapters.find((c) => c.id === chapter.id) ?? chapter) : undefined;
   const baseChapter = based.chapters.find((c) => c.id === chapter.id)!;
   const places = placesOf(based.chapters);
   // A drilled position the study continues nowhere (a line end of ours, no note) is a place too: an order into it ends with
@@ -5541,6 +5625,7 @@ async function growCommand(): Promise<number> {
   let judgeRuns = 0;
   // The base's ops with the tree's lines; below a choice's branch, the tree's comment on the branch's move appended to his.
   const opsFor = (ls: readonly string[]) => {
+    if (standing) return onStanding(withLines(written0.ops, chapter.id, ls), chapter.id, standing, branchPath!);
     const withTree = withLines(based.ops, chapter.id, ls);
     return branchPath ? onBranch(withTree, chapter.id, [...rootSans, tree.nodes[tree.rootKey]!.chosen?.move ?? branchSan!]) : withTree;
   };
@@ -5568,6 +5653,8 @@ async function growCommand(): Promise<number> {
     return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR), singles };
   };
   const endsRule = endsRuleOf(state).rule;
+  // --keep-below: a reply the study drills below the branch by the tree's own order is a move there, never a comment's line.
+  const standingReply = standing ? (node: GrowNode, r: GrowReply) => node.chosen !== undefined && nodeAtSans(standing, [...node.path, node.chosen.move, r.san]) !== undefined : undefined;
   let decided: Decided | undefined;
   if (!flags.has('no-judge') && tree.nodes[tree.rootKey]!.chosen) {
     decided = await decide(tree, {
@@ -5589,7 +5676,7 @@ async function growCommand(): Promise<number> {
         return { score, games, ...(eq?.equal !== undefined && eq.games >= endsRule.minGames ? { equal: eq.equal } : {}), ...(eq ? { elo: eloText(eq) } : {}) };
       },
       note,
-    }, { settings, rounds: num('rounds', 6), ...(plan.sentences ? { sentences: plan.sentences } : {}), ends: { bad: endsRule.bad, minGames: endsRule.minGames, prepared: endsRule.prepared, common: 0.2, levels: 3 }, ...(deep ? { drillAll: true } : {}) });
+    }, { settings, rounds: num('rounds', 6), ...(plan.sentences ? { sentences: plan.sentences } : {}), ends: { bad: endsRule.bad, minGames: endsRule.minGames, prepared: endsRule.prepared, common: 0.2, levels: 3 }, ...(deep ? { drillAll: true } : {}), ...(standingReply ? { standing: standingReply } : {}) });
     ports.save(tree);
   }
   look.close();
@@ -5608,7 +5695,7 @@ async function growCommand(): Promise<number> {
   // Deep mode with no judge: the tree drilled whole down to its floor, as the deciding loop drills it.
   const deepDrilled = deep && !decided ? new Set(treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge)) : undefined;
   const inTree = decided?.inTree ?? assignPaths(tree, deepDrilled);
-  const lines = decided?.lines ?? treeLines({ tree, drilled: deepDrilled ?? new Set(), ...(plan.sentences ? { sentences: plan.sentences } : {}) });
+  const lines = decided?.lines ?? treeLines({ tree, drilled: deepDrilled ?? new Set(), ...(plan.sentences ? { sentences: plan.sentences } : {}), ...(standingReply ? { standing: standingReply } : {}) });
   let ops = opsFor(lines.lines);
   // The earlier decisions judged again on the result of both: a reply one of them left in a comment that this decision's
   // orders now reach enough to drill is drilled to our answer the comment gives, its piece of the comment taken out; one
@@ -5705,11 +5792,21 @@ async function growCommand(): Promise<number> {
     `- **The judge** (its own inventory, measure, walk and check, in this process): ${decided ? `${decided.rounds} round(s) on the result; ${decided.last.ok ? 'every target met' : 'A TARGET MISSED'}` : 'NOT RUN (--no-judge, or no move at the root)'}.`,
     ...(cutPaths.length ? [`- **Cut**: ${cutPaths.map((c) => lineOf(chapter, c)).join('; ')}.`] : []),
     // Grown below a branch of a choice (the batch oo-replies-2026-12-17): the choice stands, the branch's subtree grown again.
+    // Grown on below the study's one move at the root (§5.296): as below a branch, the move kept.
+    ...(branchPath && !choiceHere ? [
+      `- **Below the study's move at the root**: ${lineOf(chapter, branchPath)}, kept (forced) with its comments; the tree's comment on it is appended after them. ${keepBelow ? 'What stands below it is kept as it is (--keep-below) and the tree only adds to it.' : 'What stood below it is cut and grown again (--keep-below keeps it and only adds).'} --cut "${lineOf(chapter, branchPath)}" grows another move in its place.`,
+    ] : []),
+    ...(branchPath && keepBelow ? [
+      `- **What stands below, kept** (--keep-below): every move and comment below ${lineOf(chapter, branchPath)} stays as it is${cutsInside.length ? `, but for the cuts given (${cutsInside.map((c) => lineOf(chapter, c)).join('; ')})` : ''}; the tree's lines are added to it, a reply the study already drills is no line in a comment, and the tree's words on a move of his are appended after his. His moves of ours below it are kept (forced, ${kept.length}).`,
+    ] : []),
     ...(branchPath && choiceHere ? [
-      `- **Below a branch of a choice**: ${lineOf(chapter, branchPath)}, ${sanAt(rootPos, branchSan!) === sanAt(rootPos, choiceHere.main) ? 'the main move' : 'an alternative'} of the choice after ${lineOfPath(rootSans)} (${[choiceHere.main, ...choiceHere.alternatives].join(', ')}). The branch's move and its comments stay; the tree's comment on it is appended after them; what stood below it is cut and grown again; the other branches and the choice stand, so apply takes ops.json without --drop-alternatives.`,
+      `- **Below a branch of a choice**: ${lineOf(chapter, branchPath)}, ${sanAt(rootPos, branchSan!) === sanAt(rootPos, choiceHere.main) ? 'the main move' : 'an alternative'} of the choice after ${lineOfPath(rootSans)} (${[choiceHere.main, ...choiceHere.alternatives].join(', ')}). The branch's move and its comments stay; the tree's comment on it is appended after them; ${keepBelow ? 'what stands below it stays (--keep-below), the tree adding to it' : 'what stood below it is cut and grown again'}; the other branches and the choice stand, so apply takes ops.json without --drop-alternatives.`,
+    ] : []),
+    // Below a branch or the root's one move, the same: his moves kept, and his words where they go with the cut.
+    ...(branchPath ? [
       `- **His moves below the branch, kept** (forced, ${kept.length}): ${kept.length ? kept.map((k) => `${k.line} ${k.move}`).join('; ') : 'none'}. A --force or --prefer at one of those positions takes its place; --cut a line to and with one below the branch grows that position afresh${cutsInside.length ? ` (cut here: ${cutsInside.map((c) => lineOf(chapter, c)).join('; ')})` : ''}.`,
       ...(notKept.length ? [`- **Not kept below the branch** (another move of ours at a position, a choice there: apply will name it): ${notKept.join('; ')}.`] : []),
-      ...(unsaid.length ? [`- **His words below the branch**, cut with what stood there and not written by the tree: put back what still holds. ${unsaid.join('; ')}.`] : []),
+      ...(unsaid.length && !keepBelow ? [`- **His words below the branch**, cut with what stood there and not written by the tree: put back what still holds. ${unsaid.join('; ')}.`] : []),
     ] : []),
     ...(() => {
       // Orders into a line end of the study (a drilled position it continues nowhere): the note leads there, and the replies

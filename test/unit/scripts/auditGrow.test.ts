@@ -680,7 +680,7 @@ function runAsync(args: string[], env: NodeJS.ProcessEnv, ms = 150_000): Promise
 }
 
 /** A data repo with one chapter, a local explorer with made-up games, and the stand-in's table: the fixture of the command's test (and of a run by hand with the judge). */
-export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: boolean; branch?: boolean } = {}) {
+export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: boolean; branch?: boolean; plain?: boolean } = {}) {
   const games: Record<string, Record<string, number>> = {
     '1. d4': { d5: 600, Nf6: 400 },
     '1. d4 d5 2. c4': { e6: 600, c6: 300, dxc4: 100 },
@@ -691,6 +691,8 @@ export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: b
     ...(o.badEnd ? { '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3': { e6: 40 }, '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. Bg5': { Be7: 500 } } : {}),
     // `branch`: after his alternative 2. c4, 2... Nf6 (30%) is met by 3. Nf3, the position of the main branch's line end.
     ...(o.branch ? { '1. d4 d5 2. c4': { e6: 500, Nf6: 300, c6: 200 } } : {}),
+    // `plain` (§5.296): the replies after the study's one move 2. Nf3, which its line meets with 2... Nf6 3. c4.
+    ...(o.plain ? { '1. d4 d5 2. Nf3': { Nf6: 700, c5: 200, e6: 100 } } : {}),
   };
   // Games the moves listed do not account for (the total above their sum), and White's share of the results: by line.
   const totals: Record<string, { total: number; white: number }> = o.badEnd ? { '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3': { total: 1000, white: 0.4 } } : {};
@@ -751,6 +753,9 @@ export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: b
       [fen4('1. d4 d5 2. c4 c6 3. Nf3 Nf6')]: [{ san: 'Nc3', value: 56, cdb: 20 }],
       [fen4('1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6')]: [{ san: 'Bg5', value: 55, cdb: 20 }],
       [fen4('1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3 e6 5. Bg5 Be7')]: [{ san: 'e3', value: 54, cdb: 20 }],
+      [fen4('1. d4 d5 2. Nf3 Nf6')]: [{ san: 'Bf4', value: 58, cdb: 20 }, { san: 'c4', value: 57, cdb: 20 }],
+      [fen4('1. d4 d5 2. Nf3 c5')]: [{ san: 'e3', value: 56, cdb: 20 }],
+      [fen4('1. d4 d5 2. Nf3 e6')]: [{ san: 'Bf4', value: 56, cdb: 20 }],
     },
     7: { [fen4('1. d4 d5 2. c4 e6')]: [{ san: 'Nc3', value: 57.5, cdb: 20 }, { san: 'Nf3', value: 56, cdb: 20 }] },
   };
@@ -767,10 +772,11 @@ test('the command: grown from a position with the system\'s cut, its files writt
   try {
     const work = join(dir, 'work');
     const args = [AUDIT, 'grow', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--line', '1. d4 d5', '--system', 'C', '--cut', '1. d4 d5 2. Nf3', '--dir', work, '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2', '--no-judge'];
-    // Without the cut: one position, one move.
-    const refused = await runAsync(args.filter((a, i) => a !== '--cut' && args[i - 1] !== '--cut'), fx.env);
+    // Without the cut, a system move forced in the study's move's place: one position, one move (since §5.296 the study's one
+    // move with no --force is grown on below, kept: auditH2Sidelines.test.ts).
+    const refused = await runAsync([...args.filter((a, i) => a !== '--cut' && args[i - 1] !== '--cut'), '--force', '1. d4 d5 => c4: the system'], fx.env);
     assert.equal(refused.status, 2);
-    assert.match(refused.stderr, /the study continues from 1\. d4 d5 already \(1\. d4 d5\): one position, one move\. Give the move the system replaces with --cut/);
+    assert.match(refused.stderr, /the study plays Nf3 at 1\. d4 d5 already: one position, one move\. To grow c4 in its place, give --cut "1\. d4 d5 2\. Nf3" with the --force/);
     const got = await runAsync(args, fx.env);
     assert.equal(got.status, 0, got.stderr + got.stdout);
     const tree = JSON.parse(readFileSync(join(work, 'tree.json'), 'utf8')) as GrowTree;
@@ -906,7 +912,7 @@ test('apply on a study whose notes point into another study of the data repo lea
     assert.match(got.stdout, /1 note\(s\) into another study of the data repo left as they stand/);
     assert.match(readFileSync(join(scratch, 'studies', sid2, 'chTrial1.pgn'), 'utf8'), /transposes to 1\. d4 d5 2\. Nf3 \(chapter Main\)/);
     const check = await runAsync([AUDIT, 'check', scratch, '--study', sid2], fx.env);
-    assert.match(check.stdout, /transposition notes.*1 notes \(1 into another study of the data repo, read there\), 0 pointing to the wrong place, 0 to nowhere/);
+    assert.match(check.stdout, /transposition notes.*1 notes \(1 into another repertoire study of the side, read there\), 0 pointing to the wrong place, 0 to nowhere/);
   } finally {
     await fx.close();
     rmSync(dir, { recursive: true, force: true });
@@ -1121,6 +1127,95 @@ test("the command: grown below his alternative of a choice by --force at the roo
     const both2 = applied([start.chapter], [...JSON.parse(readFileSync(join(d1, 'ops.json'), 'utf8')), ...JSON.parse(readFileSync(join(d2, 'ops.json'), 'utf8'))]);
     assert.deepEqual(both2.errors, []);
     assert.deepEqual(lostBranches([start.chapter], both2.chapters), []);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/* ---------------------------------------------------------------- h2-sidelines-2026-12-18 (PLAN.md §5.296), faults 2 and 3 */
+
+test('the study\'s one move at the root is grown on below, kept (forced); --keep-below leaves what stands below it and only adds', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-plain-'));
+  const fx = await growFixture(dir, { plain: true });
+  try {
+    const common = [AUDIT, 'grow', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--line', '1. d4 d5', '--system', 'Nf3', '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2', '--no-judge'];
+    // Before the fix: "the study continues from 1. d4 d5 already (1. d4 d5): one position, one move", exit 2.
+    const work = join(dir, 'work');
+    const got = await runAsync([...common, '--dir', work], fx.env);
+    assert.ok(got.status === 0 || got.status === 1, got.stderr + got.stdout);
+    const tree = JSON.parse(readFileSync(join(work, 'tree.json'), 'utf8')) as GrowTree;
+    assert.deepEqual([tree.nodes[key('1. d4 d5')]!.chosen?.move, tree.nodes[key('1. d4 d5')]!.chosen?.rule], ['Nf3', 'forced']);
+    assert.match(tree.nodes[key('1. d4 d5')]!.chosen!.why, /The study's move at the root, kept/);
+    // His 3. c4 below it kept (forced), though Practical has 3. Bf4 a point above it; the replies his line lacked grown by the rules.
+    assert.deepEqual([tree.nodes[key('1. d4 d5 2. Nf3 Nf6')]!.chosen?.move, tree.nodes[key('1. d4 d5 2. Nf3 Nf6')]!.chosen?.rule], ['c4', 'forced']);
+    assert.equal(tree.nodes[key('1. d4 d5 2. Nf3 c5')]!.chosen?.move, 'e3');
+    // By default what stood below the move is cut and grown again, as below a choice's branch.
+    const ops = JSON.parse(readFileSync(join(work, 'ops.json'), 'utf8')) as Ops[];
+    assert.deepEqual(ops[0]!.cut, [{ at: '1. d4 d5 2. Nf3', mode: 'children' }]);
+    const md = readFileSync(join(work, 'grow.md'), 'utf8');
+    assert.match(md, /\*\*Below the study's move at the root\*\*: 1\. d4 d5 2\. Nf3, kept \(forced\) with its comments.*What stood below it is cut and grown again \(--keep-below keeps it and only adds\)/);
+    assert.match(md, /\*\*His moves below the branch, kept\*\* \(forced, 1\): 1\. d4 d5 2\. Nf3 Nf6 c4\./);
+
+    // --keep-below: no cut; the tree's lines go on the study's moves, and a reply the study drills is no comment line.
+    const kept = join(dir, 'kept');
+    const k = await runAsync([...common, '--dir', kept, '--keep-below'], fx.env);
+    assert.ok(k.status === 0 || k.status === 1, k.stderr + k.stdout);
+    const kops = JSON.parse(readFileSync(join(kept, 'ops.json'), 'utf8')) as Ops[];
+    assert.equal(kops[0]!.cut, undefined, JSON.stringify(kops));
+    assert.match(readFileSync(join(kept, 'grow.md'), 'utf8'), /\*\*What stands below, kept\*\* \(--keep-below\)/);
+    const start = parseChapterFile(readFileSync(join(fx.repo, 'studies', fx.sid, 'chMain01.pgn'), 'utf8'), 'chMain01');
+    if (!start.ok) throw new Error(start.reason);
+    const result = applied([start.chapter], kops);
+    assert.deepEqual(result.errors, []);
+    const ch = result.chapters[0]!;
+    assert.ok(nodeAtSans(ch, sansOf('1. d4 d5 2. Nf3 Nf6 3. c4')), 'his line stands');
+    const nf3 = nodeAtSans(ch, sansOf('1. d4 d5 2. Nf3'))!.node;
+    assert.deepEqual(nf3.children.map((c) => c.san), ['Nf6'], 'nothing drilled by the tree (--no-judge): only his reply is a move');
+    const words = nf3.comments.join(' ');
+    assert.match(words, /\(2\.\.\. c5 3\. e3\)/);
+    assert.doesNotMatch(words, /2\.\.\. Nf6/, 'his drilled reply is no comment line');
+
+    // A system move in the study's move's place still needs its --cut.
+    const refused = await runAsync([...common, '--dir', join(dir, 'refused'), '--force', '1. d4 d5 => c4: the system'], fx.env);
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /one position, one move\. To grow c4 in its place, give --cut "1\. d4 d5 2\. Nf3"/);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('--keep-below a choice\'s branch: his drilled lines and comments below it stay as they are, the tree adds (8. g5 in h2-sidelines)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-keep-'));
+  const fx = await growFixture(dir, { branch: true });
+  try {
+    const work = join(dir, 'work');
+    const args = [AUDIT, 'grow', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--line', '1. d4 d5', '--system', 'C4', '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2', '--no-judge', '--dir', work, '--force', '1. d4 d5 => c4: his alternative, its replies grown', '--keep-below'];
+    const got = await runAsync(args, fx.env);
+    assert.ok(got.status === 0 || got.status === 1, got.stderr + got.stdout);
+    const ops = JSON.parse(readFileSync(join(work, 'ops.json'), 'utf8')) as Ops[];
+    // Without --keep-below the branch's children are cut (the fault: his 2... e6 3. Nc3 {Against ...Nf6, Bg5.} went into a comment line).
+    assert.equal(ops[0]!.cut, undefined);
+    const md = readFileSync(join(work, 'grow.md'), 'utf8');
+    assert.match(md, /what stands below it stays \(--keep-below\), the tree adding to it/);
+    assert.doesNotMatch(md, /His words below the branch/);
+    const scratch = join(dir, 'scratch');
+    const made = await runAsync([AUDIT, 'scratch', fx.repo, '--study', fx.sid, '--to', scratch], fx.env);
+    assert.equal(made.status, 0, made.stderr + made.stdout);
+    const ap = await runAsync([AUDIT, 'apply', scratch, '--study', fx.sid, '--ops', join(work, 'ops.json')], fx.env);
+    assert.equal(ap.status, 0, ap.stderr + ap.stdout);
+    const parsed = parseChapterFile(readFileSync(join(scratch, 'studies', fx.sid, 'chMain01.pgn'), 'utf8'), 'chMain01');
+    if (!parsed.ok) throw new Error(parsed.reason);
+    const c4 = nodeAtSans(parsed.chapter, sansOf('1. d4 d5 2. c4'))!.node;
+    assert.deepEqual(c4.children.map((c) => c.san), ['e6', 'Nf6'], 'his two replies stay drilled, in his order');
+    assert.deepEqual(nodeAtSans(parsed.chapter, sansOf('1. d4 d5 2. c4 e6 3. Nc3'))!.node.comments, ['Against ...Nf6, Bg5.'], 'his comment stays where it was');
+    assert.ok(nodeAtSans(parsed.chapter, sansOf('1. d4 d5 2. c4 Nf6 3. Nf3')));
+    // The tree's words appended after his on the branch's move: the reply his lines lacked, not the ones he drills.
+    const words = c4.comments.join('\n');
+    assert.match(words, /^Not sure: Nf3 or c4\?\n/);
+    assert.match(words, /\(2\.\.\. c6 3\. Nf3\)/);
+    assert.doesNotMatch(words, /\(2\.\.\. e6|\(2\.\.\. Nf6/);
   } finally {
     await fx.close();
     rmSync(dir, { recursive: true, force: true });

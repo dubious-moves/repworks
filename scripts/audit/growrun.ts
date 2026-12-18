@@ -34,6 +34,7 @@ import {
   type GrowSettings,
   type GrowTree,
   type Judged,
+  type LinesIn,
   type ReportCandidate,
   type Row,
   type ScreenTop,
@@ -414,6 +415,8 @@ export interface DecideOpts {
   ends: { bad: number; minGames: number; prepared: number; common: number; levels: number };
   /** Deep mode: every reply grown with its replies (`full`) is drilled, whatever the judge's bars; the judge adds what it names. */
   drillAll?: boolean;
+  /** `grow --keep-below` (§5.296): a reply the study drills there already, left out of our move's comment where the tree does not drill it. */
+  standing?: LinesIn['standing'];
 }
 
 export interface EndFound {
@@ -485,6 +488,7 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
       shown: (node, r) => shownAs(r, rows.get(edgeId(node.key, r.san))),
       cost: (node, r) => costAfter(rows.get(edgeId(node.key, r.san))),
       ...(o.sentences ? { sentences: o.sentences } : {}),
+      ...(o.standing ? { standing: o.standing } : {}),
     });
   };
 

@@ -76,6 +76,13 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   `--prefer` at one of those positions takes its place, and `--cut "<a line to and with one, below the branch>"` grows that
   position afresh. Read `grow.md`'s "His words below the branch": his comments there go with the cut; put back what still
   holds (an op `append` beside `ops.json`, applied with it).
+- **Growing on below a move that stands** (PLAN.md §5.296; the batch h2-sidelines-2026-12-18): a root with one move of
+  ours (no choice) is grown on below that move with no `--force`, the move kept (forced) as a branch's is, his moves below
+  it kept; `--cut` it to grow another in its place (a `--force` of another move without that cut is refused). Below a
+  branch or such a move, **`--keep-below`** keeps what stands below drilled as it is, every move and comment of his, and
+  the tree only adds (no cut there; a reply he drills is no comment line; the tree's words on a move of his appended after
+  his text). Use it for a line re-homed whole, or a branch whose replies he has decided; without it what stood below is cut
+  and grown again by the audit's rules (his undiscussed replies judged as a session's), as before.
 - **An order into a line end of the study** (a drilled position the study goes on from nowhere, as 6. O-O-O Nc6 7. g4 into
   6. g4 Nc6 7. O-O-O): grow ends it with one "transposes to" note and grows nothing below it, as into any drilled
   position; `grow.md` names each ("Into a line end of the study"). The replies there are the line end's own: judge it with
@@ -279,7 +286,19 @@ note (grow.md's `Two orders of the tree into one position`), not a note on each 
 Practical asks ChessDB to analyse what it does not know and values those rows again two minutes on (`--revisit`, passed
 by every audit command since polish-h2-2026-12-16: a row past ChessDB's knowledge read none, so Practical with Maia had
 nothing to decide by); a run with such rows takes those two minutes more. `apply` and `check` read notes into the data
-repo's other studies there (a trial study's notes into the repertoire are left as they stand).
+repo's other studies there (a trial study's notes into the repertoire are left as they stand) where the note names that
+study's chapter, and only the repertoire studies of the side, not archived, count (PLAN.md §5.296): a note whose named
+line of its own study a cut took away is stale even where an old compare study (a reference study) or a trial still goes
+on from its position, and `apply` refuses the cut (`--drop-notes` as before). After every `apply`, read `WENT NOWHERE`:
+what in the study (a comment's line, a line end, a note) leads into a position it went on from before the ops and goes on
+from nowhere now, another study that still holds it said beside it; `check --base <the commit before the apply>` names
+the same. Each is the batch's to settle (re-home the line, cut the comment's line, or say why it stands): the batch's own
+deps.ts did this by hand.
+
+The checks on what a batch added (after `apply`, on the scratch or the study): `moves --since <base> --dir W` and
+`screened`, `lint --since <base>`, and `lines --since <base> --sf --sf-cache DIR --out W/lines.txt`: of the comments new
+or changed since the base only the lines no comment had there, by position and moves (§5.296; minutes, where the whole
+chapter took 12).
 
 `moves` takes `--bands` too (each flagged row's moves by band, under the table), as `compare` does.
 
@@ -290,7 +309,10 @@ The next batch that uses `grow` on his PC checks, and reports:
 - `grow.md`'s `Single-move branches` (what was extended, what is left with two) and that the judge meets every target;
 - the wall time in `grow-parts.txt` against this file's estimate, and how many positions `--reuse-from` took;
 - every `CLOSE` and `ASK` read (they are now few), and each `the plan move`, `the data-backed move` and `the engines
-  decide` row against the rules above.
+  decide` row against the rules above;
+- where it grew below a move that stands (§5.296, untested on his PC): with `--keep-below`, that `apply` took `ops.json`
+  as it is and his lines and comments below stand unchanged (`chapter-diff` against the base shows only additions there);
+  `WENT NOWHERE` after each `apply`.
 
 To grow the bf5 systems again (a check of the tool after a change to its rules):
 

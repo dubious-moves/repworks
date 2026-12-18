@@ -125,8 +125,12 @@ function placed(l: LineSeen, at: readonly string[]): boolean {
  * 1. And never a line cut with dots. `at`: the line the reader sees above it (a list item's lead and
  * part, a note's moves). Before 2026-11-30 a text wanted a line from move 1 before any numbered move in
  * its sentence while a summary took the position's line as placing it: one note was held to two rules.
+ * `shown`: the line the panel shows above the words where it is longer than the position's (an added part's item: the
+ * position is the part's first move, where the note sits and the board goes, and the head shows the part to its last
+ * move); a run placed against either stands (§5.296, the batch h2-sidelines-2026-12-18: a note at 6... a6 naming 7. h4
+ * was read against the part's last move, 9. Qg5, and wanted a line from move 1).
  */
-export function positionWords(text: string, at: readonly string[]): Lint[] {
+export function positionWords(text: string, at: readonly string[], shown?: readonly string[]): Lint[] {
   const runs = linesIn(text);
   const ends = sentenceEnds(text, runs);
   const sentenceOf = (i: number) => ends.filter((e) => e < i).length;
@@ -134,7 +138,7 @@ export function positionWords(text: string, at: readonly string[]): Lint[] {
   for (const l of runs) if (l.number === 1 && l.moves >= 2 && !full.has(sentenceOf(l.at))) full.set(sentenceOf(l.at), l.at + l.text.length);
   const out: Lint[] = [];
   for (const l of runs) {
-    if (placed(l, at) || (full.get(sentenceOf(l.at)) ?? Infinity) <= l.at) continue;
+    if (placed(l, at) || (shown !== undefined && placed(l, shown)) || (full.get(sentenceOf(l.at)) ?? Infinity) <= l.at) continue;
     out.push(l.moves >= 2 ? { kind: 'partial line', text: `${l.text} (it branches off this position's line before its last two moves: write it from move 1)` } : { kind: 'a move without its line', text: `${l.text} (not on this position's line nor at its last two moves: name it with its line from move 1)` });
   }
   return [...out, ...lintWords(text).filter((l) => l.kind === 'cut with dots')];

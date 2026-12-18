@@ -271,7 +271,11 @@ would change a note in another chapter are refused, the notes named: add that ch
 `"chapter"` (it changes nothing else there) when the change is meant. Where two chapters continue a note's position, its
 home is one whose lines are not all paused, then the note's own chapter, then the most moves below it, then study order
 (`check` reads them the same; the batch h2-apply-2026-12-16, where H1, paused whole, was taken over H2). Within one ops file the lines' order does not matter: a later line may give a move an
-earlier one added the comment it came without.
+earlier one added the comment it came without. A note is read against this study and the other **repertoire** studies of
+its side (never a reference or archived one), and one naming a line of this study that the ops take away is refused even
+where another study goes on from its position (PLAN.md §5.296). After `apply`, read **`WENT NOWHERE`** (a comment's line,
+a line end or a note that leads into a position the study went on from before and from nowhere now; `check --base <rev>`
+names them again): settle each, or say in the report why it stands.
 
 **Stop and say exactly what is needed** when a finding changes the shape of the plan (a rule that
 can't be applied, a move of his the data questions strongly), when a check misses for a reason you

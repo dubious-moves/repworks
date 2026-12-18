@@ -2802,3 +2802,12 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   "Back to the main line" at the alternative's end should leave them out.
 - A main move never learned beside an alternative you learned first: the main move's line should now be new material
   (in Learn and "Learn k/n"); the alternative's should not.
+
+### The batch h2-sidelines' five tool faults (PLAN.md §5.296, 2026-12-18)
+
+- On the PC, the next batch that grows below a move that stands: `grow` at a root with one move of ours and no `--cut`
+  should grow on below that move (grow.md: "Below the study's move at the root"); with `--keep-below`, `apply` should take
+  `ops.json` as it is and `chapter-diff` against the base should show only additions below that move, his comments
+  where they were. Tested with made-up answers only.
+- After each `apply`, `WENT NOWHERE` should name what leads into a position the study no longer goes on from (checked in
+  the cloud on a scratch clone with the batch's own ops: its four places, as its deps.ts found them).
