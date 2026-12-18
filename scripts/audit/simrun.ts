@@ -356,27 +356,25 @@ async function runCmd(): Promise<void> {
   const jobs: { id: string; play: () => Promise<object> }[] = [];
   const total = counts.reduce((a, b) => a + b, 0);
   note(`run ${label}: ${roots.length} roots, ${total} games a system (${counts.join(', ')}), Maia ${s.elo} at temperature ${s.temp}${s.theirTemp !== undefined ? ` (theirs ${s.theirTemp})` : ''}, judged after ${s.plies} plies past the line end`);
-  // Interleaved: root by root, seed by seed, every system: a stop leaves pairs whole.
-  const maxN = Math.max(...counts);
-  for (let i = 0; i < maxN; i++) {
-    roots.forEach((r, k) => {
-      if (i >= counts[k]!) return;
-      if (altAt && r.key !== altAt) return;
-      const seed = 7919 * (k + 1) + i;
-      sys.forEach((sy) => {
-        const id = `${label}|${r.key}|${sy.name}|${seed}`;
-        if (done.has(id)) return;
-        let book = sy.book;
-        if (altAt && sy.name === altSys && r.key === altAt) {
-          const ours = new Map(book.ours);
-          const pos = Chess.fromSetup(parseFen(r.fen).unwrap()).unwrap();
-          ours.set(altAt, [makeSan(pos, parseSan(pos, altMove!) ?? stop(`--alternative: ${altMove} is not a move at ${r.line}`))]);
-          book = { ...book, ours };
-        }
-        jobs.push({
-          id,
-          play: async () => ({ label, root: r.key, system: sy.name, i, ...(await playGame({ fen: r.fen, before: r.before }, book, seed, s, P)) }),
-        });
+  // Each root's seeds in turn, ordered by the share of its games done (so a stop at --seconds keeps the allocation by
+  // reach), every system's game of a seed together: a stop leaves pairs whole.
+  const order = roots.flatMap((r, k) => Array.from({ length: counts[k]! }, (_, i) => ({ r, k, i }))).sort((a, b) => (a.i + 0.5) / counts[a.k]! - (b.i + 0.5) / counts[b.k]! || a.k - b.k);
+  for (const { r, k, i } of order) {
+    if (altAt && r.key !== altAt) continue;
+    const seed = 7919 * (k + 1) + i;
+    sys.forEach((sy) => {
+      const id = `${label}|${r.key}|${sy.name}|${seed}`;
+      if (done.has(id)) return;
+      let book = sy.book;
+      if (altAt && sy.name === altSys && r.key === altAt) {
+        const ours = new Map(book.ours);
+        const pos = Chess.fromSetup(parseFen(r.fen).unwrap()).unwrap();
+        ours.set(altAt, [makeSan(pos, parseSan(pos, altMove!) ?? stop(`--alternative: ${altMove} is not a move at ${r.line}`))]);
+        book = { ...book, ours };
+      }
+      jobs.push({
+        id,
+        play: async () => ({ label, root: r.key, system: sy.name, i, ...(await playGame({ fen: r.fen, before: r.before }, book, seed, s, P)) }),
       });
     });
   }
@@ -413,7 +411,7 @@ async function reportCmd(): Promise<void> {
   out();
   out('## By setting (weighted by each root\'s reach)');
   out();
-  out(`| Setting | Games a system | ${names.map((n) => `${n} (±SE)`).join(' | ')} | ${names[0]} less ${names[1]} (paired ±SE) |`);
+  out(`| Setting | Pairs (games a system) | ${names.map((n) => `${n} (±SE)`).join(' | ')} | ${names[0]} less ${names[1]} (paired ±SE) |`);
   out('|---|---|---|---|---|');
   const sums = new Map<string, ReturnType<typeof summarize>>();
   for (const label of labels) {
@@ -494,7 +492,7 @@ async function reportCmd(): Promise<void> {
         const line = `${e.root.line} ${movetext({ fen: e.root.fen, before: [] }, g0.sans.slice(0, g0.book))}`.trim();
         out(`| ${line} | ${g0.left} | ${pct(e.share * 100)}% | ${pct(e.mean * 100)} | ${e.recs.length} | ${pct(e.lost, 2)} |`);
         for (const g of [...e.recs].sort((a, b) => a.score - b.score).slice(0, 2)) {
-          pgn.push(`[Event "sim ${main}: ${n}"]\n[White "${n} (book), Maia"]\n[Black "games' shares, Maia"]\n[Result "*"]\n[Annotator "score ${pct(g.score * 100)} (${g.ending}${g.judge ? `, ${g.judge}` : ''}${g.maiaScore !== undefined ? `, Maia's value ${pct(g.maiaScore * 100)}` : ''}); left the repertoire at ply ${g.book} (${g.left})"]\n\n${e.root.line} ${movetext({ fen: e.root.fen, before: [] }, g.sans)} *\n`);
+          pgn.push(`[Event "sim ${main}: ${n}"]\n[White "${n} (book), Maia"]\n[Black "games' shares, Maia"]\n[Result "*"]\n\n{ Our score ${pct(g.score * 100)} (${g.ending}${g.judge ? `, ${g.judge}` : ''}${g.maiaScore !== undefined ? `, Maia's value ${pct(g.maiaScore * 100)}` : ''}); the repertoire left ${g.book} plies after the root, ${g.left === 'line end' ? 'at a line end' : g.left === 'their move' ? 'at a move of theirs it does not answer' : 'never'}. } ${e.root.line} ${movetext({ fen: e.root.fen, before: [] }, g.sans)} *\n`);
         }
       }
       out();

@@ -18252,7 +18252,8 @@ here and first run by the batch sim-h2-2026-12-18 on his PC:
   side, never of the move number; the systems play with the same seeds, so the difference has a paired standard error and
   a transposition gives the same game.
 - **The weights**: each root's games about proportional to its reach (at least `--min-root`), its score and the paired
-  difference weighted by reach (`weighted`).
+  difference weighted by reach (`weighted`). A run stopped by `--seconds` keeps the proportions (each root's seeds are
+  played in the order of its share done, a seed's games of every system together, so a stop leaves pairs whole).
 - **Calibration** (`simrun.ts calibrate`): positions of the chapter with 300+ games (its line ends and the positions
   before them, the most played first), each played out by Maia against Maia at each rating and temperature, against the
   games' own score there: the mean gap, its spread and the spread net of the simulation's own noise.
@@ -18263,6 +18264,11 @@ here and first run by the batch sim-h2-2026-12-18 on his PC:
 - **On his PC**: Maia 3 23M costs about 20 ms a position on its 4 cores (8 threads); a game of 40 plies past the line end
   about a second of the whole machine. Maia's asks are handed to the batcher together once the turn's games have all
   asked: without that the batcher's runs held about one position each (22 positions a second).
+
+The first run (sim-h2-2026-12-18, his PC; the batch's report): 7 roots, 1.71% of 1. Nc3's games; calibrated at Maia 2200
+and temperature 0.6 (40 positions with 300+ games, the spread net of noise 2.4 points); today's g4 system and H2 level,
+-0.35 ±1.43 on 1,338 pairs, H2's 6. h4 ahead against 5... O-O under every setting. About 0.75 games a second at 3 engines and
+6 Maia threads; the standard error of 1 point the brief asked for needs about 3,600 pairs there.
 
 Tests: `test/unit/scripts/auditSim.test.ts` (the book with a choice, the draws, the temperature and the pick, the games'
 shares, a game in the book from the games and from Maia, past the line end to the judge, leaving at a move of theirs, a
