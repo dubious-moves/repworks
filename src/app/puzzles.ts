@@ -2,8 +2,12 @@
 // session (per device), the collect (anchors → index shards → candidates, bounded per press, the
 // size said first), and the working set of bodies, fetched grouped by shard and kept (the
 // archive). Everything here stays on the device; a puzzle's answers are `storm` events on `z|<id>`.
+// Mined puzzles (§5.299) come with the study from the data repo (`puzzles/<sid>.json`, read into
+// trainData through the LocalStore, refreshed by every sync) and join the same pool, ready with no
+// collect; the opponent's ("what Black threatens") only with `threats` on.
 import { signal } from '@preact/signals';
 import { anchors, readyPuzzle, selectEntries, type Anchor, type PuzzleCandidate, type ReadyPuzzle } from '../core/puzzles/puzzles.ts';
+import { inPlaces, minedReady, puzzlePool, type MinedPuzzle, type Places } from '../core/puzzles/mined.ts';
 import { bodiesFor, entriesFor, groupByShard, shardOf, type DatasetMeta } from '../core/puzzles/dataset.ts';
 import { STORM } from '../core/storm/config.ts';
 import { lineInScope, scopeAfter } from '../core/storm/sources.ts';
@@ -18,10 +22,12 @@ export interface PuzzlePrefs {
   base: string;
   /** Percent of cards that are puzzles, once any are ready. */
   share: number;
+  /** "What Black threatens" (§5.299): mined puzzles the repertoire's opponent solves are dealt too, the board turned to its side. */
+  threats: boolean;
 }
 export const SHARES = [0, 10, 25, 50, 75, 100] as const;
 const KEY = 'repworks-puzzles';
-const DEFAULTS: PuzzlePrefs = { base: DEFAULT_PUZZLE_BASE, share: 25 };
+const DEFAULTS: PuzzlePrefs = { base: DEFAULT_PUZZLE_BASE, share: 25, threats: false };
 /** Index shards scanned per press of Collect (≈290 KB each on the wire). */
 export const SHARDS_PER_COLLECT = 100;
 /** Bodies kept ready to deal. */
@@ -31,7 +37,8 @@ export const SHARD_MB = 0.3;
 
 function load(): PuzzlePrefs {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PuzzlePrefs>) };
+    const raw = { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PuzzlePrefs>) };
+    return { ...raw, threats: raw.threats === true };
   } catch {
     return DEFAULTS;
   }
@@ -73,6 +80,11 @@ export interface PuzzleState {
   ready: number;
   /** Of `ready`, the ones solved as White and as Black (§5.195). */
   readyBySide: Record<Color, number>;
+  /** Of `ready`, the ones mined from simulated games (§5.299), and of those the opponent's threats. */
+  mined: number;
+  threats: number;
+  /** A mined puzzles file that couldn't be read, or puzzles left out of one. */
+  minedNotes: string[];
   /** A collect or a fill running, and what it says. */
   running: boolean;
   note: string;
@@ -81,20 +93,39 @@ export interface PuzzleState {
 export const puzzleState = signal<PuzzleState | undefined>(undefined);
 
 /**
- * Where a scope's puzzles come from: the chapters of its lines and, for a position's (a checklist
- * line's, §5.274), only the anchors at or past that position, so a line's puzzles are those from games
- * that went on from it. A puzzle kept before its anchor was recorded counts by its chapter.
+ * Where a scope's puzzles come from (`Places`, core/puzzles/mined.ts): the chapters of its lines and,
+ * for a position's (a checklist line's, §5.274), only the anchors at or past that position, so a line's
+ * puzzles are those from games that went on from it.
  */
-interface Places {
-  chapters: Set<string>;
-  after?: Set<string>;
-}
 function placesOf(s: StormScopeData): Places {
   const lines = s.lines.filter((l) => lineInScope(l, s.scope));
   const after = scopeAfter(lines, s.scope);
   return { chapters: new Set(lines.map((l) => `${l.sid}/${l.cid}`)), ...(after ? { after } : {}) };
 }
-const inPlaces = (p: { anchor?: string; chapter: string }, pl: Places): boolean => (pl.after && p.anchor ? pl.after.has(p.anchor) : pl.chapters.has(p.chapter));
+
+/** Each mined puzzle made ready once, while its entry and its chapter's name and side are the same. */
+const minedMade = new Map<string, { from: MinedPuzzle; name: string; side: Color; p: ReadyPuzzle | null }>();
+/**
+ * The mined puzzles of the scope's chapters (§5.299), ready to deal: each named by its chapter and
+ * marked a threat where the chapter's colour doesn't solve it. None from a chapter the scope lacks.
+ */
+function minedInScope(s: StormScopeData): ReadyPuzzle[] {
+  const mined = trainData.value?.minedPuzzles;
+  if (!mined?.size) return [];
+  const chapters = new Map<string, { name: string; side: Color }>();
+  for (const l of s.lines) if (lineInScope(l, s.scope) && !chapters.has(`${l.sid}/${l.cid}`)) chapters.set(`${l.sid}/${l.cid}`, { name: l.name, side: l.side });
+  const out: ReadyPuzzle[] = [];
+  for (const [sid, list] of mined) {
+    for (const m of list) {
+      const ch = chapters.get(`${sid}/${m.chapter}`);
+      if (!ch) continue;
+      let made = minedMade.get(m.id);
+      if (!made || made.from !== m || made.name !== ch.name || made.side !== ch.side) minedMade.set(m.id, (made = { from: m, name: ch.name, side: ch.side, p: minedReady(m, sid, ch.name, ch.side) }));
+      if (made.p) out.push(made.p);
+    }
+  }
+  return out;
+}
 
 function scopeAnchors(s: StormScopeData, meta?: DatasetMeta): Anchor[] {
   const after = placesOf(s).after;
@@ -121,23 +152,33 @@ export async function refreshPuzzles(s: StormScopeData, patch: Partial<PuzzleSta
   const left = new Set(as.filter((a) => !seen.has(a.key)).map((a) => shardOf(a.key)));
   const places = placesOf(s);
   const cands = (await stormStore().all<PuzzleCandidate>('puzzleCandidates')).filter((c) => inPlaces(c, places));
-  const done = doneIds();
-  const ready = (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => inPlaces(p, places) && !done.has(p.id));
+  const ready = await readyPuzzles(s);
+  const mined = ready.filter((p) => p.mined);
   const prev = puzzleState.value;
-  puzzleState.value = { anchors: as.length, scanned: as.length - as.filter((a) => !seen.has(a.key)).length, shardsLeft: left.size, candidates: cands.length, ready: ready.length, readyBySide: countBySide(ready, (p) => p.solver), running: prev?.running ?? false, note: prev?.note ?? '', ...patch };
+  puzzleState.value = {
+    anchors: as.length,
+    scanned: as.length - as.filter((a) => !seen.has(a.key)).length,
+    shardsLeft: left.size,
+    candidates: cands.length,
+    ready: ready.length,
+    readyBySide: countBySide(ready, (p) => p.solver),
+    mined: mined.length,
+    threats: mined.filter((p) => p.threat).length,
+    minedNotes: trainData.value?.minedNotes ?? [],
+    running: prev?.running ?? false,
+    note: prev?.note ?? '',
+    ...patch,
+  };
 }
 
-/** The puzzles ready to deal in the scope, not done (§5.48). */
+/** The puzzles ready to deal in the scope, not done (§5.48): the device's Lichess puzzles and the mined ones, one pool (§5.299). */
 export async function readyPuzzles(s: StormScopeData): Promise<ReadyPuzzle[]> {
-  const places = placesOf(s);
-  const done = doneIds();
-  return (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => inPlaces(p, places) && !done.has(p.id));
+  return puzzlePool(await stormStore().all<ReadyPuzzle>('puzzleBodies'), minedInScope(s), placesOf(s), doneIds(), puzzlePrefs.value.threats);
 }
 
 /** Every puzzle kept in the scope, done or not: the cards (`z|<id>`) whose answers are the scope's puzzle progress. */
 export async function puzzleCardsInScope(s: StormScopeData): Promise<string[]> {
-  const places = placesOf(s);
-  return (await stormStore().all<ReadyPuzzle>('puzzleBodies')).filter((p) => inPlaces(p, places)).map((p) => 'z|' + p.id);
+  return puzzlePool(await stormStore().all<ReadyPuzzle>('puzzleBodies'), minedInScope(s), placesOf(s), new Set(), puzzlePrefs.value.threats).map((p) => 'z|' + p.id);
 }
 
 /* ------------------------------------------------------------------ collect (§5.48) */
@@ -203,11 +244,13 @@ export async function collect(s: StormScopeData, all = false): Promise<void> {
  * fetched once); a body that won't replay drops its candidate.
  */
 export async function fillBodies(s: StormScopeData, inCollect = false): Promise<void> {
-  const ready = await readyPuzzles(s);
-  if (ready.length >= WORKING_SET) return;
   const places = placesOf(s);
-  const have = new Set((await stormStore().all<ReadyPuzzle>('puzzleBodies')).map((p) => p.id));
   const done = doneIds();
+  // The working set counts the Lichess bodies held: the mined puzzles fetch nothing.
+  const stored = await stormStore().all<ReadyPuzzle>('puzzleBodies');
+  const ready = stored.filter((p) => inPlaces(p, places) && !done.has(p.id));
+  if (ready.length >= WORKING_SET) return;
+  const have = new Set(stored.map((p) => p.id));
   const want = (await stormStore().all<PuzzleCandidate>('puzzleCandidates')).filter((c) => inPlaces(c, places) && !have.has(c.id) && !done.has(c.id));
   // At random, so a fill isn't always the same anchors' puzzles.
   want.sort(() => Math.random() - 0.5);

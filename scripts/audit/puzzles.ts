@@ -670,3 +670,75 @@ function fnvHex(text: string): string {
  * so the dash and the length keep the two apart in `z|<id>` cards; the same position and move always give the same id.
  */
 export const puzzleId = (fen: string, firstMove: string): string => `sim-${fnvHex(`${positionKeyOf(posOf(fen))}|${firstMove}`)}`;
+
+/* ------------------------------------------------------------------ the app's file (§5.299) */
+
+/** What `app-export` reads of a batch's puzzles.json entry (puzzlerun.ts's `Mined`). */
+export interface BatchPuzzle {
+  id: string;
+  fen: string;
+  moves: string[];
+  previousFen: string;
+  previousMove: string;
+  rating: number;
+  themes: string[];
+  solver: 'white' | 'black';
+  anchor: { key: string } | null;
+  source?: { ply?: number };
+}
+
+/** One entry of `puzzles/<sid>.json` (the owner's format, 2026-12-19; core/puzzles/mined.ts reads it). */
+export interface AppPuzzle {
+  id: string;
+  fen: string;
+  moves: string[];
+  previousFen: string;
+  previousMove: string;
+  rating: number;
+  themes: string[];
+  color: 'w' | 'b';
+  anchor: string;
+  chapter: string;
+  ply: number;
+}
+
+export interface AppFile {
+  version: 1;
+  study: string;
+  batch: string;
+  puzzles: AppPuzzle[];
+}
+
+/**
+ * The app's file from a batch's puzzles (both colours, in the order given): each kept only where its
+ * anchor is a position of the chapter as it stands (`keys`) and its colour is the side to move in its
+ * position; the rest dropped, each with why. One id once.
+ */
+export function appFile(list: readonly BatchPuzzle[], o: { study: string; batch: string; chapter: string; keys: ReadonlySet<string> }): { file: AppFile; dropped: { id: string; why: string }[] } {
+  const puzzles: AppPuzzle[] = [];
+  const dropped: { id: string; why: string }[] = [];
+  const seen = new Set<string>();
+  for (const p of list) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    const turn = p.fen.split(' ')[1];
+    const color = p.solver === 'white' ? 'w' : 'b';
+    if (turn !== color) {
+      dropped.push({ id: p.id, why: `${p.solver} solves but the position has ${turn === 'w' ? 'White' : 'Black'} to move` });
+      continue;
+    }
+    if (!p.anchor) {
+      dropped.push({ id: p.id, why: 'no anchor: its game passed no position of the tree' });
+      continue;
+    }
+    if (!o.keys.has(p.anchor.key)) {
+      dropped.push({ id: p.id, why: `its anchor ${p.anchor.key} is no longer a position of the chapter` });
+      continue;
+    }
+    const parts = p.fen.split(' ');
+    const fromFen = 2 * (Number(parts[5]) - 1) + (turn === 'b' ? 1 : 0);
+    const ply = typeof p.source?.ply === 'number' && Number.isInteger(p.source.ply) && p.source.ply >= 0 ? p.source.ply : Math.max(0, fromFen || 0);
+    puzzles.push({ id: p.id, fen: p.fen, moves: p.moves.slice(), previousFen: p.previousFen, previousMove: p.previousMove, rating: Math.round(p.rating), themes: p.themes.slice(), color, anchor: p.anchor.key, chapter: o.chapter, ply });
+  }
+  return { file: { version: 1, study: o.study, batch: o.batch, puzzles }, dropped };
+}

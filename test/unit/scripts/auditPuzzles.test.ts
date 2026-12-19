@@ -8,7 +8,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import type { Score } from '../../../src/core/engine/uci.ts';
 import { positionKeyOf } from '../../../src/core/chess/positionKey.ts';
-import { branchesOf, candidate, features, matesInOne, solve, fitRating, materialDiff, onlyMove, onlyRecapture, povCp, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type EngineLine, type PuzzleEngine } from '../../../scripts/audit/puzzles.ts';
+import { appFile, branchesOf, candidate, features, matesInOne, solve, fitRating, materialDiff, onlyMove, onlyRecapture, povCp, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type EngineLine, type PuzzleEngine } from '../../../scripts/audit/puzzles.ts';
 
 const pos = (fen: string) => Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
 const key = (fen: string) => positionKeyOf(pos(fen));
@@ -229,4 +229,36 @@ test('a mate in one with two mating moves is a puzzle only where the best move t
   const loud = fake({}, { [key(fen)]: [...two, { score: { cp: 900 }, move: 'd2d7' }] });
   assert.deepEqual(await solve(fen, 'mate', loud), { refused: 'no line' });
   assert.equal(matesInOne(pos(fen)), 2);
+});
+
+test('app-export (§5.299): both colours as "w"/"b", the anchors checked against the chapter as it stands, the rest dropped with why', async () => {
+  const { parseMinedPuzzles } = await import('../../../src/core/puzzles/mined.ts');
+  const keyA = 'rnbqkbnr/pppppppp/8/8/8/2N5/PPPPPPPP/R1BQKBNR b KQkq -';
+  const keyGone = 'rnbqkbnr/pppppppp/8/8/6P1/2N5/PPPPPP1P/R1BQKBNR b KQkq -';
+  const white = { id: 'sim-0a1b2c3d', fen: '6k1/5ppp/8/8/8/8/3n1PPP/R5K1 w - - 1 30', moves: ['a1a8'], previousFen: '6k1/5ppp/8/8/8/1n6/5PPP/R5K1 b - - 0 29', previousMove: 'b3d2', rating: 1049.6, themes: ['mate', 'mateIn1'], solver: 'white' as const, anchor: { key: keyA }, source: { ply: 58 } };
+  const black = { id: 'sim-4e5f6a7b', fen: 'r5k1/5ppp/8/8/8/8/5PPP/6K1 b - - 1 30', moves: ['a8a1'], previousFen: 'r5k1/5ppp/8/8/8/8/5PPP/7K w - - 0 30', previousMove: 'h1g1', rating: 1100, themes: ['mate'], solver: 'black' as const, anchor: { key: keyA } };
+  const { file, dropped } = appFile(
+    [white, black, white, { ...white, id: 'sim-11111111', anchor: { key: keyGone } }, { ...white, id: 'sim-22222222', anchor: null }, { ...black, id: 'sim-33333333', solver: 'white' as const }],
+    { study: 'Rep1Jobv', batch: 'puzzles-test', chapter: 'Ch1Jobav', keys: new Set([keyA]) },
+  );
+  assert.deepEqual(
+    file.puzzles.map((p) => [p.id, p.color, p.anchor === keyA, p.chapter, p.ply, p.rating]),
+    [
+      ['sim-0a1b2c3d', 'w', true, 'Ch1Jobav', 58, 1050],
+      // No ply in the source: the game's ply from the position's move number.
+      ['sim-4e5f6a7b', 'b', true, 'Ch1Jobav', 59, 1100],
+    ],
+  );
+  assert.deepEqual(dropped, [
+    { id: 'sim-11111111', why: `its anchor ${keyGone} is no longer a position of the chapter` },
+    { id: 'sim-22222222', why: 'no anchor: its game passed no position of the tree' },
+    { id: 'sim-33333333', why: 'white solves but the position has Black to move' },
+  ]);
+  // The app reads what it writes, every puzzle.
+  const read = parseMinedPuzzles(JSON.stringify(file), 'Rep1Jobv');
+  assert.ok(read.ok);
+  assert.equal(read.value.puzzles.length, 2);
+  assert.deepEqual(read.value.problems, []);
+  assert.deepEqual(Object.keys(file), ['version', 'study', 'batch', 'puzzles']);
+  assert.deepEqual(Object.keys(file.puzzles[0]!), ['id', 'fen', 'moves', 'previousFen', 'previousMove', 'rating', 'themes', 'color', 'anchor', 'chapter', 'ply']);
 });

@@ -3454,3 +3454,21 @@ The technical calls, each with its reason:
   alternative inside the alternative left to his choice there, as any alternative; also on a line picked from the list.
 - Not decided: how often each branch is chosen is not recorded (a pick is graded only where its move was due), so the
   suggestion to make an often-chosen alternative the main move waits for his choice of a record (asked, §5.293).
+
+## Revision of 2026-12-19 (mined puzzles in the storm: PLAN.md §5.299)
+- **A new data file, `puzzles/<repertoire study id>.json`, written only by a batch (`puzzlerun.ts app-export`), whole,
+  read by the app with the study, never written or merged by it**: `{ "version": 1, "study", "batch", "puzzles": [ { "id":
+  "sim-<8 hex>", "fen", "moves" (UCI, the solver's first), "previousFen", "previousMove", "rating", "themes", "color" ("w"
+  or "b"), "anchor" (a position key), "chapter" (the chapter id), "ply" } ] }`: puzzle-explorer-data's body with the index
+  entry's fields beside it. The owner, 2026-12-19, on the batch puzzles-h2-2026-12-19's proposal: "Yes, as proposed". A
+  file the app can't read is skipped with a note on the storm's Puzzles card and never rewritten; validate-data calls it
+  an error.
+- **Mined puzzles join Lichess's in one pool**, at the same share, filtered by the scope as Lichess's (a chapter by
+  `chapter`, a position by `anchor`), ready with no collect; answers `storm` events on `z|sim-…`, retired for 60 days on
+  every device. The owner, the same day: "Join the same pool" (the proposal had them first within the share). The log's
+  `z|` card now takes `sim-` and eight hex beside Lichess's letters and digits: a device on an older version reads such a
+  line as one it can't read and leaves it out.
+- **"What Black threatens", behind a setting, off by default**: mined puzzles the repertoire's opponent solves, the board
+  turned to its side, "Black to move: what does Black threaten?", graded as a puzzle. The owner: "Yes, behind a setting".
+  Lichess's puzzles stay the repertoire side's. My calls: the setting is per device like the share; one colour (§5.195)
+  deals a threat as the colour that moves.

@@ -184,7 +184,9 @@ scripts/audit/puzzlerun.ts tree|starts|extract|branch|fit|rate|export` (`--help`
 Lichess's puzzler rules on each game of a `simrun.ts run` file at fixed nodes (`STOCKFISH=<native binary>`), `branch` the
 opponent's likely mistakes tried beside each game's moves (far more puzzles than the games alone), Maia 3's chance of the
 solution as a rating fitted on Lichess puzzles, themes, the anchor in the chapter; games for it from `simrun.ts run --roots
-<starts.json> --their-elo N --no-games --no-judge`.
+<starts.json> --their-elo N --no-games --no-judge`. Into the app (§5.299): `node scripts/audit/puzzlerun.ts app-export --from
+<batch>/puzzles.json --study <id> --chapter <id> --out ../repworks-data` writes `puzzles/<study id>.json` whole (both colours,
+an anchor no longer in the chapter dropped and named), then `validate-data.ts` and `audit.ts scan` before the push.
 
 What changed between two versions of a study's chapters (PLAN.md §5.214), a change list that writes
 nothing: every line in full, and a link at each item that opens the app at that move when the new

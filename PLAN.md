@@ -18335,10 +18335,61 @@ provoke tactics (White 2600 at temperature 0.2 against Black 1100, 1500 or 1900 
 100 games; Black's likely slips tried beside the games' moves 8 to 14 White puzzles a 100 games, White's 3 to 6 Black
 ones; in all 107 White (63 of them mate in one, H2's mates on h7, g7 and h8) and 85 Black puzzles, anchored at 93 of the
 tree's 573 positions. Changing the mate-in-one rule to the puzzler's dropped 81 of 298 found (with repeats), all mates in
-one. The app side and its data file are a proposal to the owner (the batch's report, section 6), not built.
+one. The app side and its data file were a proposal to the owner (the batch's report, section 6), built as §5.299.
 
 Tests: `test/unit/scripts/auditPuzzles.test.ts` (a mate in one after a blunder, a fork with its trimmed reply, one move
 refused, the shared probe, the candidate's rules, the only-move rules with two mates in one, a recapture, likely slips
 tried beside a game's move, the themes on set positions, a fork with check that is no trapped piece, castling's UCI, the
 rating fit, the ids) and one in `auditSim.test.ts` (the opponent's rating apart), on made-up games and a fake engine.
 Live: the batch's report.
+
+#### 5.299 Mined puzzles in the storm: `puzzles/<study id>.json` (the owner, 2026-12-19, built)
+
+The batch puzzles-h2-2026-12-19 (§5.298) proposed how the puzzles it mined from simulated H2 games reach the app (its
+report's section 6), with three questions. The owner, 2026-12-19: the format "Yes, as proposed"; the mixing "Join the
+same pool"; "what Black threatens" "Yes, behind a setting".
+
+- **The file** (`src/core/puzzles/mined.ts`, DECISIONS.md 2026-12-19): `puzzles/<repertoire study id>.json` in the data
+  repo, `{ "version": 1, "study", "batch", "puzzles": [ … ] }`, each puzzle puzzle-explorer-data's body (`id`, `fen` the
+  solver's position, `moves` in UCI with the solver's first, `previousFen`, `previousMove`, `rating`, `themes` in Lichess's
+  names) with `color` ("w" or "b", the side that solves), `anchor` (the position key of the last repertoire position the
+  game passed), `chapter` (the chapter id) and `ply` (the game's ply at the puzzle). Written only by a batch, whole
+  (`puzzlerun.ts app-export`); the app reads it and never writes or merges it. `parseMinedPuzzles` refuses a file it can't
+  read (not JSON, another version, another study, no list) and leaves out an entry it can't (an id that isn't `sim-` and
+  eight hex, a colour that isn't the side to move, moves that don't replay, a bad anchor, chapter or ply, an id twice),
+  naming each. `classifyPath` reads it as `puzzles`; deleting a study deletes it.
+- **validate-data**: a file that doesn't read, and each entry left out, is an error (only a batch writes it, so it is
+  the batch's fault); a chapter or study the repo lacks is a warning.
+- **`puzzlerun.ts app-export --from <batch>/puzzles.json --study S --chapter C --out <data repo>`**: both colours, `color`
+  from the solver, `ply` from the game (else the position's move number), each anchor checked against the chapter as it
+  stands in `--out` (its start and every move's position, variations included): one whose anchor is no longer a position
+  of the chapter is dropped and named, as are one with no anchor and one whose colour isn't the side to move. The file is
+  read back by the app's parser before it is written (`appFile` in `scripts/audit/puzzles.ts`).
+- **The app** reads it with the study (`loadTraining`: `trainData.minedPuzzles`, through the LocalStore the sync keeps, so
+  every sync refreshes it). Nothing is fetched beyond the data repo and nothing kept beyond it: a batch's new file replaces
+  the puzzles at the next sync. A file that can't be read deals none of its puzzles and is named on the storm's Puzzles
+  card (`minedNotes`), never fatal.
+- **The pool** (`puzzlePool`): the device's Lichess puzzles and the mined ones of the scope's chapters, one pool, dealt at
+  the same share and drawn as now (misses first, then at random, the spread by anchor); a mined puzzle is in a chapter's
+  scope by its `chapter`, in a position's (a checklist line's) by its `anchor`, as a Lichess one is. Ready with no
+  Collect. Answers are `storm` events on `z|sim-…` (the log's card pattern widened to take the dash); a solved one is
+  retired for 60 days on every device, as any puzzle. The record counts them with the puzzles; the Puzzles card names
+  them apart: "3 ready (2 from simulated games, 1 of them your opponent's threats)". Once answered a mined puzzle reads
+  "Puzzle from simulated games · rated about N" (the rating is the batch's estimate) with no game depth.
+- **"What Black threatens"** (`puzzlePrefs.threats`, per device, off by default; the storm's Settings: "What Black
+  threatens: puzzles from simulated games that your opponent solves are dealt too, …"): a mined puzzle whose solver is not
+  its chapter's colour is a threat (`ReadyPuzzle.threat`) and joins the pool only with the setting on. The board is turned
+  to the solver's side (the card's side is the solver's, as for every puzzle); before a move the card reads "Black to
+  move: what does Black threaten?" (by the solver's colour, so "White …" in a Black repertoire); graded as a puzzle, the
+  solution's moves, the repertoire side's replies played by the app. Lichess's puzzles stay the repertoire side's alone.
+  My call: one colour (§5.195) deals by the colour that moves, so a threat counts as Black's (the board turns for it).
+- The first file: the batch's 192 puzzles for JX3v8kXM, chapter k2kyJU1R (Jobava simplified): 191 written (106 White to
+  solve, 85 Black threats), 1 dropped (sim-bc4494ed: its anchor, after 6. g4, is no longer a position of the chapter).
+
+Tests: `test/unit/core/puzzles/mined.test.ts` (the parser and the schema's every refusal, the path and the study's
+deletion, validate-data's error and warning, a mined puzzle made ready and a threat by the chapter's colour, the scope by
+chapter and by anchor, the pool with Lichess's and the setting, the id space in the log), `app-export` in
+`test/unit/scripts/auditPuzzles.test.ts`, and `test/e2e/minedPuzzles.spec.ts` (desktop and phone: a study with its
+puzzles file in a fake data repo, ready with nothing asked of the dataset, White's solved and synced as `z|sim-…` and
+retired, Black's threat out with the setting off and dealt with it on, the board turned and the question asked; a file
+that can't be read named on the card and never rewritten). Live: TESTING.md.

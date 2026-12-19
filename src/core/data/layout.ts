@@ -18,6 +18,9 @@
 //                                      Prioritize, per side, written by a device on Apply
 //   idea-links/<sid>.json              idea cards linked to positions of a repertoire study (§5.276): written
 //                                      only by a session (scripts/ideas/links.ts), read by the app, never merged
+//   puzzles/<sid>.json                 puzzles mined from simulated games of a repertoire study (§5.299):
+//                                      written only by a batch (scripts/audit/puzzlerun.ts app-export), whole,
+//                                      read by the app with the study, never written or merged by it
 //   notes/<sid>/…                      a reviewing session's own notes on a study (§5.219: its
 //                                      rules, ledger, audit state and each batch's evidence), in
 //                                      any form and depth: never read or written by the app, which
@@ -38,6 +41,8 @@ export const stormFilePath = (dev: string, day: string, k: number) => `storm/${d
 export const gamesPath = (month: string) => `games/${month}.jsonl`;
 /** A repertoire study's idea links (§5.276). */
 export const ideaLinksPath = (sid: string) => `idea-links/${sid}.json`;
+/** A repertoire study's mined puzzles (§5.299). */
+export const minedPuzzlesPath = (sid: string) => `puzzles/${sid}.json`;
 export const reviewListPath = (sid: string, name: string) => `review/${sid}/${name}.json`;
 /** Where a study's review lists are. */
 export const reviewDir = (sid: string) => `review/${sid}/`;
@@ -79,6 +84,7 @@ export type DataPath =
   | { kind: 'review'; sid: string; name: string }
   | { kind: 'priority'; sid: string }
   | { kind: 'idea-links'; sid: string }
+  | { kind: 'puzzles'; sid: string }
   | { kind: 'other' };
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -124,6 +130,10 @@ export function classifyPath(path: string): DataPath {
   if (parts.length === 2 && top === 'idea-links' && a !== undefined) {
     const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
     if (m) return { kind: 'idea-links', sid: m[1]! };
+  }
+  if (parts.length === 2 && top === 'puzzles' && a !== undefined) {
+    const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
+    if (m) return { kind: 'puzzles', sid: m[1]! };
   }
   return { kind: 'other' };
 }

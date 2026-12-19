@@ -1,5 +1,5 @@
 // Card IDs carry a kind letter (PLAN.md §4.4): `r|<positionKey>|<uci>` is a repertoire move.
-// The storm (§5.41) adds `s|<positionKey>` (a storm position) and `z|<id>` (a Lichess puzzle);
+// The storm (§5.41) adds `s|<positionKey>` (a storm position) and `z|<id>` (a Lichess puzzle, or a mined one: `sim-` and eight hex, §5.299);
 // Phase 5 adds `p|key` (plan recall) and `m|…` (game mistakes); §5.70 `l|sid|cid|moves` (a line's mark);
 // §5.128 `i|sid|cid` (an idea card: one chapter of an idea deck); §5.130 `t|sid` (a study's checklist);
 // §5.175 `e|<positionKey>` (a course endgame: its score and removal); §5.260 `q|<w|b>|<positionKey>` (a

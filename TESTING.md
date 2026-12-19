@@ -2811,3 +2811,15 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   where they were. Tested with made-up answers only.
 - After each `apply`, `WENT NOWHERE` should name what leads into a position the study no longer goes on from (checked in
   the cloud on a scratch clone with the batch's own ops: its four places, as its deps.ts found them).
+
+### Mined puzzles in the storm (PLAN.md §5.299, 2026-12-19)
+
+- After a sync on any device, the storm of the study 1. Nc3, chapter Jobava simplified: the Puzzles card should read
+  "N ready (106 from simulated games …)" with no Collect pressed (fewer once some are solved), and a storm at the share
+  (100% to see only puzzles) should deal them among the positions, "Find a good move" before a move, "Puzzle from
+  simulated games · rated about N" after it.
+- The storm's Settings, "What Black threatens" ticked: the card should add "85 of them your opponent's threats", and such
+  a card should turn the board to Black's side and read "Black to move: what does Black threaten?"; White's replies are
+  played for you. Off again, none should be dealt.
+- Solve a mined puzzle on one device, sync both: it should not be dealt on the other for 60 days, and the record's
+  Puzzles should count it on both.

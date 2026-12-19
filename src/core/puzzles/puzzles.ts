@@ -159,6 +159,10 @@ export interface ReadyPuzzle {
   name: string;
   /** The anchor's key: puzzles of one anchor are one place in the repertoire (the spread, §30). Absent on bodies kept before 2026-10-08. */
   anchor?: string;
+  /** Mined from simulated games (§5.299, `puzzles/<sid>.json`), not a Lichess puzzle. */
+  mined?: true;
+  /** The repertoire's opponent solves it: "what Black threatens" (§5.299), dealt only with that setting on. */
+  threat?: true;
 }
 
 export function readyPuzzle(body: PuzzleBody, cand: PuzzleCandidate): ReadyPuzzle | null {

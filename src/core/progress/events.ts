@@ -69,8 +69,8 @@ export type StormBand = 'great' | 'good' | 'ok' | 'bad' | 'blunder' | 'unknown';
 export const STORM_BANDS: readonly StormBand[] = ['great', 'good', 'ok', 'bad', 'blunder', 'unknown'];
 /**
  * A storm answer (§5.41): `card` names the position (`s|<positionKey>`) or the puzzle
- * (`z|<puzzleId>`). Answered well, it is done on every device for 60 days; the record is replayed
- * from these. It never touches a repertoire card.
+ * (`z|<puzzleId>`: a Lichess id, letters and digits, or a mined one, `sim-` and eight hex, §5.299).
+ * Answered well, it is done on every device for 60 days; the record is replayed from these. It never touches a repertoire card.
  */
 export interface StormEvent extends Base {
   k: 'storm';
@@ -450,7 +450,7 @@ function knownEvent(o: Record<string, unknown>): KnownEvent | string {
       return { ...base, k: 'alt', on };
     }
     case 'storm': {
-      if (!/^(s\|[^|]+|z\|[A-Za-z0-9]+)$/.test(card)) return 'card must be a storm position (s|<position>) or a puzzle (z|<id>)';
+      if (!/^(s\|[^|]+|z\|([A-Za-z0-9]+|sim-[0-9a-f]{8}))$/.test(card)) return 'card must be a storm position (s|<position>) or a puzzle (z|<id>)';
       const b = o['b'];
       if (typeof b !== 'string' || !(STORM_BANDS as readonly string[]).includes(b)) return 'b must be a band: ' + STORM_BANDS.join(', ');
       const event: StormEvent = { ...base, k: 'storm', b: b as StormBand };

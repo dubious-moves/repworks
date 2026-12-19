@@ -16,6 +16,7 @@
 //     --out rated.jsonl
 //   node scripts/audit/puzzlerun.ts export --found F[,F2] --rated R[,R2] --fit fit.json --tree tree.json --roots R[,R2]
 //     --games G[,G2] --batch NAME --dir OUT
+//   node scripts/audit/puzzlerun.ts app-export --from <batch folder>/puzzles.json --study S --chapter C --out <data repo>
 //
 // Stockfish is the binary STOCKFISH names (`apt-get install stockfish`), one thread, a fixed node count: a scan of every
 // position at --scan-nodes, the solution's searches (MultiPV 2) at --nodes. Maia 3 23M with onnxruntime-node from
@@ -35,7 +36,10 @@
 // opening or middlegame), Maia's chances at each rating, and the least-squares fit of their rating on them. `rate`: Maia's
 // chance of each solver move at each rating. `export`: the puzzles deduplicated by position, each with its anchor (the
 // last position of the tree the game passed), rating estimate and themes: puzzles.json, white.pgn, black.pgn and the
-// yield by setting (stats.json). Exit 0; 2 on a stop.
+// yield by setting (stats.json). `app-export` (§5.299): the app's file, `puzzles/<study id>.json` in the data repo
+// checkout --out (the owner's format of 2026-12-19, core/puzzles/mined.ts), both colours, `color` "w" or "b", each
+// puzzle's anchor checked against the chapter as it stands there: one whose anchor is no longer a position of the
+// chapter is dropped and named. The file is replaced whole and read back by the app's own parser. Exit 0; 2 on a stop.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -51,9 +55,13 @@ import { explorerSetting, EXPLORER_ENV, openSource, sourceText } from '../explor
 import { closeFetch, exitWhenWritten } from '../exit.ts';
 import { createEngines, quitAll, type Engines } from './engine.ts';
 import { createLookups, nodeHttp, type Lookups } from './lookups.ts';
-import { branchesOf, features, fitRating, linePositions, povCp, solve, moveOf, posOf, fenOf, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type Found, type PuzzleEngine, type RatingFit } from './puzzles.ts';
+import { appFile, branchesOf, features, fitRating, linePositions, povCp, solve, moveOf, posOf, fenOf, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type Found, type PuzzleEngine, type RatingFit } from './puzzles.ts';
 import type { Rec, Root } from './sim.ts';
 import { findChapter, sansOf, visits } from './study.ts';
+import { startPosition } from '../../src/core/study/tree.ts';
+import { parseMinedPuzzles } from '../../src/core/puzzles/mined.ts';
+import { minedPuzzlesPath } from '../../src/core/data/layout.ts';
+import type { BatchPuzzle } from './puzzles.ts';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -636,6 +644,33 @@ function exportCmd(): void {
   for (const r of statRows) say(`  ${r.label}: ${r.games} games, ${r.whitePer100} White and ${r.blackPer100} Black puzzles per 100 games, ${r.anchors} anchors (${r.reachCovered}% of the tree's reach), median rating ${r.rating.median}`);
 }
 
+/** The app's file from a batch's puzzles.json (§5.299): anchors checked against the chapter as it stands. */
+function appExportCmd(): void {
+  const from = home(need('from'));
+  const out = home(need('out'));
+  const side = openSide(out) ?? stop('--out: not a data repo checkout');
+  const study = readStudy(side.tree, side.where, need('study'));
+  const ch = findChapter(study.chapters, need('chapter')) ?? stop(`no chapter ${flags.get('chapter')} in ${study.meta.name}`);
+  const batch = JSON.parse(readFileSync(from, 'utf8')) as { batch?: string; chapter?: string; white?: BatchPuzzle[]; black?: BatchPuzzle[] };
+  if (!Array.isArray(batch.white) && !Array.isArray(batch.black)) stop(`${from}: no white or black puzzles (a batch's puzzles.json from \`export\`)`);
+  if (batch.chapter && batch.chapter !== ch.id) stop(`${from} is chapter ${batch.chapter}'s, not ${ch.id}'s`);
+  const keys = new Set<string>();
+  const start = startPosition(ch);
+  if (start) keys.add(positionKeyOf(start));
+  for (const v of visits(ch)) keys.add(positionKeyOf(v.after));
+  const { file, dropped } = appFile([...(batch.white ?? []), ...(batch.black ?? [])], { study: study.meta.id, batch: batch.batch ?? 'unnamed', chapter: ch.id, keys });
+  const text = JSON.stringify(file, null, 1) + '\n';
+  const read = parseMinedPuzzles(text, study.meta.id);
+  if (!read.ok) stop(`the file written would not read: ${read.errors.join('; ')}`);
+  if (read.value.problems.length) stop(`the file written would leave puzzles out: ${read.value.problems.join('; ')}`);
+  const path = join(out, minedPuzzlesPath(study.meta.id));
+  mkdirSync(join(out, 'puzzles'), { recursive: true });
+  writeFileSync(path, text);
+  const w = file.puzzles.filter((p) => p.color === 'w').length;
+  say(`app-export: ${file.puzzles.length} puzzles (${w} White to solve, ${file.puzzles.length - w} Black to solve) into ${minedPuzzlesPath(study.meta.id)}, chapter ${ch.id}, batch ${file.batch}; ${dropped.length} dropped`);
+  for (const d of dropped) say(`  dropped ${d.id}: ${d.why}`);
+}
+
 /** Movetext from a position; `cont`: it goes on from a line already written, so Black's first move takes no "N...". */
 function movetextFrom(fen: string, sans: readonly string[], cont = false): string {
   const p = posOf(fen);
@@ -679,8 +714,8 @@ if (!cmd || cmd === '--help' || flags.has('help')) {
   say(readFileSync(import.meta.filename, 'utf8').split('\n').slice(1).filter((l, i, all) => all.slice(0, i + 1).every((x) => x.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
 }
-const run = { tree: treeCmd, starts: async () => startsCmd(), extract: () => extractCmd(false), branch: () => extractCmd(true), recheck: recheckCmd, fit: fitCmd, rate: rateCmd, export: async () => exportCmd() }[cmd ?? ''];
-if (!run) stop('a command: tree, starts, extract, branch, recheck, fit, rate or export (the head of scripts/audit/puzzlerun.ts)');
+const run = { tree: treeCmd, starts: async () => startsCmd(), extract: () => extractCmd(false), branch: () => extractCmd(true), recheck: recheckCmd, fit: fitCmd, rate: rateCmd, export: async () => exportCmd(), 'app-export': async () => appExportCmd() }[cmd ?? ''];
+if (!run) stop('a command: tree, starts, extract, branch, recheck, fit, rate, export or app-export (the head of scripts/audit/puzzlerun.ts)');
 run().then(
   () => exitWhenWritten(0, settle),
   (e: unknown) => {

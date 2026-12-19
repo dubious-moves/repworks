@@ -136,13 +136,19 @@ function bandArrows(moves: readonly ShownMove[], mine?: string): Arrow[] {
 
 /** What a puzzle says once answered: its rating, how deep its game went into the line, its themes. */
 function puzzleFacts(p: NonNullable<StormItem['puzzle']>): string {
-  const bits = ['Lichess puzzle'];
-  if (p.rating) bits.push(`rated ${p.rating}`);
-  if (p.gamePly !== null) bits.push(`from a game that played the line ${p.gamePly} plies in`);
+  // A mined one (§5.299): its rating is an estimate (Maia's chances, fitted on Lichess's), its game simulated.
+  const bits = [p.mined ? (p.threat ? 'The opponent’s threat, from simulated games' : 'Puzzle from simulated games') : 'Lichess puzzle'];
+  if (p.rating) bits.push(p.mined ? `rated about ${p.rating}` : `rated ${p.rating}`);
+  if (p.gamePly !== null && !p.mined) bits.push(`from a game that played the line ${p.gamePly} plies in`);
   if (p.themes.length) bits.push(p.themes.map(themeLabel).join(', '));
   return bits.join(' · ');
 }
 const solution = (p: NonNullable<StormItem['puzzle']>) => p.plies.map((x) => x.san).join(' ');
+/** A threat's question (§5.299, "what Black threatens"): the solver to move, the board on its side. */
+const threatQuestion = (p: NonNullable<StormItem['puzzle']>) => {
+  const who = p.solver === 'white' ? 'White' : 'Black';
+  return `${who} to move: what does ${who} threaten?`;
+};
 const sq = (u: string, i: number) => u.slice(i, i + 2) as SquareName;
 const plural = (n: number, one: string, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 
@@ -515,6 +521,9 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
             <label class="check">
               <input type="checkbox" checked={prefs.maia} onChange={(e) => setStormPrefs({ maia: e.currentTarget.checked })} /> Maia rates the positions’ difficulty while this page is open (at {maiaElo.value}, at level up’s {prefs.levelUp.from} and {prefs.levelUp.to}, and from 1000 to 2600)
             </label>
+            <label class="check">
+              <input type="checkbox" data-testid="storm-threats" checked={puzzlePrefs.value.threats} onChange={(e) => setPuzzlePrefs({ threats: e.currentTarget.checked })} /> What Black threatens: puzzles from simulated games that your opponent solves are dealt too, the board turned to their side (in a Black repertoire, what White threatens); kept on this device
+            </label>
           </div>
         </details>
       </section>
@@ -679,9 +688,10 @@ function PuzzlesCard(props: { scope: StormScopeData }) {
     void refreshPuzzles(scope).then(() => {
       const now = puzzleState.value;
       // The working set topped up in the background when there are candidates to fetch.
-      if (prefs.share > 0 && now && !now.running && now.candidates > now.ready && now.ready < WORKING_SET) void fillBodies(scope).then(() => refreshPuzzles(scope));
+      const lichess = now ? now.ready - now.mined : 0;
+      if (prefs.share > 0 && now && !now.running && now.candidates > lichess && lichess < WORKING_SET) void fillBodies(scope).then(() => refreshPuzzles(scope));
     });
-  }, [scope, prefs.share, prefs.base]);
+  }, [scope, prefs.share, prefs.base, prefs.threats, trainData.value?.minedPuzzles]);
   const shards = Math.min(st?.shardsLeft ?? 0, SHARDS_PER_COLLECT);
   const mb = Math.round(shards * SHARD_MB);
   const allMb = Math.round((st?.shardsLeft ?? 0) * SHARD_MB);
@@ -700,12 +710,17 @@ function PuzzlesCard(props: { scope: StormScopeData }) {
           </select>
         </label>
       </div>
-      <p class="muted">Lichess puzzles from games that went through your lines, dealt among the positions. Before a move, a puzzle and a position look the same.</p>
+      <p class="muted">Lichess puzzles from games that went through your lines, and puzzles a batch mined from simulated games of them, dealt among the positions. Before a move, a puzzle and a position look the same.</p>
       {st && (
         <p data-testid="puzzle-count">
-          {st.ready} ready · {st.candidates} found · {st.scanned} of {st.anchors} positions read
+          {st.ready} ready{st.mined ? ` (${st.mined} from simulated games${st.threats ? `, ${st.threats} of them your opponent’s threats` : ''})` : ''} · {st.candidates} found · {st.scanned} of {st.anchors} positions read
         </p>
       )}
+      {st?.minedNotes.map((n) => (
+        <p key={n} class="warn">
+          {n}
+        </p>
+      ))}
       <div class="actions">
         {st?.running ? (
           <button type="button" class="secondary" onClick={stopPuzzles}>
@@ -1209,7 +1224,9 @@ function Card(props: { s: StormSession; scope: StormScopeData }) {
         ? s.movesShown
           ? 'Was yours a good one?'
           : 'Think of a move'
-        : 'Find a good move';
+        : item.puzzle?.threat
+          ? threatQuestion(item.puzzle)
+          : 'Find a good move';
   const left = STORM.setRetryMax - (item.attempts ?? 0);
   // A card tried again (or back in the second pass): its first answer is the one that counts.
   const counted = s.history.find((h) => h.card.card === item.card.card)?.answer;

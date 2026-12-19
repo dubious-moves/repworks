@@ -11,6 +11,7 @@ import { gameMonth, parseGamesFile } from '../games/dataFile.ts';
 import { parseReviewList } from '../study/reviewList.ts';
 import { parsePriorityFile } from '../repertoire/priorityFile.ts';
 import { parseIdeaLinks } from '../ideas/links.ts';
+import { parseMinedPuzzles } from '../puzzles/mined.ts';
 import { classifyPath, DATA_FORMAT, FORMAT_FILE, isNotesPath, utcDay, utcMonth } from './layout.ts';
 
 export interface Issue {
@@ -71,6 +72,7 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
   }
 
   const studies = new Map<string, { listed: string[] | null; chapters: Set<string> }>();
+  const minedChapters: { path: string; sid: string; cids: Set<string> }[] = [];
   const study = (sid: string) => {
     let s = studies.get(sid);
     if (!s) studies.set(sid, (s = { listed: null, chapters: new Set() }));
@@ -167,6 +169,17 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
         else for (const problem of read.value.problems) warn(path, `${problem}: the app leaves the entry out`);
         break;
       }
+      case 'puzzles': {
+        // Written only by a batch (§5.299): one that doesn't read is the batch's fault, so an error here;
+        // the app skips it with a note and never rewrites it.
+        const read = parseMinedPuzzles(text, where.sid);
+        if (!read.ok) error(path, `this version can't read it as mined puzzles (${read.errors.join('; ')}): the app deals none of them, and never rewrites the file`);
+        else {
+          for (const problem of read.value.problems) error(path, `${problem}: the app leaves the puzzle out`);
+          minedChapters.push({ path, sid: where.sid, cids: new Set(read.value.puzzles.map((p) => p.chapter)) });
+        }
+        break;
+      }
       case 'other':
         // A session's notes on a study (notes/<sid>/…, §5.219) are meant to be there, and are nothing to the app.
         if (!ROOT_FILES_ALLOWED.has(path) && !isNotesPath(path)) warn(path, 'not part of format 1: the app ignores it');
@@ -183,6 +196,12 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
     if (s.listed === null) continue;
     for (const cid of s.listed) if (!s.chapters.has(cid)) error(metaPath, `lists chapter ${cid}, which has no file`);
     for (const cid of s.chapters) if (!s.listed.includes(cid)) warn(`studies/${sid}/${cid}.pgn`, "not in study.json's chapter list: it is shown after the listed ones");
+  }
+
+  for (const m of minedChapters) {
+    const s = studies.get(m.sid);
+    if (!s) warn(m.path, `study ${m.sid} isn't in the repo: its puzzles are never dealt`);
+    else for (const cid of m.cids) if (!s.chapters.has(cid)) warn(m.path, `chapter ${cid} isn't in study ${m.sid}: its puzzles are never dealt`);
   }
 
   for (const [dev, list] of progressByDevice) {

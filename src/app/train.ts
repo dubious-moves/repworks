@@ -24,6 +24,7 @@ import { branchPositions } from '../core/ideas/branch.ts';
 import { linesOf, pickedOf } from '../core/games/checklist.ts';
 import { leaveOutKeys } from '../core/games/leaveOut.ts';
 import { parseIdeaLinks, type IdeaLink } from '../core/ideas/links.ts';
+import { parseMinedPuzzles, type MinedPuzzle } from '../core/puzzles/mined.ts';
 import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
@@ -82,13 +83,17 @@ export interface TrainData {
   ranked: Set<string>;
   /** Idea cards a session linked to positions of each repertoire study (§5.276), from `idea-links/<sid>.json`. */
   ideaLinks: Map<string, IdeaLink[]>;
+  /** Puzzles mined from simulated games of each repertoire study (§5.299), from `puzzles/<sid>.json`. */
+  minedPuzzles: Map<string, MinedPuzzle[]>;
+  /** What couldn't be read of those files: a file skipped, or puzzles left out (the storm's Puzzles card says it). */
+  minedNotes: string[];
 }
 
 /** Each chapter file's parse and index part, kept while its text is the same (§5.1). */
 const parts = new Map<string, { text: string; chapter?: Chapter; part: ChapterIndexing }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
-  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p === SETTINGS_FILE);
+  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p === SETTINGS_FILE);
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
   const began = performance.now();
@@ -96,6 +101,8 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const present = new Map<string, string[]>();
   const priorities = new Map<string, PriorityFile>();
   const ideaLinks = new Map<string, IdeaLink[]>();
+  const minedPuzzles = new Map<string, MinedPuzzle[]>();
+  const minedNotes: string[] = [];
   for (const [path, text] of files) {
     const where = classifyPath(path);
     if (where.kind === 'priority') {
@@ -106,6 +113,14 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
       // One that can't be read links no card (§5.276).
       const read = parseIdeaLinks(text);
       if (read.ok) ideaLinks.set(where.sid, read.value.links);
+    } else if (where.kind === 'puzzles') {
+      // One that can't be read deals none of its puzzles, and is never rewritten (§5.299).
+      const read = parseMinedPuzzles(text, where.sid);
+      if (!read.ok) minedNotes.push(`${path} can't be read (${read.errors[0]}): its puzzles are left out`);
+      else {
+        minedPuzzles.set(where.sid, read.value.puzzles);
+        if (read.value.problems.length) minedNotes.push(`${path}: ${read.value.problems.length} puzzle(s) can't be read and are left out (${read.value.problems[0]})`);
+      }
     } else if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
       if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, cids: meta.value.chapters });
@@ -153,7 +168,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const pooled = withPools(marked.index, settings.routePoolMoves);
   const index = wayWeights ? wayWeights.kept(pooled) : pooled;
   const states = withPoolStates(replay.states, index.pools, eventsOf, params);
-  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks };
+  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks, minedPuzzles, minedNotes };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */
