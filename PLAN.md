@@ -15542,7 +15542,13 @@ Three requests of the owner's, from training the decks (2026-12-03), built toget
   replaces the 2% "too rare" warning: a card under 2% where Maia finds its answer half the time or more, or under
   0.5% at all, is warned. No cap of the check's own: `--cards` (a warning above) and `--max-cards` (an error above)
   only where given, and `--rare` sets one floor in place of both. `audit.json`'s `deck.cards` and `deck.rare` are
-  optional now (left out: the size by coverage).
+  optional now (left out: the size by coverage). **No floor** (the owner, 2026-12-19, for the Jobava deck: "My current
+  learning process is through the checklist items. First I learn the connected idea cards, then the lines then storm +
+  practice. In this context, all relevant rules/ideas should be available and there's no need for a cap."): `deck.floor`
+  `"none"` (never beside `deck.rare`) passes `cv.ts check --no-floor`, so no card is warned for a rare position; the
+  coverage still reads the relevant decisions by the default floor (what needs a card, not what may have one), and
+  `check --deck` says "No cap and no floor". Left out, the default floor warned on every rare card, and the audit's check
+  reads a warning as a miss: a deck without a floor could only be set by a number (the batch deck-h2-2026-12-19).
 - When the owner removes a card he finds unnecessary, its decision comes back as a warning; the audit's deck check
   reads a warning as a miss unless `deck.questions` names it, so a coordinator records his removal there (or the
   rule card's line through it carries it).

@@ -1129,7 +1129,9 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   const env = deckEnv(engine);
   const cv = join(import.meta.dirname, '..', 'ideas', 'cv.ts');
   // The deck's size by coverage (§5.246); a cap or a floor only where audit.json gives one (his word for the deck).
-  const size = [...(d.cards !== undefined ? ['--cards', String(d.cards), '--max-cards', String(d.cards)] : []), ...(d.rare !== undefined ? ['--rare', String(d.rare)] : [])];
+  // deck.floor "none" (the owner, 2026-12-19: "there's no need for a cap"): no card is warned for a rare position.
+  const size = [...(d.cards !== undefined ? ['--cards', String(d.cards), '--max-cards', String(d.cards)] : []), ...(d.rare !== undefined ? ['--rare', String(d.rare)] : []), ...(d.floor === 'none' ? ['--no-floor'] : [])];
+  const sizeWords = ` ${d.cards !== undefined ? `At most ${d.cards} cards` : 'No cap'}${d.floor === 'none' ? ' and no floor (deck.floor "none")' : d.rare !== undefined ? `, the floor ${d.rare}% (deck.rare)` : ', the default floor'}.`;
   const args = (file: string) => [cv, 'check', join(dir, file), '--rep', join(dir, 'rep.pgn'), ...size, '--depth', String(d.depth), '--verbose'];
   // The cards' searches side by side first (every answer is kept, and a search from a cleared hash is the same whoever runs it); then the check itself, which finds them all.
   const parts = Math.min(4, availableParallelism(), texts.length);
@@ -1155,7 +1157,7 @@ async function deckCheck(o: Opened, state: AuditState): Promise<Result> {
   // Every error and every warning that is no open question: each card that fails, named whole (the cards' list is only details).
   const failing = stand.misses.map((l) => l.trim());
   const open = stand.open.length ? ` ${stand.open.length} open question(s) for the owner about the deck${stand.open.some((q) => q.warning) ? ` (${stand.open.filter((q) => q.warning).length} of the warnings are among them: not a miss)` : ''}.` : '';
-  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}.${chapterWords}${pastWords} Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, findings: failing, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, of high priority)'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest).filter((l) => !failing.includes(l.trim()))] };
+  return { name: 'the idea deck', ok, text: `${deck.meta.name}: ${last}${d.known ? ` (${d.known})` : ''}.${sizeWords}${chapterWords}${pastWords} Graded by ${DECK_ENGINES[engine]} on one thread, each search from a cleared hash: ${grades.length} grades, fingerprint ${mark}, the same on every run.${open}`, findings: failing, details: [...stand.open.map((q) => `OPEN QUESTION${q.asked ? ` (asked in ${q.asked})` : ' (not asked yet: into the next list, of high priority)'}: ${q.text}${q.warning ? ` | this run: ${q.warning.trim()}` : ''}`), ...(flags.has('all') ? [...rest, ...grades] : rest).filter((l) => !failing.includes(l.trim()))] };
 }
 
 async function check(): Promise<number> {

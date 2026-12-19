@@ -25,7 +25,9 @@
 // (the owner, 2026-12-03, §5.246): every relevant decision of the repertoire (`isRelevant`) has a
 // card, or stands on a card's main line or a rule card's line; one that has none is a warning in a
 // deck with rule cards, and only counted in an older deck. `cards` (a warning above) and `maxCards`
-// (an error above) are overrides; there is no cap of their own any more (was 12, never 15).
+// (an error above) are overrides; there is no cap of their own any more (was 12, never 15). `noFloor` (the
+// owner, 2026-12-19, for the Jobava deck: "there's no need for a cap"): no card is warned for a rare position;
+// the coverage still reads the relevant decisions by the default floor, which says what needs a card, not what may have one.
 //
 // A rule of thumb is a card (§5.246): `IdeaKind "rule"`, the rule in `IdeaRule`, its number in
 // `IdeaRuleNo`, at a position of the repertoire where the rule decides, its explanation showing, as
@@ -216,7 +218,7 @@ export function coverageText(c: Coverage, rules: number): string {
 
 export async function checkDeck(
   text: string,
-  o: { engine?: Engine; policy?: Policy; depth: number; rep?: Repertoire; cards?: number; maxCards?: number; rare?: number; log?: (line: string) => void },
+  o: { engine?: Engine; policy?: Policy; depth: number; rep?: Repertoire; cards?: number; maxCards?: number; rare?: number; noFloor?: boolean; log?: (line: string) => void },
 ): Promise<{ findings: Finding[]; chapters: number; onRepertoire: number; cards: number; rules: number; coverage?: Coverage }> {
   const findings: Finding[] = [];
   let onRepertoire = 0;
@@ -350,7 +352,7 @@ export async function checkDeck(
       if (isRule && o.rep && o.rep.side === side && !(at?.ours && at.moves.length)) err('a rule card stands at a position of the repertoire where we are to move and the rule decides: this one is not in the repertoire');
       if (side && start.turn === side) {
         const found = await decision(start);
-        if (at && !aboveFloor(at.reach, found, o.rare)) warn(`the card's position is reached in ${(at.reach * 100).toFixed(1)}% of games${found === undefined ? '' : `, and Maia finds the answer ${Math.round(found * 100)}% of the time`}: under the floor (${o.rare !== undefined ? `${(o.rare * 100).toFixed(1)}%` : `${RELEVANT * 100}%, or ${FLOOR * 100}% where Maia misses it`}), too rare to drill; a rule card's line or a side line can carry it`);
+        if (at && !o.noFloor && !aboveFloor(at.reach, found, o.rare)) warn(`the card's position is reached in ${(at.reach * 100).toFixed(1)}% of games${found === undefined ? '' : `, and Maia finds the answer ${Math.round(found * 100)}% of the time`}: under the floor (${o.rare !== undefined ? `${(o.rare * 100).toFixed(1)}%` : `${RELEVANT * 100}%, or ${FLOOR * 100}% where Maia misses it`}), too rare to drill; a rule card's line or a side line can carry it`);
         const next = new Map<string, string>();
         const later = new Map<string, string>();
         const first = ch.root.children[0];
@@ -367,7 +369,7 @@ export async function checkDeck(
           }
         }
         lines.push({ label, key, next, later });
-      } else if (o.rep?.positions.get(key) && !aboveFloor(o.rep.positions.get(key)!.reach, undefined, o.rare)) warn(`the card's position is reached in ${(o.rep.positions.get(key)!.reach * 100).toFixed(1)}% of games: under the floor, too rare to drill`);
+      } else if (o.rep?.positions.get(key) && !o.noFloor && !aboveFloor(o.rep.positions.get(key)!.reach, undefined, o.rare)) warn(`the card's position is reached in ${(o.rep.positions.get(key)!.reach * 100).toFixed(1)}% of games: under the floor, too rare to drill`);
     }
     const rep = o.rep && o.rep.side === side ? o.rep : undefined;
     for (const t of arrowProblems(start, ch.root.shapes)) warn(`at the start: ${t}`);

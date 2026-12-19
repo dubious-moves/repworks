@@ -438,6 +438,8 @@ test('a card is a decision: the question names no square; the size by coverage, 
   assert.deepEqual(floor(await checkDeck(`${e4}\n${c4}`, { depth: 8, rep: rare, policy: fakePolicy({ e5: 0.7 }) })), ['#1 1. Rare', '#2 2. Rarer']);
   // --rare sets one floor in place of both.
   assert.deepEqual(floor(await checkDeck(`${e4}\n${c4}`, { depth: 8, rep: rare, policy: fakePolicy({ e5: 0.7 }), rare: 0.003 })), []);
+  // No floor (the owner, 2026-12-19): no card is warned for a rare position.
+  assert.deepEqual(floor(await checkDeck(`${e4}\n${c4}`, { depth: 8, rep: rare, policy: fakePolicy({ e5: 0.7 }), noFloor: true })), []);
 });
 
 test('a card is a decision: Maia and Stockfish on what the question leaves to decide', { timeout: 120_000 }, async () => {

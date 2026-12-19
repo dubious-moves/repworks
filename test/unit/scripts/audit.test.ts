@@ -334,6 +334,10 @@ test('audit.json is read strictly', () => {
   const bad = parseAuditState(JSON.stringify({ ...good, v: 2, chapters: { chMain01: { depth: -1 } }, subtrees: { chMain01: { '1. d4': { state: 'done' } } }, flags: [{ line: 'x' }] }));
   assert.deepEqual(bad, { ok: false, errors: ['v must be 1, found 2', 'chapters.chMain01.depth must be a whole number of plies', 'subtrees.chMain01["1. d4"].state must be closed, open or todo', 'flags must be a list of { line, note }'] });
   assert.equal(parseAuditState('{').ok, false);
+  // The deck with no cap and no floor (the owner, 2026-12-19): floor "none", never beside rare.
+  assert.equal(parseAuditState(JSON.stringify({ ...good, deck: { study: 'Deck0001', depth: 18, floor: 'none' } })).ok, true);
+  assert.equal(parseAuditState(JSON.stringify({ ...good, deck: { study: 'Deck0001', depth: 18, floor: 'none', rare: 0.5 } })).ok, false);
+  assert.equal(parseAuditState(JSON.stringify({ ...good, deck: { study: 'Deck0001', depth: 18, floor: 0 } })).ok, false);
 });
 
 test("a Practical run for a study carries the study's own flags, all of them", () => {

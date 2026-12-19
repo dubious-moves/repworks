@@ -135,7 +135,9 @@ found the answer 85% of the time or more. So:
   `decisions` marks them `*`. A relevant decision "right after" another rides on its card, and
   one on a rule card's line is shown there. As many rules as the repertoire's patterns need.
   Was: about 12 cards, never more than 15, at most 8 rules. Only the owner caps a deck
-  (`check --max-cards`) or moves its floor (`--rare`).
+  (`check --max-cards`) or moves its floor (`--rare`), or takes it away (`--no-floor`; `audit.json`'s
+  `deck.floor: "none"`, his word for the Jobava deck of 2026-12-19: "all relevant rules/ideas should be available and
+  there's no need for a cap").
 - **His own misses are relevant too** (the owner, 2026-12-03: "see which positions I get wrong
   most often? These should be candidates for cards"). For a deck of a study in the audit, run
   `audit.ts misses ../repworks-data --study <id>` (PLAN.md §5.250): the moves of ours he gets wrong
