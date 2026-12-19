@@ -18280,3 +18280,65 @@ Tests: `test/unit/scripts/auditSim.test.ts` (the book with a choice, the draws, 
 shares, a game in the book from the games and from Maia, past the line end to the judge, leaving at a move of theirs, a
 mate, a threefold repetition, the same seed and a transposition, the roots and their reach over two orders, the paired and
 weighted numbers, the calibration's rows), on made-up chapters and fake players. Live: the batch's report.
+
+#### 5.298 Puzzles mined from simulated games: `scripts/audit/puzzles.ts` (the owner, 2026-12-19, built)
+
+The owner, to the coordinator: "I have an idea for the Maia games that were simulated on H2 - can we use these to mine for
+puzzles? The downside with H2 is that we'll get basically 0 puzzles because of the rarity. First we should look in the
+previous simulation, then we can simulate more with adjusted settings to provoke tactics." The storm deals Lichess puzzles
+whose game passed through a repertoire position (§5.47, §5.48); H2's positions are rare, so almost none reach it. Built
+here and first run by the batch puzzles-h2-2026-12-19 in a cloud session; the app side is not built (its data format goes
+to the owner first, the batch's report).
+
+- **The extractor** (`puzzles.ts`, pure, the engine passed in): lichess-puzzler's rules (`generator.py`'s
+  `analyze_position`, `cook_advantage`, `cook_mate`, `is_valid_attack`) on a game's positions. Every position scanned at a
+  fixed node count; a **candidate** where the side to move gained 30 points of win chance (Lichess's curve; the puzzler's
+  0.6 on its -1..1 scale) across the opponent's move, to +200 or more, not already above +300 before it, not already up in
+  material, and under +400 only from being down material; a mate in 15 or fewer after such a jump (the puzzler takes a
+  mate without the jump: here every puzzle follows a move that gave up a lot). **The solution**: the solver's best move at
+  each step an only move (35 points of win chance above the second, the puzzler's 0.7; a mate in one where the second
+  move wins 80% or less, and with two mates in one the best move that does not mate, its `is_valid_mate_in_one`), the
+  opponent's best reply between, at a second fixed node count (MultiPV 2); it ends where the solver's best is no longer an only move,
+  a line falling under +200 is none, a mate's every move mates alone, the trailing reply and a last move with no second
+  legal move trimmed off. **Not a puzzle**: one move that is not a mate (a material grab), and a recapture on the
+  mistake's square after which the line wins nothing more. A position met again is solved once (`probe`).
+- **Mistakes tried beside the game's moves** (`branchesOf`, `puzzlerun.ts branch`): at each position where one side moves
+  within 30 plies of the game's start, the other side not already winning, Maia's moves at a rating (1500 for Black's
+  slips, 1900 for White's) of 3% or more, the five likeliest, each played and judged as a mistake; a puzzle keeps the
+  mistake's chance. Played games alone gave about 2 puzzles a 100 games whatever the settings: a weak side's slips are
+  mostly hanging pieces (one move, no puzzle), and after the first the game is decided (already up in material).
+- **Themes** (`themesOf`, Lichess's names, so the app's theme list reads them): mate, mate in N, back-rank and smothered
+  mate, fork, pin, skewer, discovered attack, double check, hanging piece, trapped piece, capturing the defender,
+  sacrifice, promotion, kingside or queenside attack (half the solver's moves check, or a mate), advantage or crushing
+  (+600), and the length (one move, short, long, very long).
+- **Difficulty** (`features`, `fitRating`): Maia 3's chance of each solver move at 1100, 1400, 1700, 2000 and 2300 (at a
+  mate's last move any mating move), and a rating by least squares on the logit of the first move's chance, of the rest's
+  and the number of moves, fitted on 1,500 Lichess puzzles of known rating (the published CSV: rating deviation 80 or
+  less, 500 plays or more, opening or middlegame): r 0.69 and a mean absolute error of 205 points on puzzles left out of
+  the fit (290 for the mean rating alone).
+- **Anchors** (`puzzlerun.ts tree`): every position of the chapter at or below the roots a simulation started from (a
+  root's reach from `simrun.ts roots`, below it the explorer's shares at 20+ games, else Maia's policy at 2000); a puzzle's
+  anchor is the last of them its game passed through before the mistake.
+- **Ids**: `sim-` and eight hex of the position and the first move (FNV-1a): Lichess's are five letters and digits, so
+  `z|<id>` cards keep apart, and the same position and move always give the same id.
+- **Simulation** (sim.ts, extended): `theirElo`, the opponent's rating apart; `simrun.ts run` takes `puzzlerun.ts starts`
+  (the tree's positions after a move of ours, line ends among them, each with its reach) as `--roots`, one system,
+  `--no-games` (their moves in the book from Maia's policy) and `--no-judge`.
+- **Stockfish**: the binary STOCKFISH names (`apt-get install stockfish`: Stockfish 16 in a cloud container), one thread, a
+  scan at 100,000 nodes and the solution at 1,000,000: the same puzzle on every run of that build.
+- **`recheck`**: every found puzzle solved again by the rules as they stand (the solution's searches from `--sf-cache`): a
+  stricter rule only drops or shortens a puzzle, so the games need no new scan.
+
+The first run (puzzles-h2-2026-12-19, a cloud container, 4 cores, about 2 h 55 min for both parts side by side): sim-h2's
+2,225 H2 games gave 32 White-to-solve and 34 Black-to-solve puzzles (about 1.5 a 100 games each way); games set to
+provoke tactics (White 2600 at temperature 0.2 against Black 1100, 1500 or 1900 at 1, and the other way round) 0.4 to 2 a
+100 games; Black's likely slips tried beside the games' moves 8 to 14 White puzzles a 100 games, White's 3 to 6 Black
+ones; in all 107 White (63 of them mate in one, H2's mates on h7, g7 and h8) and 85 Black puzzles, anchored at 93 of the
+tree's 573 positions. Changing the mate-in-one rule to the puzzler's dropped 81 of 298 found (with repeats), all mates in
+one. The app side and its data file are a proposal to the owner (the batch's report, section 6), not built.
+
+Tests: `test/unit/scripts/auditPuzzles.test.ts` (a mate in one after a blunder, a fork with its trimmed reply, one move
+refused, the shared probe, the candidate's rules, the only-move rules with two mates in one, a recapture, likely slips
+tried beside a game's move, the themes on set positions, a fork with check that is no trapped piece, castling's UCI, the
+rating fit, the ids) and one in `auditSim.test.ts` (the opponent's rating apart), on made-up games and a fake engine.
+Live: the batch's report.

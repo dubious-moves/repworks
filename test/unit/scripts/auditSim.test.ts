@@ -218,3 +218,18 @@ test('calibRows: the mean gap to the games\' score by setting, and the spread ne
   assert.equal(rows.find((x) => x.setting === '1')!.bias, 0);
   assert.ok(half.netRmse <= half.rmse);
 });
+
+test('playGame: the opponent\'s rating apart (theirElo) is asked of Maia for their moves, in the book where thin and past its end; ours keep elo', async () => {
+  const c = chapter('1. e4 e5 2. Nf3');
+  const asked: { side: string; elo: number }[] = [];
+  const base = fakes();
+  const p: Players = { ...base, maia: async (pos, elo, before) => (asked.push({ side: pos.turn, elo }), base.maia(pos, elo, before)) };
+  const g = await playGame({ fen: makeFen(Chess.default().toSetup()), before: [] }, bookOf([c]), 2, { ...S, elo: 2400, theirElo: 1200, plies: 6 }, p);
+  assert.equal(g.sans[0], 'e4');
+  // Their first move came from Maia (no games), at their rating.
+  assert.equal(asked[0]!.side, 'black');
+  const theirs = asked.slice(0, -1).filter((a) => a.side === 'black').map((a) => a.elo);
+  const ours = asked.slice(0, -1).filter((a) => a.side === 'white').map((a) => a.elo);
+  assert.ok(theirs.length > 0 && theirs.every((e) => e === 1200));
+  assert.ok(ours.every((e) => e === 2400));
+});

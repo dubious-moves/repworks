@@ -10,7 +10,7 @@
 //   node scripts/audit/simrun.ts run --roots roots.json --system Now=… --system H2=… --study S --chapter C --cache DIR
 //     --ort-node DIR [--sf-cache DIR] [--nodes 100000] --games N [--min-root 20] [--elo 2000] [--temp 0.5] [--their-temp T]
 //     [--plies 40] [--min-games 20] [--label L] [--alternative "<root line> => <move>" [--alternative-system NAME] (that system's move there, that root alone)]
-//     [--seconds S] --out games.jsonl
+//     [--seconds S] [--their-elo N] [--no-games] [--no-judge] --out games.jsonl
 //   node scripts/audit/simrun.ts report --roots roots.json --games games.jsonl [--calib calib.jsonl] --cache DIR
 //     [--explorer …] [--pgn DIR] --out report.md
 //   node scripts/audit/simrun.ts judge-check --roots roots.json --games games.jsonl --label L [--n 200] [--nodes 1000000]
@@ -200,9 +200,11 @@ function askMaia(pos: Position, elo: number, before: readonly string[]): Promise
 
 function players(nodes: number): Players {
   return {
-    games: gamesAt,
+    // --no-games: their moves in the book from Maia's policy alone (no explorer; the puzzles' runs, PLAN.md §5.298).
+    games: flags.has('no-games') ? async () => undefined : gamesAt,
     maia: askMaia,
     judge: async (fen) => {
+      if (flags.has('no-judge')) return { white: 0.5, text: 'not judged' };
       const lines = await judgeEngines().search({ fen, nodes });
       const s = lines[0]?.score ?? { cp: 0 };
       return { white: winPct(s, 'white') / 100, text: `${pawns(s)} at ${nodes.toLocaleString('en-US')} nodes` };
@@ -244,7 +246,7 @@ async function playAll(jobs: { id: string; play: () => Promise<object> }[], out:
       if (Date.now() - last > 60_000) {
         last = Date.now();
         const s = (Date.now() - t0) / 1000;
-        note(`sim: ${done}/${jobs.length} games in ${Math.round(s)} s (${(done / s).toFixed(2)} a second); Maia ${maiaBatch().counts().positions} positions in ${maiaBatch().counts().batches} runs, Stockfish ${judgeEngines().counts().searched} searched`);
+        note(`sim: ${done}/${jobs.length} games in ${Math.round(s)} s (${(done / s).toFixed(2)} a second); Maia ${maiaBatch().counts().positions} positions in ${maiaBatch().counts().batches} runs, Stockfish ${engines?.counts().searched ?? 0} searched`);
       }
     }
   };
@@ -340,7 +342,7 @@ async function runCmd(): Promise<void> {
   const sys = systems();
   const roots = (JSON.parse(readFileSync(need('roots'), 'utf8')) as { roots: Root[] }).roots;
   const label = flags.get('label') ?? 'main';
-  const s: SimSettings = { elo: num('elo', 2000), temp: num('temp', 0.5), plies: num('plies', 40), minGames: num('min-games', 20), ...(flags.has('their-temp') ? { theirTemp: num('their-temp', 1) } : {}) };
+  const s: SimSettings = { elo: num('elo', 2000), temp: num('temp', 0.5), plies: num('plies', 40), minGames: num('min-games', 20), ...(flags.has('their-temp') ? { theirTemp: num('their-temp', 1) } : {}), ...(flags.has('their-elo') ? { theirElo: num('their-elo', 2000) } : {}) };
   const out = need('out');
   const done = new Set(readJsonl<Rec>(out).map((r) => `${r.label}|${r.root}|${r.system}|${r.seed}`));
   const P = players(num('nodes', 100_000));
@@ -355,7 +357,7 @@ async function runCmd(): Promise<void> {
   const counts = altAt ? roots.map((r) => (r.key === altAt ? num('games', 200) : 0)) : allocate(roots.map((r) => r.reach), num('games', 2000), num('min-root', 20));
   const jobs: { id: string; play: () => Promise<object> }[] = [];
   const total = counts.reduce((a, b) => a + b, 0);
-  note(`run ${label}: ${roots.length} roots, ${total} games a system (${counts.join(', ')}), Maia ${s.elo} at temperature ${s.temp}${s.theirTemp !== undefined ? ` (theirs ${s.theirTemp})` : ''}, judged after ${s.plies} plies past the line end`);
+  note(`run ${label}: ${roots.length} roots, ${total} games a system (${counts.length > 12 ? `${counts.length} counts` : counts.join(', ')}), Maia ${s.elo} at temperature ${s.temp}${s.theirElo !== undefined || s.theirTemp !== undefined ? ` (theirs ${s.theirElo ?? s.elo} at ${s.theirTemp ?? s.temp})` : ''}, ${flags.has('no-judge') ? 'not judged' : 'judged'} after ${s.plies} plies past the line end${flags.has('no-games') ? "; their moves in the book from Maia's policy" : ''}`);
   // Each root's seeds in turn, ordered by the share of its games done (so a stop at --seconds keeps the allocation by
   // reach), every system's game of a seed together: a stop leaves pairs whole.
   const order = roots.flatMap((r, k) => Array.from({ length: counts[k]! }, (_, i) => ({ r, k, i }))).sort((a, b) => (a.i + 0.5) / counts[a.k]! - (b.i + 0.5) / counts[b.k]! || a.k - b.k);
@@ -380,6 +382,10 @@ async function runCmd(): Promise<void> {
   }
   await playAll(jobs, out, num('width', 96), num('seconds', 0));
   const recs = readJsonl<Rec>(out).filter((r) => r.label === label);
+  if (sys.length < 2) {
+    say(`${label}: ${recs.length} games of ${sys[0]!.name}, mean score ${((recs.reduce((t, r) => t + r.score, 0) / (recs.length || 1)) * 100).toFixed(1)}`);
+    return;
+  }
   const w = summarize(roots, recs, sys.map((x) => x.name));
   say(`${label}: ${sys.map((x, j) => `${x.name} ${w.means[j]!.toFixed(1)} ±${w.ses[j]!.toFixed(1)}`).join(', ')}; ${sys[0]!.name} less ${sys[1]!.name} ${w.diff.toFixed(2)} ±${w.diffSe.toFixed(2)} (paired, ${w.n} pairs)`);
 }

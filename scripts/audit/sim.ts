@@ -128,6 +128,8 @@ export const drawFor = (seed: number, key: string, met: number, stream: string):
 export interface SimSettings {
   /** Maia's rating, both sides (and the opponent inside the repertoire where the games are thin). */
   elo: number;
+  /** The opponent's rating apart, inside the repertoire and past its end (puzzles, PLAN.md §5.298: a weak opponent's slips). */
+  theirElo?: number;
   /** Maia's temperature past the line end (both sides, or ours where `theirTemp` is given). */
   temp: number;
   /** The opponent's temperature past the line end, when it differs (1: as people blunder). */
@@ -216,14 +218,14 @@ export async function playGame(start: Start, book: Book | undefined, seed: numbe
         if (!san) leave(sans.length ? 'their move' : 'line end', fen);
       } else if (!book.goesOn.has(key)) leave('line end', fen);
       else {
-        const t = await theirDist(p, pos, fen, before, s.elo, s.minGames);
+        const t = await theirDist(p, pos, fen, before, s.theirElo ?? s.elo, s.minGames);
         if (t.from === 'maia') maiaInBook++;
         san = pick(t.dist, drawFor(seed, key, seen, 'theirs'));
       }
     }
     if (!inBook) {
       const temp = pos.turn !== side && s.theirTemp !== undefined ? s.theirTemp : s.temp;
-      const m = await p.maia(pos, s.elo, before);
+      const m = await p.maia(pos, pos.turn !== side && s.theirElo !== undefined ? s.theirElo : s.elo, before);
       san = pick(tempered(m.policy, temp), drawFor(seed, key, seen, pos.turn === side ? 'ours' : 'theirs'));
     }
     const move = san !== undefined ? parseSan(pos, san) : undefined;

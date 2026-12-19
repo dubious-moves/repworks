@@ -179,6 +179,13 @@ move as the truth, a Lichess token in `LICHESS_TOKEN`): `node scripts/score-rank
 explorer.json --n 1500 --delay 2600` (the repertoire studies' positions, shallow first), `candidates` (Stockfish and Maia
 on the position after each move; 6 minutes for 200 positions), `rollout` (sampled Maia play, 2 s a candidate) and `report`.
 
+Puzzles mined from simulated games (PLAN.md §5.298), writing nothing to a study, each step resuming from its file: `node
+scripts/audit/puzzlerun.ts tree|starts|extract|branch|fit|rate|export` (`--help` is the file's head; the logic `puzzles.ts`):
+Lichess's puzzler rules on each game of a `simrun.ts run` file at fixed nodes (`STOCKFISH=<native binary>`), `branch` the
+opponent's likely mistakes tried beside each game's moves (far more puzzles than the games alone), Maia 3's chance of the
+solution as a rating fitted on Lichess puzzles, themes, the anchor in the chapter; games for it from `simrun.ts run --roots
+<starts.json> --their-elo N --no-games --no-judge`.
+
 What changed between two versions of a study's chapters (PLAN.md §5.214), a change list that writes
 nothing: every line in full, and a link at each item that opens the app at that move when the new
 side is a study in a data repo. Each side is a PGN file, a data repo checkout, or `<checkout>@<rev>`:
