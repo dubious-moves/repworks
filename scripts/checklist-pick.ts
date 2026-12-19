@@ -9,6 +9,9 @@
 //   node scripts/checklist-pick.ts <data repo> --study <id> --add "1. Nc3 d5 2. Bf4" [--add …]
 //   node scripts/checklist-pick.ts <data repo> --study <id> --file lines.txt   (one line a row; # comments)
 //   node scripts/checklist-pick.ts <data repo> --study <id> --list
+//   node scripts/checklist-pick.ts <data repo> --study <id> --list --notes
+//                         each line as the checklist reads it, following notes (§5.303): its own lines, those
+//                         its notes add and where each note leads, and the lines two checklist lines share
 //   node scripts/checklist-pick.ts <data repo> --study <id> --remove --add "<moves>" | --file F   (take out, as ✕ does)
 //
 //   node scripts/checklist-pick.ts <data repo> --study <id> --add "<moves>" --leave-out "Bxf4,Bb4"
@@ -27,6 +30,7 @@ import type { Color } from 'chessops/types';
 import { readTree } from './read-tree.ts';
 import { cloudDevice, CLOUD_DEVICE } from './storm/data.ts';
 import { currentPicked, lineToUci, planPicks, readPickStudy, sanLine } from './checklist-pick-lib.ts';
+import { notesReport, readChecklist } from './checklist-notes-lib.ts';
 
 function main(argv: string[]): number {
   const dir = argv[0];
@@ -37,6 +41,7 @@ function main(argv: string[]): number {
   let sid = '';
   let color: Color | undefined;
   let list = false;
+  let notes = false;
   let dry = false;
   let remove = false;
   let leaveOut: string[] | undefined;
@@ -56,6 +61,7 @@ function main(argv: string[]): number {
     } else if (a === '--add') texts.push(val());
     else if (a === '--file') texts.push(...readFileSync(val(), 'utf8').split('\n').map((l) => l.replace(/#.*/, '').trim()).filter(Boolean));
     else if (a === '--list') list = true;
+    else if (a === '--notes') notes = list = true;
     else if (a === '--dry-run') dry = true;
     else if (a === '--remove') remove = true;
     else if (a === '--leave-out') leaveOut = val().split(/[\s,]+/).filter(Boolean);
@@ -70,7 +76,10 @@ function main(argv: string[]): number {
     if (study.colors.size !== 1) throw new Error(`${study.name} has chapters for ${study.colors.size ? 'both sides' : 'no side'}: say --color`);
     color = [...study.colors][0]!;
   }
-  if (list) {
+  if (notes) {
+    console.log(notesReport(readChecklist(files, sid, color)));
+    if (!texts.length) return 0;
+  } else if (list) {
     const picks = currentPicked(files, sid, color);
     console.log(`${study.name} (${sid}), ${color}: ${picks.length} line(s) added by hand`);
     picks.forEach((p, i) => console.log(`${String(i + 1).padStart(3)}. ${sanLine(p.m.split(' '))}${p.x.length ? `   (leaves out ${p.x.join(', ')})` : ''}`));

@@ -44,7 +44,8 @@ checklist shows the card there with "linked: <why>".
 4. **Write**: put the entries in a JSON list `[{ "deck", "cid", "at", "why" }]` and run `links.ts add
    <data repo> --study <id> --file links.json` (`--dry-run` first). It checks each entry (the card
    exists, `at` plays and is a position of the study's lines, a reason is given) and writes the file in
-   one stable form, adding what is not there already. Then `links.ts check` (stale links named, exit 1),
+   one stable form, adding what is not there already. Then `links.ts check` (stale links named, exit 1; redundant ones
+   named and kept, §5.303),
    `node scripts/validate-data.ts ../repworks-data`, commit and push the data repo's `main`.
 5. **Report** to the owner: how many cards were on the lines, how many linked (by part of the
    repertoire), how many left unplaced and why, any stale link. Say what was judged by reading and what
@@ -55,6 +56,10 @@ checklist shows the card there with "linked: <why>".
 - Never edit a deck or the repertoire here: links only. A card that seems wrong or missing goes in the
   report.
 - Never link a card to a position the study's lines don't reach (the tool refuses it).
+- A checklist line follows "transposes to" notes (PLAN.md §5.303): a card ON THE LINES is found by every checklist
+  line whose lines reach its position, past a note too. Never link a card only to bring it under a checklist line
+  that reaches it by a note. `links.ts check` names such links "redundant (kept)", with the checklist lines; leave
+  them, or remove them by hand only at the owner's word.
 - A re-run after the repertoire or a deck changed: `scan` names the stale links (a card gone, a position
   no longer on the lines); remove those entries from the file by hand, or ask the owner.
 - Idea cards must be enrolled (the deck study's ☰ menu, Make idea cards) before they show on the

@@ -3482,3 +3482,13 @@ The technical calls, each with its reason:
   position of it, the rest dropped and named), and never rewrites a file it can't read whole. The app reads both forms;
   a device on an older version reads a list as a file it can't read and deals none of its puzzles until it updates. My
   calls: a list rather than a second file (one file a study, as approved); run 1's puzzles keep the ratings run 1 gave them.
+
+## Revision of 2026-12-19 (a checklist line follows notes: PLAN.md §5.303)
+- **A checklist line's lines include those it reaches by a transposition**: past a line ending where the side's repertoire
+  goes on (a "transposes to" note, read by position as everywhere), the lines below the note's home are the checklist
+  line's too, inside them as well, each once. Was (§5.267, §5.271): the lines through its end only, so a line ending in a
+  note stopped there. Why: the owner, 2026-12-19, after the checklist batch found item 4's g4 lines (by 4. e3 e6) and item
+  10's ...c6 lines in no item: "Yes". The counts, Review all and the idea cards read the same lines, nothing copied.
+- **A left-out move applies past a note too.** My call: his rule was "never plays Bxf4", so the line's opponent never
+  plays it whichever order led there; a leave-out takes lines out of that checklist line alone, never out of their home
+  or another item.

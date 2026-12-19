@@ -27,7 +27,7 @@ import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { choiceGroups, optionalLines } from '../repertoire/choices.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
-import { homeLine, lineEnds, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
+import { cardSide, homeLine, joinWalk, lineEnds, linesBelow, nodeKey, noteHomes, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
 import { dueAt, knownCardsOf, statusOf, todaysQueue, type DailyQueue, type Day } from './queue.ts';
 import type { RankOf } from '../repertoire/priorityFile.ts';
 import type { TrainSettings } from './settings.ts';
@@ -331,19 +331,125 @@ export function linesThrough(index: RepertoireIndex, sid: string, key: PositionK
   return index.lines.filter((l) => l.sid === sid && at.some((o) => o.cid === l.cid && o.path.length <= l.path.length && o.path.every((san, i) => l.path[i] === san) && kept(l, o.path.length)));
 }
 
+/** A stretch a checklist line takes in by a note (§5.303): the lines below the place a note leads to. */
+export interface NotedPart {
+  /** The line whose end is the note: one of the checklist line's own, or one an earlier note brought in. */
+  from: Line;
+  /** The note's position (`from`'s end), where the home goes on. */
+  key: PositionKey;
+  /** The note's home: the node that reaches the position and goes on (`noteHomes`' first with lines of the side). */
+  home: { sid: string; cid: string; path: readonly string[] };
+  /** The lines below the home taken in here: none the checklist line had already. */
+  lines: Line[];
+}
+
+/** A checklist line's lines (§5.267), with those it reaches by a note (§5.303). */
+export interface ChecklistLines {
+  /** Every line, its own and those reached by a note, each once, in the index's order. */
+  lines: Line[];
+  /** Its own: through its end by a move order of the study (`linesThrough`). */
+  own: ReadonlySet<Line>;
+  /** A line reached by a note: where its home is on it (the ply the walk joins it at), and the part. */
+  noted: ReadonlyMap<Line, { at: number; part: number }>;
+  /** The notes followed, in the order met. */
+  parts: NotedPart[];
+}
+
+const orderCache = new WeakMap<readonly Line[], Map<Line, number>>();
+function indexOrder(index: RepertoireIndex): Map<Line, number> {
+  let order = orderCache.get(index.lines);
+  if (!order) orderCache.set(index.lines, (order = new Map(index.lines.map((l, i) => [l, i]))));
+  return order;
+}
+
+/**
+ * A checklist line's lines, following notes (the owner, 2026-12-19, §5.303): its own (`linesThrough`),
+ * then, where one of them ends in a transposition (a "transposes to" note, or a line ending where the
+ * repertoire goes on, read by position as everywhere: `noteHomes`), the lines of the side below the
+ * note's home, as its own; and so on inside those, each note's position once (a loop ends). The leave-out
+ * list applies past a note too: a line through one of the moves below the home is not taken in. A line
+ * is taken once, however many notes lead to it, so the counts and walks see it once.
+ */
+export function checklistLines(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: ReadonlySet<string> = new Set()): ChecklistLines {
+  const own = linesThrough(index, sid, key, inSide, leaveOut);
+  const taken = new Set<Line>(own);
+  const noted = new Map<Line, { at: number; part: number }>();
+  const parts: NotedPart[] = [];
+  const ends = lineEnds(index);
+  const seen = new Set<PositionKey>();
+  const queue = [...own];
+  for (let q = 0; q < queue.length; q++) {
+    const line = queue[q]!;
+    const end = ends.get(line);
+    if (!end?.transposes || seen.has(end.key) || line.cards.length === 0) continue;
+    seen.add(end.key);
+    const side = cardSide(line.cards[0]!);
+    for (const o of noteHomes(index, line)) {
+      const at = o.path.length;
+      const below = linesBelow(index, o).filter((l) => l.cards.length > 0 && cardSide(l.cards[0]!) === side && !leavesThrough(l.path, at, (i) => !l.plies.includes(i), leaveOut));
+      if (!below.length) continue;
+      const fresh = below.filter((l) => !taken.has(l));
+      for (const l of fresh) {
+        taken.add(l);
+        noted.set(l, { at, part: parts.length });
+        queue.push(l);
+      }
+      if (fresh.length) parts.push({ from: line, key: end.key, home: { sid: o.sid, cid: o.cid, path: o.path }, lines: fresh });
+      break;
+    }
+  }
+  if (!parts.length) return { lines: own, own: taken, noted, parts };
+  const order = indexOrder(index);
+  return { lines: [...taken].sort((a, b) => order.get(a)! - order.get(b)!), own: new Set(own), noted, parts };
+}
+
+/**
+ * The positions a checklist line takes in by notes (§5.303): each noted line's from its home on (the
+ * home's own position is the note's, already the line's). With the part each was first met in.
+ */
+export function notedPositions(index: RepertoireIndex, cl: ChecklistLines): Map<PositionKey, number> {
+  const out = new Map<PositionKey, number>();
+  for (const [l, { at, part }] of cl.noted) {
+    for (let i = at + 1; i <= l.path.length; i++) {
+      const k = nodeKey(index, l.sid, l.cid, l.path.slice(0, i));
+      if (k !== undefined && !out.has(k)) out.set(k, part);
+    }
+  }
+  return out;
+}
+
+/** The cards of a checklist line's line: a noted line's from its home on (its own way there is its home's). */
+export function itemCards(cl: Pick<ChecklistLines, 'noted'> | undefined, l: Line): CardId[] {
+  const n = cl?.noted.get(l);
+  return n ? l.cards.filter((_, i) => l.plies[i]! >= n.at) : [...l.cards];
+}
+
+/**
+ * The walk of a line a checklist line reaches by a note (§5.303): the line whose end is the note
+ * (itself walked so when it was reached by a note), then this one from its home on, as §5.291 walks past
+ * a transposition. A line of its own is walked as it stands.
+ */
+export function itemWalk(cl: ChecklistLines, l: Line, depth = 0): Line {
+  const n = cl.noted.get(l);
+  if (!n || depth > 64) return l;
+  return joinWalk(itemWalk(cl, cl.parts[n.part]!.from, depth + 1), l, n.at);
+}
+
 /**
  * The opponent's moves below a checklist line's end on its lines (§5.285, `linesThrough`, those
- * through a move of `leaveOut` left out), each once as `leaveOutKey` writes it (Nd7 for Nbd7 and Nfd7), with how many
+ * through a move of `leaveOut` left out; and past a note, §5.303), each once as `leaveOutKey` writes it (Nd7 for Nbd7 and Nfd7), with how many
  * of the lines play it; the most played first, then by the order met.
  */
 export function repliesBelow(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: ReadonlySet<string> = new Set()): { san: string; lines: number }[] {
   const at = (index.reached.get(key) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
   const out = new Map<string, { san: string; lines: number }>();
-  for (const l of linesThrough(index, sid, key, inSide, leaveOut)) {
-    const o = at.find((a) => a.cid === l.cid && a.path.length <= l.path.length && a.path.every((san, i) => l.path[i] === san));
-    if (!o) continue;
+  // Past a note too (§5.303): a noted line's moves from its home on.
+  const cl = checklistLines(index, sid, key, inSide, leaveOut);
+  for (const l of cl.lines) {
+    const from = cl.noted.get(l)?.at ?? at.find((a) => a.cid === l.cid && a.path.length <= l.path.length && a.path.every((san, i) => l.path[i] === san))?.path.length;
+    if (from === undefined) continue;
     const seen = new Set<string>();
-    for (let i = o.path.length; i < l.path.length; i++) {
+    for (let i = from; i < l.path.length; i++) {
       if (l.plies.includes(i)) continue;
       const k = leaveOutKey(l.path[i]!);
       if (!k || seen.has(k)) continue;
@@ -363,16 +469,18 @@ export function repliesBelow(index: RepertoireIndex, sid: string, key: PositionK
  * are left out. The planner sees only these lines, so a due move they share with other lines is
  * walked on one of them.
  */
-export function branchPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string, rankOf?: RankOf): SessionPlan {
+export function branchPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string | undefined, rankOf?: RankOf, cl?: Pick<ChecklistLines, 'noted'>): SessionPlan {
   const set = new Set(lines);
-  const cards = new Set(lines.flatMap((l) => l.cards));
-  const queue = todaysQueue(index, states, settings, day, { scope });
+  // A line reached by a note brings its moves from its home on (§5.303), not its own way there.
+  const cardsOf = (l: Line) => itemCards(cl, l);
+  const cards = new Set(lines.flatMap(cardsOf));
+  const queue = todaysQueue(index, states, settings, day, scope === undefined ? {} : { scope });
   const due = queue.due.filter((d) => cards.has(d.card) || index.pools?.pools.get(d.card)?.routes.some((r) => set.has(r.line)) === true);
   const known = knownCardsOf(index);
   // An alternative never chosen is learned by choosing it, not taught here (§5.283).
   const optional = optionalLines(index, (c) => statusOf(states.get(c)) !== 'fresh', (c) => states.get(c)?.suspended === true);
-  const newLines = lines.filter((l) => !l.known && !l.paused && !optional.has(l) && l.cards.some((c) => !known.has(c) && fresh(states.get(c))));
-  const knownLines = lines.filter((l) => l.known && !l.paused && !optional.has(l) && l.cards.some((c) => fresh(states.get(c))));
+  const newLines = lines.filter((l) => !l.known && !l.paused && !optional.has(l) && cardsOf(l).some((c) => !known.has(c) && fresh(states.get(c))));
+  const knownLines = lines.filter((l) => l.known && !l.paused && !optional.has(l) && cardsOf(l).some((c) => fresh(states.get(c))));
   return planSession({ ...index, lines: [...lines] }, { ...queue, due, later: [], newLines, newCards: [], knownLines, knownCards: [] }, states, rankOf);
 }
 
@@ -383,8 +491,8 @@ export function branchPlan(index: RepertoireIndex, states: States, settings: Tra
  * move asked is (§5.106); pooled and suspended moves are left to their own reviews, and a line through a
  * choice's alternative is never walked (its branch is taken by choosing it on the main line's walk).
  */
-export function branchAllPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string, rankOf?: RankOf): SessionPlan {
-  const base = branchPlan(index, states, settings, day, lines, scope, rankOf);
+export function branchAllPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string | undefined, rankOf?: RankOf, cl?: ChecklistLines): SessionPlan {
+  const base = branchPlan(index, states, settings, day, lines, scope, rankOf, cl);
   const handled = new Set<CardId>();
   for (const l of base.lines) {
     for (const c of l.ask) handled.add(c);
@@ -396,8 +504,11 @@ export function branchAllPlan(index: RepertoireIndex, states: States, settings: 
   // another (the owner, 2026-12-19: "I've been forced to play different moves at the same position").
   const optional = optionalLines(index, (c) => statusOf(states.get(c)) !== 'fresh', (c) => states.get(c)?.suspended === true);
   const extra: PlannedLine[] = [];
-  for (const line of lines) {
-    if (line.paused || optional.has(line)) continue;
+  for (const own of lines) {
+    if (own.paused || optional.has(own)) continue;
+    // A line reached by a note is walked by the note (§5.303): the line that ends in it, then this one
+    // from its home on, its own way to the home neither walked nor asked.
+    const line = cl ? itemWalk(cl, own) : own;
     let end = line.path.length;
     line.cards.forEach((card, i) => {
       if (fresh(states.get(card))) end = Math.min(end, line.plies[i]!);
@@ -428,7 +539,7 @@ export interface BranchProgress {
   chapters: { sid: string; cid: string; lines: number; toLearn: number; due: number }[];
 }
 
-export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string): BranchProgress {
+export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string | undefined): BranchProgress {
   const out: BranchProgress = { lines: 0, toLearn: 0, due: 0, learned: 0, paused: 0, optional: 0, chapters: [] };
   for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope)) {
     const active = c.lines.filter((r) => r.state !== 'paused' && !r.alternative);

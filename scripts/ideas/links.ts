@@ -12,7 +12,10 @@
 // judge where it belongs. `add` writes `idea-links/<study id>.json` from a list `[{ "deck", "cid", "at":
 // "1. e4 c5 2. c3", "why": "one sentence" }]`, each checked (the card exists, `at` plays and is a position
 // of the study's lines). The session commits and pushes the data repo (`scripts/validate-data.ts` first).
-// `check` reads the written file against the repo: stale links are named, exit 1.
+// `check` reads the written file against the repo: stale links are named, exit 1. It also names the links
+// that add nothing now that the checklist follows notes (PLAN.md §5.303): every checklist line (the lines
+// picked) whose positions hold the link's position finds the card by a position of its own, past a note or
+// not. Those are listed as "redundant", kept, exit 0 for them alone.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ideaLinksPath } from '../../src/core/data/layout.ts';
@@ -20,6 +23,8 @@ import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { readTree } from '../read-tree.ts';
 import { checkNewLinks, mergeLinks, parseIdeaLinks, scan, scanText, type NewLink } from './links-lib.ts';
 import { writeIdeaLinks } from '../../src/core/ideas/links.ts';
+import { readChecklist, redundantLinks } from '../checklist-notes-lib.ts';
+import { deckCards } from './links-lib.ts';
 
 const [command, dir, ...rest] = process.argv.slice(2);
 const flags = new Map<string, string>();
@@ -53,6 +58,14 @@ if (command === 'scan') {
   const result = scan(studies, sid, { links })!;
   const problems = [...result.stale, ...(existing?.ok ? existing.value.problems : [])];
   console.log(problems.length ? problems.join('\n') : `${links.length} link(s) of ${study!.name}: all good`);
+  // The links the checklist no longer needs (§5.303), over the lines picked for each side the study plays.
+  const colors = new Set(study!.chapters.map((c) => (c.headers.find(([h]) => h === 'Orientation')?.[1] === 'black' ? 'black' : 'white') as 'white' | 'black'));
+  const lists = [...colors].map((color) => readChecklist(files, sid, color));
+  const redundant = redundantLinks(lists, deckCards(studies).map((c) => c.idea), links);
+  if (redundant.length) {
+    console.log(`redundant (kept): ${redundant.length} link(s) whose card every checklist line it is on finds by a position of its own`);
+    for (const r of redundant) console.log(`  ${r.name} (${r.link.deck}/${r.link.cid}) at ${r.link.at}: checklist line ${r.items.join(', ')}${r.pastNote ? ', past a note' : ''}`);
+  }
   process.exit(problems.length ? 1 : 0);
 } else {
   const from = flags.get('file');

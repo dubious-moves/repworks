@@ -85,7 +85,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   (the dispatcher is not in use). PLAN.md §5.219 to §5.246.
 
 - Idea links (PLAN.md §5.276, the skill `.claude/skills/idea-links`): the checklist's "Idea cards" under a line
-  finds an enrolled idea card by its own position on the line's lines; a card whose position is on none is
+  finds an enrolled idea card by its own position on the line's lines (past a "transposes to" note too, §5.303); a card whose position is on none is
   found only when a session linked it, in the data repo's `idea-links/<repertoire study id>.json`.
   `node scripts/ideas/links.ts scan|add|check <data repo> --study <id>` (`--help` is the file's head): `scan` lists
   the unplaced cards with what to judge them by, `add` checks and writes the links, `check` names stale ones.
@@ -222,8 +222,9 @@ device synced and you pulled, by position:
 
 Lines added to a study's checklist by hand from a cloud session, as the device `cloud` (PLAN.md §5.278): `node
 scripts/checklist-pick.ts ../repworks-data --study <id> --add "1. Nc3 d5 2. d4" [--add …] [--file F] [--dry-run]`
-(`--list` the picks a study has now, `--remove` takes lines out, `--leave-out "Bxf4,…"` the opponent's moves a line
-leaves out below its end, §5.285); commit and push the progress file by hand.
+(`--list` the picks a study has now, `--list --notes` each with the lines it reaches by a note and the overlaps, §5.303,
+`--remove` takes lines out, `--leave-out "Bxf4,…"` the opponent's moves a line leaves out below its end, §5.285); commit
+and push the progress file by hand.
 
 The storm's "Gather positions" from a cloud session, as a device named `cloud` (PLAN.md §5.155),
 with the data repo checked out on `main`:

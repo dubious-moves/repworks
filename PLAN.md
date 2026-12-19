@@ -18489,3 +18489,69 @@ Tests: `test/unit/scripts/auditPuzzles.test.ts` covers the merge, a second merge
 terms, castling and en passant in the shape, least squares with weights, the fallback to the first form, the band's
 check, the gate refusing before any search of the solution, and the cheap look. `test/unit/core/puzzles/mined.test.ts`
 covers the batch list, an entry's own batch and their refusals. Live: the batch's report.
+
+#### 5.303 A checklist line follows notes (the owner, 2026-12-19, built)
+
+Found by the checklist batch of 2026-12-19 on the study 1. Nc3: a checklist line found its lines by walking the tree below
+its end, and stopped at a "transposes to" note. Item 4 (3... a6) reaches 4. e3 e6 by a note into the g4 lines against
+...a6 and ...e6, and those lines were in no item; the batch made item 14 to cover them. Item 10 (3... g6) had the same gap
+against ...c6. His word on the fix: "Yes".
+
+- **What a checklist line's lines are now** (`checklistLines`, `src/core/train/browse.ts`): its own (`linesThrough`, §5.267),
+  then, where one of them ends in a transposition, the lines of its side below the note's home, as its own; and so on
+  inside those. A transposition is read as everywhere in the app (§5.264, §5.291): a line whose last position another node
+  of the side's repertoire reaches and goes on from, by position, written as a note or not. The home is `noteHomes`' first
+  node with a line of the side below it: one in the line's chapter first, then its study, then another repertoire study of
+  the side (reference and archived studies are not in the training index). `goOnFrom` reads the same homes. Each note's
+  position is followed once (a visited set), so a loop ends; a line is taken once, however many notes lead to it.
+- **The same lines and cards as in their home.** Nothing is copied: the counts (`branchProgress`) count each line once,
+  per chapter as before, a paused one apart. A line reached by a note brings its moves from its home on (`itemCards`), not
+  its own way to the home (the home order's lead-up is another line's). Review all (`branchAllPlan`) walks such a line by
+  the note (`itemWalk`: the line ending in the note, then on from the home, as §5.291 walks past a transposition), its
+  moves asked once in the session. Learn and the plain session (`branchPlan`) take its due moves from the home on; a review
+  walk of the line ending in the note goes on into it (§5.291), and a new noted line is taught whole in its home order.
+  Where a note leads into another study, the session and the counts are scoped to every study (`branchStudyScope`).
+- **Leave-outs (decided):** a line's left-out moves (§5.285) apply past a note as before it: a line below the home through
+  one of them is not taken in, and a note behind a left-out move is never reached. His words were "never plays Bxf4": the
+  line's opponent never plays it, whatever move order brought the line there. A leave-out takes a line out of that
+  checklist line alone: the line stays in its own place and in every checklist line that reaches it without the move, as
+  it did before notes were followed. It cannot hide anything from every item that was shown before: what a note adds was
+  in no item's view through that note until now.
+- **Positions and idea cards** (§5.271): the positions of a checklist line add those of the noted lines from their home on
+  (`notedPositions`), so a card whose position sits behind a note is the line's by its own position, with no link. The
+  opponent's moves offered in "Leave out moves" include those past a note (`repliesBelow`).
+- **On the checklist page**, in "Repertoire lines" unfolded: "Includes N lines (M positions) by transposition:", then per
+  note "K lines, P positions from checklist line 14" (the other checklist line whose own lines hold them, bold; else their
+  chapter's name) and, muted, where the note is and where it leads ("…4. e3 e6 → …3. Bf4 e6 4. e3 a6"). Shown only when a
+  note was followed.
+- **A link that adds nothing now**: `links.ts check` names, under "redundant (kept)", each link whose card every checklist
+  line holding the link's position finds by a position of its own (past a note or not), with the checklist lines and
+  "past a note"; exit 0 for them alone, nothing removed. A link on no checklist line is not named (it may serve one picked
+  later). It reads the lines picked (`pick` events), not a made list.
+- **The report** (read only): `node scripts/checklist-pick.ts <data repo> --study <id> --list --notes` prints each line's
+  own lines and positions, what its notes add (each note, where it leads, the other item holding it), the overlaps between
+  items ("whole" when one's lines are all in another), and how many of the study's lines are in some item
+  (`scripts/checklist-notes-lib.ts`).
+- **Cost**: kept per reading of the data (`branchOf`, `positionsOf` in `src/app/train.ts`: the page's folds read it once
+  per line). On his data (2,492 lines, 17,221 positions, 14 items; Node in the cloud): 5 ms for all 14 with notes and
+  their positions, 1 ms without. `test/perf/checklistNotes.test.ts` holds a 2,500-line study with 15 notes under 40 ms
+  (6.6 ms measured). Not measured on his phone.
+- **Not changed**: the storm of a checklist line (§5.272) and its puzzles keep their scope by position below the end, and
+  a drill's practice game is unchanged.
+- **On his study 1. Nc3, read only** (2026-12-19, data repo at 8f52d30; the 14 lines picked):
+  - Gains: item 4 +22 lines (+6 paused), 137 positions (item 14's); item 2 +13, 76 (item 4's, by 4. e3 a6 and 5. Nf3 a6);
+    item 7 +8, 53 (4... Bxc3+ lines in no item); item 10 +5, 44 (the c6/g6/h4 lines, in no item); item 1 +5 (+3 paused),
+    46; item 13 +77 (+36 paused), 686 (its 4. e3 Nf6 note leads into 3... e6 4. e3 Bd6: items 1 and 11 whole). The
+    others none.
+  - Overlaps: item 14 whole in item 4; items 1 and 11 whole in item 13; items 2 and 4 share 13 lines.
+  - Active lines in some item: 299 of 887 before, 329 now (the same without item 14).
+  - Redundant links: the two at 4... Bb4 (the cards "13. ...h6 against the pawn on h5" and "13b. The Greek gift"), past
+    item 7's note.
+- Tests: `test/unit/core/train/checklistNotes.test.ts` (a note followed, from the home on; a loop by a knight's shuffle and
+  back into its own lines; leave-outs past a note, and one before it; into another chapter and another study, never the
+  other side's or a reference study; the counts and Review all once, by the note, the home's way in never asked; a due
+  move on the home's way in not this line's; an idea card past a note), `test/unit/scripts/checklistNotes.test.ts` (the
+  report and the redundant link, the command's exit and output), `test/perf/checklistNotes.test.ts`,
+  `test/e2e/checklistNotes.spec.ts` (desktop and phone: a line reaching two lines by a note counts 0/4, says "from
+  checklist line 2" with where the note leads, its idea card past the note listed by position; Learn opens). Live:
+  TESTING.md.

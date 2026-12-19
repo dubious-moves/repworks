@@ -2832,3 +2832,17 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - On the phone, pause or unpause many lines of the 1. Nc3 study one after another from the line list, as on 2026-12-19:
   the page should no longer crash ("Aw, Snap!"), and each pause should show sooner. If it still crashes, say which page
   and what was on: Maia, Lc0, the graphics processor, Stockfish 19 with its full net, and how long the page had been open.
+
+### A checklist line follows notes (PLAN.md §5.303, 2026-12-19)
+
+- After a sync, the checklist of 1. Nc3, item 4 (3... a6): "Repertoire lines" should count about 50 lines (28 its own, 22
+  more), and unfolded say "Includes 28 lines (137 positions) by transposition" (22 active, 6 paused) with one note "22 lines
+  (+6 paused), 137 positions from checklist line 14", "…3... a6 4. e3 e6 → …3. Bf4 e6 4. e3 a6" (numbers from the data
+  repo at 8f52d30; they move as the study does).
+- Item 10 (3... g6): three notes, five lines more in all, from "Jobava simplified" (no other item), among them
+  "…4. e3 Bg7 5. h4 c6 → …4. e3 g6 5. h4 Bg7".
+- Item 4's Review all: the g4 lines should come after its own, each walked from 3... a6 4. e3 e6 on (not from 3... e6), no
+  move asked twice, and the session should end back on the checklist.
+- Items 4, 7 and 10's "Idea cards": a card whose position is past a note now listed without "· linked"; items 1, 11 and 13:
+  item 13 now holds items 1 and 11 whole (its 4. e3 Nf6 note), so its counts are large: say whether that is wanted.
+- On the phone, the checklist page with every item folded should open as fast as before.

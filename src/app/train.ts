@@ -16,6 +16,7 @@ import { Replay, toDeviceEvents, type CardState, type DeviceEvent } from '../cor
 import { combineIndex, indexChapter, type ChapterIndexing, type Line, type RepertoireIndex } from '../core/repertoire/index.ts';
 import { lineRanks, parsePriorityFile, type PriorityFile, type RankOf } from '../core/repertoire/priorityFile.ts';
 import { header, type Chapter, type StudyKind } from '../core/study/model.ts';
+import { lineTail } from '../core/storm/sources.ts';
 import { parseStudyMeta, reconcileChapterOrder } from '../core/study/studyMeta.ts';
 import { lineThrough, startPosition } from '../core/study/tree.ts';
 import { outerStart, ucisFromStart, type PlayedLine } from '../core/repertoire/lines.ts';
@@ -30,7 +31,7 @@ import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
 import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
-import { branchAllPlan, branchPlan, branchProgress, difficultPlan, findLine, learnPlan, linesThrough, pickedPlan, repliesBelow, type BranchProgress } from '../core/train/browse.ts';
+import { branchAllPlan, branchPlan, branchProgress, checklistLines, difficultPlan, findLine, learnPlan, notedPositions, pickedPlan, repliesBelow, type BranchProgress, type ChecklistLines } from '../core/train/browse.ts';
 import { Chess } from 'chessops/chess';
 import { parseUciMove } from '../core/chess/uci.ts';
 import { interactivePlan, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
@@ -368,9 +369,27 @@ let pinnedNow = new Set<string>();
  * position its moves (UCI, from the start) reach; none when a move is illegal.
  */
 export function branchLines(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): Line[] {
-  const end = branchEnd(data, of);
-  return end ? linesThrough(data.index, of.sid, end.key, end.inSide, leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key))) : [];
+  return branchOf(data, of)?.lines ?? [];
 }
+
+const branchCache = new WeakMap<TrainData, Map<string, ChecklistLines | undefined>>();
+/**
+ * A checklist line's lines with those it reaches by a note (§5.303), kept per reading of the data: the
+ * page's folds (lines, idea cards, the other lines' "from item N") all read it.
+ */
+export function branchOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): ChecklistLines | undefined {
+  let byLine = branchCache.get(data);
+  if (!byLine) branchCache.set(data, (byLine = new Map()));
+  const k = `${of.sid}|${of.side}|${of.line.join(' ')}`;
+  if (byLine.has(k)) return byLine.get(k);
+  const end = branchEnd(data, of);
+  const cl = end ? checklistLines(data.index, of.sid, end.key, end.inSide, leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key))) : undefined;
+  byLine.set(k, cl);
+  return cl;
+}
+
+/** The study a checklist line's lines are scoped to: its own, unless a note leads into another study's (§5.303). */
+export const branchStudyScope = (cl: ChecklistLines | undefined, sid: string): string | undefined => (cl && cl.lines.some((l) => l.sid !== sid) ? undefined : sid);
 
 /** The opponent's moves below a checklist line's end on the lines it keeps (§5.285): what may be left out next. */
 export function branchReplies(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): { san: string; lines: number }[] {
@@ -416,14 +435,74 @@ function branchEnd(data: TrainData, of: { sid: string; side: 'white' | 'black'; 
 }
 
 /** The positions a checklist line's lines pass through (§5.271): where its idea cards are looked for. */
-export function branchPositionsOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }) {
-  const end = branchEnd(data, of);
-  return end ? branchPositions(data.index, of.sid, end.key, end.inSide, { keys: leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key)), opponentFirst: end.opponentFirst }) : new Set<PositionKey>();
+export function branchPositionsOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): ReadonlySet<PositionKey> {
+  return positionsOf(data, of).all;
 }
 
-/** How far a checklist line's lines are learned, now (§5.267). */
+const positionsCache = new WeakMap<TrainData, Map<string, { own: ReadonlySet<PositionKey>; all: ReadonlySet<PositionKey>; noted: ReadonlyMap<PositionKey, number> }>>();
+/** A checklist line's positions (§5.271): its own lines', and with those its notes lead to (§5.303), each part's; kept per reading. */
+function positionsOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }) {
+  let byLine = positionsCache.get(data);
+  if (!byLine) positionsCache.set(data, (byLine = new Map()));
+  const k = `${of.sid}|${of.side}|${of.line.join(' ')}`;
+  const known = byLine.get(k);
+  if (known) return known;
+  const end = branchEnd(data, of);
+  const own = end ? branchPositions(data.index, of.sid, end.key, end.inSide, { keys: leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key)), opponentFirst: end.opponentFirst }) : new Set<PositionKey>();
+  // And those its notes lead to (§5.303): a card there is one of its cards with no link.
+  const cl = branchOf(data, of);
+  const noted = new Map(cl?.parts.length ? [...notedPositions(data.index, cl)].filter(([p]) => !own.has(p)) : []);
+  const out = { own, all: noted.size ? new Set([...own, ...noted.keys()]) : own, noted };
+  byLine.set(k, out);
+  return out;
+}
+
+/** A note a checklist line follows (§5.303), as its page says it. */
+export interface BranchNote {
+  /** Its lines taken in: active, and paused. */
+  lines: number;
+  paused: number;
+  /** The positions it adds (none of the line's own). */
+  positions: number;
+  /** Where the note is: the last moves of the line ending in it. */
+  at: string;
+  /** Where it leads: the home's last moves. */
+  to: string;
+  /** The chapter the home is in. */
+  chapter: string;
+  /** The other checklist line (its place in the list, from 1) whose own lines hold it, if one does. */
+  item?: number;
+}
+
+/**
+ * The notes a checklist line follows (§5.303): per note, the lines and positions it brings, where it
+ * is and where it leads, and the other line of the list (`list`, the page's lines in order) that has
+ * them as its own.
+ */
+export function branchNotesOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }, list: readonly (readonly string[])[]): BranchNote[] {
+  const cl = branchOf(data, of);
+  if (!cl?.parts.length) return [];
+  const { noted } = positionsOf(data, of);
+  const mine = of.line.join(' ');
+  return cl.parts.map((part, j) => {
+    const item = list.findIndex((m) => m.join(' ') !== mine && branchOf(data, { sid: of.sid, side: of.side, line: m })?.own.has(part.lines[0]!) === true);
+    const chapter = data.chapters.get(`${part.home.sid}/${part.home.cid}`);
+    return {
+      lines: part.lines.filter((l) => !l.paused).length,
+      paused: part.lines.filter((l) => l.paused).length,
+      positions: [...noted.values()].filter((p) => p === j).length,
+      at: lineTail(part.from.path, 2),
+      to: lineTail(part.home.path, 4),
+      chapter: (chapter && header(chapter, 'ChapterName')) || part.home.cid,
+      ...(item >= 0 ? { item: item + 1 } : {}),
+    };
+  });
+}
+
+/** How far a checklist line's lines are learned, now (§5.267), those reached by a note counted once with them (§5.303). */
 export function branchProgressOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): BranchProgress {
-  return branchProgress(data.index, data.states, data.settings, dayOf(decidingNow()), branchLines(data, of), of.sid);
+  const cl = branchOf(data, of);
+  return branchProgress(data.index, data.states, data.settings, dayOf(decidingNow()), cl?.lines ?? [], branchStudyScope(cl, of.sid));
 }
 
 /** Starts a session: today's queue, the day's mistakes, or the pins. */
@@ -477,12 +556,12 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     if (line.paused) pausedPick = true;
   } else if (of.kind === 'learn') plan = learnPlan(data.index, data.states, of.sid, of.cid);
   else if (of.kind === 'branch') {
-    const lines = branchLines(data, of);
-    if (!lines.length) {
+    const cl = branchOf(data, of);
+    if (!cl?.lines.length) {
       sessionProblem.value = 'The study doesn’t reach the end of that checklist line any more.';
       return;
     }
-    plan = (of.all ? branchAllPlan : branchPlan)(data.index, data.states, data.settings, dayOf(now), lines, of.sid, trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined);
+    plan = (of.all ? branchAllPlan : branchPlan)(data.index, data.states, data.settings, dayOf(now), cl.lines, branchStudyScope(cl, of.sid), trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined, cl);
   }
   else if (of.kind === 'difficult') plan = difficultOf(data, now);
   else if (of.kind === 'retry') plan = { lines: retryLines(mistakesOf(data, Date.now())) };

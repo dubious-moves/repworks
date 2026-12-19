@@ -30,24 +30,7 @@ export interface PickStudy {
 
 /** A study of the checkout with its own moves, read as the app reads the repertoire (every repertoire study indexed, archived ones left out). */
 export function readPickStudy(files: ReadonlyMap<string, string>, sid: string): PickStudy {
-  const studies: { sid: string; name: string; kind: 'repertoire' | 'reference'; archived?: boolean; chapters: Chapter[] }[] = [];
-  const present = new Map<string, string[]>();
-  for (const path of files.keys()) {
-    const where = classifyPath(path);
-    if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
-  }
-  for (const [path, text] of files) {
-    const where = classifyPath(path);
-    if (where.kind !== 'study') continue;
-    const meta = parseStudyMeta(text, where.sid);
-    if (!meta.ok) continue;
-    const chapters: Chapter[] = [];
-    for (const cid of reconcileChapterOrder(meta.value.chapters, present.get(where.sid) ?? [])) {
-      const parsed = parseChapterFile(files.get(`studies/${where.sid}/${cid}.pgn`) ?? '', cid);
-      if (parsed.ok) chapters.push(parsed.chapter);
-    }
-    studies.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, chapters });
-  }
+  const studies = readStudies(files);
   const study = studies.find((s) => s.sid === sid);
   if (!study) throw new Error(`no study ${sid} in the checkout`);
   if (study.kind !== 'repertoire' || study.archived) throw new Error(`${sid} (${study.name}) is not a repertoire study in training: it has no checklist`);
@@ -69,6 +52,29 @@ export function readPickStudy(files: ReadonlyMap<string, string>, sid: string): 
       return m;
     },
   };
+}
+
+/** Every study of the checkout with its chapters in their order (unreadable chapters left out). */
+export function readStudies(files: ReadonlyMap<string, string>): { sid: string; name: string; kind: 'repertoire' | 'reference'; archived?: boolean; chapters: Chapter[] }[] {
+  const studies: { sid: string; name: string; kind: 'repertoire' | 'reference'; archived?: boolean; chapters: Chapter[] }[] = [];
+  const present = new Map<string, string[]>();
+  for (const path of files.keys()) {
+    const where = classifyPath(path);
+    if (where.kind === 'chapter') present.set(where.sid, [...(present.get(where.sid) ?? []), where.cid]);
+  }
+  for (const [path, text] of files) {
+    const where = classifyPath(path);
+    if (where.kind !== 'study') continue;
+    const meta = parseStudyMeta(text, where.sid);
+    if (!meta.ok) continue;
+    const chapters: Chapter[] = [];
+    for (const cid of reconcileChapterOrder(meta.value.chapters, present.get(where.sid) ?? [])) {
+      const parsed = parseChapterFile(files.get(`studies/${where.sid}/${cid}.pgn`) ?? '', cid);
+      if (parsed.ok) chapters.push(parsed.chapter);
+    }
+    studies.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, chapters });
+  }
+  return studies;
 }
 
 /** A line from move 1 as UCI moves: SAN with or without move numbers ("1. Nc3 d5 2. Bf4"), or UCI. Throws on an illegal move. */

@@ -24,7 +24,7 @@ import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
 import { ideaProgressOf, startIdeaCards } from '../app/ideas.ts';
-import { branchPositionsOf, branchProgressOf, branchReplies, leaveOutAt, trainData } from '../app/train.ts';
+import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, leaveOutAt, trainData, type BranchNote } from '../app/train.ts';
 import { leaveOutKeys, leftOut, normalLeaveOut } from '../core/games/leaveOut.ts';
 import { completedPresets, linesOf, PRESET_ORDER, PRESETS, presetOpen, presetStats, RANK_SPEEDS, type ChecklistGap, type Preset, type ShownLine } from '../core/games/checklist.ts';
 import type { Color } from '../core/games/record.ts';
@@ -579,6 +579,8 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
   const view = props.view;
   const lineUci = props.line.v.lineUci;
   const p = useMemo(() => (data ? branchProgressOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, view.sid, view.color, lineUci.join(' ')]);
+  const list = view.lines.map((l) => l.v.lineUci.join(' ')).join('|');
+  const notes = useMemo(() => (data ? branchNotesOf(data, { sid: view.sid, side: view.color, line: lineUci }, view.lines.map((l) => l.v.lineUci)) : []), [data, view.sid, view.color, lineUci.join(' '), list]);
   if (!p || p.lines === 0) return null;
   const pct = Math.round((p.learned / p.lines) * 100);
   const chapterName = (sid: string, cid: string) => data?.chapters.get(`${sid}/${cid}`)?.headers.find(([h]) => h === 'ChapterName')?.[1] ?? cid;
@@ -612,6 +614,7 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
           ))}
         </ul>
       )}
+      {notes.length > 0 && <BranchNotes notes={notes} />}
       {p.paused > 0 && (
         <p class="muted">
           {p.paused} paused line{p.paused === 1 ? '' : 's'} left out.
@@ -634,6 +637,35 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
         }}
       />
     </details>
+  );
+}
+
+/**
+ * Where a checklist line's lines reached by a note come from (§5.303): per note, its lines and positions,
+ * the other checklist line that has them as its own (or their chapter), and where the note leads.
+ */
+function BranchNotes(props: { notes: BranchNote[] }) {
+  const lines = props.notes.reduce((a, n) => a + n.lines + n.paused, 0);
+  const positions = props.notes.reduce((a, n) => a + n.positions, 0);
+  const s = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  return (
+    <div class="checklist-noted" data-testid="checklist-branch-noted">
+      <p class="muted" title="Lines another order of moves reaches, followed past a note: the same lines and moves as in their own place, trained once">
+        Includes {s(lines, 'line')} ({s(positions, 'position')}) by transposition:
+      </p>
+      <ul class="checklist-branch-chapters">
+        {props.notes.map((n, i) => (
+          <li key={i} data-testid="checklist-branch-note">
+            {s(n.lines, 'line')}
+            {n.paused ? ` (+${n.paused} paused)` : ''}, {s(n.positions, 'position')} from {n.item ? <strong>checklist line {n.item}</strong> : n.chapter}
+            <br />
+            <span class="muted">
+              {n.at} → {n.to}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -669,7 +701,7 @@ function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
           {p.due ? ` · ${p.due} due` : ''}
         </span>
       </summary>
-      <p class="muted">The idea cards of your decks with a position on this line’s lines, its lead-up included, and those a session linked to one of them.</p>
+      <p class="muted">The idea cards of your decks with a position on this line’s lines, its lead-up included and the lines it reaches by transposition, and those a session linked to one of them.</p>
       <ul class="checklist-branch-chapters" data-testid="checklist-ideas-list">
         {p.onLine.map(({ idea, via, why }) => (
           <li key={idea.card} data-via={via}>

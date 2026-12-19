@@ -505,20 +505,58 @@ export function goOnFrom(index: RepertoireIndex, line: Line, ok: (l: Line, at: n
   if (!end?.transposes || seen.has(end.key) || line.cards.length === 0) return undefined;
   seen.add(end.key);
   const side = sideOfCard(line.cards[0]!);
-  const n = line.path.length;
-  const rank = (o: Occurrence) => (o.sid === line.sid ? (o.cid === line.cid ? 0 : 1) : 2);
-  const goers = (index.reached.get(end.key) ?? [])
-    .filter((o) => !(o.sid === line.sid && o.cid === line.cid && o.path.length <= n && common(o.path, line.path) === o.path.length))
-    .map((o, i) => ({ o, i }))
-    .sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i);
-  for (const { o } of goers) {
+  for (const o of noteHomes(index, line)) {
     const at = o.path.length;
-    const below = index.lines.filter((l) => !l.paused && l.sid === o.sid && l.cid === o.cid && l.path.length > at && common(l.path, o.path) === at && l.cards.length > 0 && sideOfCard(l.cards[0]!) === side && ok(l, at));
+    const below = linesBelow(index, o).filter((l) => !l.paused && l.cards.length > 0 && sideOfCard(l.cards[0]!) === side && ok(l, at));
     const pick = below.find((l) => prefer(l, at)) ?? below[0];
     if (pick) return { line: pick, at };
   }
   return undefined;
 }
+
+/**
+ * Where a line's end goes on, read as the app reads a "transposes to" note (§5.291): the other nodes
+ * that reach its last position, by position key, one in the line's chapter first, then its study, then
+ * any, in the index's order; none on the line's own way there. A node with no line of the side below
+ * it is passed over by the readers. None when the line does not transpose (`lineEnds`).
+ */
+export function noteHomes(index: RepertoireIndex, line: Line): Occurrence[] {
+  const end = lineEnds(index).get(line);
+  if (!end?.transposes) return [];
+  const n = line.path.length;
+  const rank = (o: Occurrence) => (o.sid === line.sid ? (o.cid === line.cid ? 0 : 1) : 2);
+  return (index.reached.get(end.key) ?? [])
+    .filter((o) => !(o.sid === line.sid && o.cid === line.cid && o.path.length <= n && common(o.path, line.path) === o.path.length))
+    .map((o, i) => ({ o, i }))
+    .sort((a, b) => rank(a.o) - rank(b.o) || a.i - b.i)
+    .map(({ o }) => o);
+}
+
+const byChapterCache = new WeakMap<readonly Line[], Map<string, Line[]>>();
+/** The index's lines below a node (the node's moves, then more), paused ones too, in the index's order. */
+export function linesBelow(index: RepertoireIndex, o: { sid: string; cid: string; path: readonly string[] }): Line[] {
+  let byChapter = byChapterCache.get(index.lines);
+  if (!byChapter) {
+    byChapter = new Map();
+    for (const l of index.lines) {
+      const k = `${l.sid}\t${l.cid}`;
+      let list = byChapter.get(k);
+      if (!list) byChapter.set(k, (list = []));
+      list.push(l);
+    }
+    byChapterCache.set(index.lines, byChapter);
+  }
+  const at = o.path.length;
+  return (byChapter.get(`${o.sid}\t${o.cid}`) ?? []).filter((l) => l.path.length > at && common(l.path, o.path) === at);
+}
+
+/** The position a node of the index reaches (its moves from the chapter's start); none for a node the index lacks. */
+export function nodeKey(index: RepertoireIndex, sid: string, cid: string, path: readonly string[]): PositionKey | undefined {
+  return nodesOf(index).keyOf.get(nodeId(sid, cid, path));
+}
+
+/** Whose move a card is (the side to move in its position). */
+export const cardSide = (card: CardId): Color => sideOfCard(card);
 
 /**
  * A walk joined to `next` from its ply `at` (§5.291): the walk's moves, then `next`'s from the same
