@@ -41,7 +41,7 @@ import { asRepertoirePgn, filterGames, gamesText, gameText, mistakes, readModelG
 import { development, moveText, numbered, profile, readRepertoire, trunkOf, type DevMove, type Repertoire } from './tree.ts';
 import { look, lookText, passTurn } from './vision.ts';
 
-const BOOLEAN = new Set(['full', 'no-engine', 'no-maia', 'verbose', 'ours', 'leaves', 'games']);
+const BOOLEAN = new Set(['no-floor', 'full', 'no-engine', 'no-maia', 'verbose', 'ours', 'leaves', 'games']);
 
 function parseArgs(argv: string[]): { pos: string[]; flags: Map<string, string> } {
   const pos: string[] = [];
