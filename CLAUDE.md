@@ -186,7 +186,11 @@ opponent's likely mistakes tried beside each game's moves (far more puzzles than
 solution as a rating fitted on Lichess puzzles, themes, the anchor in the chapter; games for it from `simrun.ts run --roots
 <starts.json> --their-elo N --no-games --no-judge`. Into the app (§5.299): `node scripts/audit/puzzlerun.ts app-export --from
 <batch>/puzzles.json --study <id> --chapter <id> --out ../repworks-data` writes `puzzles/<study id>.json` whole (both colours,
-an anchor no longer in the chapter dropped and named), then `validate-data.ts` and `audit.ts scan` before the push.
+an anchor no longer in the chapter dropped and named; `--merge` adds a batch to the file there, §5.302), then `validate-data.ts`
+and `audit.ts scan` before the push. Hard puzzles (§5.302): `refit` (the rating's second form on `fit --rows/--ratings`
+samples, its precision in a band checked on held-out Lichess puzzles), `branch --prescan-nodes 10000 --hard-gate 0.6` (a
+cheap first scan of each mistake tried, and a candidate whose first move Maia finds refused unsolved), `export --keep
+1900-2300`, `verify` (a sample searched again at 5M nodes).
 
 What changed between two versions of a study's chapters (PLAN.md §5.214), a change list that writes
 nothing: every line in full, and a link at each item that opens the app at that move when the new

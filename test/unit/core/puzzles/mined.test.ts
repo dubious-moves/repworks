@@ -44,6 +44,21 @@ export const BLACK: MinedPuzzle = {
 };
 const fileOf = (puzzles: unknown[], extra: Record<string, unknown> = {}) => JSON.stringify({ version: 1, study: 'Rep1Jobv', batch: 'puzzles-test', puzzles, ...extra });
 
+test('a merged file (§5.302): batch may be a list of names, and each entry may name its own', () => {
+  const read = parseMinedPuzzles(fileOf([{ ...WHITE, batch: 'run-2' }, BLACK], { batch: ['run-1', 'run-2'] }), 'Rep1Jobv');
+  assert.ok(read.ok);
+  assert.deepEqual(read.value.batch, ['run-1', 'run-2']);
+  assert.deepEqual(read.value.puzzles.map((p) => p.batch), ['run-2', undefined]);
+  assert.deepEqual(read.value.problems, []);
+  const errors = (text: string) => {
+    const r = parseMinedPuzzles(text, 'Rep1Jobv');
+    return r.ok ? r.value.problems : r.errors;
+  };
+  assert.deepEqual(errors(fileOf([], { batch: [] })), ['batch must be a name or a list of names']);
+  assert.deepEqual(errors(fileOf([], { batch: ['run-1', ''] })), ['batch must be a name or a list of names']);
+  assert.deepEqual(errors(fileOf([{ ...WHITE, batch: 3 }])), ['puzzles[0]: batch must be a name']);
+});
+
 test('the file: both colours read as written; an entry that does not read is left out and named', () => {
   const read = parseMinedPuzzles(fileOf([WHITE, BLACK]), 'Rep1Jobv');
   assert.ok(read.ok);
@@ -95,7 +110,7 @@ test('the file: one the app cannot read at all is refused whole, with why (never
   assert.deepEqual(errors('[]'), ['not a JSON object']);
   assert.deepEqual(errors(fileOf([], { version: 2 })), ['version must be 1, found 2']);
   assert.deepEqual(errors(fileOf([]), 'Rep2Othr'), ['says it is study Rep1Jobv, not Rep2Othr']);
-  assert.deepEqual(errors(fileOf([], { batch: '' })), ['batch must be a name']);
+  assert.deepEqual(errors(fileOf([], { batch: '' })), ['batch must be a name or a list of names']);
   assert.deepEqual(errors(fileOf([], { puzzles: {} })), ['puzzles must be a list']);
 });
 

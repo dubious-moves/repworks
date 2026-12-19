@@ -262,3 +262,102 @@ test('app-export (§5.299): both colours as "w"/"b", the anchors checked against
   assert.deepEqual(Object.keys(file), ['version', 'study', 'batch', 'puzzles']);
   assert.deepEqual(Object.keys(file.puzzles[0]!), ['id', 'fen', 'moves', 'previousFen', 'previousMove', 'rating', 'themes', 'color', 'anchor', 'chapter', 'ply']);
 });
+
+test('app-export --merge (§5.302): the old puzzles kept, a gone anchor of the chapter dropped, the new added once, the batches listed', async () => {
+  const { mergeAppFile } = await import('../../../scripts/audit/puzzles.ts');
+  const { parseMinedPuzzles } = await import('../../../src/core/puzzles/mined.ts');
+  const keyA = 'rnbqkbnr/pppppppp/8/8/8/2N5/PPPPPPPP/R1BQKBNR b KQkq -';
+  const keyGone = 'rnbqkbnr/pppppppp/8/8/6P1/2N5/PPPPPP1P/R1BQKBNR b KQkq -';
+  const base = { fen: '6k1/5ppp/8/8/8/8/3n1PPP/R5K1 w - - 1 30', moves: ['a1a8'], previousFen: '6k1/5ppp/8/8/8/1n6/5PPP/R5K1 b - - 0 29', previousMove: 'b3d2', rating: 1050, themes: ['mate'], color: 'w' as const, anchor: keyA, chapter: 'Ch1Jobav', ply: 58 };
+  const old = { study: 'Rep1Jobv', batch: 'run-1', puzzles: [{ ...base, id: 'sim-00000001' }, { ...base, id: 'sim-00000002', anchor: keyGone }, { ...base, id: 'sim-00000003', anchor: keyGone, chapter: 'Ch2Other' }] };
+  const fresh = { version: 1 as const, study: 'Rep1Jobv', batch: 'run-2', puzzles: [{ ...base, id: 'sim-00000001', rating: 2100 }, { ...base, id: 'sim-0000000a', rating: 2050 }] };
+  const m = mergeAppFile(old, fresh, { chapter: 'Ch1Jobav', keys: new Set([keyA]) });
+  assert.deepEqual(m.file.puzzles.map((p) => [p.id, p.batch, p.rating]), [
+    ['sim-00000001', 'run-1', 1050],
+    // Another chapter's puzzle is not this chapter's to check.
+    ['sim-00000003', 'run-1', 1050],
+    ['sim-0000000a', 'run-2', 2050],
+  ]);
+  assert.deepEqual(m.dropped, [{ id: 'sim-00000002', why: `its anchor ${keyGone} is no longer a position of the chapter` }]);
+  assert.deepEqual([m.kept, m.added, m.repeats], [2, 1, ['sim-00000001']]);
+  assert.deepEqual(m.file.batch, ['run-1', 'run-2']);
+  // The app reads the merged file whole, and a second merge of the same batch adds nothing and keeps one list.
+  const read = parseMinedPuzzles(JSON.stringify(m.file), 'Rep1Jobv');
+  assert.ok(read.ok);
+  assert.deepEqual(read.value.problems, []);
+  assert.deepEqual(read.value.batch, ['run-1', 'run-2']);
+  assert.equal(read.value.puzzles[2]!.batch, 'run-2');
+  const again = mergeAppFile(read.value, fresh, { chapter: 'Ch1Jobav', keys: new Set([keyA]) });
+  assert.deepEqual([again.kept, again.added, again.file.batch], [3, 0, ['run-1', 'run-2']]);
+});
+
+test("the rating's second form (§5.302): the line's shape, its terms, a weighted least squares that finds its coefficients, the band's check", async () => {
+  const { lineShape, ratingTerms, leastSquares, rateTerms, bandCheck, RATING_TERMS } = await import('../../../scripts/audit/puzzles.ts');
+  // Rxe8# is a capture with check; Ra2 is quiet.
+  const shape = lineShape('4r1k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1', ['e1e8']);
+  assert.deepEqual([shape.quiet, shape.firstQuiet, shape.checks], [0, 0, 1]);
+  const quiet = lineShape('6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1', ['a1a2']);
+  assert.deepEqual([quiet.quiet, quiet.firstQuiet, quiet.checks], [1, 1, 0]);
+  // Castling is no capture; en passant is.
+  assert.equal(lineShape('4k3/8/8/8/8/8/8/4K2R w K - 0 1', ['e1g1']).quiet, 1);
+  assert.equal(lineShape('4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1', ['e5d6']).quiet, 0);
+  const byElo = [1100, 1400, 1700, 2000, 2300, 2600].map((elo) => ({ elo, probs: [0.5, 0.25] }));
+  const t = ratingTerms(byElo, shape, true)!;
+  assert.equal(t.length, RATING_TERMS.length);
+  assert.equal(t[0], 1);
+  assert.ok(Math.abs(t[1]!) < 1e-9, 'the logit of 0.5 is 0');
+  assert.equal(t[3], 2);
+  assert.equal(t[14], 1);
+  assert.equal(t[15], 4);
+  assert.equal(ratingTerms(byElo.slice(0, 5), shape, true), undefined, 'no 2600: no terms');
+  // Least squares finds y = 1000 + 50x − 20z, weights or not.
+  const X = Array.from({ length: 40 }, (_, i) => [1, i % 7, (i * 3) % 5]);
+  const y = X.map((x) => 1000 + 50 * x[1]! - 20 * x[2]!);
+  const c = leastSquares(X, y, X.map((_, i) => (i % 2 ? 1 : 0.3)));
+  assert.deepEqual(c.map((v) => Math.round(v)), [1000, 50, -20]);
+  // The second form where it has its terms, the first where it has none.
+  const fit = { a: 1500, b: 0, c: 0, d: 0, n: 1, r: 0, mae: 0, v2: { terms: [...RATING_TERMS], coef: [1800, ...new Array(RATING_TERMS.length - 1).fill(0)], n: 1 } };
+  assert.equal(rateTerms(t, { first: 0, rest: 0, moves: 2 }, fit), 1800);
+  assert.equal(rateTerms(undefined, { first: 0, rest: 0, moves: 2 }, fit), 1500);
+  // The band's check: 4 estimated in 1900-2300, 3 of them truly 1800+, 2 truly inside; 3 truly inside, 2 found.
+  const pred = [2000, 2100, 1950, 2250, 1500, 1600];
+  const truth = [2000, 1850, 1700, 2200, 2100, 1400];
+  const b = bandCheck(pred, truth, pred.map(() => 1), { lo: 1900, hi: 2300, atLeast: 1800 });
+  assert.deepEqual([b.inBand, b.precision, b.inside, b.recall], [4, 75, 50, 67]);
+  assert.deepEqual(b.bySub.map((s) => [s.from, s.n]), [[1900, 1], [2000, 1], [2100, 1], [2200, 1]]);
+});
+
+test('the hard gate (§5.302): a candidate whose first move the gate calls easy is refused unsolved; one it passes is solved', async () => {
+  const start = makeFen(Chess.default().toSetup());
+  const g = game(start, ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6']);
+  const scans = { [key(g.fens[5]!)]: { cp: 30 }, [key(g.fens[6]!)]: { mate: 1 } };
+  const lines = { [key(g.fens[6]!)]: [{ score: { mate: 1 }, move: 'h5f7' }, { score: { cp: 40 }, move: 'h5e5' }] };
+  const asked: string[] = [];
+  const easy = { ...fake(scans, lines), hardEnough: async (fen: string) => (asked.push(fen), false) };
+  const s = await puzzlesOf(g.fens, g.ucis, easy);
+  assert.equal(s.found.length, 0);
+  assert.deepEqual(s.refused, { 'easy first move': 1 });
+  assert.deepEqual(asked, [g.fens[6]], 'asked of the solver\'s position');
+  assert.equal(easy.searched, 0, 'refused before any search of its solution');
+  const hard = { ...fake(scans, lines), hardEnough: async () => true };
+  assert.equal((await puzzlesOf(g.fens, g.ucis, hard)).found.length, 1);
+});
+
+test('the cheap first look (§5.302): a mistake tried is scanned in full only where the small scan finds the solver up enough', async () => {
+  const start = makeFen(Chess.default().toSetup());
+  const g = game(start, ['e4', 'e5', 'Bc4', 'Nc6', 'Qh5', 'Nf6']);
+  // After 1. e4 e5 2. Bc4 Black played Nc6; tried beside it: Nf6 (scored a blunder here) and a6.
+  const at = 3;
+  const blunder = game(g.fens[at]!, ['Nf6']).fens[1]!;
+  const quiet = game(g.fens[at]!, ['a6']).fens[1]!;
+  const scans = { [key(g.fens[at]!)]: { cp: 30 }, [key(blunder)]: { cp: 700 } };
+  const fullScans: string[] = [];
+  const e = { ...fake(scans, {}), scan: async (fen: string) => (fullScans.push(key(fen)), scans[key(fen)] ?? { cp: 0 }) };
+  const cheap = { ...e, prescan: { scan: async (fen: string) => (key(fen) === key(blunder) ? { cp: 500 } : { cp: 20 }), jump: 15, win: 50 } };
+  const alts = async () => [{ uci: 'g8f6', p: 0.2 }, { uci: 'a7a6', p: 0.1 }];
+  const s = await branchesOf(g.fens.slice(at, at + 2), g.ucis.slice(at, at + 1), 'black', alts, cheap, undefined, new Map(), undefined, 1);
+  assert.equal(s.tried, 2);
+  assert.deepEqual(s.skipped['prescreen'], 1, 'a6 is not scanned in full');
+  assert.ok(fullScans.includes(key(blunder)));
+  assert.ok(!fullScans.includes(key(quiet)));
+});

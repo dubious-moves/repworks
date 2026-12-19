@@ -18439,3 +18439,53 @@ its worker lives (300 at its start), Lc0 about 130, Stockfish little.
   the line list's rows. Reading only what changed would take a change of how the app reads its data, not a fix. Maia's
   memory is onnxruntime's for the model (its arena and memory pattern off changed nothing, measured).
 - Live: TESTING.md.
+
+#### 5.302 Hard puzzles: a second mining run and a merged puzzles file (the owner, 2026-12-19, built)
+
+The owner, 2026-12-19: "We can do another run focused on getting puzzles with a difficulty rating of 1900-2300
+(lichess)." Run 1 (§5.298) was mostly easy (median about 1100, 63 of 107 White puzzles mate in one). The batch
+puzzles-h2-hard-2026-12-19 (a cloud session) aimed at the band in H2's lines, under the same puzzler rules.
+
+- **The rating's second form** (`puzzles.ts` `RATING_TERMS`, `ratingTerms`, `lineShape`, `leastSquares`; `puzzlerun.ts
+  refit`). There are 16 terms:
+  - run 1's three;
+  - Maia 3's chance at 1100 and 2600 of the first move, of the whole line and of its least likely move;
+  - the line's quiet moves (neither a capture nor a check), whether the first is quiet, and the share that check;
+  - the log of the legal moves, a mate, and the moves squared.
+
+  It was fitted on Lichess puzzles (`fit --rows A-B`, a sample apart from run 1's; `--ratings 1700-2600`, a band's own,
+  weighted back to the natural mix) and checked by k folds (`bandCheck`). On 4,800 held-out puzzles, of those estimated
+  1900 to 2300, 80% are truly 1800+ (run 1's fit 81%) and 58% truly in the band. 30% of those truly in the band are
+  estimated there (run 1's 23%). The mean error is 189 (212). Inside 1700–2600 the rank correlation is 0.43: it sorts hard
+  from easy but can't order inside the band. Maia's value and boosted trees added nothing worth carrying.
+  `RatingFit.v2` holds the coefficients. `export` rates by it where Maia was asked at 1100 and 2600, else by the first
+  form.
+- **The yield, two levers** (both off unless given):
+  - `--hard-gate P --hard-elo E` refuses a candidate whose first move (the engine's best at the scan's node count) Maia
+    at E plays P or more of the time, unsolved (`easy first move`; any mating move for a mate in one);
+  - `branch --prescan-nodes N --prescan-jump J --prescan-win W` scans a mistake tried at N nodes first, and in full only
+    where the solver gains J points on the position before and stands at W or more. It missed 1 of the 211 puzzles found
+    before it, and tripled the mistakes tried for the same computing.
+
+  Measured: 94,207 mistakes tried in 1,508 games (2 h 15 min on 4 cores) gave 51 puzzles, 2 of them estimated in the
+  band, 6 at 1700–1899, 1 above. Strong players' slips are rarely mistakes. The gate raises the found puzzles' median
+  (1400 to 1800 against 1000 to 1200), but 9 in 10 candidates with a hard first move fail the only-move rule (another
+  move wins too). That rule, not the computing, keeps the band small here. Half of sim-h2's games start at roots of the
+  old g4 system, and their puzzles have no anchor in the chapter now.
+- **`export --keep LO-HI`** keeps only the puzzles estimated in the band; `stats.json` counts what each setting kept.
+  **`verify`** searches a sample again at 5,000,000 nodes: the solution's move the best and an only move, no defence
+  that holds, the end still winning. All 16 hard puzzles of both runs held.
+- **`app-export --merge`** adds a batch's puzzles to the data repo's `puzzles/<sid>.json` (`mergeAppFile`):
+  - the file's puzzles are kept, those of the chapter only where their anchor is still a position of it (the rest
+    dropped and named);
+  - the new ones are added once by id;
+  - `"batch"` becomes the list of the batches, oldest first, and each entry names its own (`"batch"`, optional);
+  - a file there that doesn't read whole is never rewritten.
+
+  `parseMinedPuzzles` reads a name or a list (DECISIONS.md, 2026-12-19). The app's file now holds run 1's 191 and
+  `sim-76cccf52` (1932). The batch's other one, `sim-d940ed05`, was dropped: its anchor, after 6. g4, is gone.
+
+Tests: `test/unit/scripts/auditPuzzles.test.ts` covers the merge, a second merge of the same batch, the second form's
+terms, castling and en passant in the shape, least squares with weights, the fallback to the first form, the band's
+check, the gate refusing before any search of the solution, and the cheap look. `test/unit/core/puzzles/mined.test.ts`
+covers the batch list, an entry's own batch and their refusals. Live: the batch's report.

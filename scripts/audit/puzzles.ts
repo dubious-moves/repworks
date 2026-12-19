@@ -37,6 +37,18 @@ export interface PuzzleEngine {
   scan(fen: string): Promise<Score>;
   /** The best `n` lines, best first, at the solution's node count (the candidates only). */
   best(fen: string, n: number): Promise<EngineLine[]>;
+  /**
+   * A hard-puzzle run's gate (§5.302), asked of a candidate's position before its solution is searched (the caller
+   * finds the solver's likely first move as cheaply as it can): false refuses it as `easy first move`, unsolved. None:
+   * every candidate solved.
+   */
+  hardEnough?(fen: string): Promise<boolean>;
+  /**
+   * A cheap first look at a mistake tried beside a game's move (`branchesOf`, §5.302): its position scanned at a small
+   * node count; the full scan only where the solver gains `jump` points of win chance on the position before (its full
+   * scan) and stands at `win` or more. A skip is counted as `prescreen`. None: every mistake tried is scanned in full.
+   */
+  prescan?: { scan(fen: string): Promise<Score>; jump: number; win: number };
 }
 
 export interface PuzzleRules {
@@ -250,7 +262,7 @@ export interface Solution {
   end: Score;
 }
 
-export type Refusal = 'no line' | 'one move' | 'only a recapture' | 'repeats';
+export type Refusal = 'no line' | 'one move' | 'only a recapture' | 'repeats' | 'easy first move';
 
 /**
  * The solution from the solver's position (after the mistake), by the kind `candidate` gave; `seen` holds the game's
@@ -259,6 +271,7 @@ export type Refusal = 'no line' | 'one move' | 'only a recapture' | 'repeats';
 export async function solve(fen: string, kind: 'mate' | 'advantage', e: PuzzleEngine, r: PuzzleRules = LICHESS_RULES, seen: ReadonlySet<string> = new Set(), lastTo?: string): Promise<Solution | { refused: Refusal }> {
   const pos = posOf(fen);
   const solver = pos.turn;
+  if (e.hardEnough && !(await e.hardEnough(fen))) return { refused: 'easy first move' };
   let steps = kind === 'mate' ? await mateLine(pos, solver, e, r, 0) : await advantageLine(pos, solver, e, r, new Set(seen), 0);
   if (!steps) return { refused: 'no line' };
   if (kind === 'advantage') {
@@ -414,6 +427,14 @@ export async function branchesOf(fens: readonly string[], ucis: readonly string[
       next.play(m);
       const afterFen = fenOf(next);
       out.tried++;
+      if (e.prescan && !next.isEnd()) {
+        const quick = await e.prescan.scan(afterFen);
+        const w = winOf(quick, next.turn);
+        if (w < winOf(here, next.turn) + e.prescan.jump || w < e.prescan.win) {
+          out.skipped['prescreen'] = (out.skipped['prescreen'] ?? 0) + 1;
+          continue;
+        }
+      }
       out.scanned++;
       const f = await tryMove(fen, here, stdUci(pos, m), afterFen, await scanOf(afterFen, e, memo), seen, e, r, probe, out);
       if (f) out.found.push({ ply: i + 1, ...f, chance: alt.p });
@@ -618,9 +639,163 @@ export interface RatingFit {
   /** On the puzzles it was fitted to: the correlation, and the mean absolute error in rating points. */
   r: number;
   mae: number;
+  /** The second form (§5.302): a coefficient for each of RATING_TERMS, used where a puzzle has its terms. */
+  v2?: TermsFit;
 }
 
 export const ratingOf = (f: { first: number; rest: number; moves: number }, fit: RatingFit): number => Math.round(fit.a + fit.b * f.first + fit.c * f.rest + fit.d * f.moves);
+
+/* ------------------------------------------------------------------ the rating's second form (§5.302) */
+
+/**
+ * The shape of a solution, from the board alone: how many of the solver's moves are quiet (neither a capture nor a
+ * check), whether the first is, the share of the solver's moves that check, and the log of the legal moves at the start.
+ */
+export function lineShape(fen: string, moves: readonly string[]): { quiet: number; firstQuiet: number; checks: number; legal: number } {
+  const { positions, played } = linePositions(fen, moves);
+  let quiet = 0;
+  let firstQuiet = 0;
+  let checks = 0;
+  let n = 0;
+  for (let i = 0; i < played.length; i += 2) {
+    const p = positions[i]!;
+    const m = played[i]! as NormalMove;
+    n++;
+    const capture = p.board[opposite(p.turn)].has(m.to) || (p.board.get(m.from)?.role === 'pawn' && squareFile(m.from) !== squareFile(m.to));
+    const check = positions[i + 1]!.isCheck();
+    if (check) checks++;
+    if (!capture && !check) {
+      quiet++;
+      if (i === 0) firstQuiet = 1;
+    }
+  }
+  return { quiet, firstQuiet, checks: n ? checks / n : 0, legal: Math.log(Math.max(1, legalCount(positions[0]!))) };
+}
+
+/** The terms of the second form, in order (the coefficients of a fit follow them). */
+export const RATING_TERMS = ['one', 'first', 'rest', 'moves', 'first1100', 'first2600', 'whole1100', 'whole2600', 'least1100', 'least2600', 'quiet', 'firstQuiet', 'checks', 'legal', 'mate', 'movesSquared'] as const;
+/** The ratings Maia is asked at for the second form. */
+export const RATING_ELOS = [1100, 1400, 1700, 2000, 2300, 2600];
+
+/**
+ * The second form's terms of a puzzle: `first` and `rest` as `features` has them (over the ratings up to 2300), the
+ * logit of the first move's chance, of the whole line's and of its least likely move at 1100 and 2600, the line's shape,
+ * whether it mates, and the number of the solver's moves (and its square). Undefined when Maia was not asked at 1100
+ * and 2600.
+ */
+export function ratingTerms(byElo: readonly { elo: number; probs: readonly number[] }[], shape: ReturnType<typeof lineShape>, mate: boolean): number[] | undefined {
+  const lg = (p: number) => {
+    const q = Math.min(0.999, Math.max(0.001, p));
+    return Math.log(q / (1 - q));
+  };
+  const lo = byElo.find((e) => e.elo === 1100);
+  const hi = byElo.find((e) => e.elo === 2600);
+  if (!lo || !hi || !lo.probs.length || !hi.probs.length) return undefined;
+  const f = features(byElo.filter((e) => e.elo <= 2300));
+  return [1, f.first, f.rest, f.moves, lg(lo.probs[0]!), lg(hi.probs[0]!), lg(solveChance(lo.probs)), lg(solveChance(hi.probs)), lg(Math.min(...lo.probs)), lg(Math.min(...hi.probs)), shape.quiet, shape.firstQuiet, shape.checks, shape.legal, mate ? 1 : 0, f.moves * f.moves];
+}
+
+/** Weighted least squares (normal equations, Gaussian elimination; a whisker of ridge so a constant term never stalls it). */
+export function leastSquares(X: readonly (readonly number[])[], y: readonly number[], w?: readonly number[]): number[] {
+  const k = X[0]?.length ?? 0;
+  const A = Array.from({ length: k }, () => new Array<number>(k + 1).fill(0));
+  X.forEach((x, t) => {
+    const wt = w?.[t] ?? 1;
+    for (let i = 0; i < k; i++) {
+      for (let j = 0; j < k; j++) A[i]![j]! += wt * x[i]! * x[j]!;
+      A[i]![k]! += wt * x[i]! * y[t]!;
+    }
+  });
+  for (let i = 1; i < k; i++) A[i]![i]! += 1e-6 * X.length;
+  for (let c = 0; c < k; c++) {
+    let p = c;
+    for (let r = c + 1; r < k; r++) if (Math.abs(A[r]![c]!) > Math.abs(A[p]![c]!)) p = r;
+    [A[c], A[p]] = [A[p]!, A[c]!];
+    const piv = A[c]![c]! || 1e-12;
+    for (let j = c; j <= k; j++) A[c]![j]! /= piv;
+    for (let r = 0; r < k; r++) {
+      if (r === c) continue;
+      const f = A[r]![c]!;
+      for (let j = c; j <= k; j++) A[r]![j]! -= f * A[c]![j]!;
+    }
+  }
+  return A.map((row) => row[k]!);
+}
+
+export interface TermsFit {
+  terms: readonly string[];
+  coef: number[];
+  n: number;
+}
+
+/** A rating by a fit of the second form, or by the first where the second has no terms (Maia not asked at 1100 and 2600). */
+export function rateTerms(terms: readonly number[] | undefined, f: { first: number; rest: number; moves: number }, fit: RatingFit): number {
+  if (fit.v2 && terms) return Math.round(terms.reduce((s, v, i) => s + v * (fit.v2!.coef[i] ?? 0), 0));
+  return ratingOf(f, fit);
+}
+
+export interface BandCheck {
+  /** Rated puzzles left out of the fit (k-fold), weighted to the natural mix. */
+  n: number;
+  mae: number;
+  spearman: number;
+  /** Of the puzzles estimated in the band: how many, and the share truly at `atLeast` or more and truly inside the band. */
+  inBand: number;
+  precision: number;
+  inside: number;
+  /** Of the puzzles truly in the band, the share estimated in it. */
+  recall: number;
+  /** The precision by the estimate's sub-band (100 points each), for a set with another mix of estimates. */
+  bySub: { from: number; n: number; precision: number }[];
+}
+
+/** Spearman's rank correlation. */
+export function spearman(a: readonly number[], b: readonly number[]): number {
+  const rank = (v: readonly number[]) => {
+    const r = new Array<number>(v.length);
+    v.map((x, i) => [x, i] as const).sort((p, q) => p[0] - q[0]).forEach(([, i], k) => (r[i] = k));
+    return r;
+  };
+  const ra = rank(a);
+  const rb = rank(b);
+  const m = (a.length - 1) / 2;
+  let c = 0;
+  let va = 0;
+  let vb = 0;
+  for (let i = 0; i < a.length; i++) {
+    c += (ra[i]! - m) * (rb[i]! - m);
+    va += (ra[i]! - m) ** 2;
+    vb += (rb[i]! - m) ** 2;
+  }
+  return va && vb ? c / Math.sqrt(va * vb) : 0;
+}
+
+/**
+ * How well estimates `pred` of puzzles truly rated `y` (weights `w`) find a band [lo, hi]: the precision (truly
+ * `atLeast` or more) and the share inside, the recall, the mean absolute error and the rank correlation.
+ */
+export function bandCheck(pred: readonly number[], y: readonly number[], w: readonly number[], band: { lo: number; hi: number; atLeast: number }): BandCheck {
+  const idx = pred.map((_, i) => i);
+  const W = (is: number[]) => is.reduce((s, i) => s + w[i]!, 0);
+  const inB = idx.filter((i) => pred[i]! >= band.lo && pred[i]! <= band.hi);
+  const truly = idx.filter((i) => y[i]! >= band.lo && y[i]! <= band.hi);
+  const share = (is: number[], f: (i: number) => boolean) => (W(is) ? (W(is.filter(f)) / W(is)) * 100 : 0);
+  const bySub: BandCheck['bySub'] = [];
+  for (let from = band.lo; from < band.hi; from += 100) {
+    const is = inB.filter((i) => pred[i]! >= from && pred[i]! < from + 100);
+    bySub.push({ from, n: is.length, precision: Math.round(share(is, (i) => y[i]! >= band.atLeast)) });
+  }
+  return {
+    n: pred.length,
+    mae: Math.round(W(idx) ? idx.reduce((s, i) => s + w[i]! * Math.abs(pred[i]! - y[i]!), 0) / W(idx) : 0),
+    spearman: Math.round(spearman(pred, y) * 1000) / 1000,
+    inBand: inB.length,
+    precision: Math.round(share(inB, (i) => y[i]! >= band.atLeast)),
+    inside: Math.round(share(inB, (i) => y[i]! >= band.lo && y[i]! <= band.hi)),
+    recall: Math.round(share(truly, (i) => pred[i]! >= band.lo && pred[i]! <= band.hi)),
+    bySub,
+  };
+}
 
 /** Least squares over four coefficients (normal equations, Gaussian elimination). */
 export function fitRating(rows: readonly { f: { first: number; rest: number; moves: number }; rating: number }[]): RatingFit {
@@ -700,12 +875,15 @@ export interface AppPuzzle {
   anchor: string;
   chapter: string;
   ply: number;
+  /** The batch that mined it (a merged file, §5.302). */
+  batch?: string;
 }
 
 export interface AppFile {
   version: 1;
   study: string;
-  batch: string;
+  /** One batch's name, or the batches a merged file holds, oldest first (§5.302). */
+  batch: string | string[];
   puzzles: AppPuzzle[];
 }
 
@@ -741,4 +919,40 @@ export function appFile(list: readonly BatchPuzzle[], o: { study: string; batch:
     puzzles.push({ id: p.id, fen: p.fen, moves: p.moves.slice(), previousFen: p.previousFen, previousMove: p.previousMove, rating: Math.round(p.rating), themes: p.themes.slice(), color, anchor: p.anchor.key, chapter: o.chapter, ply });
   }
   return { file: { version: 1, study: o.study, batch: o.batch, puzzles }, dropped };
+}
+
+/**
+ * A batch's file added to the one the data repo holds (`app-export --merge`, §5.302): the old puzzles kept, those of
+ * `chapter` only where their anchor is still a position of it (`keys`; the rest dropped, each with why), then the new
+ * ones not already there by id (`repeats`). `batch` becomes the list of the batches, oldest first, and each puzzle
+ * names its own (an old entry with none takes the old file's batch where it named one).
+ */
+export function mergeAppFile(old: { study: string; batch: string | string[]; puzzles: readonly AppPuzzle[] }, fresh: AppFile, o: { chapter: string; keys: ReadonlySet<string> }): { file: AppFile; dropped: { id: string; why: string }[]; kept: number; added: number; repeats: string[] } {
+  const oldBatches = Array.isArray(old.batch) ? old.batch : [old.batch];
+  const freshBatch = Array.isArray(fresh.batch) ? fresh.batch[fresh.batch.length - 1]! : fresh.batch;
+  const puzzles: AppPuzzle[] = [];
+  const dropped: { id: string; why: string }[] = [];
+  const ids = new Set<string>();
+  for (const p of old.puzzles) {
+    if (ids.has(p.id)) continue;
+    if (p.chapter === o.chapter && !o.keys.has(p.anchor)) {
+      dropped.push({ id: p.id, why: `its anchor ${p.anchor} is no longer a position of the chapter` });
+      continue;
+    }
+    ids.add(p.id);
+    const batch = p.batch ?? (oldBatches.length === 1 ? oldBatches[0] : undefined);
+    puzzles.push({ ...p, ...(batch ? { batch } : {}) });
+  }
+  const kept = puzzles.length;
+  const repeats: string[] = [];
+  for (const p of fresh.puzzles) {
+    if (ids.has(p.id)) {
+      repeats.push(p.id);
+      continue;
+    }
+    ids.add(p.id);
+    puzzles.push({ ...p, batch: freshBatch });
+  }
+  const batches = [...new Set([...oldBatches, freshBatch])];
+  return { file: { version: 1, study: fresh.study, batch: batches.length === 1 ? batches[0]! : batches, puzzles }, dropped, kept, added: puzzles.length - kept, repeats };
 }

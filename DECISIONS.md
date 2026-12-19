@@ -3472,3 +3472,13 @@ The technical calls, each with its reason:
   turned to its side, "Black to move: what does Black threaten?", graded as a puzzle. The owner: "Yes, behind a setting".
   Lichess's puzzles stay the repertoire side's. My calls: the setting is per device like the share; one colour (§5.195)
   deals a threat as the colour that moves.
+
+## Revision of 2026-12-19 (a second batch's puzzles added to the app's file: PLAN.md §5.302)
+- **`puzzles/<study id>.json` may hold more than one batch**: `"batch"` is a name, or the list of the batches whose
+  puzzles the file holds, oldest first; each entry may name its own (`"batch"`, optional). Was (§5.299): one batch, the
+  file replaced whole by the next. Why: the owner, 2026-12-19, asked for a second run aimed at puzzles rated 1900 to 2300
+  on Lichess's scale, and its brief: keep run 1's puzzles and add the new ones. `puzzlerun.ts app-export --merge` adds a
+  batch's puzzles to the file there (one id once, the file's own kept; of the chapter only those whose anchor is still a
+  position of it, the rest dropped and named), and never rewrites a file it can't read whole. The app reads both forms;
+  a device on an older version reads a list as a file it can't read and deals none of its puzzles until it updates. My
+  calls: a list rather than a second file (one file a study, as approved); run 1's puzzles keep the ratings run 1 gave them.

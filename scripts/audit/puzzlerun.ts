@@ -10,13 +10,20 @@
 //     batch>] --out found.jsonl
 //   node scripts/audit/puzzlerun.ts branch (extract's flags) --side black|white --ort-node DIR [--elo 1500] [--min-p 0.03]
 //     [--alts 5] [--max-ply 30] --out found.jsonl
+//     (extract and branch: [--hard-gate 0.7 --hard-elo 2000 --ort-node DIR], a candidate whose first move Maia plays that
+//     often refused unsolved as `easy first move`, §5.302; branch: [--prescan-nodes 10000 --prescan-jump 15 --prescan-win 50],
+//     a mistake scanned in full only where a scan at that node count finds the solver up that much and standing there)
 //   node scripts/audit/puzzlerun.ts recheck --found found.jsonl[,more] [--nodes 1000000] [--sf-cache DIR] --out rechecked.jsonl
 //   node scripts/audit/puzzlerun.ts fit --lichess lichess_db_puzzle.csv --ort-node DIR [--n 1500] [--elos …] --out fit.json
+//   node scripts/audit/puzzlerun.ts refit --natural fit.json [--band band.json --band-range 1700-2600] [--old fit.json]
+//     [--target 1900-2300] [--at-least 1800] [--k 5] --out fit2.json
+//   node scripts/audit/puzzlerun.ts verify --from <batch>/puzzles.json [--n 20 | --ids a,b] [--nodes 5000000] [--out F]
 //   node scripts/audit/puzzlerun.ts rate --found found.jsonl[,more.jsonl] --ort-node DIR [--elos 1100,1400,1700,2000,2300]
 //     --out rated.jsonl
 //   node scripts/audit/puzzlerun.ts export --found F[,F2] --rated R[,R2] --fit fit.json --tree tree.json --roots R[,R2]
-//     --games G[,G2] --batch NAME --dir OUT
+//     --games G[,G2] --batch NAME [--keep 1900-2300] --dir OUT
 //   node scripts/audit/puzzlerun.ts app-export --from <batch folder>/puzzles.json --study S --chapter C --out <data repo>
+//     [--merge]
 //
 // Stockfish is the binary STOCKFISH names (`apt-get install stockfish`), one thread, a fixed node count: a scan of every
 // position at --scan-nodes, the solution's searches (MultiPV 2) at --nodes. Maia 3 23M with onnxruntime-node from
@@ -36,10 +43,20 @@
 // opening or middlegame), Maia's chances at each rating, and the least-squares fit of their rating on them. `rate`: Maia's
 // chance of each solver move at each rating. `export`: the puzzles deduplicated by position, each with its anchor (the
 // last position of the tree the game passed), rating estimate and themes: puzzles.json, white.pgn, black.pgn and the
-// yield by setting (stats.json). `app-export` (§5.299): the app's file, `puzzles/<study id>.json` in the data repo
+// yield by setting (stats.json); --keep LO-HI keeps only the puzzles whose estimate lands there (§5.302). `refit` (§5.302):
+// the rating's second form (puzzles.ts RATING_TERMS: Maia's chances at 1100 and 2600 beside the first form's terms, the
+// line's quiet moves and checks, the legal moves, a mate) fitted by least squares on `fit` files (--elos
+// 1100,1400,1700,2000,2300,2600; `fit --rows A-B` keeps a sample apart, `--ratings LO-HI` samples a band), a band's
+// sample weighted to keep the natural mix, checked by k folds: the precision in --target (truly --at-least or more),
+// the recall, the error, and the ranking inside the band. `verify`: a sample of a batch's puzzles searched again at 5M
+// nodes (the solution's move the best and an only move, no defence that holds, the end still winning). `app-export` (§5.299): the app's file, `puzzles/<study id>.json` in the data repo
 // checkout --out (the owner's format of 2026-12-19, core/puzzles/mined.ts), both colours, `color` "w" or "b", each
 // puzzle's anchor checked against the chapter as it stands there: one whose anchor is no longer a position of the
-// chapter is dropped and named. The file is replaced whole and read back by the app's own parser. Exit 0; 2 on a stop.
+// chapter is dropped and named. The file is replaced whole, or with --merge (§5.302) the batch's puzzles are added to the
+// one there: its puzzles kept (of this chapter only where the anchor still is a position of it, the rest dropped and
+// named), the new ones added unless their id is there already, `batch` the list of the batches and each puzzle naming
+// its own; a file there that does not read whole is never rewritten. Read back by the app's own parser. Exit 0; 2 on a
+// stop.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
@@ -55,13 +72,14 @@ import { explorerSetting, EXPLORER_ENV, openSource, sourceText } from '../explor
 import { closeFetch, exitWhenWritten } from '../exit.ts';
 import { createEngines, quitAll, type Engines } from './engine.ts';
 import { createLookups, nodeHttp, type Lookups } from './lookups.ts';
-import { appFile, branchesOf, features, fitRating, linePositions, povCp, solve, moveOf, posOf, fenOf, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type Found, type PuzzleEngine, type RatingFit } from './puzzles.ts';
+import { appFile, mergeAppFile, bandCheck, leastSquares, lineShape, onlyMove, rateTerms, ratingTerms, RATING_ELOS, RATING_TERMS, branchesOf, features, fitRating, linePositions, povCp, solve, moveOf, posOf, fenOf, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type Found, type PuzzleEngine, type RatingFit } from './puzzles.ts';
 import type { Rec, Root } from './sim.ts';
 import { findChapter, sansOf, visits } from './study.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { parseMinedPuzzles } from '../../src/core/puzzles/mined.ts';
 import { minedPuzzlesPath } from '../../src/core/data/layout.ts';
-import type { BatchPuzzle } from './puzzles.ts';
+import type { BandCheck, BatchPuzzle } from './puzzles.ts';
+import { spearman as spearmanOf } from './puzzles.ts';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -106,9 +124,28 @@ function engine(): PuzzleEngine {
   bestPool ??= createEngines({ size: num('engines', 4), engine: 'native', ...(flags.has('sf-cache') ? { cacheDir: home(flags.get('sf-cache')!) } : {}) });
   const scanNodes = num('scan-nodes', 100_000);
   const nodes = num('nodes', 1_000_000);
+  // --hard-gate P (§5.302): a candidate whose first move (the engine's best at the scan's node count) Maia plays P or more
+  // of the time at --hard-elo (any mating move where it mates in one) is refused unsolved (`easy first move`); its
+  // solution's searches are the cost a hard-puzzle run saves.
+  const gate = flags.has('hard-gate') ? num('hard-gate', 0.7) : undefined;
+  const gateElo = num('hard-elo', 2000);
   return {
     scan: async (fen) => (await scanPool!.search({ fen, nodes: scanNodes }))[0]?.score ?? { cp: 0 },
     best: async (fen, n) => (await bestPool!.search({ fen, nodes, lines: n })).filter((l) => l.pv[0]).map((l) => ({ score: l.score, move: l.pv[0]! })),
+    ...(flags.has('prescan-nodes') ? { prescan: { scan: async (fen: string) => (await scanPool!.search({ fen, nodes: num('prescan-nodes', 10_000) }))[0]?.score ?? { cp: 0 }, jump: num('prescan-jump', 15), win: num('prescan-win', 50) } } : {}),
+    // The gate's first move: the engine's best at the scan's node count (cheap; the solution's search decides the move).
+    ...(gate !== undefined
+      ? {
+          hardEnough: async (fen: string) => {
+            const top = (await scanPool!.search({ fen, nodes: scanNodes }))[0];
+            const pos = posOf(fen);
+            const m = top?.pv[0] ? moveOf(pos, top.pv[0]) : undefined;
+            if (!top || !m) return true;
+            const mateInOne = top.score.mate !== undefined && top.score.mate === (pos.turn === 'white' ? 1 : -1);
+            return (await moveChance(pos, [], gateElo, stdUci(pos, m), mateInOne)) < gate;
+          },
+        }
+      : {}),
   };
 }
 
@@ -439,20 +476,25 @@ async function recheckCmd(): Promise<void> {
 
 /* ------------------------------------------------------------------ fit and rate */
 
-const ELOS = [1100, 1400, 1700, 2000, 2300];
+const ELOS = RATING_ELOS;
 
 async function fitCmd(): Promise<void> {
   const rows = readFileSync(home(need('lichess')), 'utf8').split('\n').slice(1).filter(Boolean);
   const n = num('n', 1500);
   const elos = nums('elos', ELOS);
   // Rated reliably, from the opening or middlegame, spread over the scale: every k-th of those kept.
+  // --rows A-B: only the data rows A to B (0 the first after the head), so a held-out set shares none with a fit's;
+  // --ratings LO-HI: only puzzles rated LO to HI (a band's own sample).
+  const [r0, r1] = (flags.get('rows') ?? '0-').split('-').map((x) => (x === '' ? Infinity : Number(x)));
+  const [lo, hi] = (flags.get('ratings') ?? '0-9999').split('-').map(Number);
   const kept = rows
+    .slice(r0 ?? 0, r1 === Infinity ? undefined : (r1 ?? 0) + 1)
     .map((l) => l.split(','))
-    .filter((c) => Number(c[4]) <= 80 && Number(c[6]) >= 500 && /\b(opening|middlegame)\b/.test(c[7] ?? ''));
+    .filter((c) => Number(c[4]) <= 80 && Number(c[6]) >= 500 && /\b(opening|middlegame)\b/.test(c[7] ?? '') && Number(c[3]) >= lo! && Number(c[3]) <= hi!);
   const step = Math.max(1, Math.floor(kept.length / n));
   const pick = kept.filter((_, i) => i % step === 0).slice(0, n);
   note(`fit: ${pick.length} Lichess puzzles of ${kept.length} kept (rating deviation 80 or less, 500 plays or more, opening or middlegame), Maia at ${elos.join(', ')}`);
-  const data: { id: string; rating: number; f: ReturnType<typeof features>; byElo: { elo: number; probs: number[] }[] }[] = [];
+  const data: { id: string; rating: number; fen: string; moves: string[]; themes: string; f: ReturnType<typeof features>; byElo: { elo: number; probs: number[] }[] }[] = [];
   await Promise.all(
     pick.map(async (c) => {
       const pre = posOf(c[1]!);
@@ -464,12 +506,75 @@ async function fitCmd(): Promise<void> {
       const moves = ucis.slice(1);
       const mate = /\bmate\b/.test(c[7] ?? '');
       const byElo = await chances(fenOf(solverPos), moves, [c[1]!], elos, mate);
-      data.push({ id: c[0]!, rating: Number(c[3]), f: features(byElo), byElo });
+      data.push({ id: c[0]!, rating: Number(c[3]), fen: fenOf(solverPos), moves, themes: c[7] ?? '', f: features(byElo), byElo });
     }),
   );
   const fit = fitRating(data);
   writeFileSync(home(need('out')), JSON.stringify({ elos, fit, puzzles: data.sort((a, b) => (a.id < b.id ? -1 : 1)) }, null, 1) + '\n');
   say(`fit on ${fit.n} Lichess puzzles: rating = ${fit.a.toFixed(0)} + ${fit.b.toFixed(1)}·first + ${fit.c.toFixed(1)}·rest + ${fit.d.toFixed(1)}·moves; r ${fit.r.toFixed(2)}, mean absolute error ${fit.mae.toFixed(0)}`);
+}
+
+
+interface FitRow {
+  id: string;
+  rating: number;
+  fen?: string;
+  moves?: string[];
+  themes?: string;
+  f: { first: number; rest: number; moves: number };
+  byElo: { elo: number; probs: number[] }[];
+}
+
+/**
+ * The rating's second form (§5.302) fitted on `fit`'s Lichess puzzles: --natural a sample over the whole scale, --band
+ * one of a band alone (--band-range), weighted so that together they keep the natural mix. Checked by --k folds: each
+ * puzzle estimated by a fit that left it out, against its Lichess rating, for the second form, the first form refitted,
+ * and --old's fit as it stands.
+ */
+function refitCmd(): void {
+  const read = (f: string) => (JSON.parse(readFileSync(home(f), 'utf8')) as { puzzles: FitRow[] }).puzzles.filter((r) => r.fen && r.moves);
+  const natural = read(need('natural'));
+  const band = flags.has('band') ? read(flags.get('band')!) : [];
+  const [blo, bhi] = (flags.get('band-range') ?? '1700-2600').split('-').map(Number) as [number, number];
+  const [lo, hi] = (flags.get('target') ?? '1900-2300').split('-').map(Number) as [number, number];
+  const atLeast = num('at-least', lo - 100);
+  const inB = (r: number) => r >= blo && r <= bhi;
+  const q = natural.filter((r) => inB(r.rating)).length / (natural.length || 1);
+  const wBand = band.length && q ? natural.length / (natural.length + band.length / q) : 1;
+  const rows = [...natural, ...band].map((r) => ({ r, w: band.length && inB(r.rating) ? wBand : 1, t: ratingTerms(r.byElo, lineShape(r.fen!, r.moves!), /\bmate\b/.test(r.themes ?? '')) }));
+  const usable = rows.filter((x) => x.t);
+  if (usable.length < 50) stop(`refit: ${usable.length} puzzles with Maia at 1100 and 2600 (fit --elos ${RATING_ELOS.join(',')})`);
+  const k = num('k', 5);
+  const old = flags.has('old') ? (JSON.parse(readFileSync(home(flags.get('old')!), 'utf8')) as { fit: RatingFit }).fit : undefined;
+  const preds = { v2: [] as number[], first: [] as number[], old: [] as number[], y: [] as number[], w: [] as number[] };
+  for (let fold = 0; fold < k; fold++) {
+    const train = usable.filter((_, i) => i % k !== fold);
+    const test = usable.filter((_, i) => i % k === fold);
+    const coef = leastSquares(train.map((x) => x.t!), train.map((x) => x.r.rating), train.map((x) => x.w));
+    const first = fitRating(train.map((x) => ({ f: features(x.r.byElo.filter((e) => e.elo <= 2300)), rating: x.r.rating })));
+    for (const x of test) {
+      const f = features(x.r.byElo.filter((e) => e.elo <= 2300));
+      preds.v2.push(x.t!.reduce((s, v, i) => s + v * coef[i]!, 0));
+      preds.first.push(ratingOf(f, first));
+      if (old) preds.old.push(ratingOf(f, old));
+      preds.y.push(x.r.rating);
+      preds.w.push(x.w);
+    }
+  }
+  const b = { lo, hi, atLeast };
+  const check = { v2: bandCheck(preds.v2, preds.y, preds.w, b), first: bandCheck(preds.first, preds.y, preds.w, b), ...(old ? { old: bandCheck(preds.old, preds.y, preds.w, b) } : {}) };
+  // Within the band's own puzzles: how well each ranks them.
+  const tb = preds.y.map((y, i) => i).filter((i) => inB(preds.y[i]!));
+  const within = (p: number[]) => Math.round(spearmanOf(tb.map((i) => p[i]!), tb.map((i) => preds.y[i]!)) * 1000) / 1000;
+  const coef = leastSquares(usable.map((x) => x.t!), usable.map((x) => x.r.rating), usable.map((x) => x.w));
+  const first = fitRating(natural.map((r) => ({ f: features(r.byElo.filter((e) => e.elo <= 2300)), rating: r.rating })));
+  const fit: RatingFit = { ...first, v2: { terms: [...RATING_TERMS], coef, n: usable.length } };
+  writeFileSync(home(need('out')), JSON.stringify({ elos: RATING_ELOS, fit, target: b, bandRange: [blo, bhi], bandWeight: wBand, natural: natural.length, band: band.length, check, withinBand: { v2: within(preds.v2), first: within(preds.first), ...(old ? { old: within(preds.old) } : {}) }, ids: usable.map((x) => x.r.id) }, null, 1) + '\n');
+  say(`refit on ${usable.length} Lichess puzzles (${natural.length} over the scale, ${band.length} rated ${blo} to ${bhi}, weighted ${wBand.toFixed(3)} to keep the natural mix); ${k} folds, each puzzle estimated by a fit that left it out:`);
+  for (const [name, c] of Object.entries(check) as [string, BandCheck][]) {
+    say(`  ${name.padEnd(5)} mean absolute error ${c.mae}, rank correlation ${c.spearman}; estimated ${lo} to ${hi}: ${c.inBand} puzzles, ${c.precision}% truly ${atLeast}+ and ${c.inside}% truly in the band; of those truly in the band ${c.recall}% estimated in it; by the estimate's 100 points: ${c.bySub.map((s) => `${s.from} ${s.precision}% (${s.n})`).join(', ')}`);
+  }
+  say(`  ranking inside ${blo} to ${bhi}: ${Object.entries({ v2: within(preds.v2), first: within(preds.first), ...(old ? { old: within(preds.old) } : {}) }).map(([n, v]) => `${n} ${v}`).join(', ')}`);
 }
 
 interface Rated {
@@ -584,7 +689,7 @@ function exportCmd(): void {
         moves: p.moves,
         previousFen: p.previousFen,
         previousMove: p.previousMove,
-        rating: r ? ratingOf(features(r.byElo), fit) : 0,
+        rating: r ? rateTerms(ratingTerms(r.byElo, lineShape(p.fen, p.moves), p.kind === 'mate'), features(r.byElo.filter((e) => e.elo <= 2300)), fit) : 0,
         themes: themesOf(p.fen, p.moves, p.kind, p.endCp, p.previousMove),
         solver: p.solver,
         sans: p.sans,
@@ -602,7 +707,10 @@ function exportCmd(): void {
   }
   const dir = home(need('dir'));
   mkdirSync(dir, { recursive: true });
-  const all = [...puzzles.values()].sort((a, b) => (b.anchor?.reach ?? 0) - (a.anchor?.reach ?? 0) || a.rating - b.rating || (a.id < b.id ? -1 : 1));
+  const [keepLo, keepHi] = flags.has('keep') ? (flags.get('keep')!.split('-').map(Number) as [number, number]) : [-Infinity, Infinity];
+  const kept = (p: Mined | undefined) => !!p && p.rating >= keepLo && p.rating <= keepHi;
+  const everyOne = [...puzzles.values()];
+  const all = everyOne.filter(kept).sort((a, b) => (b.anchor?.reach ?? 0) - (a.anchor?.reach ?? 0) || a.rating - b.rating || (a.id < b.id ? -1 : 1));
   const white = all.filter((p) => p.solver === 'white');
   const black = all.filter((p) => p.solver === 'black');
   writeFileSync(join(dir, 'puzzles.json'), JSON.stringify({ batch: batchName, chapter: tree.chapter, fit, white, black }, null, 1) + '\n');
@@ -627,6 +735,7 @@ function exportCmd(): void {
       whitePer100: Math.round((s.white.size / s.games) * 1000) / 10,
       blackPer100: Math.round((s.black.size / s.games) * 1000) / 10,
       ideas: new Set(ids.map((id) => puzzles.get(id)!).map((p) => `${positionKeyOf(posOf(p.previousFen))}|${p.moves[0]}`)).size,
+      ...(flags.has('keep') ? { whiteKept: [...s.white].filter((id) => kept(puzzles.get(id))).length, blackKept: [...s.black].filter((id) => kept(puzzles.get(id))).length } : {}),
       mateIn1: ids.filter((id) => puzzles.get(id)!.themes.includes('mateIn1')).length,
       anchors: s.anchors.size,
       anchorsShare: Math.round((s.anchors.size / anchorsTotal) * 1000) / 10,
@@ -639,9 +748,10 @@ function exportCmd(): void {
   // Ideas: puzzles from one position before the mistake with the same answer (different mistakes, one lesson).
   const ideas = (list: Mined[]) => new Set(list.map((p) => `${positionKeyOf(posOf(p.previousFen))}|${p.moves[0]}`)).size;
   const mateIn1 = (list: Mined[]) => list.filter((p) => p.themes.includes('mateIn1')).length;
-  writeFileSync(join(dir, 'stats.json'), JSON.stringify({ tree: { positions: anchorsTotal, lineEnds: ends.length }, anchorsWithPuzzles: anchorsAll.size, lineEndsWithPuzzles: ends.filter((n) => anchorsAll.has(n.key)).length, white: white.length, black: black.length, whiteIdeas: ideas(white), blackIdeas: ideas(black), whiteMateIn1: mateIn1(white), blackMateIn1: mateIn1(black), bySetting: statRows }, null, 1) + '\n');
+  writeFileSync(join(dir, 'stats.json'), JSON.stringify({ ...(flags.has('keep') ? { keep: [keepLo, keepHi], found: { white: everyOne.filter((p) => p.solver === 'white').length, black: everyOne.filter((p) => p.solver === 'black').length } } : {}), tree: { positions: anchorsTotal, lineEnds: ends.length }, anchorsWithPuzzles: anchorsAll.size, lineEndsWithPuzzles: ends.filter((n) => anchorsAll.has(n.key)).length, white: white.length, black: black.length, whiteIdeas: ideas(white), blackIdeas: ideas(black), whiteMateIn1: mateIn1(white), blackMateIn1: mateIn1(black), bySetting: statRows }, null, 1) + '\n');
   say(`export: ${white.length} White to solve, ${black.length} Black to solve (distinct positions), anchored at ${anchorsAll.size} of ${anchorsTotal} positions of the tree`);
-  for (const r of statRows) say(`  ${r.label}: ${r.games} games, ${r.whitePer100} White and ${r.blackPer100} Black puzzles per 100 games, ${r.anchors} anchors (${r.reachCovered}% of the tree's reach), median rating ${r.rating.median}`);
+  if (flags.has('keep')) say(`  kept ${all.length} of ${everyOne.length} found: those estimated ${keepLo} to ${keepHi}`);
+  for (const r of statRows) say(`  ${r.label}: ${r.games} games, ${r.whitePer100} White and ${r.blackPer100} Black puzzles per 100 games${'whiteKept' in r ? ` (${r.whiteKept} and ${r.blackKept} kept)` : ''}, ${r.anchors} anchors (${r.reachCovered}% of the tree's reach), median rating ${r.rating.median}`);
 }
 
 /** The app's file from a batch's puzzles.json (§5.299): anchors checked against the chapter as it stands. */
@@ -658,16 +768,29 @@ function appExportCmd(): void {
   const start = startPosition(ch);
   if (start) keys.add(positionKeyOf(start));
   for (const v of visits(ch)) keys.add(positionKeyOf(v.after));
-  const { file, dropped } = appFile([...(batch.white ?? []), ...(batch.black ?? [])], { study: study.meta.id, batch: batch.batch ?? 'unnamed', chapter: ch.id, keys });
+  const made = appFile([...(batch.white ?? []), ...(batch.black ?? [])], { study: study.meta.id, batch: batch.batch ?? 'unnamed', chapter: ch.id, keys });
+  let file = made.file;
+  const dropped = made.dropped;
+  const path = join(out, minedPuzzlesPath(study.meta.id));
+  let merged = '';
+  if (flags.has('merge') && existsSync(path)) {
+    // Never rewrite a file it can't read whole.
+    const old = parseMinedPuzzles(readFileSync(path, 'utf8'), study.meta.id);
+    if (!old.ok) stop(`--merge: ${minedPuzzlesPath(study.meta.id)} does not read (${old.errors.join('; ')}); not rewritten`);
+    if (old.value.problems.length) stop(`--merge: ${minedPuzzlesPath(study.meta.id)} has entries that don't read (${old.value.problems.join('; ')}); not rewritten`);
+    const m = mergeAppFile(old.value, file, { chapter: ch.id, keys });
+    file = m.file;
+    dropped.push(...m.dropped.map((d) => ({ ...d, why: `(already in the file) ${d.why}` })));
+    merged = `; merged: ${m.kept} kept from the file, ${m.added} added, ${m.repeats.length} already there`;
+  }
   const text = JSON.stringify(file, null, 1) + '\n';
   const read = parseMinedPuzzles(text, study.meta.id);
   if (!read.ok) stop(`the file written would not read: ${read.errors.join('; ')}`);
   if (read.value.problems.length) stop(`the file written would leave puzzles out: ${read.value.problems.join('; ')}`);
-  const path = join(out, minedPuzzlesPath(study.meta.id));
   mkdirSync(join(out, 'puzzles'), { recursive: true });
   writeFileSync(path, text);
   const w = file.puzzles.filter((p) => p.color === 'w').length;
-  say(`app-export: ${file.puzzles.length} puzzles (${w} White to solve, ${file.puzzles.length - w} Black to solve) into ${minedPuzzlesPath(study.meta.id)}, chapter ${ch.id}, batch ${file.batch}; ${dropped.length} dropped`);
+  say(`app-export: ${file.puzzles.length} puzzles (${w} White to solve, ${file.puzzles.length - w} Black to solve) into ${minedPuzzlesPath(study.meta.id)}, chapter ${ch.id}, batch ${[file.batch].flat().join(', ')}${merged}; ${dropped.length} dropped`);
   for (const d of dropped) say(`  dropped ${d.id}: ${d.why}`);
 }
 
@@ -708,14 +831,79 @@ function pgnOf(p: Mined, n: number, event: string): string {
   return `${head}\n\n{ ${p.solver === 'white' ? 'White' : 'Black'} to play after ${p.previousSan}${tried}. Estimated rating ${p.rating}; Maia finds the whole line: ${maiaText}. Themes: ${p.themes.join(', ')}. ${anchorText}. Source game: ${p.source.game} (seed ${p.source.seed}, ${p.source.system}). } ${body} *\n`;
 }
 
+
+/* ------------------------------------------------------------------ verify */
+
+/**
+ * A sample of a batch's puzzles checked again at --nodes (5,000,000 by default; MultiPV 2): at each move of the solver
+ * the solution's move must be the engine's best and an only move by the rules; at each reply the engine's best defence
+ * must leave the solver at +200 or more (else a better defence breaks the line); the line's end must still be +200 or a
+ * mate. Prints each and writes the verdicts (--out). The sample: --n puzzles, the first of each colour alternately in the
+ * file's order, or --ids.
+ */
+async function verifyCmd(): Promise<void> {
+  const from = JSON.parse(readFileSync(home(need('from')), 'utf8')) as { white?: Mined[]; black?: Mined[] };
+  const ids = flags.has('ids') ? new Set(flags.get('ids')!.split(',')) : undefined;
+  const n = num('n', 20);
+  const w = from.white ?? [];
+  const b = from.black ?? [];
+  const sample: Mined[] = [];
+  if (ids) sample.push(...[...w, ...b].filter((p) => ids.has(p.id)));
+  else for (let i = 0; sample.length < n && (i < w.length || i < b.length); i++) {
+    if (i < w.length) sample.push(w[i]!);
+    if (i < b.length && sample.length < n) sample.push(b[i]!);
+  }
+  const nodes = num('nodes', 5_000_000);
+  if (!process.env['STOCKFISH']) stop('STOCKFISH names no binary');
+  const pool = createEngines({ size: num('engines', 4), engine: 'native' });
+  const best = async (fen: string, k: number) => (await pool.search({ fen, nodes, lines: k })).filter((l) => l.pv[0]).map((l) => ({ score: l.score, move: l.pv[0]! }));
+  const verdicts = await Promise.all(
+    sample.map(async (p) => {
+      const { positions } = linePositions(p.fen, p.moves);
+      const solver = p.solver;
+      const faults: string[] = [];
+      for (let i = 0; i < p.moves.length && !faults.length; i++) {
+        const pos = positions[i]!;
+        const fen = fenOf(pos);
+        if (i % 2 === 0) {
+          const lines = await best(fen, 2);
+          const top = lines[0];
+          const mv = top ? moveOf(pos, top.move) : undefined;
+          if (!top || !mv || stdUci(pos, mv) !== p.moves[i]) faults.push(`move ${i / 2 + 1}: the engine's best is ${mv ? makeSan(pos, mv) : 'none'}, not ${p.sans[i]}`);
+          else if (onlyMove(lines, solver) === false) {
+            // ('mates', two mates in one, was settled when the puzzle was found: the best move that does not mate wins nothing much.)
+            const second = lines[1]!;
+            faults.push(`move ${i / 2 + 1}: a second solution (${makeSan(pos, moveOf(pos, second.move)!)} ${fmtScore(second.score, solver)} beside ${p.sans[i]} ${fmtScore(top.score, solver)})`);
+          }
+          if (!faults.length && i === p.moves.length - 1 && povCp(top!.score, solver) < 200 && !pos.clone().isCheckmate()) faults.push(`the end is ${fmtScore(top!.score, solver)}`);
+        } else {
+          const top = (await best(fen, 1))[0];
+          if (top && povCp(top.score, solver) < 200) faults.push(`reply ${(i + 1) / 2}: ${makeSan(pos, moveOf(pos, top.move)!)} holds (${fmtScore(top.score, solver)})`);
+        }
+      }
+      const ok = !faults.length;
+      say(`${ok ? 'OK  ' : 'FAIL'} ${p.id} ${p.solver} ${p.rating} ${p.previousSan} ${p.sans.join(' ')}${ok ? '' : `: ${faults.join('; ')}`}`);
+      return { id: p.id, solver: p.solver, rating: p.rating, ok, faults };
+    }),
+  );
+  pool.quit();
+  if (flags.has('out')) writeFileSync(home(flags.get('out')!), JSON.stringify({ nodes, verdicts }, null, 1) + '\n');
+  say(`verify at ${nodes.toLocaleString('en-US')} nodes: ${verdicts.filter((v) => v.ok).length} of ${verdicts.length} hold, ${verdicts.filter((v) => !v.ok).length} fail`);
+}
+
+const fmtScore = (s: { cp?: number; mate?: number }, side: 'white' | 'black'): string => {
+  const v = povCp(s as never, side);
+  return Math.abs(v) > 99_000 ? `${v > 0 ? '' : '-'}#${100_000 - Math.abs(v)}` : `${v >= 0 ? '+' : ''}${(v / 100).toFixed(2)}`;
+};
+
 /* ------------------------------------------------------------------ main */
 
 if (!cmd || cmd === '--help' || flags.has('help')) {
   say(readFileSync(import.meta.filename, 'utf8').split('\n').slice(1).filter((l, i, all) => all.slice(0, i + 1).every((x) => x.startsWith('//'))).map((l) => l.replace(/^\/\/ ?/, '')).join('\n'));
   process.exit(0);
 }
-const run = { tree: treeCmd, starts: async () => startsCmd(), extract: () => extractCmd(false), branch: () => extractCmd(true), recheck: recheckCmd, fit: fitCmd, rate: rateCmd, export: async () => exportCmd(), 'app-export': async () => appExportCmd() }[cmd ?? ''];
-if (!run) stop('a command: tree, starts, extract, branch, recheck, fit, rate, export or app-export (the head of scripts/audit/puzzlerun.ts)');
+const run = { tree: treeCmd, starts: async () => startsCmd(), extract: () => extractCmd(false), branch: () => extractCmd(true), recheck: recheckCmd, fit: fitCmd, refit: async () => refitCmd(), verify: verifyCmd, rate: rateCmd, export: async () => exportCmd(), 'app-export': async () => appExportCmd() }[cmd ?? ''];
+if (!run) stop('a command: tree, starts, extract, branch, recheck, fit, refit, rate, export, verify or app-export (the head of scripts/audit/puzzlerun.ts)');
 run().then(
   () => exitWhenWritten(0, settle),
   (e: unknown) => {

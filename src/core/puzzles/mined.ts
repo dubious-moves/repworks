@@ -1,9 +1,10 @@
 // Puzzles mined from simulated games (PLAN.md §5.298, §5.299): `puzzles/<repertoire sid>.json` in the
 // data repo, written only by a batch (`scripts/audit/puzzlerun.ts app-export`), read by the app with
-// the study, never written or merged by it. A new batch replaces the file whole. The owner's format
-// (2026-12-19, "Yes, as proposed"):
+// the study, never written or merged by it. A batch replaces the file whole, or adds its puzzles to it
+// (`app-export --merge`, §5.302): then `batch` is the list of the batches whose puzzles it holds, oldest
+// first, and each entry may name its own (`"batch"`). The owner's format (2026-12-19, "Yes, as proposed"):
 //
-//   { "version": 1, "study": "<sid>", "batch": "<batch name>",
+//   { "version": 1, "study": "<sid>", "batch": "<batch name>" | ["<batch name>", …],
 //     "puzzles": [ { "id": "sim-<8 hex>", "fen", "moves": [UCI…], "previousFen", "previousMove",
 //                    "rating", "themes": [Lichess's names], "color": "w"|"b", "anchor": "<position key>",
 //                    "chapter": "<cid>", "ply" }, … ] }
@@ -42,17 +43,21 @@ export interface MinedPuzzle {
   /** The chapter id (without the study's). */
   chapter: string;
   ply: number;
+  /** The batch that mined it, in a file that holds more than one (§5.302). */
+  batch?: string;
 }
 
 export interface MinedFile {
   version: 1;
   study: string;
-  batch: string;
+  /** The batch that wrote the file, or the batches whose puzzles it holds (a merged file, §5.302), oldest first. */
+  batch: string | string[];
   puzzles: MinedPuzzle[];
   /** Entries left out, and why. */
   problems: string[];
 }
 
+const isName = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const UCI = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 /** A position key: a FEN's first four fields. */
 const KEY = /^[1-8pnbrqkPNBRQK/]+ [wb] (-|[KQkqA-Ha-h]+) (-|[a-h][36])$/;
@@ -71,6 +76,7 @@ function entryProblem(e: Record<string, unknown>): string | undefined {
   if (typeof e['anchor'] !== 'string' || !KEY.test(e['anchor'])) return 'anchor must be a position key';
   if (typeof e['chapter'] !== 'string' || !/^[A-Za-z0-9]{8}$/.test(e['chapter'])) return 'chapter must be a chapter id';
   if (typeof e['ply'] !== 'number' || !Number.isInteger(e['ply']) || e['ply'] < 0) return 'ply must be a whole number';
+  if (e['batch'] !== undefined && !isName(e['batch'])) return 'batch must be a name';
   const turn = e['fen'].split(' ')[1];
   if (turn !== e['color']) return `color "${e['color']}" is not the side to move in fen`;
   if (!puzzlePlies({ fen: e['fen'], moves: e['moves'] as string[] })) return 'moves do not replay from fen';
@@ -93,9 +99,10 @@ export function parseMinedPuzzles(text: string, sid?: string): Parsed<MinedFile>
   if (o['version'] !== MINED_FORMAT) return { ok: false, errors: [`version must be 1, found ${JSON.stringify(o['version'])}`] };
   if (typeof o['study'] !== 'string' || !isId(o['study'])) return { ok: false, errors: ['study must be a study id'] };
   if (sid !== undefined && o['study'] !== sid) return { ok: false, errors: [`says it is study ${o['study']}, not ${sid}`] };
-  if (typeof o['batch'] !== 'string' || !o['batch'].trim()) return { ok: false, errors: ['batch must be a name'] };
+  const batch = o['batch'];
+  if (!isName(batch) && !(Array.isArray(batch) && batch.length > 0 && batch.every(isName))) return { ok: false, errors: ['batch must be a name or a list of names'] };
   if (!Array.isArray(o['puzzles'])) return { ok: false, errors: ['puzzles must be a list'] };
-  const out: MinedFile = { version: 1, study: o['study'], batch: o['batch'], puzzles: [], problems: [] };
+  const out: MinedFile = { version: 1, study: o['study'], batch: Array.isArray(batch) ? batch.slice() : batch, puzzles: [], problems: [] };
   const seen = new Set<string>();
   o['puzzles'].forEach((entry, i) => {
     const where = `puzzles[${i}]`;
@@ -118,6 +125,7 @@ export function parseMinedPuzzles(text: string, sid?: string): Parsed<MinedFile>
       anchor: e['anchor'] as string,
       chapter: e['chapter'] as string,
       ply: e['ply'] as number,
+      ...(isName(e['batch']) ? { batch: e['batch'] } : {}),
     });
   });
   return { ok: true, value: out };
