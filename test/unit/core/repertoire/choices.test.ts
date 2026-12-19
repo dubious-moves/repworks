@@ -13,7 +13,7 @@ import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { activeBranches, branchLines, choiceGroups, choiceId, isAlternative, isChoiceAt, optionalLines } from '../../../../src/core/repertoire/choices.ts';
 import { indexStudies, type Line } from '../../../../src/core/repertoire/index.ts';
-import { branchPlan, branchProgress, chapterRows, learnPlan, lineThrough, pickedPlan } from '../../../../src/core/train/browse.ts';
+import { branchAllPlan, branchPlan, branchProgress, chapterRows, learnPlan, lineThrough, pickedPlan } from '../../../../src/core/train/browse.ts';
 import { planSession } from '../../../../src/core/train/plan.ts';
 import { todaysQueue, type Day } from '../../../../src/core/train/queue.ts';
 import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
@@ -410,6 +410,20 @@ test('an alternative stays one, learned or not (§5.292): out of Learn k/n and n
   const s2 = new Map<string, CardState>([...main.cards.keys()].map((c) => [c, notDue]));
   s2.delete(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O d6 c3'));
   assert.deepEqual(show(todaysQueue(main, s2, { ...DEFAULT_TRAIN, newPerDay: 20 }, day).newLines), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O d6 c3']);
+});
+
+test('a checklist line\u2019s sessions never walk an alternative (the owner, 2026-12-19): Review all and Learn and review keep to the main move', () => {
+  // His report: "I'm still getting alternative lines in my review/learn queue started from a Checklist item [...]
+  // I've been forced to play different moves at the same position". Both branches learned, the alternative's moves due.
+  const ix = index(chapter('Ruy', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 (4. Bxc6 dxc6 5. O-O f6 (5... Bg4 6. h3)) 4... Nf6 5. O-O'));
+  const alt = new Set(ix.lines.filter((l) => l.path.includes('Bxc6')).flatMap((l) => l.cards.filter((c, i) => i >= 3)));
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, alt.has(c) ? dueNow : notDue]));
+  for (const plan of [branchAllPlan(ix, states, DEFAULT_TRAIN, day, ix.lines, 'Study001'), branchPlan(ix, states, DEFAULT_TRAIN, day, ix.lines, 'Study001')]) {
+    assert.ok(!plan.lines.some((l) => l.line.path.includes('Bxc6')), show(plan.lines.map((l) => l.line)).join(' / '));
+    assert.ok(!plan.lines.some((l) => l.ask.some((c) => alt.has(c))));
+  }
+  // Review all walks the main line, its choice offered there as in any review.
+  assert.deepEqual(show(branchAllPlan(ix, states, DEFAULT_TRAIN, day, ix.lines, 'Study001').lines.map((l) => l.line)), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
 });
 
 // ---- An alternative's other lines (§5.293, the owner, 2026-12-17) ----

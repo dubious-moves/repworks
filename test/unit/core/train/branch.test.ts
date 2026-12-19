@@ -134,10 +134,11 @@ test('Review all (§5.275): with nothing due, every learned move asked once, eac
     all.lines.map((l) => [l.kind, l.line.cid, l.line.path.at(-1), l.ask.length, l.teach.length]),
     [
       ['review', 'Open', 'Ba4', 4, 0],
-      ['review', 'Open', 'c3', 2, 0],
       ['review', 'ByNf3', 'd4', 3, 0],
     ],
   );
+  // 3. Bc4 is an alternative to 3. Bb5 (a choice, §5.283): its line is never a walk of its own (the owner, 2026-12-19).
+  assert.ok(!all.lines.some((l) => l.line.path.includes('Bc4')));
   // A move in two lines is asked once, on the first that holds it.
   const asked = all.lines.flatMap((l) => l.ask);
   assert.equal(new Set(asked).size, asked.length);

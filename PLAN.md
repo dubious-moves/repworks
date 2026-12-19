@@ -18393,3 +18393,20 @@ chapter and by anchor, the pool with Lichess's and the setting, the id space in 
 puzzles file in a fake data repo, ready with nothing asked of the dataset, White's solved and synced as `z|sim-…` and
 retired, Black's threat out with the setting off and dealt with it on, the board turned and the question asked; a file
 that can't be read named on the card and never rewritten). Live: TESTING.md.
+
+#### 5.300 A checklist line's Review all walks no alternative (the owner, 2026-12-19, built)
+
+"I'm still getting alternative lines in my review/learn queue started from a Checklist item. This shouldn't happen. It has
+lead to confusion and uncertainty in some moves because I've been forced to play different moves at the same position."
+
+What it was, read from the code and reproduced in a test (not measured on his data): §5.283 said a checklist line's Learn
+and Review all leave optional lines out, and Learn and the plain session (`branchPlan`) did; Review all's second part
+(`branchAllPlan`: every learned move not yet asked, on the lines holding it) took every line through the checklist line's
+end, alternatives too. So once an alternative was learned (chosen once, §5.292) Review all walked it as a line of its own
+after the main line, asking its move at the very position where the main line had just asked the main move.
+
+- **Fixed**: `branchAllPlan` leaves out every line `optionalLines` names, as `branchPlan` and `learnPlan` do. An
+  alternative is walked only by choosing it at the choice on the main line's walk (§5.283), its other lines then (§5.293).
+- Tests: `choices.test.ts` (both branches learned, the alternative's moves due: neither Review all nor Learn and review walks
+  it or asks its moves; Review all walks the main line alone), `branch.test.ts` (its fixture's 3. Bc4 beside 3. Bb5, a
+  choice since §5.283, was walked by Review all as a line of its own; now left out). Live: TESTING.md.

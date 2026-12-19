@@ -380,7 +380,8 @@ export function branchPlan(index: RepertoireIndex, states: States, settings: Tra
  * "Review all" on a checklist line's lines (§5.275): what `branchPlan` does (due moves, new lines),
  * then every other move already learned asked too, due or not, in the lines that hold it (each
  * walked to its end, or to the move never answered). A move asked early is recorded as any reviewed
- * move asked is (§5.106); pooled and suspended moves are left to their own reviews.
+ * move asked is (§5.106); pooled and suspended moves are left to their own reviews, and a line through a
+ * choice's alternative is never walked (its branch is taken by choosing it on the main line's walk).
  */
 export function branchAllPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string, rankOf?: RankOf): SessionPlan {
   const base = branchPlan(index, states, settings, day, lines, scope, rankOf);
@@ -390,9 +391,13 @@ export function branchAllPlan(index: RepertoireIndex, states: States, settings: 
     for (const c of l.teach) handled.add(c);
     for (const w of l.ways ?? []) for (const c of w.cards) handled.add(c);
   }
+  // An alternative is walked only by choosing it at the choice (§5.283, §5.293): a line through one is
+  // never a walk of its own here, or its moves would be asked at the very position the main line asks
+  // another (the owner, 2026-12-19: "I've been forced to play different moves at the same position").
+  const optional = optionalLines(index, (c) => statusOf(states.get(c)) !== 'fresh', (c) => states.get(c)?.suspended === true);
   const extra: PlannedLine[] = [];
   for (const line of lines) {
-    if (line.paused) continue;
+    if (line.paused || optional.has(line)) continue;
     let end = line.path.length;
     line.cards.forEach((card, i) => {
       if (fresh(states.get(card))) end = Math.min(end, line.plies[i]!);

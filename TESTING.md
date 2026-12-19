@@ -737,6 +737,9 @@ led to the one asked about. The first model ignores them, so nothing changes the
 - A checklist line over a chapter with alternatives: Learn and Review all skip the alternatives you haven't chosen; the
   progress counts them out ("N alternative lines not chosen yet, left out"). The line list shows them as "Alternative",
   with "N alt" beside the chapter, and the chapter's "Learn n/m" leaves them out. Right?
+- Again since 2026-12-19 (PLAN.md §5.300, your report that a checklist line's session still made you play different
+  moves at one position): Review all on a checklist line with an alternative you have learned walks only the main
+  line, with the choice offered there; no walk of its own along the alternative, its moves never asked as a line. Right?
 - "Train this line" started above a choice (your 9. Qa4+ Nfd7!? / 9... Nbd7 case, 2026-12-13): at the choice you are
   asked; play either branch and the walk follows it ("…: your other branch, followed", or taught when never learned),
   never "find it".
