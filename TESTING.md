@@ -2826,3 +2826,9 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   played for you. Off again, none should be dealt.
 - Solve a mined puzzle on one device, sync both: it should not be dealt on the other for 60 days, and the record's
   Puzzles should count it on both.
+
+### The page's memory on each change of the data (PLAN.md §5.301, 2026-12-19)
+
+- On the phone, pause or unpause many lines of the 1. Nc3 study one after another from the line list, as on 2026-12-19:
+  the page should no longer crash ("Aw, Snap!"), and each pause should show sooner. If it still crashes, say which page
+  and what was on: Maia, Lc0, the graphics processor, Stockfish 19 with its full net, and how long the page had been open.

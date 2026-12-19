@@ -87,7 +87,23 @@ export interface Pools {
 }
 
 const nodeId = (sid: string, cid: string, path: readonly string[]) => `${sid}\t${cid}\t${path.join(' ')}`;
-const occId = (o: Occurrence) => nodeId(o.sid, o.cid, o.path);
+/**
+ * Each occurrence's node id, made once: the occurrences live as long as their chapter's index part,
+ * which a load keeps while the chapter's text is unchanged, so a change elsewhere (a line paused)
+ * joins no path again. Joined anew on every reading, they were most of what a phone allocated for
+ * each change (2026-12-19: a page crashed out of memory while lines were paused one by one).
+ */
+const occIds = new WeakMap<Occurrence, string>();
+function occId(o: Occurrence): string {
+  let id = occIds.get(o);
+  if (id === undefined) occIds.set(o, (id = nodeId(o.sid, o.cid, o.path)));
+  return id;
+}
+/** The node an occurrence's move is played from: its id without the last move (SAN has no space or tab). */
+const parentId = (o: Occurrence): string => {
+  const id = occId(o);
+  return id.slice(0, Math.max(id.lastIndexOf(' '), id.lastIndexOf('\t') + 1));
+};
 /** Whose move a card is: the side to move in its position (the key's second field). */
 const sideOfCard = (card: CardId): Color => (card.split('|')[1]?.split(' ')[1] === 'b' ? 'black' : 'white');
 
@@ -117,14 +133,21 @@ export interface RouteCandidate {
 /** The node id of an occurrence, as `RouteCandidate.moves` holds them. */
 export const occurrenceId = (o: Occurrence): string => occId(o);
 
+type Nodes = { keyOf: Map<string, PositionKey>; children: Map<string, Set<string>>; sideOf: Map<string, Color> };
+/** Read once per index: the pools, the queue's index with them and the list's line ends all read it. */
+const nodesCache = new WeakMap<RepertoireIndex['reached'], Nodes>();
+
 /** Each node's position, the moves each node goes on with, and each chapter's side. */
-function nodesOf(index: RepertoireIndex) {
+function nodesOf(index: RepertoireIndex): Nodes {
+  // By the reached map, which the index with marks or pools (`{ ...index }`) shares with the one read.
+  const cached = nodesCache.get(index.reached);
+  if (cached) return cached;
   const keyOf = new Map<string, PositionKey>();
   const children = new Map<string, Set<string>>();
   for (const [key, occs] of index.reached) {
     for (const o of occs) {
       keyOf.set(occId(o), key);
-      const parent = nodeId(o.sid, o.cid, o.path.slice(0, -1));
+      const parent = parentId(o);
       let set = children.get(parent);
       if (!set) children.set(parent, (set = new Set()));
       set.add(o.san);
@@ -132,7 +155,9 @@ function nodesOf(index: RepertoireIndex) {
   }
   const sideOf = new Map<string, Color>();
   for (const line of index.lines) if (line.cards.length && !sideOf.has(`${line.sid}\t${line.cid}`)) sideOf.set(`${line.sid}\t${line.cid}`, sideOfCard(line.cards[0]!));
-  return { keyOf, children, sideOf };
+  const nodes = { keyOf, children, sideOf };
+  nodesCache.set(index.reached, nodes);
+  return nodes;
 }
 
 /** Every node on a line that is not paused, by node id. */
@@ -248,7 +273,7 @@ export function lineEnds(index: RepertoireIndex): Map<Line, LineEnd> {
  * None when no node or several go on (a copy, §5.261), when it has no own move or more than `limit`,
  * when one of its moves is played anywhere else, or when every line through it is paused.
  */
-function drilledWay(index: RepertoireIndex, nodes: ReturnType<typeof nodesOf>, isCounted: (id: string) => boolean, pool: RoutePool, limit: number, pooled: ReadonlyMap<CardId, CardId>): Way | undefined {
+function drilledWay(index: RepertoireIndex, nodes: Nodes, isCounted: (id: string) => boolean, pool: RoutePool, limit: number, pooled: ReadonlyMap<CardId, CardId>): Way | undefined {
   const { keyOf, children, sideOf } = nodes;
   const goers = (index.reached.get(pool.key) ?? []).filter((o) => isCounted(occId(o)) && [...(children.get(occId(o)) ?? [])].some((san) => isCounted(nodeId(o.sid, o.cid, [...o.path, san]))) && sideOf.get(`${o.sid}\t${o.cid}`) === pool.side);
   if (goers.length !== 1) return undefined;

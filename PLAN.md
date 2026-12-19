@@ -18410,3 +18410,32 @@ after the main line, asking its move at the very position where the main line ha
 - Tests: `choices.test.ts` (both branches learned, the alternative's moves due: neither Review all nor Learn and review walks
   it or asks its moves; Review all walks the main line alone), `branch.test.ts` (its fixture's 3. Bc4 beside 3. Bb5, a
   choice since §5.283, was walked by Review all as a line of its own; now left out). Live: TESTING.md.
+
+#### 5.301 The page's memory on each change of the data (the owner, 2026-12-19, built)
+
+"I keep getting this crash on my phone recently. Hasn't always been a problem. … I'm guessing it's related to memory."
+(Chrome's "Aw, Snap!" page, on the phone, at 17:04.)
+
+What it was, measured in the cloud on an emulated phone (Pixel 7, headless Chromium) with his data repo's files as they
+stood at 15:57 UTC (15 MB without `notes/`), not on his phone: his phone's log has 50 lines paused in the 1. Nc3 study
+between 16:35 and 16:43 his time, one every 3 to 5 seconds, before the crash. Each change of the data (a line paused, a review
+recorded) reads every study, progress and puzzles file again and builds the training index anew (`loadTraining`), and the
+line list its rows. On his data that allocated about 175 MB a pause, most of it the route pools (§5.260: every
+occurrence's node id, its whole path joined, made again three or four times a reading), then the mined puzzles (§5.299:
+each file checked again by playing every puzzle's moves) and the enrolled idea studies (parsed again). Readings were not
+held back: a pause during one started another, each with every file and a new index in memory. 40 pauses 3 s apart took
+the page's renderer from 360 MB to 660 to 720 MB and its JS heap to 310 MB; with the CPU slowed 4× (a phone), 20 pauses
+peaked at 805 MB. With no engine on, the page holds 260 MB (55 MB of heap after a collection); Maia adds about 260 MB while
+its worker lives (300 at its start), Lc0 about 130, Stockfish little.
+
+- **Fixed**: one reading of the training data at a time, and at most one more after it (`refreshTrainData`); each
+  occurrence's node id made once and kept with the occurrence, which lives while its chapter's text is unchanged, and the
+  pools' nodes read once per index (`pools.ts`); a mined puzzles file parsed again only when its text changed
+  (`loadTraining`); the idea studies parsed again only when one of their files changed (`ideas.ts`). Measured the same way:
+  20 pauses with the CPU slowed 4× allocated 1.4 GB in place of 3.4, the page was busy 25 s in place of 41, the renderer
+  peaked at 690 MB in place of 805 and the heap at 320 MB in place of 409. Nothing the app shows changed.
+- Not done: what is left of a change's cost (about 70 MB a pause) is spread out: the paused lines' nodes in the pools
+  (`liveNodes`, every prefix of every line joined), the progress files read and replayed whole, the index combined anew,
+  the line list's rows. Reading only what changed would take a change of how the app reads its data, not a fix. Maia's
+  memory is onnxruntime's for the model (its arena and memory pattern off changed nothing, measured).
+- Live: TESTING.md.

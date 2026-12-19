@@ -44,8 +44,13 @@ async function readIdeaStudies(id: string): Promise<void> {
     return;
   }
   const files = await store.read((p) => p.startsWith('studies/') && sids.has(p.split('/')[1]!));
-  if (mine === reading) ideaRead.value = { id, studies: studiesFromFiles(files).studies };
+  if (mine !== reading) return;
+  // Read again on every change of the data (a line paused, a review): parsed only when a file changed.
+  const same = lastRead && lastRead.files.size === files.size && [...files].every(([p, t]) => lastRead!.files.get(p) === t);
+  if (!same) lastRead = { files, studies: studiesFromFiles(files).studies };
+  ideaRead.value = { id, studies: lastRead!.studies };
 }
+let lastRead: { files: ReadonlyMap<string, string>; studies: StudyChapters[] } | undefined;
 
 let started = false;
 /** Reads the enrolled studies now, and again when the data or the enrolments change. */

@@ -91,6 +91,8 @@ export interface TrainData {
 
 /** Each chapter file's parse and index part, kept while its text is the same (§5.1). */
 const parts = new Map<string, { text: string; chapter?: Chapter; part: ChapterIndexing }>();
+/** Each mined puzzles file as last read, kept while its text is the same: checking one plays every puzzle's moves. */
+const minedRead = new Map<string, { text: string; read: ReturnType<typeof parseMinedPuzzles> }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p === SETTINGS_FILE);
@@ -115,7 +117,9 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
       if (read.ok) ideaLinks.set(where.sid, read.value.links);
     } else if (where.kind === 'puzzles') {
       // One that can't be read deals none of its puzzles, and is never rewritten (§5.299).
-      const read = parseMinedPuzzles(text, where.sid);
+      let kept = minedRead.get(path);
+      if (kept?.text !== text) minedRead.set(path, (kept = { text, read: parseMinedPuzzles(text, where.sid) }));
+      const read = kept.read;
       if (!read.ok) minedNotes.push(`${path} can't be read (${read.errors[0]}): its puzzles are left out`);
       else {
         minedPuzzles.set(where.sid, read.value.puzzles);
@@ -152,6 +156,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
     }
   }
   for (const path of parts.keys()) if (!seen.has(path)) parts.delete(path);
+  for (const path of minedRead.keys()) if (!files.has(path)) minedRead.delete(path);
   const indexMs = performance.now() - began;
 
   const params = { ...DEFAULT_PARAMS, retention: settings.retention };
@@ -182,17 +187,36 @@ export function useWayWeights(w: typeof wayWeights): void {
 }
 
 export const trainData = signal<TrainData | undefined>(undefined);
-let reading = 0;
-export async function refreshTrainData(store: IdbStore): Promise<void> {
-  const mine = ++reading;
-  try {
-    const data = await loadTraining(store);
-    if (mine === reading) trainData.value = data;
-    // The pools' ways weighted by the games, measured behind training (§5.262), read again once kept.
-    if (mine === reading && wayWeights) void wayWeights.measure(data.index, data.chapters, () => void refreshTrainData(store));
-  } catch {
-    // The home card and the move panel go without; a session says why.
+/**
+ * One reading at a time, and at most one more after it: a change during a reading reads again once
+ * it ends, however many came. Each reading holds every file and a new index while it runs, and on a
+ * phone lines paused one after another started a reading each before the last had ended, until the
+ * page ran out of memory (2026-12-19).
+ */
+let running: Promise<void> | undefined;
+let again = false;
+export function refreshTrainData(store: IdbStore): Promise<void> {
+  if (running) {
+    again = true;
+    return running;
   }
+  running = (async () => {
+    do {
+      again = false;
+      try {
+        const data = await loadTraining(store);
+        if (again) continue;
+        trainData.value = data;
+        // The pools' ways weighted by the games, measured behind training (§5.262), read again once kept.
+        if (wayWeights) void wayWeights.measure(data.index, data.chapters, () => void refreshTrainData(store));
+      } catch {
+        // The home card and the move panel go without; a session says why.
+      }
+    } while (again);
+    // In the same turn as the last check of `again`: a change after it starts a reading of its own.
+    running = undefined;
+  })();
+  return running;
 }
 
 export function mistakesOf(data: TrainData, now: number): Mistake[] {
