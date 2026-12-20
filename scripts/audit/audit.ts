@@ -401,7 +401,7 @@ import { readProgress } from '../../src/core/progress/files.ts';
 import { deckPositions, listed, missesOf, missesText } from './misses.ts';
 import { lostBranches, studyChoices, twoMovesNotChoice } from './studychoices.ts';
 import { ALT_DEFAULTS, altScanNotes, altScanText, scanAlternatives, type AltPorts } from './altscan.ts';
-import { engineCallsUnder, engineCallsOf, engineMovesIn } from './engineonly.ts';
+import { engineCallsUnder, engineCallsOf, engineMovesIn, engineReading } from './engineonly.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { COMPACT_BYTES, compactedText, compactStore, filterLines } from '../cachefile.ts';
 import { checkComment, checkText, count, countsText, mistakeMark, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
@@ -977,9 +977,17 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   // ENGINE ONLY (his rule of 2026-12-16): moves grow marked as resting on the engines alone, found in the study from the
   // batch folders' calls.json; a repertoire study holds none unless targets.engineOnly says otherwise (a trial may).
   {
-    const engine = engineMovesIn(chapters, engineCallsUnder([join(o.side.dir, 'notes', o.sid, 'batches')])).filter((c) => c.flag === 'ENGINE ONLY');
+    // A later batch's SETTLED record with its evidence cancels a call (§5.305): named here with the record and its numbers;
+    // one without the evidence cancels nothing, and is named too.
+    const read = engineReading(chapters, engineCallsUnder([join(o.side.dir, 'notes', o.sid, 'batches')]), state.screen?.practicalGap ?? PRACTICAL_GAP);
+    const engine = read.found.filter((c) => c.flag === 'ENGINE ONLY');
+    const cancelled = read.cancelled.filter((c) => c.flag === 'ENGINE ONLY');
     const target = state.targets.engineOnly ?? (o.study.meta.kind === 'repertoire' ? 0 : Infinity);
-    add('engine-only moves', engine.length <= target, `${engine.length} move(s) of the study that grow marked ENGINE ONLY (resting on the engines alone; his rule of 2026-12-16: never in the repertoire unless explored deeply or the line is sharp; target ${Number.isFinite(target) ? `at most ${target}` : 'none: not a repertoire study'})`, engine.map((c) => `${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}`));
+    add('engine-only moves', engine.length <= target, `${engine.length} move(s) of the study that grow marked ENGINE ONLY (resting on the engines alone; his rule of 2026-12-16: never in the repertoire unless explored deeply or the line is sharp; target ${Number.isFinite(target) ? `at most ${target}` : 'none: not a repertoire study'})${cancelled.length ? `; ${cancelled.length} cancelled by a later batch's SETTLED record` : ''}${read.refused.length ? `; ${read.refused.length} SETTLED record(s) without the evidence, cancelling nothing` : ''}`, [
+      ...engine.map((c) => `${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}`),
+      ...cancelled.map((c) => `cancelled: ${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}, by SETTLED in ${relative(o.side.dir, c.by.file)}: ${c.text}`),
+      ...read.refused.map((c) => `not cancelling: SETTLED ${c.line} ${c.move} in ${relative(o.side.dir, c.file)}: ${c.why}`),
+    ]);
   }
   add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes (${notes.elsewhere} into another repertoire study of the side, read there), ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => (n.away ? `${n.line} (${n.chapter}): "${n.was}" names a line this study no longer has, and its position goes on only in another study: give it back its line here, or "${n.now}"` : `${n.line} (${n.chapter}): should be "${n.now}"`)), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
 

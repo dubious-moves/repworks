@@ -18643,7 +18643,7 @@ swipe, the move animated and its square filled, pieces faded by focus and one hi
 answer and the hint then right, Show, Play with Speak through a fake speech port waiting at the "your move", the events
 synced, done and gone from the home, a file that can't be read named and never rewritten). Live: TESTING.md.
 
-#### 5.305 A system grown at a root another order reaches by a note, and seven smaller tools faults (2026-12-20, built)
+#### 5.305 A system grown at a root another order reaches by a note, and eight smaller tools faults (2026-12-20, built)
 
 Found by the batches polish-bb4-2026-12-20 and polish-c5-2026-12-20 on the study 1. Nc3: the owner wants 5. Ne2 compared with
 5. Bd3 at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4, as whole systems (`grow`, then `compare --deep`), and `grow` could not grow
@@ -18693,9 +18693,21 @@ The smaller faults, each from a batch's Faults section:
 6. **`screened` reads `moves.json.gz`** too.
 7. **`unlock --study <id>` of a removed study** (deck-h2-2026-12-19): with no `studies/<id>/` and a lock at
    `notes/<id>/lock.json`, the lock is released as any other (the session's own, `--session` as before).
+8. **A settled ENGINE ONLY move stops counting** (the coordinator, 2026-12-20, from the batch ne2-swap-2026-12-20; his word:
+   it does not weaken the rule, it lets `check` see that the evidence now exists). `check` counted an ENGINE ONLY call from
+   every batch folder's calls.json by position and move, so a move a later batch explored and Practical then chose again
+   kept counting. A later batch writes a SETTLED record (`<batch>/settled/calls.json`: `line`, `move`, `flags:
+   ["SETTLED"]`, `how`, and `practical: { depth, rows: [{ san, value, unvalued? }] }`). It cancels the ENGINE ONLY and SHARP
+   calls of that position and move, by any order, only with its evidence (`settledBy`, `scripts/audit/engineonly.ts`):
+   Practical at depth 5 or more, every row valued (UNVALUED under a quarter), the move among them and no row 3+ points above
+   it (`screen.practicalGap`). `check` names each call it cancelled, the batch file of the call and of the record, and the
+   numbers, and each record without that evidence ("not cancelling" with why). `moves` and `apply` read the same
+   (`engineReading`). The PC batch's draft patch cancelled on the flag alone, with nothing said; this one asks the numbers.
 
 Tests: `test/unit/scripts/auditGrow.test.ts` (the root's note kept and a note into the cut subtree moved, at 4... Bb4 and at
 4... c5 on his lines, an order by position; the command on a fixture: the message at the note's order, the grow with the
 cut, the reach over both orders, `--deep-like` by the note's order, `apply` and `check` on a scratch, `compare` at both
 orders), `auditScreenOnce.test.ts` (the batch's own folder read from a scratch, the words), `chapterDiff.test.ts` (a new
-chapter's notes), `auditFaults1220.test.ts` (the note's part, add-chapters, a flag with no value, screened's .gz, unlock).
+chapter's notes), `auditFaults1220.test.ts` (the note's part, add-chapters, a flag with no value, screened's .gz, unlock,
+`check` with a SETTLED record and one without evidence), `auditDeepFaults1216.test.ts` (the SETTLED evidence and what it
+cancels).

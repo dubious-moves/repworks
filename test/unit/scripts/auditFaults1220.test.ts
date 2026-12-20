@@ -4,7 +4,8 @@
 //   (h2-ideas-2026-12-18, deck-h2-2026-12-19);
 // - a flag with no value says what it takes, by the command's usage lines, exit 2 (lint --notes, apply-queue-2026-12-20);
 // - screened reads moves.json.gz (polish-c5-2026-12-20);
-// - unlock releases the lock of a study that was removed (deck-h2-2026-12-19).
+// - unlock releases the lock of a study that was removed (deck-h2-2026-12-19);
+// - check names an ENGINE ONLY call a SETTLED record with its evidence cancelled, and a record without it (ne2-swap-2026-12-20).
 //
 // Controls run on this file (2026-12-20), each undone after it failed the test named: transposeNotes writing the whole comment
 // → "a note's rewrite"; add-chapters without the source's headers → "add-chapters"; screenedIn without .gz → "screened";
@@ -156,6 +157,27 @@ test('unlock releases the lock of a study that was removed (deck-h2-2026-12-19)'
     const none = run(['unlock', repo, '--study', 'Nope0001']);
     assert.equal(none.status, 2);
     assert.match(none.stderr, /no study "Nope0001"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('check names an ENGINE ONLY call a later batch\'s SETTLED record cancelled, with the record and its numbers, and one without evidence (ne2-swap-2026-12-20)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-settled-'));
+  try {
+    const { repo, sid, file } = repoOf(dir);
+    file(`notes/${sid}/batches/trial/grow/calls.json`, JSON.stringify([{ line: '1. d4 d5 2. Nf3 Nf6', move: 'c4', flags: ['ENGINE ONLY'] }, { line: '1. d4 d5', move: 'Nf3', flags: ['ENGINE ONLY'] }]));
+    const before = run(['check', repo, '--study', sid]);
+    assert.match(before.stdout, /engine-only moves.*2 move\(s\) of the study that grow marked ENGINE ONLY/);
+    file(`notes/${sid}/batches/swap/settled/calls.json`, JSON.stringify([
+      { line: '1. d4 d5 2. Nf3 Nf6', move: 'c4', flags: ['SETTLED'], how: 'explored, then grow with the rows valued', practical: { depth: 5, rows: [{ san: 'c4', value: 56.2 }, { san: 'Bf4', value: 55.0 }] } },
+      { line: '1. d4 d5', move: 'Nf3', flags: ['SETTLED'], how: 'decided by hand' },
+    ]));
+    const after = run(['check', repo, '--study', sid]);
+    assert.match(after.stdout, /engine-only moves.*1 move\(s\) of the study that grow marked ENGINE ONLY.*; 1 cancelled by a later batch's SETTLED record; 1 SETTLED record\(s\) without the evidence, cancelling nothing/);
+    assert.match(after.stdout, /cancelled: 1\. d4 d5 2\. Nf3 Nf6 3\. c4 \(Main\): c4, from notes\/Study001\/batches\/trial\/grow\/calls\.json, by SETTLED in notes\/Study001\/batches\/swap\/settled\/calls\.json: Practical d5: c4 56\.2 against Bf4 55\.0; explored, then grow with the rows valued/);
+    assert.match(after.stdout, /not cancelling: SETTLED 1\. d4 d5 Nf3 in notes\/Study001\/batches\/swap\/settled\/calls\.json: no Practical answer in the record/);
+    assert.match(after.stdout, /1\. d4 d5 2\. Nf3 \(Main\): Nf3, from notes\/Study001\/batches\/trial\/grow\/calls\.json/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

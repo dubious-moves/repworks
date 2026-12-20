@@ -316,7 +316,7 @@ import { mkdirSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { sharpness } from '../../../scripts/audit/grow.ts';
 import { linesPgn } from '../../../scripts/audit/explore.ts';
-import { engineCallsUnder, engineMovesIn } from '../../../scripts/audit/engineonly.ts';
+import { engineCallsUnder, engineMovesIn, engineReading, settledBy } from '../../../scripts/audit/engineonly.ts';
 import { makeFen } from 'chessops/fen';
 
 const fenAt = (line: string) => makeFen(positionAt(sansOf(line))!.toSetup());
@@ -378,6 +378,50 @@ test('ENGINE ONLY moves found in a study from the batch folders\' calls.json (ch
     const ch = chapterOf('1. d4 d5 (1... e6 2. c4 d5 3. Nc3) 2. c4 e6 (2... c6 3. Nf3) 3. Nc3', 'ch', 'Main');
     const found = engineMovesIn([ch], calls);
     assert.deepEqual(found.map((c) => [c.at, c.flag]), [['1. d4 d5 2. c4 e6 3. Nc3', 'ENGINE ONLY'], ['1. d4 d5 2. c4 c6 3. Nf3', 'SHARP']], 'one position, one count, whatever the order into it');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a later batch\'s SETTLED record with its Practical evidence cancels the ENGINE ONLY and SHARP calls of that position and move; one without cancels nothing (ne2-swap-2026-12-20, §5.305)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-engine-'));
+  try {
+    mkdirSync(join(dir, 'trial', 'grow'), { recursive: true });
+    writeFileSync(join(dir, 'trial', 'grow', 'calls.json'), JSON.stringify([
+      { line: '1. d4 d5 2. c4 e6', move: 'Nc3', flags: ['ENGINE ONLY'] },
+      { line: '1. d4 d5 2. c4 c6', move: 'Nf3', flags: ['SHARP'] },
+      { line: '1. d4 Nf6 2. c4 e6', move: 'Nc3', flags: ['ENGINE ONLY'] },
+      { line: '1. d4 d5 2. c4 dxc4', move: 'e3', flags: ['ENGINE ONLY'] },
+    ]));
+    mkdirSync(join(dir, 'swap', 'settled'), { recursive: true });
+    const rows = (list: [string, number, number?][]) => list.map(([san, value, unvalued]) => ({ san, value, ...(unvalued !== undefined ? { unvalued } : {}) }));
+    writeFileSync(join(dir, 'swap', 'settled', 'calls.json'), JSON.stringify([
+      // By another order into the same position: cancels 3. Nc3 after 2... e6.
+      { line: '1. c4 e6 2. d4 d5', move: 'Nc3', flags: ['SETTLED'], how: 'explored with cdbexplore, then grow', practical: { depth: 5, rows: rows([['Nc3', 55.1], ['Nf3', 54.0]]) } },
+      // Within 3 of the top: still the move Practical keeps.
+      { line: '1. d4 d5 2. c4 c6', move: 'Nf3', flags: ['SETTLED'], practical: { depth: 7, rows: rows([['Nc3', 56.0], ['Nf3', 54.2]]) } },
+      // Another move: 3. Nc3 after 1... Nf6 stands.
+      { line: '1. d4 Nf6 2. c4 e6', move: 'g3', flags: ['SETTLED'], practical: { depth: 5, rows: rows([['g3', 55]]) } },
+      // Without the evidence: a row UNVALUED, nothing cancelled.
+      { line: '1. d4 d5 2. c4 dxc4', move: 'e3', flags: ['SETTLED'], practical: { depth: 5, rows: rows([['e3', 55], ['e4', 54, 0.4]]) } },
+    ]));
+    const calls = engineCallsUnder([dir]);
+    const ch = chapterOf('1. d4 d5 (1... Nf6 2. c4 e6 3. Nc3) 2. c4 e6 (2... c6 3. Nf3) (2... dxc4 3. e3) 3. Nc3', 'ch', 'Main');
+    const read = engineReading([ch], calls);
+    assert.deepEqual(read.found.map((c) => [c.at, c.flag]), [['1. d4 d5 2. c4 dxc4 3. e3', 'ENGINE ONLY'], ['1. d4 Nf6 2. c4 e6 3. Nc3', 'ENGINE ONLY']]);
+    assert.deepEqual(read.cancelled.map((c) => [c.at, c.flag, c.text]), [
+      ['1. d4 d5 2. c4 e6 3. Nc3', 'ENGINE ONLY', 'Practical d5: Nc3 55.1 against Nf3 54.0; explored with cdbexplore, then grow'],
+      ['1. d4 d5 2. c4 c6 3. Nf3', 'SHARP', 'Practical d7: Nf3 54.2 against Nc3 56.0'],
+    ]);
+    assert.deepEqual(read.refused.map((c) => c.why), ['rows not valued: e4 UNVALUED 40%']);
+    assert.deepEqual(engineMovesIn([ch], calls).map((c) => c.at), read.found.map((c) => c.at), 'moves and apply read the same');
+    // The evidence by the audit's rules.
+    const by = (practical: unknown) => settledBy({ move: 'Nc3', practical });
+    assert.deepEqual(by(undefined), { ok: false, why: 'no Practical answer in the record ("practical": { "depth", "rows" })' });
+    assert.deepEqual(by({ depth: 3, rows: rows([['Nc3', 55]]) }), { ok: false, why: 'Practical at depth 3: 5 or more is needed' });
+    assert.deepEqual(by({ depth: 5, rows: rows([['Nf3', 55]]) }), { ok: false, why: 'Nc3 has no row in its Practical answer' });
+    assert.deepEqual(by({ depth: 5, rows: [{ san: 'Nc3' }] }), { ok: false, why: 'rows not valued: Nc3 no value' });
+    assert.deepEqual(by({ depth: 5, rows: rows([['Nc3', 52], ['Nf3', 55]]) }), { ok: false, why: 'Practical d5 has Nf3 55.0 3+ above Nc3 52.0: not the move it keeps' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

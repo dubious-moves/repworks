@@ -166,7 +166,15 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   ONLY (fine in a trial, never in the repertoire: explore it, or decide it by hand and say so in the report), or SHARP
   where the position is an only move, a tactic or a check. Give `--explore-out $W/sharp-F.pgn` and run cdbexplore on it
   (`explore-run`, as for `explore-pgn --moves`) before the system goes into the repertoire; `check` counts ENGINE ONLY
-  moves against `targets.engineOnly` and `apply` warns.
+  moves against `targets.engineOnly` and `apply` warns. A move settled later keeps its old call until a batch writes a
+  SETTLED record for it with the evidence (PLAN.md §5.305), in `$B/settled/calls.json`, one entry a move: `{ "line": "<the
+  position where we move, from move 1>", "move": "<our move>", "flags": ["SETTLED"], "how": "<explored with cdbexplore,
+  then …>", "practical": { "depth": 5, "rows": [{ "san": "<our move>", "value": 55.1 }, { "san": "<another>", "value": 54.0
+  }] } }`, the rows as Practical gave them when asked again (depth 5 or more, every row valued, none 3+ above our move).
+  It cancels the ENGINE ONLY and SHARP calls of that position and move in every batch folder; `check` names each it
+  cancelled, from which batch, with the numbers, and each record without that evidence ("not cancelling"). A move decided
+  by hand against Practical is no SETTLED record: it stays counted, and the report says why. A changed move or an ended
+  line needs none.
 - `REFUTED` (his rule of 2026-12-16, DECISIONS.md): a move both engines put 0.50+ behind their best and at 0.00 or under
   is never chosen on Practical alone. With `CLOSE`: the tool took the best move the engines keep within 5 points; read the
   refuted move's numbers. With `ASK`: none is within 5 (or a plan move was refuted): his question, both moves named.
