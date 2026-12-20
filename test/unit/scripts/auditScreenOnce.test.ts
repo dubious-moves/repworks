@@ -27,6 +27,7 @@ import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
 import { exploredAreasOf, staleRecords, type ExploreState } from '../../../scripts/audit/explore.ts';
 import { reuseWords } from '../../../scripts/audit/moves.ts';
+import { keptScreens, keptScreensAround } from '../../../scripts/audit/kept.ts';
 import { changedMoves, coverage, moveId, ourMoves, screenedText, type ScreenedMove } from '../../../scripts/audit/since.ts';
 import { sansOf } from '../../../scripts/audit/study.ts';
 import { DEFAULT_SETTINGS, readKept, reusedRow, settingsKey, type KeptReport, type PositionResult } from '../../../scripts/practical-lib.ts';
@@ -120,7 +121,7 @@ test('reusedRow: the same position, settings and moves asked, every row done, wi
   // The counts in words, each report by its folder under the batch folders.
   assert.equal(
     reuseWords({ resumed: 0, asked: 3, local: 0, explorer: 0, chessdb: 0, reused: 5, reusedFrom: { '/x/notes/S/batches/recheck-a/screen/c1/p3-screen_out.json': 4, '/x/notes/S/batches/b2/screen/c1/p3-screen_out.json.gz': 1 }, reuseMissed: { none: 2, changed: 1, old: 0, short: 0 }, reuseDays: 14, reuseFiles: 2 }, 'notes/S/batches'),
-    '5 from 2 kept report(s) (recheck-a/screen/c1: 4; b2/screen/c1: 1), not taken: 1 changed since their report (a move asked differs), ',
+    '5 from 2 kept report(s) (recheck-a/screen/c1: 4; b2/screen/c1: 1), not taken: 1 changed since their report (a move asked differs), 2 in no kept report at these settings, ',
   );
   assert.equal(reuseWords({ resumed: 0, asked: 3, local: 0, explorer: 0, chessdb: 0 }, 'notes/S/batches'), '', 'no kept report read: nothing said');
 });
@@ -287,7 +288,7 @@ test('moves --since: the moves added or changed, comment lines included, in ever
     const all = readFileSync(join(work, 'moves.txt'), 'utf8');
     assert.match(all, /^The moves of ours added or changed since [0-9a-f]+ \(PLAN\.md §5\.266, Test, data\): 2 move\(s\) of ours added or changed since [0-9a-f]+: 1 in the trees, 1 in comment lines, in 1 chapter\(s\): chMain01 \(chMain01\)\./);
     assert.match(all, /the moves of ours added or changed since [0-9a-f]+, 1 in the tree and 1 in comment lines/);
-    assert.match(readFileSync(join(work, 'moves-parts.txt'), 'utf8'), /Practical d3 screen +\d+ s +0 +2 +2 position\(s\): 0 already in the report, 0 from 1 kept report\(s\), 2 run/);
+    assert.match(readFileSync(join(work, 'moves-parts.txt'), 'utf8'), /Practical d3 screen +\d+ s +0 +2 +2 position\(s\): 0 already in the report, 0 from 1 kept report\(s\), not taken: 2 in no kept report at these settings, 2 run/);
     assert.ok(existsSync(join(work, 'moves-steps.log')) && existsSync(join(work, 'practical', 'p3-screen_out.json')), 'one steps log and one Practical folder');
     // Now the check passes.
     const second = await check();
@@ -300,6 +301,30 @@ test('moves --since: the moves added or changed, comment lines included, in ever
     assert.match(third.stdout, /NOT SCREENED: 1 move\(s\)[\s\S]*1\. Nc3 c6 2\. d4 {2}\(chMain01/);
   } finally {
     await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the kept reports of the run's own batch folder are read when the checkout is a scratch without it (trial-ne2-2026-12-20)", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-kept-'));
+  try {
+    // The scratch's batch folders hold an older batch; the batch's own work is untracked in the main checkout.
+    const scratchBatches = join(dir, 'scratch', 'notes', 'S', 'batches');
+    const mainBatch = join(dir, 'data', 'notes', 'S', 'batches', 'trial');
+    for (const d of [join(scratchBatches, 'old', 'screen', 'practical'), join(mainBatch, 'since', 'practical'), join(mainBatch, 'since-fix', 'practical')]) mkdirSync(d, { recursive: true });
+    writeFileSync(join(scratchBatches, 'old', 'screen', 'practical', 'p3-screen_out.json'), '{}');
+    writeFileSync(join(mainBatch, 'since', 'practical', 'p3-screen_out.json.gz'), '');
+    writeFileSync(join(mainBatch, 'since-fix', 'practical', 'p3-screen_out.json'), '{}');
+    const fix = join(mainBatch, 'since-fix');
+    // The second run (--dir since-fix): the first run's since/ is read, its own folder is not.
+    const got = keptScreensAround(scratchBatches, 3, [join(fix, 'chMain01'), join(fix, 'practical'), fix]);
+    assert.deepEqual(got, [join(mainBatch, 'since', 'practical', 'p3-screen_out.json.gz'), join(scratchBatches, 'old', 'screen', 'practical', 'p3-screen_out.json')]);
+    // Before the fix only the scratch's batch folders were read.
+    assert.deepEqual(keptScreens(scratchBatches, 3, [fix]), [join(scratchBatches, 'old', 'screen', 'practical', 'p3-screen_out.json')]);
+    // A --dir outside any batch folder: its parent is not walked.
+    const loose = join(dir, 'tmpwork');
+    assert.deepEqual(keptScreensAround(scratchBatches, 3, [loose, join(loose, 'practical'), loose]), [join(scratchBatches, 'old', 'screen', 'practical', 'p3-screen_out.json')]);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

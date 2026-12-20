@@ -453,6 +453,7 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
   }
   // A changed move is one position, at the move that came (§5.233): the part that went is folded into that move's item.
   const folded = foldChangedMoves(items, now, new Map(r.chapters.map((c) => [c.cid ?? '', c.mine ?? 'white'])));
+  const newChapters = new Set(r.chapters.filter((c) => c.state === 'new' && c.cid !== undefined).map((c) => c.cid!));
   // The levels the notes give, by position (§5.265): the highest where several notes are at one.
   const given = new Map<string, Priority[]>();
   const give = (item: ReviewItem, note: Note) => {
@@ -474,6 +475,27 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
       if (note.first) item.first = true;
       if (note.summary?.trim()) item.summary = note.summary.trim();
       give(item, note);
+      continue;
+    }
+    // A move of a new chapter is a changed move (the batch trial-ne2-2026-12-20: notes on a new chapter read as questions and
+    // could not carry a summary alone): the note makes an item of its own there, a part added, with its words and summary.
+    // A move the old chapters play too (their shared first moves) stays theirs unless the note names the new chapter.
+    const inNew = holding.filter((c) => newChapters.has(c.cid!) && nodeAt(c.chapter, sans));
+    const inOld = holding.filter((c) => !newChapters.has(c.cid!) && nodeAt(c.chapter, sans));
+    if (inNew.length === 1 && !inOld.length) {
+      const c = inNew[0]!;
+      const start = startPosition(c.chapter);
+      const [lead, part] = start ? splitLine(start, sans, sans.length - 1) : ['', sans.join(' ')];
+      const id = itemId(c.cid!, 'added', sans);
+      const summary = note.summary?.trim();
+      const had = items.find((i) => i.id === id);
+      const item: ReviewItem = had ?? { id, cid: c.cid!, kind: 'added', at: [...sans], lead, part, detail: [`in the new chapter ${c.name}`] };
+      if (note.text.trim()) item.text = item.text ? `${item.text}\n${note.text}` : note.text;
+      if (summary) item.summary = summary;
+      if (note.first) item.first = true;
+      if (!had) items.push(item);
+      give(item, note);
+      chapters[c.cid!] = c.name;
       continue;
     }
     if (!note.text.trim()) return { ok: false, error: `a note with a summary and no text must be at a changed move: ${asked.line} is none` };

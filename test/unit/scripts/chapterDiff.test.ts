@@ -164,6 +164,31 @@ test('a review list from the changes: an item a change, at its move; a note on a
   assert.deepEqual(again.list, list);
 });
 
+test('a review list: notes on a new chapter are items of their own there, a summary alone allowed (trial-ne2-2026-12-20)', () => {
+  const [old, now] = reviewSides();
+  const made = reviewList(report(old, now), now, {
+    name: 'batch-5',
+    created: '2026-12-20T12:00:00.000Z',
+    notes: [
+      { moves: '1. Nc3 f5 2. e4', text: '', summary: 'The new chapter meets 1... f5 with 2. e4.' },
+      { moves: '1. Nc3 f5', text: 'Is 1... f5 worth a chapter?', priority: 'high' },
+      // A move the old chapters play too stays theirs: a question, the chapter named.
+      { chapter: 'Other', moves: '1. Nc3 e5', text: 'Keep this chapter as it is?' },
+    ],
+  });
+  assert.ok(made.ok, made.ok ? '' : made.error);
+  const fresh = made.list.items.filter((i) => i.cid === 'chapt003').map((i) => [i.kind, i.at.join(' '), i.part, i.text ?? '', i.summary ?? '', i.priority]).sort((a, b) => String(a[1]).length - String(b[1]).length);
+  assert.deepEqual(fresh, [
+    ['added', '', 'A new chapter (3 moves)', '', '', 'medium'],
+    ['added', 'Nc3 f5', 'f5', 'Is 1... f5 worth a chapter?', '', 'high'],
+    ['added', 'Nc3 f5 e4', '2. e4', '', 'The new chapter meets 1... f5 with 2. e4.', 'medium'],
+  ]);
+  assert.ok(made.list.items.some((i) => i.cid === 'chapt002' && i.kind === 'question'));
+  // Before: "a note with a summary and no text must be at a changed move: 1. Nc3 f5 2. e4 is none".
+  const again = parseReviewList(writeReviewList(made.list));
+  assert.ok(again.ok);
+});
+
 test('a review list refused: the new side a file, a name the repo can\'t carry, a note that names no move of the new version', () => {
   const [old, now] = reviewSides();
   const r = report(old, now);

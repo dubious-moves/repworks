@@ -19,6 +19,13 @@ A system is a root (the position where we move, from move 1), what it cuts, and 
   that led into it takes the subtree that stood below its position, whole, with its comments; `grow.md` lists
   each (`Moved whole`) and any comment of his beside it that names the transposition (`CHECK`): his text, so a
   question to him or an edit the applying batch makes at his word, never the tool's.
+- **A root another order reaches by a note** (PLAN.md §5.305: 1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Nf6 is a note into
+  2... Nf6 3. Bf4 e6 4. e3 Bb4): give the root where the chapter goes on as `--line`, and `--cut` our move there. The
+  note leads into the root itself, so it keeps leading there, to the grown system; it takes no subtree (`grow.md`'s
+  "**Into the root, kept**", grow.json's `intoRoot`), and the root's reach counts both orders. A note into a position
+  inside what is cut still takes that subtree (`Moved whole`). `--line` at the note's own order stops with the note, the
+  place and the `--line`/`--cut` to give there. `compare --at` and `--deep-like` take either order (read where the chapter
+  goes on, said on stderr), and `compare`'s "Reached" row shows each decision's reach over every order.
 - `--force "<the line where we move> => <move>: <reason>"`: the system's own move, taken whatever the
   measures say (the decision itself: "System F: f3 with ...Nf6 and Bf4 in too.").
 - `--prefer "<line> => <move>: <reason>"`: a plan move, kept against a Practical edge under 3 where neither
@@ -330,6 +337,26 @@ $A grow ../bf5-base --study $S --chapter k2kyJU1R --system N --line "$P" --cut "
   --dir $W/bf5-N --cache ~/cache/a --sf-cache ~/cache/sf --ort-node ~/ort > $W/bf5-N.log 2>&1
 git -C $D worktree remove ../bf5-base
 ```
+
+5. Ne2 against 5. Bd3 at 4... Bb4 (the batches polish-bb4-2026-12-20 and polish-c5-2026-12-20 could not; §5.305): the
+existing system is 5. Bd3 as the study has it, so `--deep-like` it, and grow 5. Ne2 with 5. Bd3 cut. The note at 2... e6 3.
+Bf4 Bb4 4. e3 Nf6 stays, leading to 5. Ne2.
+
+```sh
+R="1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4"
+t grow-ne2 $A grow $D --study $S --chapter k2kyJU1R --system Ne2 --line "$R" --cut "$R 5. Bd3" \
+  --force "$R => Ne2: System Ne2: 5. Ne2 in 5. Bd3's place." --deep-like "$R 5. Bd3" \
+  --dir $W/grow-ne2 --cache ~/cache/a --sf-cache ~/cache/sf --ort-node ~/ort > $W/grow-ne2.log 2>&1
+$A scratch $D --study $S --to ../scratch-ne2
+t apply-ne2 $A apply ../scratch-ne2 --study $S --ops $W/grow-ne2/ops.json --base $(cat $B/base.txt)
+git -C ../scratch-ne2 add -A && git -C ../scratch-ne2 commit -qm "session: system Ne2"
+t compare $A compare $D --study $S --chapter k2kyJU1R --system "Bd3=$D" --system "Ne2=../scratch-ne2" --at "$R" \
+  --cache ~/cache/a --sf --sf-cache ~/cache/sf --practical $W/grow-ne2/practical --ask --dir $W/compare --ort-node ~/ort \
+  --deep "Bd3=$B/engine/deep/eval-bd3.txt" --deep "Ne2=$B/engine/deep/eval-ne2.txt" --out $B/compare.md --json
+```
+
+The same at 4... c5 (5. Nb5 today, the note at 3... c5 4. e3 e6): `R="1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 c5"`, `--cut
+"$R 5. Nb5"`, the system's move forced, `--deep-like "$R 5. Nb5"`.
 
 A grown tree's schedule, with no request (every answer as its `tree.json.gz` recorded): `node scripts/audit/growreplay.ts
 $W/bf5-F/tree.json --rates <d5>,<d7>,<screen>,<contender>` (seconds, from that run's `grow-parts.txt`) prints the

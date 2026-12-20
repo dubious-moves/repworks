@@ -275,7 +275,9 @@
 //                  [--after <an earlier decision's work folder or ops.json> …] [--explore-out sharp.pgn] [--keep-below]
 //                  A root with one move of ours (no choice) is grown on below that move, kept (forced), as below a choice's
 //                  branch given by --force; --cut it to grow another in its place (§5.296). --keep-below: what stands below
-//                  the branch or that move stays drilled as it is, his comments with it, and the tree only adds to it
+//                  the branch or that move stays drilled as it is, his comments with it, and the tree only adds to it.
+//                  A note of another order into the root keeps leading there, to the system, taking no subtree (§5.305);
+//                  --line at an order that ends in a note stops, naming the note and the --line/--cut to give there
 //                  No row, or Practical's top UNVALUED: Practical with Maia's replies (--maia-only) first; a move that still
 //                  rests on the engines alone is ENGINE ONLY, or SHARP where the position passes the test (an only move,
 //                  1.00+ ahead of the second; a check, capture or promotion 0.50+ ahead; in check: audit.json's grow.sharp
@@ -372,6 +374,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { appendFileSync, renameSync, writeFileSync } from '../fsretry.ts';
 import { availableParallelism, homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { Chess, type Position } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
@@ -447,6 +450,7 @@ import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromCommen
 import { CONFLICT_DEFAULTS, conflictOf, enginesGap, prepared, RISK_DEFAULTS, refutedBy, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
+import { keptScreens, keptScreensAround } from './kept.ts';
 import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
 import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, pastGamesText, reachPastGames, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PastGames, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
@@ -465,7 +469,28 @@ import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChap
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
 const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below']);
 const [command, ...args] = process.argv.slice(2);
+/** The usage lines of a command that name a flag: what to give it, for a flag given with no value. */
+function usageOf(cmd: string | undefined, flag: string): string {
+  const lines = USAGE.split('\n');
+  const at = lines.findIndex((l) => cmd !== undefined && new RegExp(`^ {2}${cmd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(l));
+  if (at < 0) return '';
+  const own = [lines[at]!];
+  for (let k = at + 1; k < lines.length && /^ {3,}/.test(lines[k]!); k++) own.push(lines[k]!);
+  const hit = own.filter((l) => l.includes(flag));
+  return hit.length ? `: ${hit.map((l) => l.trim()).join(' / ')}` : '';
+}
 const flags = new Map<string, string>();
+/**
+ * A command stopped by `fail` (exit 2): thrown to the top, where the ending lets go of what the command opened, in order,
+ * before Node ends (the batch h2-apply-2026-12-16: `grow` refused a root on his PC, and process.exit() with its explorer's
+ * sockets still open ended each run in Node's "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file
+ * src\win\async.c, line 76", exit 127). Its words are out already. A catch that reads an error as "none" lets it through.
+ */
+class Stop extends Error {}
+/** Set once a command runs: before that nothing is open, and a stop exits at once. */
+let commandRunning = false;
+let stopped = false;
+
 const plain: string[] = [];
 /**
  * The flags that name a list of files (or moves): given several times, the values add up, as a comma
@@ -479,7 +504,9 @@ for (let i = 0; i < args.length; i++) {
   const a = args[i]!;
   if (!a.startsWith('--')) plain.push(a);
   else if (BOOLEAN.has(a.slice(2))) flags.set(a.slice(2), 'true');
-  else if (args[i + 1] === undefined) fail(`${a} takes a value`);
+  // A flag with no value says what it takes, by the command's own usage lines (the batch apply-queue-2026-12-20: `lint
+  // --notes` with no file ended in a ReferenceError, `fail` called before its state was set).
+  else if (args[i + 1] === undefined || (args[i + 1]!.startsWith('--') && !BOOLEAN.has(a.slice(2)))) fail(`${a} takes a value${usageOf(command, a)}`);
   else {
     const name = a.slice(2);
     // A `~` the shell left (a quoted value) is the home folder here too (paths.ts `homeFlag`).
@@ -488,16 +515,6 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-/**
- * A command stopped by `fail` (exit 2): thrown to the top, where the ending lets go of what the command opened, in order,
- * before Node ends (the batch h2-apply-2026-12-16: `grow` refused a root on his PC, and process.exit() with its explorer's
- * sockets still open ended each run in Node's "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING), file
- * src\win\async.c, line 76", exit 127). Its words are out already. A catch that reads an error as "none" lets it through.
- */
-class Stop extends Error {}
-/** Set once a command runs: before that nothing is open, and a stop exits at once. */
-let commandRunning = false;
-let stopped = false;
 
 function fail(message: string): never {
   // Written synchronously (a pipe is asynchronous on Windows): the words are out whatever follows.
@@ -1531,25 +1548,6 @@ function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) =>
   };
 }
 
-/**
- * The d<depth> screen's kept reports under a study's batch folders (§5.266): every `p<depth>-screen_out.json` (or `.json.gz`)
- * with its inputs beside it, newest folder first; none under `exclude` (this run's own folders: those resume as before).
- */
-function keptScreens(root: string, depth: number, exclude: readonly string[], name = new RegExp(`^p${depth}-screen_out\\.json(\\.gz)?$`)): string[] {
-  if (!existsSync(root)) return [];
-  const away = exclude.map((d) => resolve(d));
-  const out: string[] = [];
-  const walk = (d: string) => {
-    if (away.some((x) => resolve(d) === x || resolve(d).startsWith(`${x}${sep}`))) return;
-    for (const e of readdirSync(d, { withFileTypes: true })) {
-      if (e.isDirectory()) walk(join(d, e.name));
-      else if (name.test(e.name)) out.push(join(d, e.name));
-    }
-  };
-  walk(root);
-  return out.sort().reverse();
-}
-
 async function movesCommand(): Promise<number> {
   if (flags.has('since')) return movesSince();
   const o0 = open();
@@ -1690,7 +1688,7 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
   // decides it is the same, at most --reuse-days (audit.json's screen.reuseDays, 14; 0 no limit) old; --no-reuse none.
   const reuseDays = num('reuse-days', state.screen?.reuseDays ?? REUSE_DAYS);
   if (!(reuseDays >= 0)) fail('--reuse-days takes 0 or more (0: no age limit)');
-  const keptFiles = flags.has('no-reuse') ? [] : keptScreens(join(o.side.dir, batchesDir), screenDepth, [dir, pdir]);
+  const keptFiles = flags.has('no-reuse') ? [] : keptScreensAround(join(o.side.dir, batchesDir), screenDepth, [dir, pdir, need('dir')]);
   const reuseArgs = keptFiles.length ? [...keptFiles.flatMap((f) => ['--reuse', f]), '--reuse-days', String(reuseDays)] : [];
   const report3 = await runPractical(`p${screenDepth}-screen`, screenItems, screenDepth, `Practical d${screenDepth} screen`, reuseArgs);
   const reuseHead = flags.has('no-reuse') ? ' Kept reports: none read (--no-reuse).' : !keptFiles.length ? ' Kept reports: none in the batch folders at this depth.' : reuseSaid ? ` Of these: ${reuseSaid.replace(/, $/, '')} (kept reports at most ${reuseDays ? `${reuseDays} day(s)` : 'any number of days'} old, the same settings and moves asked).` : '';
@@ -2137,11 +2135,13 @@ function screenedIn(dir: string): { files: number; older: number; screened: Scre
   const walk = (d: string) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       if (e.isDirectory()) walk(join(d, e.name));
-      else if (e.name === 'moves.json') {
+      // moves.json.gz too: a batch folder's large reports are kept gzipped (the batch polish-c5-2026-12-20).
+      else if (e.name === 'moves.json' || e.name === 'moves.json.gz') {
         out.files++;
         let j: { screened?: unknown } | undefined;
         try {
-          j = JSON.parse(readFileSync(join(d, e.name), 'utf8')) as { screened?: unknown };
+          const raw = readFileSync(join(d, e.name));
+          j = JSON.parse((e.name.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8')) as { screened?: unknown };
         } catch {
           j = undefined;
         }
@@ -3926,6 +3926,7 @@ function addChapters(): number {
   const rnd = () => randomInt(0, 1 << 30) / (1 << 30);
   let k = 0;
   const added: string[] = [];
+  const files: { path: string; text: string }[] = [];
   const meta = { ...o.study.meta, chapters: [...o.study.meta.chapters] };
   const orientation = o.study.chapters[0] ? header(o.study.chapters[0], 'Orientation') ?? 'white' : 'white';
   for (const g of parseGames(readFileSync(need('from'), 'utf8'), () => `new${k++}`)) {
@@ -3937,13 +3938,18 @@ function addChapters(): number {
     const id = freshId(rnd, taken);
     taken.add(id);
     const fen = header(g.chapter, 'FEN');
-    const headers: [string, string][] = [['Event', `${meta.name}: ${name}`], ['Site', '?'], ['Date', '????.??.??'], ['Round', '?'], ['White', '?'], ['Black', '?'], ['Result', '*'], ['StudyName', meta.name], ['ChapterName', name], ['Orientation', header(g.chapter, 'Orientation') ?? orientation], ...(fen ? ([['FEN', fen], ['SetUp', '1']] as [string, string][]) : [])];
+    const own: [string, string][] = [['Event', `${meta.name}: ${name}`], ['Site', '?'], ['Date', '????.??.??'], ['Round', '?'], ['White', '?'], ['Black', '?'], ['Result', '*'], ['StudyName', meta.name], ['ChapterName', name], ['Orientation', header(g.chapter, 'Orientation') ?? orientation], ...(fen ? ([['FEN', fen], ['SetUp', '1']] as [string, string][]) : [])];
+    // Every other header of the source chapter goes with it: an idea deck's IdeaKind, IdeaQuestion, IdeaSource, IdeaRule and
+    // IdeaRuleNo above all, without which a card is a plain chapter (h2-ideas-2026-12-18 to deck-h2-2026-12-19).
+    const headers: [string, string][] = [...own, ...g.chapter.headers.filter(([k]) => !own.some(([o]) => o === k))];
     const root: RootNode = g.chapter.root;
-    writeFileSync(join(o.side.dir, chapterPath(o.sid, id)), chapterFileText({ id, headers, root }));
+    files.push({ path: join(o.side.dir, chapterPath(o.sid, id)), text: chapterFileText({ id, headers, root }) });
     meta.chapters.push(id);
     added.push(`${id}  ${name}  (${[...visits({ id, headers, root })].length} moves)`);
   }
   if (!added.length) fail('no game of the file was added (check --names)');
+  // Written once every game was read (deck-h2-2026-12-19: a game refused left the files before it behind).
+  for (const f of files) writeFileSync(f.path, f.text);
   writeFileSync(join(o.side.dir, `studies/${o.sid}/study.json`), writeStudyMeta(meta));
   say(`${added.length} chapter(s) added to ${meta.name}:\n${added.join('\n')}\nAdd each to notes/${o.sid}/audit.json's chapters, then audit.ts check and scripts/validate-data.ts.`);
   return 0;
@@ -4334,7 +4340,10 @@ function lockCommand(): number {
 }
 
 function unlockCommand(): number {
-  const o = openGated();
+  // A study removed while its lock stood (the batch deck-h2-2026-12-19: "no study", released by hand): --study <its id>
+  // still names notes/<id>/lock.json, and that lock is released as any other.
+  const gone = removedStudyLock();
+  const o = gone ?? openGated();
   if (o.side.rev) fail('the lock is released in the checkout: give the folder');
   const dir = o.side.dir;
   const scratch = scratchOf(dir);
@@ -4350,10 +4359,24 @@ function unlockCommand(): number {
   const own = stand.state !== 'none' && stand.state !== 'unreadable' && ((mine !== undefined && mine.session === stand.lock.session) || flags.get('session') === stand.lock.session);
   if (!own) fail(`REFUSED: the lock is not this checkout's (${lockWords(stand)}). Only its own session releases it (--session <its id> from a new container of that session); a stale one is taken over with audit.ts lock.`);
   rmSync(path);
-  const done = commitPush(dir, [lockPath(o.sid)], `session: ${o.study.meta.name}, lock released`, !flags.has('no-push'));
+  const done = commitPush(dir, [lockPath(o.sid)], `session: ${gone ? `${o.sid} (a removed study)` : o.study.meta.name}, lock released`, !flags.has('no-push'));
   forgetLock(dir, o.sid);
-  say(`Lock released: ${done.words}.`);
+  say(`Lock released${gone ? ` (the study ${o.sid} is removed; its lock was left)` : ''}: ${done.words}.`);
   return done.ok ? 0 : 1;
+}
+
+/** The checkout and id of a removed study whose lock is still there (`--study <id>`, no studies/<id>/), for `unlock`. */
+function removedStudyLock(): (Opened & { deckOf?: string }) | undefined {
+  const sid = flags.get('study');
+  if (!sid || !plain[0] || flags.has('deck') || !/^[A-Za-z0-9]{8}$/.test(sid)) return undefined;
+  let side: Side | undefined;
+  try {
+    side = openSide(plain[0]);
+  } catch {
+    return undefined;
+  }
+  if (!side || side.rev || existsSync(join(side.dir, 'studies', sid, 'study.json')) || !existsSync(join(side.dir, lockPath(sid)))) return undefined;
+  return { side, sid, study: { meta: { format: 1, id: sid, name: sid, kind: 'repertoire', chapters: [] }, chapters: [] } as unknown as Opened['study'] };
 }
 
 /* ------------------------------------------------------------------ a batch's tally */
@@ -5335,6 +5358,11 @@ async function growCommand(): Promise<number> {
   const branchKey = branchPath ? positionKeyOf(nodeAtSans(chapter, branchPath)!.pos) : undefined;
   if (branchKey) ends.delete(branchKey);
   const there = places.get(rootKey);
+  // Where a cut at --line cannot help (the batches polish-bb4 and polish-c5 of 2026-12-20): --line is an order that ends in a
+  // note, or the position goes on at another place; the message names the note and the place, and the --line to give.
+  const rootNote = rootAt && !rootAt.node.children.length && 'comments' in rootAt.node ? rootAt.node.comments.find((t) => isTransposeNote(t)) : undefined;
+  const elsewhere = there && !(there.chapter.id === chapter.id && there.path.join(' ') === (rootAt?.path ?? rootSans).join(' '));
+  if (there && !branchPath && (rootNote || elsewhere)) fail(`grow: ${lineOfPath(rootSans)} goes on at another place of the study, ${placeText(there, baseChapter)}${rootNote ? `: its line ends in the note "${rootNote.replace(/\s+/g, ' ').trim()}", which keeps it going there` : ''}. A --cut here cannot help: grow the system there, --line "${lineOf(there.chapter, there.path)}"${there.chapter.id === chapter.id ? '' : ` --chapter ${there.chapter.id}`} with --cut "${lineOf(there.chapter, [...there.path, nodeAtSans(there.chapter, there.path)?.node.children[0]?.san ?? '<our move>'])}"; the notes that lead into the root keep leading there, to the system.`);
   if (there && !branchPath) fail(`grow: the study continues from ${lineOfPath(rootSans)} already (${placeText(there, baseChapter)}): one position, one move. Give the move the system replaces with --cut "<the line to and with it>"; its subtree is cut, and the notes that lead into it take what stood below them.${choiceHere ? ` Or, to grow below one branch of the choice here (${[choiceHere.main, ...choiceHere.alternatives].join(', ')}) and keep the choice, --force "${lineOfPath(rootSans)} => <the branch's move>: <the reason>".` : ''}`);
   const branchThere = branchKey ? places.get(branchKey) : undefined;
   if (branchThere) fail(`grow: the position after the branch ${lineOf(chapter, branchPath!)} goes on at ${placeText(branchThere, baseChapter)} as well: one position, one place. Grow it there.`);
@@ -5447,7 +5475,15 @@ async function growCommand(): Promise<number> {
     if (floor !== undefined && !(floor > 0 && floor <= 1)) fail('--deep-floor takes N, a reach of 1 in N');
     let like: NonNullable<typeof deep>['like'];
     if (flags.has('deep-like')) {
-      const likePath = canonical(sansOf(flags.get('deep-like')!)) ?? fail(`--deep-like: not a line from move 1: ${flags.get('deep-like')}`);
+      let likePath = canonical(sansOf(flags.get('deep-like')!)) ?? fail(`--deep-like: not a line from move 1: ${flags.get('deep-like')}`);
+      // An order that reaches the existing system's root by a note (polish-bb4-2026-12-20): read where the chapter goes on.
+      if (!nodeAtSans(chapter, likePath) && likePath.length) {
+        const p = placesOf(o.study.chapters).get(positionKeyOf(positionAt(likePath.slice(0, -1)) ?? Chess.default()));
+        if (p && p.chapter.id === chapter.id && nodeAtSans(chapter, [...p.path, likePath.at(-1)!])) {
+          note(`grow: --deep-like: ${lineOfPath(likePath.slice(0, -1))} goes on at ${lineOf(chapter, p.path)}: read there`);
+          likePath = [...p.path, likePath.at(-1)!];
+        }
+      }
       if (!nodeAtSans(chapter, likePath) || likePath.length % 2 !== (white ? 1 : 0)) fail(`--deep-like takes a line of ${chapterName(chapter)} to and with a move of ours, the existing system's (its drilled lines below are measured): ${flags.get('deep-like')}`);
       const at = likePath.slice(0, -1);
       const likeGames = await part('games', '', () => fetchGames(look, positionsNeeded(o.study.chapters, chapter, at, [at]), 'grow: the games on the ways into --deep-like'), gamesCount);
@@ -5821,6 +5857,7 @@ async function growCommand(): Promise<number> {
     })(),
     // A cut of a branch of a choice (two moves of ours at one node, §5.284): apply refuses it without his word.
     ...choiceCut.map((b) => `- **apply needs --drop-alternatives**: the cut takes ${b.move} (${b.main ? 'the main move' : 'an alternative'} of the choice after ${b.line || 'the start'}, ${b.chapter}) out while the position stays; apply refuses that without --drop-alternatives, which is his word to give (PLAN.md §5.284): name it in the report's question.`),
+    ...(based.intoRoot.length ? [`- **Into the root, kept** (${based.intoRoot.length}): ${based.intoRoot.join('; ')}. These orders reach ${lineOfPath(rootSans)} and keep leading there, to the system grown here; the root's reach counts them.`] : []),
     ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: ${m.by === 'position' ? 'that order met it by position, with no note (its line ended where the cut subtree went on)' : 'a "transposes to" note led there'}.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),
     '',
     `## To look at (${flagged('ASK').length} ASK, ${flagged('CONFLICT').length} CONFLICT, ${flagged('ENGINE ONLY').length} ENGINE ONLY, ${flagged('SHARP').length} SHARP, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
@@ -5887,7 +5924,7 @@ async function growCommand(): Promise<number> {
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
   saveParts('done');
-  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, ...(pastGames ? { pastGames } : {}), at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
+  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, ...(pastGames ? { pastGames } : {}), at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, intoRoot: based.intoRoot, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
   if (decided) writeFileSync(join(dir, 'judge-check.txt'), `${decided.last.text}\n`);
   appendFileSync(join(dir, 'grow-steps.log'), [...parts.values()].map((p) => partSteps('grow', p, Date.now())).join(''));
   say(out.join('\n'));
@@ -5974,8 +6011,17 @@ async function compareCommand(): Promise<number> {
   for (const sys of opened) {
     const cells = [];
     for (const d of decisions) {
-      const at = nodeAtSans(sys.chapter, d);
       const pos = positionAt(d)!;
+      let at = nodeAtSans(sys.chapter, d);
+      // A decision met by another order (the batch polish-bb4-2026-12-20: 2... e6 3. Bf4 Bb4 4. e3 Nf6 leads by a note into
+      // 2... Nf6 3. Bf4 e6 4. e3 Bb4): read at the place the chapter goes on from its position. Its reach counts every order.
+      if (!at?.node.children.length) {
+        const p = placesOf(sys.chapters).get(positionKeyOf(pos));
+        if (p && p.chapter.id === sys.chapter.id) {
+          note(`compare ${sys.name}: ${lineOfPath(d)} goes on at ${lineOf(sys.chapter, p.path)}: read there`);
+          at = nodeAtSans(sys.chapter, p.path);
+        }
+      }
       const fen = makeFen(pos.toSetup());
       const move = at?.node.children[0]?.san;
       if (!at || !move) {
@@ -6161,6 +6207,7 @@ async function compareCommand(): Promise<number> {
       const deep = deepFiles.has(sys.name) ? deepScore(readFileSync(deepFiles.get(sys.name)!, 'utf8')) : undefined;
       cellsOut.push({
         ...(c.move ? { move: c.move } : {}),
+        ...(dReach !== undefined ? { reach: dReach } : {}),
         ...(p5?.value !== undefined ? { d5: p5.value } : {}),
         ...(p7?.value !== undefined ? { d7: p7.value } : {}),
         ...((p7 ?? p5)?.prepScore !== undefined ? { prepared: 100 * (p7 ?? p5)!.prepScore! } : {}),

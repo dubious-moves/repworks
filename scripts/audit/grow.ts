@@ -1347,6 +1347,8 @@ export interface Based {
   /** Notes that would still be dropped (their position continues nowhere, and no subtree could be moved to them). */
   lost: string[];
   errors: string[];
+  /** The notes (and orders by position) into the position the system is grown from: they keep leading there, to the system. */
+  intoRoot: string[];
 }
 
 const sizeOf = (n: { children: readonly MoveNode[] }): number => n.children.reduce((a, c) => a + 1 + sizeOf(c), 0);
@@ -1388,6 +1390,18 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
   const deadBefore = new Set(transposeNotes(chapters).dead.map((n) => `${n.chapter}|${n.line}`));
   const places = placesOf(chapters);
   const moved: Moved[] = [];
+  /**
+   * The positions the system is grown from (the batches polish-bb4-2026-12-20 and polish-c5-2026-12-20: at 4... Bb4 the cut of
+   * 5. Bd3 handed its subtree to the note of 2... e6 3. Bf4 Bb4 4. e3 Nf6, which leads into the root itself, and the root went
+   * on there): the position before each cut and after each `below` branch. A note or an order into one keeps leading there,
+   * to what is grown; it takes no subtree. One inside what is cut still does.
+   */
+  const open = new Set<PositionKey>();
+  for (const p of [...cuts.map((c) => c.slice(0, -1)), ...below]) {
+    const at = nodeAtSans(chapter, p);
+    if (at) open.add(positionKeyOf(at.pos));
+  }
+  const homes = { open };
   const build = (): Chapter[] => chapters.map((c) => {
     const ops = opsBy.get(c.id);
     if (!ops) return c;
@@ -1401,11 +1415,11 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
    * way and was left ending on the opponent's move): a line end with no note whose position went on in the study before the
    * cuts, at another place, and goes on nowhere now.
    */
-  const orphans = (chs: readonly Chapter[]) => orphansOf(places, chs);
+  const orphans = (chs: readonly Chapter[]) => orphansOf(places, chs, open);
   const orphansBefore = new Set(orphans(chapters).map((n) => `${n.chapter}|${n.line}`));
   for (let pass = 0; pass < 6; pass++) {
     const dead = [
-      ...transposeNotes(now).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => ({ ...n, by: 'note' as const })),
+      ...transposeNotes(now, false, [], homes).dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => ({ ...n, by: 'note' as const })),
       ...orphans(now).filter((n) => !orphansBefore.has(`${n.chapter}|${n.line}`)),
     ];
     if (!dead.length) break;
@@ -1439,12 +1453,20 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
     now = build();
   }
   const fixed = structuredClone(now);
-  const after = transposeNotes(fixed, true);
+  const after = transposeNotes(fixed, true, [], homes);
+  // The notes and orders that keep leading into a root, for grow.md.
+  const intoRoot: string[] = [];
+  for (const c of fixed) for (const v of visits(c)) {
+    if (v.node.children.length || !open.has(positionKeyOf(v.after))) continue;
+    const note = 'comments' in v.node ? v.node.comments.find((t) => isTransposeNote(t)) : undefined;
+    const itself = c.id === chapter.id && [...cuts.map((x) => x.slice(0, -1)), ...below].some((x) => x.join(' ') === v.path.join(' '));
+    if (note || !itself) intoRoot.push(`${lineOf(c, v.path)}${c.id === chapter.id ? '' : ` (${chapterName(c)})`}${note ? `: "${note.replace(/\s+/g, ' ').slice(0, 200)}"` : ', by position'}`);
+  }
   const lost = [
     ...after.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): "${n.was}"`),
     ...orphans(fixed).filter((n) => !orphansBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): an order that met what is cut by position, with no note`),
   ];
-  return { ops: [...opsBy.values()].map((o) => ({ chapter: o.chapter, ...(o.cut?.length ? { cut: o.cut } : {}), ...(o.lines?.length ? { lines: o.lines } : {}) })), chapters: fixed, moved, lost, errors };
+  return { ops: [...opsBy.values()].map((o) => ({ chapter: o.chapter, ...(o.cut?.length ? { cut: o.cut } : {}), ...(o.lines?.length ? { lines: o.lines } : {}) })), chapters: fixed, moved, lost, errors, intoRoot };
 }
 
 /**
@@ -1452,14 +1474,14 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
  * c6 that way): a line end with no note whose position went on in the study before (`places`, `placesOf` of it), at another
  * place, and goes on nowhere in `chs`.
  */
-export function orphansOf(places: ReturnType<typeof placesOf>, chs: readonly Chapter[]): { chapter: string; line: string; by: 'position' }[] {
+export function orphansOf(places: ReturnType<typeof placesOf>, chs: readonly Chapter[], open: ReadonlySet<PositionKey> = new Set()): { chapter: string; line: string; by: 'position' }[] {
   const nowPlaces = placesOf(chs);
   const out: { chapter: string; line: string; by: 'position' }[] = [];
   for (const c of chs) for (const v of visits(c)) {
     if (v.node.children.length || ('comments' in v.node && v.node.comments.some((t) => isTransposeNote(t)))) continue;
     const key = positionKeyOf(v.after);
     const was = places.get(key);
-    if (!was || nowPlaces.has(key) || (was.chapter.id === c.id && was.path.join(' ') === v.path.join(' '))) continue;
+    if (!was || nowPlaces.has(key) || open.has(key) || (was.chapter.id === c.id && was.path.join(' ') === v.path.join(' '))) continue;
     out.push({ chapter: chapterName(c), line: lineOf(c, v.path), by: 'position' });
   }
   return out;

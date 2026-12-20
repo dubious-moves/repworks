@@ -103,6 +103,8 @@ export function riskOver<T extends { reach: number; risk?: Risk }>(list: readonl
 /** One decision in one system, as far as it was measured. */
 export interface DecisionCell {
   move?: string;
+  /** How often the decision is reached, over every move order the system's chapters have (a note's order among them). */
+  reach?: number;
   d5?: number;
   d7?: number;
   prepared?: number;
@@ -162,6 +164,7 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
   decisions.forEach((line, i) => {
     const cell = (f: (d: DecisionCell) => string) => systems.map((s) => f(s.decisions[i]!));
     row(`**At ${line}**`, cell((d) => d.move ?? '-'));
+    row('Reached (every move order into it)', cell((d) => (d.reach !== undefined && d.reach > 0 ? oneIn(d.reach) : '-')));
     row('Practical d5 / d7', cell((d) => `${n1(d.d5)} / ${n1(d.d7)}`));
     row(`Prepared, our move in the games (${sources.games})`, cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}${d.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}` : '-'}`));
     row(`Our move at equal Elo (${sources.ratings}: its games and ratings; ELO where the score leans on the rating gap)`, cell((d) => `${eloText(d.equal)}${d.equal && d.equal.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}`));

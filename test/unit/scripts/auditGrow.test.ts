@@ -53,6 +53,7 @@ import {
   edgeId,
   growSettings,
   lineOfPath,
+  newOrphans,
   newTree,
   positionAt,
   replyKind,
@@ -632,6 +633,40 @@ test('a subtree the system cuts: the note that led into it takes it whole, with 
   assert.equal(lineOfPath(sansOf('1. Nc3 d5')), '1. Nc3 d5');
 });
 
+test('a note into the root itself keeps leading there, to the system; a note into the cut subtree still takes it (polish-bb4-2026-12-20)', () => {
+  // His 1. Nc3 lines: 2... e6 3. Bf4 Bb4 4. e3 Nf6 is a note into 2... Nf6 3. Bf4 e6 4. e3 Bb4, the root where 5. Ne2 is to be
+  // grown in 5. Bd3's place; 4... Nbd7 5. Bd3 Bb4 leads into 4... Bb4 5. Bd3 Nbd7, a position inside what is cut.
+  const root = '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4';
+  const main = chapterOf(`1. Nc3 d5 2. d4 Nf6 (2... e6 3. Bf4 Bb4 4. e3 Nf6 { transposes to ${root} }) 3. Bf4 e6 4. e3 Bb4 (4... Nbd7 5. Bd3 Bb4 { transposes to ${root} 5. Bd3 Nbd7 }) 5. Bd3 Nbd7 6. Nf3 c5 7. O-O`);
+  const based = cutAndReroot([main], main, [sansOf(`${root} 5. Bd3`)]);
+  assert.deepEqual([based.errors, based.lost], [[], []]);
+  // Before the fix the root's note took 5. Bd3 and all below it, and grow stopped: "the study continues from ... already".
+  assert.deepEqual(based.moved.map((m) => [m.from, m.to, m.by]), [[`${root} 5. Bd3 Nbd7`, '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Nbd7 5. Bd3 Bb4', 'note']]);
+  assert.deepEqual(based.intoRoot, [`1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Nf6: "transposes to ${root}"`]);
+  const base = based.chapters[0]!;
+  assert.deepEqual(nodeAtSans(base, sansOf('1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Nf6'))?.node.comments, [`transposes to ${root}`], 'the note stays, as it stands');
+  assert.equal(nodeAtSans(base, sansOf(root))?.node.children.length, 0, 'the root is open: the system grows from it');
+  // The system's lines written at the root: apply's result keeps the note leading there, nothing dropped or stale.
+  const ops: Ops[] = [...based.ops, { chapter: 'ch', lines: [`${root} 5. Ne2 O-O 6. a3`] }];
+  const done = applied([main], ops);
+  assert.deepEqual([done.errors, done.dead], [[], []]);
+  const notes = transposeNotes(done.chapters);
+  assert.deepEqual([notes.dead, notes.stale], [[], []]);
+  assert.deepEqual(nodeAtSans(done.chapters[0]!, sansOf('1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Nf6'))?.node.comments, [`transposes to ${root}`]);
+  assert.ok(nodeAtSans(done.chapters[0]!, sansOf(`${root} 5. Ne2 O-O 6. a3`)));
+  assert.deepEqual(newOrphans([main], done.chapters), []);
+  // The same at 4... c5 with 5. Nb5 cut (polish-c5-2026-12-20): 3... c5 4. e3 e6 leads into the root.
+  const c5 = chapterOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 (3... c5 4. e3 e6 { transposes to 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 c5 }) 4. e3 c5 5. Nb5 Na6 6. c3');
+  const b2 = cutAndReroot([c5], c5, [sansOf('1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 c5 5. Nb5')]);
+  assert.deepEqual([b2.errors, b2.lost, b2.moved], [[], [], []]);
+  assert.equal(b2.intoRoot.length, 1);
+  // An order that meets the root by position alone (no note) is no orphan either: the system will go on from there.
+  const byPos = chapterOf(`1. Nc3 d5 2. d4 Nf6 (2... e6 3. Bf4 Bb4 4. e3 Nf6) 3. Bf4 e6 4. e3 Bb4 5. Bd3 c5`);
+  const b3 = cutAndReroot([byPos], byPos, [sansOf(`${root} 5. Bd3`)]);
+  assert.deepEqual([b3.errors, b3.lost, b3.moved], [[], [], []]);
+  assert.deepEqual(b3.intoRoot, ['1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Nf6, by position']);
+});
+
 /* ------------------------------------------------------------------ the command, with a stand-in for practical.ts */
 
 const ROOT = new URL('../../../', import.meta.url).pathname;
@@ -680,7 +715,7 @@ function runAsync(args: string[], env: NodeJS.ProcessEnv, ms = 150_000): Promise
 }
 
 /** A data repo with one chapter, a local explorer with made-up games, and the stand-in's table: the fixture of the command's test (and of a run by hand with the judge). */
-export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: boolean; branch?: boolean; plain?: boolean } = {}) {
+export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: boolean; branch?: boolean; plain?: boolean; rootNote?: boolean } = {}) {
   const games: Record<string, Record<string, number>> = {
     '1. d4': { d5: 600, Nf6: 400 },
     '1. d4 d5 2. c4': { e6: 600, c6: 300, dxc4: 100 },
@@ -693,6 +728,8 @@ export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: b
     ...(o.branch ? { '1. d4 d5 2. c4': { e6: 500, Nf6: 300, c6: 200 } } : {}),
     // `plain` (§5.296): the replies after the study's one move 2. Nf3, which its line meets with 2... Nf6 3. c4.
     ...(o.plain ? { '1. d4 d5 2. Nf3': { Nf6: 700, c5: 200, e6: 100 } } : {}),
+    // `rootNote` (polish-bb4-2026-12-20): the root 1. d4 d5 2. Nf3 Nf6 is met by 1... Nf6 2. Nf3 d5 as well, by a note.
+    ...(o.rootNote ? { '1. d4 d5 2. Nf3': { Nf6: 700, c5: 200, e6: 100 }, '1. d4 Nf6 2. Nf3': { d5: 500, g6: 500 }, '1. d4 d5 2. Nf3 Nf6 3. Bf4': { e6: 600, c5: 400 } } : {}),
   };
   // Games the moves listed do not account for (the total above their sum), and White's share of the results: by line.
   const totals: Record<string, { total: number; white: number }> = o.badEnd ? { '1. d4 d5 2. c4 c6 3. Nf3 Nf6 4. Nc3': { total: 1000, white: 0.4 } } : {};
@@ -727,7 +764,9 @@ export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: b
   // `branch`: the shape of oo-replies-2026-12-17 (5... c5 6. g4, his alternative 6. O-O-O with his lines below it, and 6.
   // O-O-O Nc6 7. g4 meeting 6. g4 Nc6 7. O-O-O, a line end): a choice after 1... d5, 2. Nf3 (main, ending on 3. c4) and his
   // 2. c4 with 2... e6 3. Nc3 and 2... Nf6 3. Nf3, the position of 2. Nf3 Nf6 3. c4.
-  const movetext = o.branch
+  const movetext = o.rootNote
+    ? '1. d4 d5 (1... Nf6 2. Nf3 d5 {transposes to 1. d4 d5 2. Nf3 Nf6}) 2. Nf3 Nf6 3. c4 e6 4. Nc3'
+    : o.branch
     ? '1. d4 d5 (1... Nf6 2. c4) 2. Nf3 (2. c4 {Not sure: Nf3 or c4?} e6 (2... Nf6 3. Nf3) 3. Nc3 {Against ...Nf6, Bg5.}) Nf6 3. c4 {...e6 is met by Nc3.}'
     : o.choice ? '1. d4 d5 (1... Nf6 2. c4) 2. Nf3 (2. Bf4 Nf6 3. e3) Nf6 3. c4' : '1. d4 d5 (1... Nf6 2. c4) 2. Nf3 Nf6 3. c4';
   const parsed = parseChapterFile(`[Event "Test: Main"]\n[StudyName "Test"]\n[ChapterName "Main"]\n[Orientation "white"]\n\n${movetext} *\n`, 'chMain01');
@@ -756,6 +795,8 @@ export async function growFixture(dir: string, o: { badEnd?: boolean; choice?: b
       [fen4('1. d4 d5 2. Nf3 Nf6')]: [{ san: 'Bf4', value: 58, cdb: 20 }, { san: 'c4', value: 57, cdb: 20 }],
       [fen4('1. d4 d5 2. Nf3 c5')]: [{ san: 'e3', value: 56, cdb: 20 }],
       [fen4('1. d4 d5 2. Nf3 e6')]: [{ san: 'Bf4', value: 56, cdb: 20 }],
+      [fen4('1. d4 d5 2. Nf3 Nf6 3. Bf4 e6')]: [{ san: 'e3', value: 57, cdb: 20 }],
+      [fen4('1. d4 d5 2. Nf3 Nf6 3. Bf4 c5')]: [{ san: 'e3', value: 56, cdb: 20 }],
     },
     7: { [fen4('1. d4 d5 2. c4 e6')]: [{ san: 'Nc3', value: 57.5, cdb: 20 }, { san: 'Nf3', value: 56, cdb: 20 }] },
   };
@@ -1216,6 +1257,69 @@ test('--keep-below a choice\'s branch: his drilled lines and comments below it s
     assert.match(words, /^Not sure: Nf3 or c4\?\n/);
     assert.match(words, /\(2\.\.\. c6 3\. Nf3\)/);
     assert.doesNotMatch(words, /\(2\.\.\. e6|\(2\.\.\. Nf6/);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the command at a root another order reaches by a note: grown with the cut, the note kept, apply and check content, compare reads both orders (polish-bb4-2026-12-20)', { timeout: 300_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-rootnote-'));
+  const fx = await growFixture(dir, { rootNote: true });
+  try {
+    const root = '1. d4 d5 2. Nf3 Nf6';
+    const note = '1. d4 Nf6 2. Nf3 d5';
+    const work = join(dir, 'work');
+    const common = [AUDIT, 'grow', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--system', 'B', '--force', `${root} => Bf4: the system`, '--dir', work, '--cache', join(dir, 'cache'), '--sf-cache', join(dir, 'sf'), '--nodes', '20000', '--engines', '2', '--no-judge'];
+    // --line the order that ends in the note: a cut there cannot help, and the message names the note and the place.
+    const there = await runAsync([...common.map((a) => (a === `${root} => Bf4: the system` ? `${note} => Bf4: the system` : a)), '--line', note], fx.env);
+    assert.equal(there.status, 2);
+    assert.match(there.stderr, /1\. d4 Nf6 2\. Nf3 d5 goes on at another place of the study, 1\. d4 d5 2\. Nf3 Nf6: its line ends in the note "transposes to 1\. d4 d5 2\. Nf3 Nf6", which keeps it going there\. A --cut here cannot help: grow the system there, --line "1\. d4 d5 2\. Nf3 Nf6" with --cut "1\. d4 d5 2\. Nf3 Nf6 3\. c4"/);
+    // Before the fix: exit 2, "the study continues from 1. d4 d5 2. Nf3 Nf6 already (1. d4 Nf6 2. Nf3 d5)", the cut subtree moved to the note.
+    const got = await runAsync([...common, '--line', root, '--cut', `${root} 3. c4`], fx.env);
+    assert.equal(got.status, 0, got.stderr + got.stdout);
+    const tree = JSON.parse(readFileSync(join(work, 'tree.json'), 'utf8')) as GrowTree;
+    // Both orders: 1... d5 (60%) 2... Nf6 (70%), and 1... Nf6 (40%) 2... d5 (50%).
+    assert.ok(Math.abs(tree.rootReach - (0.6 * 0.7 + 0.4 * 0.5)) < 1e-9, String(tree.rootReach));
+    const info = JSON.parse(readFileSync(join(work, 'grow.json'), 'utf8')) as { moved: unknown[]; intoRoot: string[]; findings: string[] };
+    assert.deepEqual(info.moved, []);
+    assert.deepEqual(info.intoRoot, [`${note}: "transposes to ${root}"`]);
+    assert.ok(!info.findings.some((f) => /note/.test(f)), info.findings.join('\n'));
+    assert.match(readFileSync(join(work, 'grow.md'), 'utf8'), /\*\*Into the root, kept\*\* \(1\)/);
+    const ops = JSON.parse(readFileSync(join(work, 'ops.json'), 'utf8')) as Ops[];
+    assert.deepEqual(ops.map((o) => o.cut?.map((c) => c.at)), [[`${root} 3. c4`]]);
+    // --deep-like by either order: the existing system read where the chapter has it, its root reached by both orders.
+    const deep = await runAsync([...common.map((a) => (a === work ? join(dir, 'deep') : a)), '--line', root, '--cut', `${root} 3. c4`, '--deep-like', `${note} 3. c4`, '--depth', '3'], fx.env);
+    assert.ok(deep.status === 0 || deep.status === 1, deep.stderr);
+    assert.match(deep.stderr, /grow: --deep-like: 1\. d4 Nf6 2\. Nf3 d5 goes on at 1\. d4 d5 2\. Nf3 Nf6: read there/);
+    assert.match(readFileSync(join(dir, 'deep', 'grow.md'), 'utf8'), /## Depth \(deep mode: as deep as 1\. d4 d5 2\. Nf3 Nf6 3\. c4;/);
+    // apply and check take it: the note stays, nothing went nowhere.
+    const scratch = join(dir, 'scratch');
+    const made = await runAsync([AUDIT, 'scratch', fx.repo, '--study', fx.sid, '--to', scratch], fx.env);
+    assert.equal(made.status, 0, made.stderr + made.stdout);
+    const applied1 = await runAsync([AUDIT, 'apply', scratch, '--study', fx.sid, '--ops', join(work, 'ops.json')], fx.env);
+    assert.equal(applied1.status, 0, applied1.stderr + applied1.stdout);
+    assert.doesNotMatch(applied1.stdout, /WENT NOWHERE|note dropped|NOTHING WRITTEN/);
+    const pgn = readFileSync(join(scratch, 'studies', fx.sid, 'chMain01.pgn'), 'utf8');
+    assert.match(pgn, /1\.\.\. Nf6 2\. Nf3 d5 \{ ?transposes to 1\. d4 d5 2\. Nf3 Nf6 ?\}/);
+    assert.match(pgn, /3\. Bf4/);
+    assert.doesNotMatch(pgn, /3\. c4/);
+    spawnSync('git', ['-C', scratch, 'add', '-A'], { env: fx.env });
+    spawnSync('git', ['-C', scratch, 'commit', '-q', '-m', 'session: B applied'], { env: fx.env });
+    const check = await runAsync([AUDIT, 'check', scratch, '--study', fx.sid], fx.env);
+    assert.match(check.stdout, /transposition notes.*0 pointing to the wrong place, 0 to nowhere/);
+    // compare: the system at the root, by either order, its reach over both.
+    const out = join(dir, 'compare.md');
+    const cmp = await runAsync([AUDIT, 'compare', fx.repo, '--study', fx.sid, '--chapter', 'chMain01', '--system', `Now=${fx.repo}`, '--system', `B=${scratch}`, '--at', root, '--at', note, '--cache', join(dir, 'cache'), '--out', out, '--json'], fx.env);
+    // Exit 1: no kept Practical report here (NOT COMPLETE), which is not what is tested.
+    assert.equal(cmp.status, 1, cmp.stderr + cmp.stdout);
+    assert.match(readFileSync(out, 'utf8'), /\| Reached \(every move order into it\) \| 1 in 2 \| 1 in 2 \|/);
+    assert.match(cmp.stderr, /compare Now: 1\. d4 Nf6 2\. Nf3 d5 goes on at 1\. d4 d5 2\. Nf3 Nf6: read there/);
+    const cols = (JSON.parse(readFileSync(join(dir, 'compare.json'), 'utf8')) as { systems: { name: string; decisions: { move?: string; reach?: number }[] }[] }).systems;
+    for (const c of cols) {
+      assert.deepEqual(c.decisions.map((x) => x.move), c.name === 'Now' ? ['c4', 'c4'] : ['Bf4', 'Bf4'], JSON.stringify(c));
+      for (const x of c.decisions) assert.ok(Math.abs((x.reach ?? 0) - 0.62) < 1e-9, JSON.stringify(c));
+    }
   } finally {
     await fx.close();
     rmSync(dir, { recursive: true, force: true });

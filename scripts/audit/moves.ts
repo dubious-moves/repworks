@@ -224,6 +224,8 @@ export function reuseWords(sum: PracticalSummary, root: string): string {
   const m = sum.reuseMissed ?? {};
   const not = [
     m.changed ? `${m.changed} changed since their report (a move asked differs)` : '',
+    // Said apart, so that a count of one changed position never reads as the whole report (trial-ne2-2026-12-20).
+    m.none ? `${m.none} in no kept report at these settings` : '',
     m.old ? `${m.old} older than ${sum.reuseDays} day(s)` : '',
     m.short ? `${m.short} with a row not done there` : '',
   ].filter(Boolean);

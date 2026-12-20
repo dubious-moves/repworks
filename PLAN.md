@@ -18642,3 +18642,60 @@ engine, the repertoire's move), the route and title in `fsm.test.ts` and `title.
 swipe, the move animated and its square filled, pieces faded by focus and one hidden, a "your move" with a wrong move's
 answer and the hint then right, Show, Play with Speak through a fake speech port waiting at the "your move", the events
 synced, done and gone from the home, a file that can't be read named and never rewritten). Live: TESTING.md.
+
+#### 5.305 A system grown at a root another order reaches by a note, and seven smaller tools faults (2026-12-20, built)
+
+Found by the batches polish-bb4-2026-12-20 and polish-c5-2026-12-20 on the study 1. Nc3: the owner wants 5. Ne2 compared with
+5. Bd3 at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4, as whole systems (`grow`, then `compare --deep`), and `grow` could not grow
+another 5th move there. 1. Nc3 d5 2. d4 e6 3. Bf4 Bb4 4. e3 Nf6 is a "transposes to" note into that root. With 5. Bd3 cut,
+the root went on nowhere, the note read as dead, and `cutAndReroot` handed it the cut subtree, as it does for a note into
+what is cut (§5.289). The root then went on at the note's line, and `grow` stopped (exit 2) asking for the `--cut` it had
+been given. The same at 4... c5 with 5. Nb5 cut and the note at 3... c5 4. e3 e6, with flags or a plan file alike.
+
+- **A note into the root keeps leading there** (`cutAndReroot`, `scripts/audit/grow.ts`): the positions the system is grown
+  from (the position before each cut, after a `--force` branch) are open. A note into one, or an order that meets it by
+  position, takes no subtree, is neither dead nor an orphan in the base (`transposeNotes`' `homes.open`, `orphansOf`'s
+  `open`), and stays as it stands: once the system's lines are written at the root it leads to them, so `apply` and `check`
+  read it as before (no WENT NOWHERE, no stale note). A note into a position inside what is cut still takes that subtree.
+  `Based.intoRoot` lists them; grow.md says "**Into the root, kept**" and grow.json `intoRoot`. The root's reach counts every
+  order (`reachVia` by position, as before), so 2... e6 3. Bf4 Bb4 4. e3 Nf6 is in it.
+- **Where a cut cannot help**: `--line` an order that ends in a note, or a root whose position goes on at another place. The
+  message names the note and the place, and the `--line` and `--cut` to give there.
+- **compare and --deep-like by either order**: `compare --at` and `grow --deep-like` read a line whose position the chapter
+  goes on from at another place there (said on stderr). `compare` shows each decision's reach over every order ("Reached
+  (every move order into it)", `reach` in `--json`).
+- **Live** (the data repo read-only, 2026-12-20): `cutAndReroot` on the real study at both roots moved nothing, lost
+  nothing and kept the note; with a stand-in 5th move written at the root, the result applied with no dead or stale note
+  and no orphan. `grow` at 4... Bb4 with the cut now passes the check and asks for the games of both orders (9 positions).
+  Practical was not run: the batch runs it.
+
+The smaller faults, each from a batch's Faults section:
+
+1. **`moves` reads the kept reports of the batch it runs in** (trial-ne2-2026-12-20): a batch that runs `moves --since` on a
+   scratch has its own earlier runs in the main checkout's untracked batch folder. The scratch's `notes/<sid>/batches/` lacks
+   them, so the second run took none of the first run's 98 positions. `keptScreensAround` (`scripts/audit/kept.ts`) also
+   reads the batch folder that holds `--dir` (only a folder under `batches/`), the run's own folders left out; each position
+   is still taken by `reusedRow`, one by one. The words name the positions in no kept report apart ("N in no kept report at
+   these settings"), so "1 changed since their report" never reads as the whole report.
+2. **`chapter-diff --review` and a new chapter** (trial-ne2-2026-12-20): a note at a move of a new chapter makes an item of
+   its own there (an `added` item, "in the new chapter …"), which may carry a summary alone. A move the old chapters play
+   too (shared first moves) stays theirs unless the note names the new chapter.
+3. **`add-chapters` keeps every header of the source chapter** (h2-ideas-2026-12-18 to deck-h2-2026-12-19): a deck's
+   IdeaKind, IdeaQuestion, IdeaSource, IdeaRule and IdeaRuleNo among them. It writes nothing until every game was read, so a
+   game refused leaves no file behind.
+4. **A flag with no value** (apply-queue-2026-12-20, `lint --notes`): the error was a ReferenceError (`fail` ran before its
+   state existed). The state now comes first, and the words name what the flag takes from the command's usage lines, exit 2.
+   A flag followed by another flag counts as missing its value too: `lint --notes --study X` read "--study" as the file.
+5. **`apply`'s rewrite of a note keeps the comment's other text** (h2-swap-2026-12-19): a comment op `append` of a note
+   after his text made one comment, and the rewrite (or the drop) replaced all of it. `noteSpan` and `withNote`
+   (`scripts/audit/study.ts`) touch only "transposes to", its moves and the chapter reference after them. A comment where no
+   moves follow "transposes to" is read whole, as before.
+6. **`screened` reads `moves.json.gz`** too.
+7. **`unlock --study <id>` of a removed study** (deck-h2-2026-12-19): with no `studies/<id>/` and a lock at
+   `notes/<id>/lock.json`, the lock is released as any other (the session's own, `--session` as before).
+
+Tests: `test/unit/scripts/auditGrow.test.ts` (the root's note kept and a note into the cut subtree moved, at 4... Bb4 and at
+4... c5 on his lines, an order by position; the command on a fixture: the message at the note's order, the grow with the
+cut, the reach over both orders, `--deep-like` by the note's order, `apply` and `check` on a scratch, `compare` at both
+orders), `auditScreenOnce.test.ts` (the batch's own folder read from a scratch, the words), `chapterDiff.test.ts` (a new
+chapter's notes), `auditFaults1220.test.ts` (the note's part, add-chapters, a flag with no value, screened's .gz, unlock).

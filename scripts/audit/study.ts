@@ -93,6 +93,30 @@ export function nodeAtSans(chapter: Chapter, sans: readonly string[]): { node: T
 
 export const isTransposeNote = (text: string) => /transpos/i.test(text);
 
+const NOTE_MOVE = String.raw`(?:\d+\.(?:\.\.)?\s*)?(?:O-O-O|O-O|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)[+#]?[!?]*`;
+const NOTE_HEAD = new RegExp(String.raw`transposes to\s+${NOTE_MOVE}(?:\s+${NOTE_MOVE})*`);
+
+/**
+ * Where a "transposes to" note stands in a comment: "transposes to" with its moves and the chapter reference after them, if
+ * any. A comment op `append` writes a note after his text in one comment (the batch h2-swap-2026-12-19), so a rewrite or a
+ * drop touches this part only. The whole comment where no moves follow "transposes to" (prose, read as a note as before).
+ */
+export function noteSpan(text: string): { from: number; to: number } {
+  const m = NOTE_HEAD.exec(text);
+  if (!m) return { from: 0, to: text.length };
+  let to = m.index + m[0].length;
+  const ref = chapterRefs(text).find((r) => r.from >= to && /^\s*$/.test(text.slice(to, r.from)));
+  if (ref) to = ref.to;
+  return { from: m.index, to };
+}
+
+/** A comment with its note's part put in place of `now` (or taken out, `now` empty: undefined when nothing else is left). */
+export function withNote(text: string, now: string): string | undefined {
+  const { from, to } = noteSpan(text);
+  const out = `${text.slice(0, from).replace(/\s+$/, '')}${now ? `${from ? ' ' : ''}${now}` : ''}${text.slice(to)}`.trim();
+  return out || undefined;
+}
+
 /**
  * A single-move branch (rules.md section 3, PLAN.md §5.228): the opponent's move with one move of
  * ours after it and nothing drilled after that. A line that ends in a "transposes to" note goes on
@@ -278,6 +302,11 @@ export interface NoteHomes {
   paused?: (chapter: Chapter, path: readonly string[]) => boolean;
   /** Only these chapters' notes are read (and fixed); every chapter is still a place a note may lead to. */
   only?: ReadonlySet<string>;
+  /**
+   * Positions a system is about to be grown from (`grow`'s root, the batches polish-bb4 and polish-c5 of 2026-12-20): with
+   * the cut made they go on nowhere yet, and a note into one keeps leading there, to what is grown. Left as it stands.
+   */
+  open?: ReadonlySet<PositionKey>;
 }
 
 /**
@@ -342,7 +371,15 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false, others
       const i = v.node.comments.findIndex((t) => /transposes to/.test(t));
       if (i < 0) continue;
       out.notes++;
-      const was = v.node.comments[i]!;
+      const whole = v.node.comments[i]!;
+      // The note's own part: his text beside it in the same comment stays (h2-swap-2026-12-19).
+      const span = noteSpan(whole);
+      const was = whole.slice(span.from, span.to);
+      const put = (now: string) => {
+        const t = withNote(whole, now);
+        if (t === undefined) v.node.comments.splice(i, 1);
+        else v.node.comments[i] = t;
+      };
       const key = positionKeyOf(v.after);
       if (elsewhere(key, was, sideOf(chapter))) {
         out.elsewhere++;
@@ -357,18 +394,19 @@ export function transposeNotes(chapters: readonly Chapter[], fix = false, others
       if (away) {
         const now = `transposes to ${lineOf(away.chapter, away.path)} ${chapterRef(chapterName(away.chapter))}`;
         out.stale.push({ ...where, now, away: true });
-        if (fix) v.node.comments[i] = now;
+        if (fix) put(now);
         continue;
       }
+      if (!to && homes.open?.has(key)) continue;
       if (!to) {
         out.dead.push(where);
-        if (fix) v.node.comments.splice(i, 1);
+        if (fix) put('');
         continue;
       }
       const now = `transposes to ${lineOf(to.chapter, to.path)}${to.chapter === chapter ? '' : ` ${chapterRef(chapterName(to.chapter))}`}`;
       if (flat(was) === now) continue;
       out.stale.push({ ...where, now });
-      if (fix) v.node.comments[i] = now;
+      if (fix) put(now);
     }
   }
   return out;
