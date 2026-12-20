@@ -48,6 +48,7 @@
 //   #/endgames                          the theoretical endgames, each played for its goal (§5.145)
 //   #/endgames/<id>                     one endgame, played for its goal (a repertoire one: r-<hash>, §5.149)
 //   #/migrate                           the migration from mistake-lab (§5.64)
+//   #/lesson/<sid>/<lesson id>          a lesson a session made from the training misses (§5.304)
 // A setup link (#setup?…) is read and removed before any of this (src/app/setup.ts).
 import { isId } from '../study/ids.ts';
 
@@ -128,7 +129,9 @@ export type Mode =
   /** Search across the studies (§5.166): names, comments, a position by its moves or FEN. */
   | { name: 'search'; q?: string }
   /** The archived studies: the only list that has them, to open, bring back or delete. */
-  | { name: 'archive' };
+  | { name: 'archive' }
+  /** A lesson (§5.304), by its study and id. */
+  | { name: 'lesson'; sid: string; id: string };
 
 /** A page the analysis board was opened from and goes back to: any but the board itself. */
 export type BackMode = Exclude<Mode, { name: 'analysis' }>;
@@ -174,6 +177,8 @@ export function pageOf(mode: Mode): string {
       return mode.id ? `endgame ${mode.id}` : 'endgames';
     case 'coverage':
       return `coverage ${mode.sid}`;
+    case 'lesson':
+      return `lesson ${mode.sid}/${mode.id}`;
     default:
       return mode.name;
   }
@@ -341,6 +346,7 @@ export function parseHash(hash: string): Mode {
     return mode;
   }
   if (parts[0] === 'difficult' && parts.length === 1) return { name: 'difficult' };
+  if (parts[0] === 'lesson' && parts.length === 3 && isId(parts[1]) && /^[a-z0-9][a-z0-9-]{0,59}$/.test(parts[2]!)) return { name: 'lesson', sid: parts[1], id: parts[2]! };
   if (parts[0] === 'ideas' && parts.length === 1) return { name: 'ideas' };
   if (parts[0] === 'ideas' && parts.length === 2 && isId(parts[1])) return { name: 'ideas', sid: parts[1] };
   if (parts[0] === 'learn' && parts.length === 3 && isId(parts[1]) && isId(parts[2])) return { name: 'learn', sid: parts[1], cid: parts[2] };
@@ -375,6 +381,8 @@ export function modeHash(mode: Mode): string {
       return '#/conflicts';
     case 'archive':
       return '#/archive';
+    case 'lesson':
+      return `#/lesson/${mode.sid}/${mode.id}`;
     case 'train':
       if (mode.sid && mode.cid && mode.pick) return `#/train/${mode.sid}/${mode.cid}?at=${(mode.at ?? []).map(encodeURIComponent).join(',')}&pick`;
       if (mode.sid && mode.cid && mode.at?.length) return `#/train/${mode.sid}/${mode.cid}${atQuery(mode.at)}`;

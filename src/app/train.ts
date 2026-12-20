@@ -26,6 +26,7 @@ import { linesOf, pickedOf } from '../core/games/checklist.ts';
 import { leaveOutKeys } from '../core/games/leaveOut.ts';
 import { parseIdeaLinks, type IdeaLink } from '../core/ideas/links.ts';
 import { parseMinedPuzzles, type MinedPuzzle } from '../core/puzzles/mined.ts';
+import { parseLesson, type Lesson } from '../core/lessons/lesson.ts';
 import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
@@ -88,15 +89,21 @@ export interface TrainData {
   minedPuzzles: Map<string, MinedPuzzle[]>;
   /** What couldn't be read of those files: a file skipped, or puzzles left out (the storm's Puzzles card says it). */
   minedNotes: string[];
+  /** The lessons a session made for each study (§5.304), from `lessons/<sid>/<id>.json`. */
+  lessons: Map<string, Lesson[]>;
+  /** The lesson files that can't be read, each with its first problem (the study's Lessons list says it). */
+  lessonNotes: Map<string, string[]>;
 }
 
 /** Each chapter file's parse and index part, kept while its text is the same (§5.1). */
 const parts = new Map<string, { text: string; chapter?: Chapter; part: ChapterIndexing }>();
 /** Each mined puzzles file as last read, kept while its text is the same: checking one plays every puzzle's moves. */
 const minedRead = new Map<string, { text: string; read: ReturnType<typeof parseMinedPuzzles> }>();
+/** Each lesson file as last read, kept while its text is the same: reading one plays every step. */
+const lessonRead = new Map<string, { text: string; read: ReturnType<typeof parseLesson> }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
-  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p === SETTINGS_FILE);
+  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p.startsWith('lessons/') || p === SETTINGS_FILE);
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
   const began = performance.now();
@@ -106,6 +113,8 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const ideaLinks = new Map<string, IdeaLink[]>();
   const minedPuzzles = new Map<string, MinedPuzzle[]>();
   const minedNotes: string[] = [];
+  const lessons = new Map<string, Lesson[]>();
+  const lessonNotes = new Map<string, string[]>();
   for (const [path, text] of files) {
     const where = classifyPath(path);
     if (where.kind === 'priority') {
@@ -126,6 +135,13 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
         minedPuzzles.set(where.sid, read.value.puzzles);
         if (read.value.problems.length) minedNotes.push(`${path}: ${read.value.problems.length} puzzle(s) can't be read and are left out (${read.value.problems[0]})`);
       }
+    } else if (where.kind === 'lesson') {
+      // One that can't be read is left out, named on its study's Lessons list, and never rewritten (§5.304).
+      let kept = lessonRead.get(path);
+      if (kept?.text !== text) lessonRead.set(path, (kept = { text, read: parseLesson(text, { sid: where.sid, id: where.id }) }));
+      const read = kept.read;
+      if (read.ok) lessons.set(where.sid, [...(lessons.get(where.sid) ?? []), read.value]);
+      else lessonNotes.set(where.sid, [...(lessonNotes.get(where.sid) ?? []), `${path} can't be read (${read.errors[0]}): it is left out`]);
     } else if (where.kind === 'study') {
       const meta = parseStudyMeta(text, where.sid);
       if (meta.ok) metas.push({ sid: where.sid, name: meta.value.name, kind: meta.value.kind, archived: !!meta.value.archived, cids: meta.value.chapters });
@@ -158,6 +174,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   }
   for (const path of parts.keys()) if (!seen.has(path)) parts.delete(path);
   for (const path of minedRead.keys()) if (!files.has(path)) minedRead.delete(path);
+  for (const path of lessonRead.keys()) if (!files.has(path)) lessonRead.delete(path);
   const indexMs = performance.now() - began;
 
   const params = { ...DEFAULT_PARAMS, retention: settings.retention };
@@ -174,7 +191,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const pooled = withPools(marked.index, settings.routePoolMoves);
   const index = wayWeights ? wayWeights.kept(pooled) : pooled;
   const states = withPoolStates(replay.states, index.pools, eventsOf, params);
-  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks, minedPuzzles, minedNotes };
+  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks, minedPuzzles, minedNotes, lessons, lessonNotes };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */

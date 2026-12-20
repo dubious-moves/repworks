@@ -3492,3 +3492,26 @@ The technical calls, each with its reason:
 - **A left-out move applies past a note too.** My call: his rule was "never plays Bxf4", so the line's opponent never
   plays it whichever order led there; a leave-out takes lines out of that checklist line alone, never out of their home
   or another item.
+
+## Revision of 2026-12-20 (lessons made from his training misses: PLAN.md §5.304)
+- **A new data file, `lessons/<study id>/<lesson id>.json`, written only by a session, read by the app, never written by
+  it**: `{ "version": 1, "id", "study", "chapter", "title", "summary", "side", "anchors", "source", "created", "steps" }`,
+  each step a position (`fen`, or where the step before ended), `moves` played on without animation, one `move` played
+  with it, `arrows` and `circles` in `[%cal]`/`[%csl]` spelling, `highlight`, `dim` or `focus`, `hide`, `text`, `speech`,
+  and `ask` (a "your move": right `moves`, `hint`, `wrong` answers). Why: the owner, 2026-12-20: "I want a new format where
+  we show and highlight moves and ideas. Somewhat like a step-by-step educational video, but in the app. We could use
+  arrows and circles, dim/hide pieces that aren't relevant etc. We could have text that's more clear than the idea deck
+  format and/or TTS." He asked for it built that night, so it was decided without asking first (a data format his data
+  will hold is an ask-first call), recorded here. My calls: JSON over PGN (a step is not a move of a game: it can jump,
+  dim, hide and ask), one file a lesson (sessions add lessons without touching others'), the `[%cal]` spelling sessions
+  already write for idea decks, SAN everywhere a person reads, any problem refusing the whole lesson (only a session writes
+  it). Cheap to change while the only lessons are a session's: a field's name or spelling, the limits (80 steps, 1,000
+  characters), whether `focus` stays; a change after he has done lessons keeps `version: 1` readable or bumps it.
+- **A new event kind, `lesson`, on the card `n|<sid>|<lesson id>`** (`start`, `move` with `s`, `ok`, `u`, `done` with `m`).
+  A version before this one reads past it, as for any kind it doesn't know.
+- **No FSRS card for a lesson; a fixed ladder instead** (3, 10, 30, 90 days after each clean finish, 3 after one with a
+  miss). My call, which the brief left to me: the lesson's "your move" positions are repertoire moves with cards already,
+  so a lesson card would grade the same moves twice; the ladder needs nothing of the scheduler and is read from the events.
+- **Where lessons show**: the study page's Lessons list, a checklist line's "Lessons" before its lines and idea cards (his
+  order: ideas first, a lesson teaching the idea he missed), and the home's Lessons card for new and due ones.
+- **Speech is the browser's own (Web Speech API), off by default**, a voice and a rate per device. Nothing is fetched.

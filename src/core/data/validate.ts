@@ -12,6 +12,7 @@ import { parseReviewList } from '../study/reviewList.ts';
 import { parsePriorityFile } from '../repertoire/priorityFile.ts';
 import { parseIdeaLinks } from '../ideas/links.ts';
 import { parseMinedPuzzles } from '../puzzles/mined.ts';
+import { parseLesson } from '../lessons/lesson.ts';
 import { classifyPath, DATA_FORMAT, FORMAT_FILE, isNotesPath, utcDay, utcMonth } from './layout.ts';
 
 export interface Issue {
@@ -73,6 +74,7 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
 
   const studies = new Map<string, { listed: string[] | null; chapters: Set<string> }>();
   const minedChapters: { path: string; sid: string; cids: Set<string> }[] = [];
+  const lessonChapters: { path: string; sid: string; cid: string }[] = [];
   const study = (sid: string) => {
     let s = studies.get(sid);
     if (!s) studies.set(sid, (s = { listed: null, chapters: new Set() }));
@@ -180,6 +182,14 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
         }
         break;
       }
+      case 'lesson': {
+        // Written only by a session (§5.304): one that doesn't read is the session's fault, so an error here;
+        // the app leaves it out with a note on the study's Lessons list and never rewrites it.
+        const read = parseLesson(text, { sid: where.sid, id: where.id });
+        if (!read.ok) for (const e of read.errors) error(path, `this version can't read it as a lesson (${e}): the app doesn't show it, and never rewrites the file`);
+        else lessonChapters.push({ path, sid: where.sid, cid: read.value.chapter });
+        break;
+      }
       case 'other':
         // A session's notes on a study (notes/<sid>/…, §5.219) are meant to be there, and are nothing to the app.
         if (!ROOT_FILES_ALLOWED.has(path) && !isNotesPath(path)) warn(path, 'not part of format 1: the app ignores it');
@@ -202,6 +212,12 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
     const s = studies.get(m.sid);
     if (!s) warn(m.path, `study ${m.sid} isn't in the repo: its puzzles are never dealt`);
     else for (const cid of m.cids) if (!s.chapters.has(cid)) warn(m.path, `chapter ${cid} isn't in study ${m.sid}: its puzzles are never dealt`);
+  }
+
+  for (const l of lessonChapters) {
+    const s = studies.get(l.sid);
+    if (!s) warn(l.path, `study ${l.sid} isn't in the repo: the lesson is never shown`);
+    else if (!s.chapters.has(l.cid)) warn(l.path, `chapter ${l.cid} isn't in study ${l.sid}: the lesson shows on the study's list, not by its chapter`);
   }
 
   for (const [dev, list] of progressByDevice) {

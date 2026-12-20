@@ -34,6 +34,8 @@ import { IdeasScreen } from './Ideas.tsx';
 import { ideaEnrolled, ideaQueueNow, startIdeaCards } from '../app/ideas.ts';
 import { enrolledIn } from '../core/ideas/cards.ts';
 import { ImportScreen } from './Import.tsx';
+import { LessonScreen } from './Lesson.tsx';
+import { HomeLessons } from './Lessons.tsx';
 import { SetupForm } from './Setup.tsx';
 import { askToGoOnline, SyncBanners, SyncChip } from './Sync.tsx';
 import { BoardChip, BoardDialog } from './BoardLink.tsx';
@@ -57,7 +59,7 @@ import { confirmDeleteStudy, openNewStudy, openStudySettings, StudyDialogs } fro
 
 export function App() {
   return (
-    <div class={`shell${mode.value.name === 'chapter' || mode.value.name === 'analysis' ? ' shell-chapter' : ''}${['train', 'learn', 'checklistTrain', 'checklistIdeas', 'checklistStorm', 'checklistMistakes', 'practice', 'show', 'difficult', 'ideas', 'read', 'play', 'storm', 'gamesReview', 'playOn', 'history', 'checklist'].includes(mode.value.name) || (mode.value.name === 'games' && !!mode.value.id) || (mode.value.name === 'endgames' && !!mode.value.id) ? ' shell-train' : ''}`}>
+    <div class={`shell${mode.value.name === 'chapter' || mode.value.name === 'analysis' ? ' shell-chapter' : ''}${['train', 'learn', 'checklistTrain', 'checklistIdeas', 'checklistStorm', 'checklistMistakes', 'practice', 'show', 'difficult', 'ideas', 'read', 'play', 'storm', 'gamesReview', 'playOn', 'history', 'checklist', 'lesson'].includes(mode.value.name) || (mode.value.name === 'games' && !!mode.value.id) || (mode.value.name === 'endgames' && !!mode.value.id) ? ' shell-train' : ''}`}>
       <header class="topbar">
         <img class="topbar-icon" src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" width={28} height={28} />
         <h1>Repworks</h1>
@@ -262,6 +264,8 @@ function Screen() {
       return <ChecklistScreen {...(mode.value.sid ? { sid: mode.value.sid } : {})} {...(mode.value.side ? { side: mode.value.side } : {})} />;
     case 'endgames':
       return <EndgamesScreen {...(mode.value.id ? { id: mode.value.id } : {})} />;
+    case 'lesson':
+      return <LessonScreen key={`${mode.value.sid}/${mode.value.id}`} sid={mode.value.sid} id={mode.value.id} />;
     case 'list':
       return <Home />;
   }
@@ -283,6 +287,9 @@ function Home() {
       </Guard>
       <Guard name="The training card">
         <TrainCard />
+      </Guard>
+      <Guard name="The lessons">
+        <HomeLessons />
       </Guard>
       <section class="card">
         <div class="card-head">

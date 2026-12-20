@@ -21,6 +21,9 @@
 //   puzzles/<sid>.json                 puzzles mined from simulated games of a repertoire study (§5.299):
 //                                      written only by a batch (scripts/audit/puzzlerun.ts app-export), whole,
 //                                      read by the app with the study, never written or merged by it
+//   lessons/<sid>/<id>.json            a lesson made by a session from the owner's training misses (§5.304):
+//                                      written only by a session, checked by scripts/lessons/check.ts,
+//                                      read by the app, never written by it
 //   notes/<sid>/…                      a reviewing session's own notes on a study (§5.219: its
 //                                      rules, ledger, audit state and each batch's evidence), in
 //                                      any form and depth: never read or written by the app, which
@@ -43,6 +46,8 @@ export const gamesPath = (month: string) => `games/${month}.jsonl`;
 export const ideaLinksPath = (sid: string) => `idea-links/${sid}.json`;
 /** A repertoire study's mined puzzles (§5.299). */
 export const minedPuzzlesPath = (sid: string) => `puzzles/${sid}.json`;
+/** A lesson of a repertoire study (§5.304). */
+export const lessonPath = (sid: string, id: string) => `lessons/${sid}/${id}.json`;
 export const reviewListPath = (sid: string, name: string) => `review/${sid}/${name}.json`;
 /** Where a study's review lists are. */
 export const reviewDir = (sid: string) => `review/${sid}/`;
@@ -85,6 +90,7 @@ export type DataPath =
   | { kind: 'priority'; sid: string }
   | { kind: 'idea-links'; sid: string }
   | { kind: 'puzzles'; sid: string }
+  | { kind: 'lesson'; sid: string; id: string }
   | { kind: 'other' };
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -134,6 +140,10 @@ export function classifyPath(path: string): DataPath {
   if (parts.length === 2 && top === 'puzzles' && a !== undefined) {
     const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
     if (m) return { kind: 'puzzles', sid: m[1]! };
+  }
+  if (parts.length === 3 && top === 'lessons' && isId(a) && b !== undefined) {
+    const m = /^([a-z0-9][a-z0-9-]{0,59})\.json$/.exec(b);
+    if (m) return { kind: 'lesson', sid: a, id: m[1]! };
   }
   return { kind: 'other' };
 }

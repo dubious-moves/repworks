@@ -21,6 +21,7 @@ const names: TitleNames = {
     return c ? header(c, 'ChapterName') : undefined;
   },
   endgame: (id) => ENDGAMES.find((e) => e.id === id)?.title ?? repById(id)?.title ?? courseById(id)?.cand.title,
+  lesson: (sid, id) => trainData.value?.lessons.get(sid)?.find((l) => l.id === id)?.title,
 };
 
 /** Starts keeping `document.title` to the screen shown; the names arriving later rename it. */

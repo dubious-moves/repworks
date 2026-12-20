@@ -66,12 +66,20 @@ export interface BoardProps {
    * pawn waits on its square meanwhile.
    */
   promotion?: { dest: Key; onPick(role: Role | undefined): void } | undefined;
+  /** Squares filled (a lesson's step, §5.304): chessground's own square marks, under the pieces. */
+  highlight?: readonly string[];
+  /** Pieces drawn faded over their squares (a lesson's dimmed pieces, §5.304): left out of `fen` by the caller. */
+  ghosts?: readonly { square: string; role: string; color: 'white' | 'black' }[];
+  /** The position the material rows count, when `fen` leaves pieces out (a lesson's hidden and dimmed ones). */
+  materialFen?: string;
+  /** How long a move's animation takes, ms (150 when not given); read when the board is made. */
+  animationMs?: number;
 }
 
 // The pieces' images, for the board and for the material rows by it, which are not a `.cg-wrap`:
 // that class is the board itself, to the code and the tests that look for it.
 const pieces = document.createElement('style');
-pieces.textContent = cburnett.replaceAll('.cg-wrap piece', ':is(.cg-wrap, .board-material) piece');
+pieces.textContent = cburnett.replaceAll('.cg-wrap piece', ':is(.cg-wrap, .board-material, .board-ghosts) piece');
 document.head.append(pieces);
 
 const BRUSHES: readonly string[] = ['green', 'red', 'blue', 'yellow'];
@@ -102,6 +110,7 @@ function config(p: BoardProps, drawn: DrawShape[]): Config {
     lastMove: p.lastMove,
     movable: { free: false, color: p.drawMode ? undefined : p.dests.size ? p.turn : p.premove && p.premove.color !== p.turn ? p.premove.color : undefined, dests: p.dests, showDests: true },
     premovable: { enabled: !!p.premove, showDests: true },
+    ...(p.highlight ? { highlight: { lastMove: true, check: true, custom: new Map(p.highlight.map((sq) => [sq as Key, 'lesson-mark'])) } } : {}),
     draggable: { enabled: !p.drawMode },
     selectable: { enabled: !p.drawMode },
     drawable: {
@@ -146,8 +155,8 @@ export function Board(p: BoardProps) {
     let drawing = false;
     const board: Api = Chessground(el.current!, {
       ...config(props.current, toDraw(own(props.current))),
-      animation: { duration: 150 },
-      highlight: { lastMove: true, check: true },
+      animation: { duration: props.current.animationMs ?? 150 },
+      highlight: { lastMove: true, check: true, ...(props.current.highlight ? { custom: new Map(props.current.highlight.map((sq) => [sq as Key, 'lesson-mark'])) } : {}) },
       drawable: {
         ...config(props.current, toDraw(own(props.current))).drawable,
         enabled: true,
@@ -257,7 +266,8 @@ export function Board(p: BoardProps) {
       {p.celebrate && <Celebrate key={p.celebrate.key} square={p.celebrate.square} orientation={p.orientation} />}
       {p.miss && <Miss key={p.miss.key} uci={p.miss.uci} orientation={p.orientation} />}
       {p.promotion && <PromotionChoice {...p.promotion} orientation={p.orientation} />}
-      <Material fen={p.fen} orientation={p.orientation} />
+      {!!p.ghosts?.length && <Ghosts ghosts={p.ghosts} orientation={p.orientation} />}
+      <Material fen={p.materialFen ?? p.fen} orientation={p.orientation} />
       <Resize board={wrap} />
     </div>
   );
@@ -430,6 +440,18 @@ function placeOf(square: string, orientation: 'white' | 'black'): { col: number;
   const rank = Number(square[1]) - 1;
   if (!(file >= 0 && file < 8 && rank >= 0 && rank < 8)) return undefined;
   return { col: orientation === 'white' ? file : 7 - file, row: orientation === 'white' ? 7 - rank : rank };
+}
+
+/** Pieces drawn faded over their squares (`BoardProps.ghosts`), above the board and under nothing that takes a press. */
+function Ghosts(props: { ghosts: NonNullable<BoardProps['ghosts']>; orientation: 'white' | 'black' }) {
+  return (
+    <div class="board-ghosts" aria-hidden="true" data-testid="board-ghosts">
+      {props.ghosts.map((g) => {
+        const at = placeOf(g.square, props.orientation);
+        return at && createElement('piece', { key: g.square, class: `${g.role} ${g.color}`, 'data-square': g.square, style: { left: `${at.col * 12.5}%`, top: `${at.row * 12.5}%` } });
+      })}
+    </div>
+  );
 }
 
 /** A wrong move's squares: the one moved to red with a cross, the one moved from faintly; fading by themselves (app.css). */

@@ -9,6 +9,8 @@ export interface TitleNames {
   chapter(sid: string, cid: string): string | undefined;
   /** An endgame's title, a theoretical one's or one of the repertoire's. */
   endgame(id: string): string | undefined;
+  /** A lesson's title (§5.304). */
+  lesson?(sid: string, id: string): string | undefined;
 }
 
 export const APP_TITLE = 'Repworks';
@@ -87,6 +89,8 @@ export function screenTitle(mode: Mode, names: TitleNames): string {
       return mode.id ? join('Endgame', names.endgame(mode.id)) : 'Endgames';
     case 'search':
       return 'Search';
+    case 'lesson':
+      return join('Lesson', names.lesson?.(mode.sid, mode.id));
   }
 }
 

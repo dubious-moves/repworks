@@ -14,6 +14,7 @@ const names: TitleNames = {
   study: (sid) => (sid === 'Rep0Najd' ? 'Najdorf' : undefined),
   chapter: (sid, cid) => (sid === 'Rep0Najd' && cid === 'Ch1Najdf' ? '6. Bg5' : undefined),
   endgame: (id) => (id === 'lucena' ? 'Lucena: build a bridge' : undefined),
+  lesson: (sid, id) => (sid === 'Rep0Najd' && id === 'bishop-out-first' ? 'The bishop goes out first' : undefined),
 };
 const none: TitleNames = { study: () => undefined, chapter: () => undefined, endgame: () => undefined };
 const at = (hash: string, n = names) => pageTitle(parseHash(hash), n);
@@ -38,6 +39,7 @@ test('every screen is named in its head’s words', () => {
     ['#/import', 'Import'],
     ['#/conflicts', 'Conflicts'],
     ['#/archive', 'Archive'],
+    ['#/lesson/Rep0Najd/bishop-out-first', 'Lesson · The bishop goes out first'],
     ['#/analysis', 'Analysis board'],
     ['#/train', 'Training'],
     ['#/train/Rep0Najd', 'Training · Najdorf'],

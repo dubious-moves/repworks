@@ -1,0 +1,307 @@
+// Lessons (PLAN.md §5.304): the file `lessons/<sid>/<id>.json` read and every refusal, the step model
+// (a step from a FEN, from the start, moves played on from the step before and from a "your move"
+// step's answer), the board's pieces taken off and drawn faded, the "your move" grade, the path, the
+// study's deletion, validate-data, the `lesson` events, the progress ladder, where lessons show, the
+// player's state, and the words spoken.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { classifyPath, lessonPath } from '../../../../src/core/data/layout.ts';
+import { validateDataRepo } from '../../../../src/core/data/validate.ts';
+import { boardUci, fenWithout, gradeAsk, lessonPositions, parseLesson, piecesOn, sanTokens, type Lesson } from '../../../../src/core/lessons/lesson.ts';
+import { answer, back, boardAt, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs } from '../../../../src/core/lessons/player.ts';
+import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsWaiting, markWords, parseLessonCard } from '../../../../src/core/lessons/progress.ts';
+import { sayMoves, spokenText } from '../../../../src/core/lessons/speaker.ts';
+import { formatEvent, parseLog, type KnownEvent } from '../../../../src/core/progress/events.ts';
+import { toDeviceEvents } from '../../../../src/core/progress/replay.ts';
+import { deleteStudy } from '../../../../src/core/study/manage.ts';
+import { readTree } from '../../../../scripts/read-tree.ts';
+import { AFTER_E6, lessonJson, lessonText } from '../../../support/lessonFixture.ts';
+
+const WHERE = { sid: 'Rep1Jobv', id: 'bishop-out-first' };
+const read = (over: Record<string, unknown> = {}) => parseLesson(lessonText(over), WHERE);
+const lesson = (): Lesson => {
+  const r = read();
+  if (!r.ok) throw new Error(r.errors.join('; '));
+  return r.value;
+};
+const steps = (list: unknown[]) => read({ steps: list });
+const errorsOf = (r: ReturnType<typeof parseLesson>) => (r.ok ? [] : r.errors);
+
+test('a lesson reads: its head kept, every step played from the one before', () => {
+  const l = lesson();
+  assert.equal(l.title, 'The bishop goes out first');
+  assert.equal(l.side, 'white');
+  assert.deepEqual(l.anchors, [AFTER_E6]);
+  assert.equal(l.steps.length, 5);
+  const [a, b, c, d, e] = l.steps as [Lesson['steps'][0], Lesson['steps'][0], Lesson['steps'][0], Lesson['steps'][0], Lesson['steps'][0]];
+  // From the start by moves: no move of its own, the last of its moves marked.
+  assert.equal(a.before, 'rnbqkb1r/ppp1pppp/5n2/3p4/3P4/2N5/PPP1PPPP/R1BQKBNR w KQkq - 1 3');
+  assert.equal(a.shown, a.before);
+  assert.deepEqual(a.lastMove, ['g8', 'f6']);
+  assert.deepEqual(a.shapes, [{ brush: 'green', orig: 'c1', dest: 'f4' }]);
+  // A move played from the step before's end.
+  assert.equal(b.before, a.end);
+  assert.deepEqual(b.move, { san: 'Bf4', uci: 'c1f4' });
+  assert.deepEqual(b.lastMove, ['c1', 'f4']);
+  assert.deepEqual(b.highlight, ['f4']);
+  assert.equal(b.speech, 'Bishop f4. Out before e3 shuts it in.');
+  // Focus: every piece but the three dimmed; a circle.
+  assert.equal(c.dim.length, 29);
+  assert.ok(!c.dim.includes('f4') && !c.dim.includes('f8') && !c.dim.includes('e6'));
+  assert.deepEqual(c.shapes, [{ brush: 'red', orig: 'f8' }]);
+  // "Your move": shown before the answer; the lesson goes on after its first move.
+  assert.equal(d.shown, c.end);
+  assert.deepEqual(d.ask?.moves, [{ san: 'e3', uci: 'e2e3' }]);
+  assert.deepEqual(d.ask?.wrong.map((w) => [w.san, w.uci]), [['g4', 'g2g4']]);
+  assert.equal(d.end, 'rnbqkb1r/ppp2ppp/4pn2/3p4/3P1B2/2N1P3/PPP2PPP/R2QKBNR b KQkq - 0 4');
+  assert.equal(e.before, d.end);
+  assert.deepEqual(e.move, { san: 'Bd6', uci: 'f8d6' });
+  assert.deepEqual(e.hide, ['a8']);
+  // Where it is: its steps' positions, its anchor among them.
+  assert.ok(lessonPositions(l).has(AFTER_E6 as never));
+});
+
+test('a step from a FEN; move numbers and ellipses read; castling as the king’s two squares', () => {
+  const r = steps([
+    { fen: 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1', move: 'O-O', text: 'Castles.' },
+    { moves: '1... O-O-O', text: 'Black too.' },
+    { moves: '2. Rf2 Rd2 3. Kg2', text: 'On.' },
+  ]);
+  assert.ok(r.ok, errorsOf(r).join('; '));
+  assert.deepEqual(r.value.steps[0]!.move, { san: 'O-O', uci: 'e1g1' });
+  assert.deepEqual(r.value.steps[1]!.lastMove, ['e8', 'c8']);
+  assert.equal(r.value.steps[2]!.shown.split(' ')[0], '2k4r/8/8/8/8/8/3r1RK1/R7');
+  assert.deepEqual(sanTokens('5. Bf4 Nh5 6...Bxf4 7…exf4'), ['Bf4', 'Nh5', 'Bxf4', 'exf4']);
+});
+
+test('every refusal of the file, each named', () => {
+  const cases: [string, string, RegExp][] = [
+    ['not JSON', '{', /^not JSON/],
+    ['an array', '[]', /^not a JSON object/],
+    ['another version', lessonText({ version: 2 }), /^version must be 1, found 2/],
+  ];
+  for (const [what, text, re] of cases) assert.match(errorsOf(parseLesson(text, WHERE))[0] ?? '', re, what);
+  const head: [Record<string, unknown>, RegExp][] = [
+    [{ extra: 1 }, /^unknown field extra$/],
+    [{ id: 'Bad Id' }, /^id must be/],
+    [{ id: 'other' }, /^says it is lesson other, not bishop-out-first$/],
+    [{ study: 'x' }, /^study must be a study id$/],
+    [{ study: 'Rep2Othr' }, /^says it is of study Rep2Othr, not Rep1Jobv$/],
+    [{ chapter: 7 }, /^chapter must be a chapter id$/],
+    [{ title: '' }, /^title must be/],
+    [{ title: 'x'.repeat(121) }, /^title must be/],
+    [{ summary: ' ' }, /^summary must be/],
+    [{ side: 'both' }, /^side must be/],
+    [{ anchors: [] }, /^anchors must be/],
+    [{ anchors: ['not a key'] }, /^anchors must be/],
+    [{ source: '' }, /^source must be/],
+    [{ created: '2026-13-01' }, /^created must be a day/],
+    [{ steps: [] }, /^steps must be a list of 1 to 80 steps$/],
+    [{ steps: Array.from({ length: 81 }, () => ({ text: 'x' })) }, /^steps must be a list/],
+  ];
+  for (const [over, re] of head) assert.ok(errorsOf(read(over)).some((e) => re.test(e)), `${JSON.stringify(over).slice(0, 60)}: ${errorsOf(read(over)).join('; ')}`);
+  const step: [unknown, RegExp][] = [
+    ['x', /^steps\[0\]: not an object$/],
+    [{ text: 'x', arrow: ['Gc1f4'] }, /unknown field arrow$/],
+    [{ fen: 'nope', text: 'x' }, /fen is not a legal position/],
+    [{ moves: '', text: 'x' }, /moves must be SAN moves/],
+    [{ moves: '1. e4 e4', text: 'x' }, /moves: e4 is not a legal move/],
+    [{ move: 'e4 e5', text: 'x' }, /move must be one SAN move/],
+    [{ move: 'Ke2', text: 'x' }, /move: Ke2 is not a legal move/],
+    [{ text: '' }, /text must be a text/],
+    [{ text: 'x'.repeat(1001) }, /text must be a text/],
+    [{ text: 'x', speech: '' }, /speech must be a text/],
+    [{ text: 'x', arrows: 'Gc1f4' }, /arrows must be a list/],
+    [{ text: 'x', arrows: ['Xc1f4'] }, /arrows: "Xc1f4" is not/],
+    [{ text: 'x', arrows: ['Gc1c1'] }, /arrows: "Gc1c1" is not/],
+    [{ text: 'x', circles: ['Gc9'] }, /circles: "Gc9" is not/],
+    [{ text: 'x', highlight: ['z9'] }, /highlight must be a list of squares/],
+    [{ text: 'x', dim: ['e4'] }, /dim: no piece on e4/],
+    [{ text: 'x', hide: ['e4'] }, /hide: no piece on e4/],
+    [{ text: 'x', dim: ['e2'], focus: ['e2'] }, /dim and focus can not both be given/],
+    [{ move: 'e4', text: 'x', hide: ['e4'] }, /hide: e4 holds the piece just moved/],
+    [{ text: 'x', ask: [] }, /ask must be an object/],
+    [{ text: 'x', ask: { moves: ['e4'], why: 'x' } }, /ask: unknown field why/],
+    [{ move: 'e4', text: 'x', ask: { moves: ['e5'] } }, /ask: a "your move" step plays no move of its own/],
+    [{ text: 'x', hide: ['a1'], ask: { moves: ['e4'] } }, /ask: a "your move" step hides no piece/],
+    [{ text: 'x', ask: { moves: [] } }, /ask: moves must be a list of SAN moves/],
+    [{ text: 'x', ask: { moves: ['e5'] } }, /ask: e5 is not a legal move/],
+    [{ text: 'x', ask: { moves: ['e4', 'e2e4'] } }, /ask: e4 twice/],
+    [{ text: 'x', ask: { moves: ['e4'], hint: '' } }, /ask: hint must be a text/],
+    [{ text: 'x', ask: { moves: ['e4'], wrong: [] } }, /ask: wrong must be an object/],
+    [{ text: 'x', ask: { moves: ['e4'], wrong: { e5: 'no' } } }, /ask: wrong: e5 is not a legal move/],
+    [{ text: 'x', ask: { moves: ['e4'], wrong: { e4: 'no' } } }, /ask: wrong: e4 is one of the right moves/],
+    [{ text: 'x', ask: { moves: ['e4'], wrong: { d4: '' } } }, /ask: wrong: d4's answer must be a text/],
+  ];
+  for (const [s, re] of step) {
+    const errors = errorsOf(steps([s]));
+    assert.ok(errors.some((e) => re.test(e)), `${JSON.stringify(s)}: ${errors.join('; ')}`);
+  }
+  // A step's problem stops the reading there: the next steps go on from its end.
+  assert.deepEqual(errorsOf(steps([{ text: 'x', move: 'Ke2' }, { text: '' }])), ['steps[0]: move: Ke2 is not a legal move in rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1']);
+  // Several head problems are all named.
+  assert.equal(errorsOf(read({ title: '', summary: '', side: 'x' })).length, 3);
+});
+
+test('the board: hidden and dimmed pieces taken off its position, the dimmed drawn faded', () => {
+  const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  assert.equal(fenWithout(start, ['a1', 'e8']), 'rnbq1bnr/pppppppp/8/8/8/8/PPPPPPPP/1NBQKBNR w KQkq - 0 1');
+  assert.equal(fenWithout(start, []), start);
+  assert.deepEqual(piecesOn(start, ['a1', 'e8', 'e4']), [
+    { square: 'a1', role: 'rook', color: 'white' },
+    { square: 'e8', role: 'king', color: 'black' },
+  ]);
+});
+
+test('"your move": graded by UCI, a wrong move with its own answer, castling dropped on the rook read as the king’s', () => {
+  const l = lesson();
+  const ask = l.steps[3]!;
+  assert.deepEqual(gradeAsk(ask, 'e2e3'), { kind: 'right', move: { san: 'e3', uci: 'e2e3' } });
+  assert.deepEqual(gradeAsk(ask, 'g2g4'), { kind: 'wrong', san: 'g4', text: '4. g4 drops a pawn: 4...Nxg4.' });
+  assert.deepEqual(gradeAsk(ask, 'g1f3'), { kind: 'wrong', san: 'Nf3' });
+  assert.deepEqual(gradeAsk(l.steps[0]!, 'e2e3'), { kind: 'wrong', san: 'e2e3' });
+  const castle = 'r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1';
+  assert.equal(boardUci(castle, 'e1', 'h1'), 'e1g1');
+  assert.equal(boardUci(castle, 'e1', 'g1'), 'e1g1');
+  assert.equal(boardUci(castle, 'e1', 'e3'), undefined);
+  assert.equal(boardUci('8/P6k/8/8/8/8/8/K7 w - - 0 1', 'a7', 'a8', 'knight'), 'a7a8n');
+});
+
+test('the path, the study’s deletion and validate-data', () => {
+  assert.deepEqual(classifyPath(lessonPath('Rep1Jobv', 'bishop-out-first')), { kind: 'lesson', sid: 'Rep1Jobv', id: 'bishop-out-first' });
+  assert.deepEqual(classifyPath('lessons/Rep1Jobv/Bad.json'), { kind: 'other' });
+  assert.deepEqual(classifyPath('lessons/Rep1Jobv/a/b.json'), { kind: 'other' });
+  assert.deepEqual([...deleteStudy('Rep1Jobv', ['lessons/Rep1Jobv/x.json', 'lessons/Rep2Othr/x.json', 'studies/Rep1Jobv/study.json']).keys()].sort(), ['lessons/Rep1Jobv/x.json', 'studies/Rep1Jobv/study.json']);
+
+  const files = readTree(join(import.meta.dirname, '../../../fixtures/data-repo'));
+  const sid = (([...files.keys()].map((p) => classifyPath(p)).find((w) => w.kind === 'study') as { sid: string }).sid);
+  const cid = ([...files.keys()].map((p) => classifyPath(p)).find((w) => w.kind === 'chapter' && w.sid === sid) as { cid: string }).cid;
+  assert.deepEqual(validateDataRepo(files), { errors: [], warnings: [] });
+  const path = lessonPath(sid, 'bishop-out-first');
+  files.set(path, lessonText({ study: sid, chapter: cid }));
+  assert.deepEqual(validateDataRepo(files), { errors: [], warnings: [] });
+  files.set(path, lessonText({ study: sid }));
+  assert.deepEqual(validateDataRepo(files).warnings.map((w) => w.message), [`chapter Ch1Jobav isn't in study ${sid}: the lesson shows on the study's list, not by its chapter`]);
+  files.set(path, lessonText({ study: sid, chapter: cid, title: '' }));
+  assert.deepEqual(validateDataRepo(files).errors.map((e) => e.message), ["this version can't read it as a lesson (title must be a text of 1 to 120 characters): the app doesn't show it, and never rewrites the file"]);
+  files.delete(path);
+  files.set(lessonPath('Rep9None', 'x'), lessonText({ study: 'Rep9None', id: 'x' }));
+  assert.deepEqual(validateDataRepo(files).warnings.map((w) => w.message), ["study Rep9None isn't in the repo: the lesson is never shown"]);
+});
+
+const base = { v: 1 as const, t: '2026-12-20T10:00:00.000Z' };
+const card = lessonCard('Rep1Jobv', 'bishop-out-first');
+
+test('the lesson events: written and read back; refused when they are not one', () => {
+  assert.equal(card, 'n|Rep1Jobv|bishop-out-first');
+  assert.deepEqual(parseLessonCard(card), { sid: 'Rep1Jobv', id: 'bishop-out-first' });
+  assert.equal(parseLessonCard('i|Rep1Jobv|x'), undefined);
+  const events: KnownEvent[] = [
+    { ...base, n: 1, k: 'lesson', card, a: 'start' },
+    { ...base, n: 2, k: 'lesson', card, a: 'move', s: 3, ok: false, u: 'c3b5' },
+    { ...base, n: 3, k: 'lesson', card, a: 'done', m: 1 },
+  ];
+  const text = events.map(formatEvent);
+  assert.equal(text[1], '{"v":1,"n":2,"t":"2026-12-20T10:00:00.000Z","k":"lesson","card":"n|Rep1Jobv|bishop-out-first","a":"move","s":3,"ok":false,"u":"c3b5"}');
+  const bad = [
+    '{"v":1,"n":4,"t":"2026-12-20T10:00:00.000Z","k":"lesson","card":"n|bad|x","a":"start"}',
+    '{"v":1,"n":5,"t":"2026-12-20T10:00:00.000Z","k":"lesson","card":"n|Rep1Jobv|x","a":"seen"}',
+    '{"v":1,"n":6,"t":"2026-12-20T10:00:00.000Z","k":"lesson","card":"n|Rep1Jobv|x","a":"move","s":-1,"ok":true}',
+    '{"v":1,"n":7,"t":"2026-12-20T10:00:00.000Z","k":"lesson","card":"n|Rep1Jobv|x","a":"move","s":1}',
+    '{"v":1,"n":8,"t":"2026-12-20T10:00:00.000Z","k":"lesson","card":"n|Rep1Jobv|x","a":"move","s":1,"ok":true,"u":"e9"}',
+    '{"v":1,"n":9,"t":"2026-12-20T10:00:00.000Z","k":"lesson","card":"n|Rep1Jobv|x","a":"done","m":-2}',
+  ];
+  const { lines, problems } = parseLog([...text, ...bad].join('\n'));
+  assert.deepEqual(lines.map((l) => l.event?.k), ['lesson', 'lesson', 'lesson']);
+  assert.deepEqual(lines.map((l) => formatEvent(l.event!)), text);
+  assert.deepEqual(problems.map((p) => p.reason), [
+    'card must be a lesson (n|<sid>|<lesson id>)',
+    'a must be start, done or move',
+    's must be a step index',
+    'ok must be true or false',
+    'u must be a move in UCI',
+    'm must be a count',
+  ]);
+});
+
+const DAY = 86_400_000;
+const T0 = Date.parse('2026-12-20T10:00:00.000Z');
+function eventsAt(list: [number, Record<string, unknown>][]) {
+  const lines = list.map(([t, e], i) => formatEvent({ v: 1, n: i + 1, t: new Date(t).toISOString(), k: 'lesson', card, ...e } as KnownEvent)).join('\n');
+  return toDeviceEvents('Dev1Test', parseLog(lines).lines);
+}
+
+test('progress: new, started, done and due again on the ladder; a miss starts it again at 3 days', () => {
+  assert.equal(lessonProgress([], T0).mark, 'new');
+  assert.equal(lessonProgress(eventsAt([[T0, { a: 'start' }]]), T0).mark, 'started');
+  const once = eventsAt([[T0, { a: 'start' }], [T0, { a: 'move', s: 3, ok: true }], [T0, { a: 'done', m: 0 }]]);
+  const p = lessonProgress(once, T0 + DAY);
+  assert.equal(p.mark, 'done');
+  assert.equal(p.dueAt, T0 + 3 * DAY);
+  assert.equal(p.answers.get(3), true);
+  assert.equal(markWords(p, T0 + DAY), 'done · again in 2 days');
+  assert.equal(lessonProgress(once, T0 + 3 * DAY).mark, 'due');
+  // Clean twice in a row: 10 days; three: 30; four and on: 90.
+  const clean = (n: number) => eventsAt(Array.from({ length: n }, (_, i) => [T0 + i * DAY, { a: 'done', m: 0 }] as [number, Record<string, unknown>]));
+  assert.equal(lessonProgress(clean(2), T0).dueAt, T0 + DAY + 10 * DAY);
+  assert.equal(lessonProgress(clean(3), T0).dueAt, T0 + 2 * DAY + 30 * DAY);
+  assert.equal(lessonProgress(clean(5), T0).dueAt, T0 + 4 * DAY + 90 * DAY);
+  // A finish with a miss: 3 days again, and the ladder starts over.
+  const missed = eventsAt([[T0, { a: 'done', m: 0 }], [T0 + DAY, { a: 'done', m: 0 }], [T0 + 2 * DAY, { a: 'done', m: 2 }]]);
+  assert.equal(lessonProgress(missed, T0).dueAt, T0 + 2 * DAY + 3 * DAY);
+  assert.equal(lessonProgress(missed, T0).lastMisses, 2);
+});
+
+test('where lessons show: by an anchor among a line’s positions; the newest first; new and due across studies', () => {
+  const a = lesson();
+  const b: Lesson = { ...a, id: 'older', title: 'Older', created: '2026-12-01', anchors: ['8/8/8/8/8/8/8/K6k w - -' as never] };
+  assert.deepEqual(lessonsAt([a, b], new Set([AFTER_E6])).map((l) => l.id), ['bishop-out-first']);
+  assert.deepEqual(lessonsAt([a, b], new Set(['x'])), []);
+  assert.deepEqual(lessonOrder([b, a]).map((l) => l.id), ['bishop-out-first', 'older']);
+  const marks = new Map([['bishop-out-first', 'new'], ['older', 'due']]);
+  const w = lessonsWaiting([a, b], (l) => ({ mark: marks.get(l.id) as 'new', finished: 0, answers: new Map() }));
+  assert.deepEqual([w.fresh.map((l) => l.id), w.due.map((l) => l.id)], [['bishop-out-first'], ['older']]);
+});
+
+test('the player: forward waits at "your move" until right or shown; a dot goes no further; the pass finished at the end', () => {
+  const l = lesson();
+  let s = startPlayer();
+  s = forward(l, forward(l, forward(l, s)));
+  assert.equal(s.at, 3);
+  assert.equal(canForward(l, s), false);
+  assert.equal(forward(l, s).at, 3);
+  assert.equal(goTo(l, startPlayer(), 4).at, 3);
+  // A wrong move first: kept as the first try; then the right one.
+  let r = answer(l, s, 'g2g4');
+  assert.equal(r.first, true);
+  assert.equal(r.verdict.kind, 'wrong');
+  r = answer(l, r.state, 'e2e3');
+  assert.equal(r.first, false);
+  assert.equal(r.verdict.kind, 'right');
+  s = r.state;
+  assert.deepEqual(s.asks.get(3), { tries: 2, firstOk: false, firstUci: 'g2g4', solved: true, shown: false });
+  assert.equal(misses(s), 1);
+  // Solved: the board shows the answer played, and the lesson goes on.
+  assert.deepEqual(boardAt(l.steps[3]!, s.asks.get(3)), { fen: l.steps[3]!.end, lastMove: ['e2', 'e3'] });
+  assert.equal(boardAt(l.steps[3]!, undefined).fen, l.steps[3]!.shown);
+  assert.equal(finished(l, s), false);
+  s = forward(l, s);
+  assert.equal(finished(l, s), true);
+  assert.equal(back(s).at, 3);
+  // Shown before any try: a miss; right the first try: none.
+  assert.equal(misses(reveal(goTo(l, startPlayer(), 3))), 1);
+  assert.equal(misses(answer(l, goTo(l, startPlayer(), 3), 'e2e3').state), 0);
+  assert.equal(canForward(l, reveal(goTo(l, startPlayer(), 3))), true);
+  // Play's rest: longer for more words and a move, by the pace.
+  assert.ok(stepMs(l.steps[1]!, 'slow') > stepMs(l.steps[1]!, 'normal') && stepMs(l.steps[1]!, 'normal') > stepMs(l.steps[1]!, 'fast'));
+  assert.ok(stepMs(l.steps[1]!, 'normal') > stepMs({ ...l.steps[1]!, move: undefined } as never, 'normal'));
+});
+
+test('the words spoken: a step’s own speech, else its text with SAN read as words', () => {
+  assert.equal(spokenText('3. Bf4', 'Bishop f4.'), 'Bishop f4.');
+  assert.equal(sayMoves('After 5...Nh5 6. Bxf4 exf4+ and O-O, then O-O-O#'), 'After Knight h5 Bishop takes f4 e takes f4 check and castles, then castles long');
+  assert.equal(sayMoves('e8=Q+ wins; Nbd7 holds; Rxe1# ends it.'), 'e8 promotes to Queen check wins; Knight b d7 holds; Rook takes e1 mate ends it.');
+  assert.equal(sayMoves('2 of 5 reviews, move 12.'), '2 of 5 reviews, move 12.');
+  assert.deepEqual(Object.keys(lessonJson()).sort(), ['anchors', 'chapter', 'created', 'id', 'side', 'source', 'steps', 'study', 'summary', 'title', 'version']);
+});

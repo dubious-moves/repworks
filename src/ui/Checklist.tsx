@@ -24,6 +24,7 @@ import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
 import { ideaProgressOf, startIdeaCards } from '../app/ideas.ts';
+import { BranchLessons } from './Lessons.tsx';
 import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, leaveOutAt, trainData, type BranchNote } from '../app/train.ts';
 import { leaveOutKeys, leftOut, normalLeaveOut } from '../core/games/leaveOut.ts';
 import { completedPresets, linesOf, PRESET_ORDER, PRESETS, presetOpen, presetStats, RANK_SPEEDS, type ChecklistGap, type Preset, type ShownLine } from '../core/games/checklist.ts';
@@ -452,6 +453,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
           </button>
         </div>
         <LeaveOut view={view} line={props.line} />
+        <ItemLessons view={view} line={props.line} />
         <BranchLines view={view} line={props.line} />
         <BranchIdeas view={view} line={props.line} />
         <BranchStorm view={view} line={props.line} />
@@ -667,6 +669,16 @@ function BranchNotes(props: { notes: BranchNote[] }) {
       </ul>
     </div>
   );
+}
+
+/** A checklist line's lessons (§5.304), first: those whose anchor is a position of its lines (as its idea cards find theirs). */
+function ItemLessons(props: { view: ChecklistView; line: ShownLine }) {
+  const view = props.view;
+  const lineUci = props.line.v.lineUci;
+  const data = trainData.value;
+  const has = !!data?.lessons.get(view.sid)?.length;
+  const positions = useMemo(() => (data && has ? branchPositionsOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, has, view.sid, view.color, lineUci.join(' ')]);
+  return <BranchLessons sid={view.sid} positions={positions as ReadonlySet<string> | undefined} />;
 }
 
 /**

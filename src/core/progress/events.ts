@@ -319,6 +319,21 @@ export interface FailedEvent extends Base {
   preset?: string;
   at?: number;
 }
+/**
+ * A lesson (§5.304, card `n|<sid>|<lesson id>`): `start` when it is opened, `done` when its last step is
+ * reached (`m` the "your move" steps missed on the first try in that pass), `move` a "your move" step
+ * answered (`s` its index, `ok` right the first try, `u` the first move played, standard UCI). A version
+ * before this one reads past it.
+ */
+export interface LessonEvent extends Base {
+  k: 'lesson';
+  card: string;
+  a: 'start' | 'done' | 'move';
+  s?: number;
+  ok?: boolean;
+  u?: string;
+  m?: number;
+}
 export type KnownEvent =
   | ReviewEvent
   | SuspendEvent
@@ -350,8 +365,9 @@ export type KnownEvent =
   | CourseGoalEvent
   | GradeEvent
   | FailedEvent
-  | AnswerEvent;
-export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'order', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer'] as const;
+  | AnswerEvent
+  | LessonEvent;
+export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'order', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer', 'lesson'] as const;
 
 /** A line as read. `event` is set for the kinds this code knows; `raw` is always the line itself. */
 export interface LogLine {
@@ -591,6 +607,29 @@ function knownEvent(o: Record<string, unknown>): KnownEvent | string {
       if (by !== undefined && by !== 'all-open' && by !== 'all-low') return 'by must be all-open or all-low';
       return { ...base, k: 'answer', a, ...(note ? { note } : {}), ...(by ? { by } : {}) };
     }
+    case 'lesson': {
+      if (!/^n\|[A-Za-z0-9]{8}\|[a-z0-9][a-z0-9-]{0,59}$/.test(card)) return 'card must be a lesson (n|<sid>|<lesson id>)';
+      const a = o['a'];
+      if (a !== 'start' && a !== 'done' && a !== 'move') return 'a must be start, done or move';
+      const event: LessonEvent = { ...base, k: 'lesson', a };
+      if (a === 'move') {
+        const s = o['s'];
+        if (!Number.isSafeInteger(s) || (s as number) < 0) return 's must be a step index';
+        if (typeof o['ok'] !== 'boolean') return 'ok must be true or false';
+        event.s = s as number;
+        event.ok = o['ok'];
+        const u = o['u'];
+        if (u !== undefined) {
+          if (typeof u !== 'string' || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u)) return 'u must be a move in UCI';
+          event.u = u;
+        }
+      }
+      if (a === 'done' && o['m'] !== undefined) {
+        if (!Number.isSafeInteger(o['m']) || (o['m'] as number) < 0) return 'm must be a count';
+        event.m = o['m'] as number;
+      }
+      return event;
+    }
     case 'note': {
       if (!card.startsWith('m|') || card.length < 3) return 'card must be a game card (m|…)';
       const text = o['text'];
@@ -730,6 +769,13 @@ export function formatEvent(event: KnownEvent): string {
     o['a'] = event.a;
     if (event.note) o['note'] = event.note;
     if (event.by) o['by'] = event.by;
+  }
+  if (event.k === 'lesson') {
+    o['a'] = event.a;
+    if (event.s !== undefined) o['s'] = event.s;
+    if (event.ok !== undefined) o['ok'] = event.ok;
+    if (event.u !== undefined) o['u'] = event.u;
+    if (event.m !== undefined) o['m'] = event.m;
   }
   if (event.k === 'checklist') {
     Object.assign(o, { color: event.color, ply: event.ply, count: event.count, lines: event.lines, reserve: event.reserve, gaps: event.gaps });

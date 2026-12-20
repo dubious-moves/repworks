@@ -90,6 +90,13 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   `node scripts/ideas/links.ts scan|add|check <data repo> --study <id>` (`--help` is the file's head): `scan` lists
   the unplaced cards with what to judge them by, `add` checks and writes the links, `check` names stale ones.
 
+- Lessons (PLAN.md §5.304, the skill `.claude/skills/mistake-lessons`): step-by-step lessons a session makes from the
+  owner's training misses, `lessons/<study id>/<lesson id>.json` in the data repo (written only by a session, read by the
+  app at `#/lesson/<sid>/<id>`, on the study page, under the checklist lines holding an anchor and on the home until opened).
+  Before a push: `node scripts/lessons/check.ts <data repo> [--study <id>] [--lesson <id>] [--maia]` (every step played, every
+  SAN and square checked, each "your move" graded by Stockfish 19 at fixed nodes; `--help` is the file's head), then
+  validate-data and `audit.ts scan`.
+
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
   `REPWORKS_TESTING_PAT` (never in this repo). The Claude GitHub App has access to it (since

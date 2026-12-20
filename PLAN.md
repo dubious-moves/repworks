@@ -18555,3 +18555,87 @@ against ...c6. His word on the fix: "Yes".
   `test/e2e/checklistNotes.spec.ts` (desktop and phone: a line reaching two lines by a note counts 0/4, says "from
   checklist line 2" with where the note leads, its idea card past the note listed by position; Learn opens). Live:
   TESTING.md.
+
+#### 5.304 Lessons made from his training misses (the owner, 2026-12-20, built)
+
+"Actually, there's something I want you to implement before the ...Bb4 polishing: Claude-made lessons. I want a new
+format where we show and highlight moves and ideas. Somewhat like a step-by-step educational video, but in the app. We
+could use arrows and circles, dim/hide pieces that aren't relevant etc. We could have text that's more clear than the idea
+deck format and/or TTS. And I want a skill / workflow for you to analyze the mistakes I make while training the repertoire
+and make a lesson with this new format - that later shows up for me in the app." His order of learning (2026-12-19):
+"First I learn the connected idea cards, then the lines then storm + practice."
+
+- **The file** (`src/core/lessons/lesson.ts`, DECISIONS.md 2026-12-20): `lessons/<study id>/<lesson id>.json` in the data
+  repo, written only by a session, read by the app with the training data (`trainData.lessons`, refreshed by every sync),
+  never written by it. `{ "version": 1, "id", "study", "chapter", "title", "summary", "side", "anchors": [position keys],
+  "source", "created": "YYYY-MM-DD", "steps": [ … ] }`. A step: `fen` (the position set afresh; else where the step
+  before ended, the start for the first), `moves` (SAN played on without animation, move numbers allowed), `move` (one SAN
+  played with animation), `arrows` and `circles` in `[%cal]`/`[%csl]` spelling (`"Gc1f4"`, `"Rf8"`), `highlight` (squares
+  filled), `dim` or `focus` (pieces faded; focus fades every piece but those named), `hide` (pieces off the board for the
+  step), `text`, `speech` (spoken in the text's place), `ask` (a "your move": `moves` right, the lesson going on from the
+  first; `hint`; `wrong`, a wrong move's own answer). `parseLesson` plays every step and refuses the whole lesson on any
+  problem (an unknown field, an illegal SAN, a square without a piece to dim or hide, a hidden piece just moved, an ask
+  that plays a move of its own or hides a piece, a right move twice, a wrong move that is a right one, a text over 1,000
+  characters, over 80 steps …), naming every one: only a session writes it, so a lesson shown in part would be one the
+  session never checked. `classifyPath` reads it as `lesson`; deleting a study deletes its lessons; validate-data calls a
+  lesson that doesn't read an error, a study or chapter the repo lacks a warning.
+- **The player** (`src/ui/Lesson.tsx`, `#/lesson/<sid>/<lesson id>`; its state `src/core/lessons/player.ts`): the board in
+  `.train-board` (so the phone held sideways is the training pages' layout, §5.164), the text under it, "Step N of M", a
+  dot a step (a "your move" square; green right the first try, red missed), ⏮ ◀ ▶, Play/Pause (Space) and Speak.
+  - A step's move is played from the board as it stands, animated (350 ms); where the board stands elsewhere (a jump, the
+    first step) the step's start shows half a second first. Back shows a step at once.
+  - Arrows and circles are the board's own shapes, filled squares chessground's square marks (`highlight`, a new Board
+    prop); dimmed pieces are taken off the board's position and drawn faded over their squares (`ghosts`); hidden pieces
+    are taken off; the material rows still count the whole position (`materialFen`).
+  - "Your move": forward waits until it is answered right or shown. A wrong move is taken back, marked red, with the
+    lesson's own answer to that move or "Try again", and the hint. Show gives the move(s). Right, the move is played and
+    the lesson goes on from the first right move. A dot past an unanswered "your move" goes only as far as it.
+  - Keys: ← → step, Space Play/Pause, Home the first step, H the hint. A swipe left or right on the page steps (not one
+    begun on the board while a move is asked).
+  - Play steps on by itself at the pace chosen (Settings: slow, normal, fast; a step rests 1.8 s and 55 ms a character,
+    0.7 s more for a move), or, with Speak on, once its words are said (0.7 s after, 1.2 s at least); it waits at a "your
+    move" and stops at the end.
+  - At the end: "Lesson done", the misses of this pass, when it comes back, "Again from the start".
+- **Speech** (`src/core/lessons/speaker.ts`, a port; `src/platform/lessonSpeaker.ts`, the browser's Web Speech API, set by
+  the composition root): off by default; the Speak button (not shown where the browser can't speak, the text staying), a
+  voice and a rate (0.5 to 2) in the player's Settings, per device (`repworks.lessonPrefs`). A step says its `speech`, else
+  its text with the SAN read as words ("5...Nh5" as "Knight h5", "Bxf4" as "Bishop takes f4", "O-O" as "castles", "+" as
+  "check"). A "your move" answered says "Right." or the wrong move's answer. A voice that never ends is cut after a bound.
+- **Progress** (a new event kind, `lesson`, on the card `n|<sid>|<lesson id>`; a version before this one reads past it):
+  `start` when opened, `move` for each "your move" answered the first time in a pass (`s` the step, `ok` right the first
+  try, `u` the first move played), `done` when the last step is reached (`m` the misses of the pass). Synced as the rest.
+- **Spaced review (decided)**: no FSRS card. A lesson's "your move" positions are repertoire moves with their own cards
+  already, so a lesson is a teaching pass, not a recall item; it comes back on a short ladder instead
+  (`src/core/lessons/progress.ts`): due again 3 days after a finish with every "your move" right the first time, then 10,
+  30 and 90 after each next clean finish; a finish with a miss sets it to 3 days again. Shown as "done · again in N days"
+  and "due again"; done again any time.
+- **Where lessons show** (`src/ui/Lessons.tsx`):
+  - the study page, under the Review panel: "Lessons" folded, its count and "N new" in the head; each row the title (the
+    link), its mark (new, started, done · again in N days, due again) and summary; a lesson file that can't be read named
+    there and never rewritten;
+  - a checklist line, first of its folds after "Leave out moves" (before its lines and idea cards: his order, a lesson
+    teaching what he missed in them): the lessons with an anchor among the line's positions (`branchPositionsOf`, the
+    lead-up and notes included, as its idea cards); open when one is new or due;
+  - the home page, under the training card: a "Lessons" card of the new ones and those due again, until opened.
+- **The check** (`node scripts/lessons/check.ts <data repo> [--study] [--lesson] [--nodes N] [--no-engine] [--maia]
+  [--sf-cache DIR] [--json]`, `scripts/lessons/check-lib.ts`): reads each lesson as the app does (every SAN, square and
+  colour letter), then the anchors against the study (an error where no chapter has one, a warning where another chapter
+  does), the sizes (6 to 15 steps, a "your move", texts up to 280 characters), and grades each "your move" with Stockfish
+  19 at a fixed node count on one thread (1,000,000 by default): NOT BEST over 8 win points under the best (an error, a
+  warning where the answer is the repertoire's own move, which a lesson teaches whatever the engine says), CLOSE 3 to 8,
+  NOT WORSE where a named wrong move is under 5 points below the answer; `--maia` adds what Maia 3 at 2000 and 2200 plays
+  there. Exit 1 with an error.
+- **The skill** `.claude/skills/mistake-lessons/SKILL.md`: his misses (`audit.ts misses`, the progress files), the patterns
+  worth a lesson (a recurring wrong move, a rule misapplied, two positions confused), every claim checked with Stockfish and
+  Maia as the opening-ideas skill does (the repertoire is right), 6 to 15 steps ending in "your move" steps at the
+  positions he missed, then the check, validate-data, `audit.ts scan`, a pull with rebase and the push.
+
+Tests: `test/unit/core/lessons/lesson.test.ts` (the parser and every refusal, the step model from the start, a FEN and the
+step before, castling, the board's pieces taken off and faded, the grade, the path, the study's deletion, validate-data,
+the events and their refusals, the ladder, where lessons show, the player's state, the words spoken),
+`test/unit/scripts/lessonsCheck.test.ts` (the files, the anchors, the sizes, NOT BEST, CLOSE and NOT WORSE with a fake
+engine, the repertoire's move), the route and title in `fsm.test.ts` and `title.test.ts`, and `test/e2e/lessons.spec.ts`
+(desktop and phone: new on the home, opened from the study page and from a checklist line, stepped by key, button, dot and
+swipe, the move animated and its square filled, pieces faded by focus and one hidden, a "your move" with a wrong move's
+answer and the hint then right, Show, Play with Speak through a fake speech port waiting at the "your move", the events
+synced, done and gone from the home, a file that can't be read named and never rewritten). Live: TESTING.md.

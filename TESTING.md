@@ -2846,3 +2846,21 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - Items 4, 7 and 10's "Idea cards": a card whose position is past a note now listed without "· linked"; items 1, 11 and 13:
   item 13 now holds items 1 and 11 whole (its 4. e3 Nf6 note), so its counts are large: say whether that is wanted.
 - On the phone, the checklist page with every item folded should open as fast as before.
+
+### Lessons made from his training misses (PLAN.md §5.304, 2026-12-20)
+
+- After a sync, the home page should show a "Lessons" card with the new lessons of 1. Nc3 (made from your misses in Jobava
+  simplified); the study page's "Lessons" (under the Review panel) and the checklist items whose lines hold a lesson's
+  position should list them too, marked new.
+- Open one on the phone held upright and sideways: the board should take the training pages' place, the text under it (or
+  beside it sideways) readable without scrolling sideways; swipe left and right on the text to step; a move should be seen
+  played, the arrows and circles drawn after it, filled squares and faded pieces clear against your board theme (say if
+  the faded pieces are too faint or too strong).
+- Speak (the speaker button): on your phone and on the PC, each step should be read aloud in the browser's voice; in
+  Settings a voice and a rate can be chosen (they stay on that device). Say whether the voice reads the moves well
+  ("Knight h5", "Bishop takes f4") or where it stumbles. If your phone's browser can't speak, the button is not shown.
+- Play: the steps should go on by themselves at the pace chosen (with Speak on, after each step is said), stop and wait at
+  a "your move", and go on once it is answered.
+- A "your move": a wrong move should be taken back with the lesson's answer and the hint; the right move played and the
+  lesson going on. At the end: "Lesson done … Again in 3 days"; the home's card should no longer list it, the study's list
+  should say "done · again in 3 days", on both devices after a sync.

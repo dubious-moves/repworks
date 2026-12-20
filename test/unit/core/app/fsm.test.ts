@@ -14,6 +14,7 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
     ['#/import', { name: 'import' }],
     ['#/conflicts', { name: 'conflicts' }],
     ['#/archive', { name: 'archive' }],
+    ['#/lesson/Rep0Najd/bishop-out-first', { name: 'lesson', sid: 'Rep0Najd', id: 'bishop-out-first' }],
     ['#/train', { name: 'train' }],
     ['#/train/Rep0Najd', { name: 'train', sid: 'Rep0Najd' }],
     ['#/train/Rep0Najd/Ch1Najdf?at=e4,c5', { name: 'train', sid: 'Rep0Najd', cid: 'Ch1Najdf', at: ['e4', 'c5'] }],

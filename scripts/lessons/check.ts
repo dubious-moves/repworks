@@ -1,0 +1,114 @@
+// The check of a session's lessons before a push (PLAN.md §5.304): every lesson file of a data repo
+// checkout (or of one study, or one lesson) read as the app reads it, so every step's moves are played
+// and every SAN, square and colour letter checked; then what reads but is likely wrong; then each "your
+// move" graded by Stockfish 19 at a fixed node count on one thread (repeatable: the audit's engines,
+// scripts/audit/engine.ts), and with --maia what people at 2000 and 2200 play there (Maia 3).
+//
+//   node scripts/lessons/check.ts <data repo> [--study <id>] [--lesson <id>] [--nodes N] [--no-engine]
+//                                 [--maia] [--sf-cache DIR] [--json]
+//
+// Errors: a file the app would not show (the parser's refusals), a chapter not in the study, an anchor no
+// position of the study has, a "your move" whose answer the engine puts more than 8 win points under its
+// best (NOT BEST; a warning where the answer is the repertoire's own move, which a lesson teaches whatever
+// the engine says). Warnings: an anchor in another chapter, under 6 or over 15 steps, no "your move", a text
+// over 280 characters, a right move 3 to 8 win points under the best (CLOSE: accept the best too, or say
+// why not), a named wrong move less than 5 under the answer (NOT WORSE). Exit 1 with an error, 0 otherwise
+// (warnings are read, not obeyed blindly); 2 when the command itself can't run.
+import { existsSync } from 'node:fs';
+import { Chess } from 'chessops/chess';
+import { parseFen } from 'chessops/fen';
+import { readStudy, worktree } from '../data-repo.ts';
+import { readTree } from '../read-tree.ts';
+import { createEngines, quitAll } from '../audit/engine.ts';
+import { checkFile, engineFindings, findingLine, lessonFiles, repertoireMoves, type Finding } from './check-lib.ts';
+import type { Chapter } from '../../src/core/study/model.ts';
+
+const [dir, ...rest] = process.argv.slice(2);
+const flags = new Map<string, string>();
+const BARE = ['no-engine', 'maia', 'json'];
+for (let i = 0; i < rest.length; i++) {
+  const a = rest[i]!;
+  if (a.startsWith('--')) flags.set(a.slice(2), BARE.includes(a.slice(2)) ? 'true' : (rest[++i] ?? ''));
+}
+const die = (message: string): never => {
+  console.error(message);
+  process.exit(2);
+};
+if (!dir || dir.startsWith('--')) die('usage: check.ts <data repo> [--study <id>] [--lesson <id>] [--nodes N] [--no-engine] [--maia] [--sf-cache DIR] [--json]  (see the file head)');
+if (!existsSync(dir!)) die(`no such folder: ${dir}`);
+const nodes = Number(flags.get('nodes') ?? 1_000_000);
+if (!Number.isInteger(nodes) || nodes < 1000) die('--nodes is a whole number, 1000 or more');
+
+const files = readTree(dir!);
+const tree = worktree(dir!);
+const found = lessonFiles(files.keys(), (p) => files.get(p), { ...(flags.get('study') ? { study: flags.get('study')! } : {}), ...(flags.get('lesson') ? { lesson: flags.get('lesson')! } : {}) });
+if (!found.length) die(`no lesson files${flags.has('study') ? ` of study ${flags.get('study')}` : ''}${flags.has('lesson') ? ` named ${flags.get('lesson')}` : ''} in ${dir} (lessons/<study id>/<lesson id>.json)`);
+
+const chaptersOf = new Map<string, Chapter[] | undefined>();
+const chapters = (sid: string): Chapter[] | undefined => {
+  if (!chaptersOf.has(sid)) {
+    try {
+      chaptersOf.set(sid, readStudy(tree, dir!, sid).chapters);
+    } catch {
+      chaptersOf.set(sid, undefined);
+    }
+  }
+  return chaptersOf.get(sid);
+};
+
+const engines = flags.has('no-engine') ? undefined : createEngines({ engine: 'sf19', size: 2, ...(flags.get('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {}) });
+const search = engines
+  ? async (fen: string, o: { lines?: number; moves?: string[] }) => (await engines.search({ fen, nodes, lines: o.lines ?? 1, ...(o.moves ? { moves: o.moves } : {}) })).map((l) => ({ pv: l.pv, score: l.score }))
+  : undefined;
+const maiaOf = flags.has('maia') ? (await import('../ideas/maia.ts')) : undefined;
+
+const report: { path: string; title?: string; steps?: number; findings: Finding[]; graded?: unknown[]; maia?: unknown[] }[] = [];
+let errors = 0;
+for (const file of found) {
+  const checked = checkFile(file, chapters(file.sid));
+  const entry: (typeof report)[number] = { path: file.path, findings: checked.findings };
+  if (checked.lesson) {
+    entry.title = checked.lesson.title;
+    entry.steps = checked.lesson.steps.length;
+    if (search) {
+      const e = await engineFindings(checked.lesson, search, repertoireMoves(chapters(file.sid) ?? []));
+      entry.findings.push(...e.findings);
+      entry.graded = e.graded;
+    }
+    if (maiaOf) {
+      const policy = maiaOf.maiaPolicy([2000, 2200]);
+      entry.maia = [];
+      for (const [i, step] of checked.lesson.steps.entries()) {
+        if (!step.ask) continue;
+        const pos = Chess.fromSetup(parseFen(step.shown).unwrap()).unwrap();
+        const moves = await policy(pos);
+        const share = (uci: string) => Math.round((moves.find((m) => m.uci === uci)?.prob ?? 0) * 100);
+        entry.maia.push({ step: i, top: moves.slice(0, 3).map((m) => `${m.san} ${Math.round(m.prob * 100)}%`), right: step.ask.moves.map((m) => `${m.san} ${share(m.uci)}%`), wrong: step.ask.wrong.map((w) => `${w.san} ${share(w.uci)}%`) });
+      }
+    }
+  }
+  errors += entry.findings.filter((f) => f.level === 'error').length;
+  report.push(entry);
+}
+
+if (flags.has('json')) console.log(JSON.stringify({ nodes: search ? nodes : null, lessons: report }, null, 2));
+else {
+  for (const r of report) {
+    console.log(`${r.path}${r.title ? `: ${r.title} (${r.steps} steps)` : ''}`);
+    for (const g of (r.graded ?? []) as { step: number; best: string; bestPct: number; moves: { san: string; pct: number; right: boolean }[] }[]) {
+      console.log(`  your move, step ${g.step + 1}: Stockfish's best ${g.best} (${g.bestPct.toFixed(1)}%); ${g.moves.map((m) => `${m.right ? '' : 'wrong '}${m.san} ${m.pct.toFixed(1)}%`).join(', ')}`);
+    }
+    for (const m of (r.maia ?? []) as { step: number; top: string[]; right: string[]; wrong: string[] }[]) {
+      console.log(`  Maia 2000-2200, step ${m.step + 1}: plays ${m.top.join(', ')}; the answer ${m.right.join(', ')}${m.wrong.length ? `; the wrong ${m.wrong.join(', ')}` : ''}`);
+    }
+    for (const f of r.findings) console.log(findingLine(f));
+    if (!r.findings.length) console.log('  ok');
+  }
+  console.log(`${report.length} lesson file(s), ${errors} error(s)${search ? `; Stockfish 19 at ${nodes.toLocaleString('en')} nodes` : '; no engine'}`);
+}
+if (maiaOf) await maiaOf.releaseMaia();
+if (engines) {
+  engines.quit();
+  await quitAll();
+}
+process.exit(errors ? 1 : 0);

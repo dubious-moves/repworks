@@ -1,0 +1,198 @@
+// The check of a session's lessons (PLAN.md §5.304), the part with no process in it: which files, what
+// the parser refuses, what reads but is likely wrong (an anchor no position of the study has, a step's
+// text too long for a phone, a lesson too short or too long), and each "your move" graded by an engine
+// given as a function (Stockfish at fixed nodes in `check.ts`, a fake in the tests).
+import { Chess, type Position } from 'chessops/chess';
+import type { NormalMove } from 'chessops/types';
+import { makeUci } from 'chessops/util';
+import { parseFen } from 'chessops/fen';
+import { makeSan, parseSan } from 'chessops/san';
+import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
+import { classifyPath } from '../../src/core/data/layout.ts';
+import { parseLesson, type Lesson } from '../../src/core/lessons/lesson.ts';
+import { whiteShare } from '../../src/core/engine/winning.ts';
+import type { Score } from '../../src/core/engine/uci.ts';
+import type { Chapter } from '../../src/core/study/model.ts';
+import { startPosition } from '../../src/core/study/tree.ts';
+import { chapterName, visits } from '../audit/study.ts';
+
+export type Level = 'error' | 'warning' | 'note';
+export interface Finding {
+  level: Level;
+  /** The step, 0-based, when the finding is a step's. */
+  step?: number;
+  text: string;
+}
+
+export interface LessonFile {
+  path: string;
+  sid: string;
+  id: string;
+  text: string;
+}
+
+/** The lesson files of a checkout's paths, of one study or lesson when asked. */
+export function lessonFiles(paths: Iterable<string>, read: (path: string) => string | undefined, only: { study?: string; lesson?: string } = {}): LessonFile[] {
+  const out: LessonFile[] = [];
+  for (const path of paths) {
+    const where = classifyPath(path);
+    if (where.kind !== 'lesson') continue;
+    if (only.study && where.sid !== only.study) continue;
+    if (only.lesson && where.id !== only.lesson) continue;
+    const text = read(path);
+    if (text !== undefined) out.push({ path, sid: where.sid, id: where.id, text });
+  }
+  return out.sort((a, b) => (a.path < b.path ? -1 : 1));
+}
+
+/** Every position of a chapter (its start and each move's, variations included), by key. */
+export function chapterKeys(chapter: Chapter): Set<string> {
+  const keys = new Set<string>();
+  const start = startPosition(chapter);
+  if (start) keys.add(positionKeyOf(start));
+  for (const v of visits(chapter)) keys.add(positionKeyOf(v.after));
+  return keys;
+}
+
+/** The steps a lesson is meant to have (the skill's 6 to 15), and the longest text that reads well under a phone's board. */
+export const STEPS_MIN = 6;
+export const STEPS_MAX = 15;
+export const TEXT_LONG = 280;
+
+/** What the parser doesn't refuse but a session should look at: the anchors against the study, the sizes. */
+export function staticFindings(lesson: Lesson, chapters: readonly Chapter[]): Finding[] {
+  const out: Finding[] = [];
+  const own = chapters.find((c) => c.id === lesson.chapter);
+  if (!own) out.push({ level: 'error', text: `chapter ${lesson.chapter} is not in study ${lesson.study}` });
+  const ownKeys = own ? chapterKeys(own) : new Set<string>();
+  const others = chapters.filter((c) => c !== own).map((c) => ({ c, keys: chapterKeys(c) }));
+  for (const a of lesson.anchors) {
+    if (ownKeys.has(a)) continue;
+    const elsewhere = others.find((o) => o.keys.has(a));
+    if (elsewhere) out.push({ level: 'warning', text: `anchor ${a} is a position of chapter "${chapterName(elsewhere.c)}", not of the lesson's own` });
+    else out.push({ level: 'error', text: `anchor ${a} is no position of study ${lesson.study}: the lesson would show under no checklist line` });
+  }
+  if (lesson.steps.length < STEPS_MIN || lesson.steps.length > STEPS_MAX) out.push({ level: 'warning', text: `${lesson.steps.length} steps: a lesson has ${STEPS_MIN} to ${STEPS_MAX}` });
+  if (!lesson.steps.some((s) => s.ask)) out.push({ level: 'warning', text: 'no "your move" step: a lesson ends with the positions he missed, asked' });
+  lesson.steps.forEach((s, i) => {
+    if (s.text.length > TEXT_LONG) out.push({ level: 'warning', step: i, text: `the text is ${s.text.length} characters: over ${TEXT_LONG} it no longer fits under a phone's board` });
+    if (s.ask && !lesson.anchors.some((a) => a === keyOf(s.shown)) && !ownKeys.has(keyOf(s.shown))) out.push({ level: 'note', step: i, text: '"your move" at a position the chapter does not have' });
+  });
+  return out;
+}
+
+const keyOf = (fen: string): string => {
+  const setup = parseFen(fen);
+  return setup.isOk ? positionKeyOf(Chess.fromSetup(setup.value).unwrap()) : fen;
+};
+
+/** A line the engine gave: its first move and its score from White's side. */
+export interface EngineLine {
+  pv: string[];
+  score: Score;
+}
+/** Searches a position: `lines` best lines, or only `moves` (UCI). */
+export type Search = (fen: string, o: { lines?: number; moves?: string[] }) => Promise<EngineLine[]>;
+
+/** How much worse than the best a right move may be, in win points (Lichess's curve, the mover's side): a note above `CLOSE`, an error above `WRONG`. */
+export const CLOSE = 3;
+export const WRONG = 8;
+/** How much worse than the answer a wrong move with its own answer should be, in win points. */
+export const WORSE = 5;
+
+const pct = (score: Score, white: boolean) => (white ? whiteShare(score) : 100 - whiteShare(score));
+
+/** The repertoire's moves (UCI) at each position of some chapters, by key: a lesson teaches them (the opening-ideas rule, "the repertoire is right"). */
+export function repertoireMoves(chapters: readonly Chapter[]): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const c of chapters) {
+    for (const v of visits(c)) {
+      if (!v.ours) continue;
+      const move = parseSan(v.before, v.node.san);
+      if (!move || !('from' in move)) continue;
+      const key = positionKeyOf(v.before);
+      const uci = makeUci(normalUci(v.before, move));
+      out.set(key, (out.get(key) ?? new Set()).add(uci));
+    }
+  }
+  return out;
+}
+
+/** Castling as the king's two squares, as a lesson's moves are kept. */
+function normalUci(pos: Position, move: NormalMove): NormalMove {
+  const piece = pos.board.get(move.from);
+  if (piece?.role === 'king' && pos.board.get(move.to)?.role === 'rook' && pos.board.get(move.to)?.color === piece.color) return { from: move.from, to: move.to > move.from ? move.from + 2 : move.from - 2 };
+  return move;
+}
+
+/**
+ * Each "your move" graded: its right moves against the engine's best, its named wrong moves against the answer.
+ * `repertoire`: the study's moves by position; an answer that is the repertoire's move is taught whatever the
+ * engine says, so its NOT BEST is a warning (for the audit to weigh), not an error.
+ */
+export async function engineFindings(lesson: Lesson, search: Search, repertoire: ReadonlyMap<string, ReadonlySet<string>> = new Map()): Promise<{ findings: Finding[]; graded: { step: number; best: string; bestPct: number; moves: { san: string; pct: number; right: boolean }[] }[] }> {
+  const findings: Finding[] = [];
+  const graded: { step: number; best: string; bestPct: number; moves: { san: string; pct: number; right: boolean }[] }[] = [];
+  for (const [i, step] of lesson.steps.entries()) {
+    if (!step.ask) continue;
+    const white = step.shown.split(' ')[1] === 'w';
+    const top = await search(step.shown, { lines: 3 });
+    if (!top.length) {
+      findings.push({ level: 'error', step: i, text: 'the engine gave no move here (mate or stalemate?)' });
+      continue;
+    }
+    const bestPct = pct(top[0]!.score, white);
+    const best = top[0]!.pv[0]!;
+    const of = async (uci: string): Promise<number> => {
+      const found = top.find((l) => l.pv[0] === uci);
+      if (found) return pct(found.score, white);
+      const only = await search(step.shown, { moves: [uci] });
+      return only[0] ? pct(only[0].score, white) : 0;
+    };
+    const moves: { san: string; pct: number; right: boolean }[] = [];
+    for (const m of step.ask.moves) {
+      const p = await of(m.uci);
+      moves.push({ san: m.san, pct: p, right: true });
+      const loss = bestPct - p;
+      const bestSan = sanOf(step.shown, best);
+      const ours = repertoire.get(keyOf(step.shown))?.has(m.uci);
+      if (loss > WRONG) findings.push({ level: ours ? 'warning' : 'error', step: i, text: `NOT BEST: ${m.san} is ${loss.toFixed(1)} win points under ${bestSan} by the engine${ours ? " (the repertoire's move: the lesson teaches it; never call it best, and name it to the audit)" : ''}` });
+      else if (loss > CLOSE) findings.push({ level: 'warning', step: i, text: `CLOSE: ${bestSan} is ${loss.toFixed(1)} win points above ${m.san}; accept it too, or say why not` });
+    }
+    const answerPct = moves[0]!.pct;
+    for (const w of step.ask.wrong) {
+      const p = await of(w.uci);
+      moves.push({ san: w.san, pct: p, right: false });
+      if (answerPct - p < WORSE) findings.push({ level: 'warning', step: i, text: `NOT WORSE: ${w.san} is ${(answerPct - p).toFixed(1)} win points under the answer: a wrong move should lose clearly, or its answer should say why it is wrong all the same` });
+    }
+    graded.push({ step: i, best: sanOf(step.shown, best), bestPct, moves });
+  }
+  return { findings, graded };
+}
+
+function sanOf(fen: string, uci: string): string {
+  const setup = parseFen(fen);
+  if (setup.isErr) return uci;
+  const pos = Chess.fromSetup(setup.value).unwrap();
+  const from = uci.slice(0, 2);
+  const to = uci.slice(2, 4);
+  const files = 'abcdefgh';
+  const sq = (s: string) => files.indexOf(s[0]!) + 8 * (Number(s[1]) - 1);
+  const promo = ({ q: 'queen', r: 'rook', b: 'bishop', n: 'knight' } as const)[uci[4] as 'q'];
+  const move = { from: sq(from), to: sq(to), ...(promo ? { promotion: promo } : {}) };
+  // chessops reads castling as the king taking its rook.
+  const king = pos.board.get(move.from);
+  const castle = king?.role === 'king' && Math.abs(move.to - move.from) === 2 ? { from: move.from, to: move.to > move.from ? move.from + 3 : move.from - 4 } : move;
+  return pos.isLegal(castle) ? makeSan(pos, castle) : uci;
+}
+
+/** A file read and checked without an engine: the parser's refusals, else the static findings. */
+export function checkFile(file: LessonFile, chapters: readonly Chapter[] | undefined): { lesson?: Lesson; findings: Finding[] } {
+  const read = parseLesson(file.text, { sid: file.sid, id: file.id });
+  if (!read.ok) return { findings: read.errors.map((text) => ({ level: 'error' as const, text })) };
+  if (!chapters) return { lesson: read.value, findings: [{ level: 'error', text: `study ${file.sid} is not in the checkout` }] };
+  return { lesson: read.value, findings: staticFindings(read.value, chapters) };
+}
+
+/** A finding as a report's line. */
+export const findingLine = (f: Finding): string => `  ${f.level.toUpperCase()}${f.step === undefined ? '' : ` (step ${f.step + 1})`}: ${f.text}`;
