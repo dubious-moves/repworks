@@ -2864,3 +2864,5 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - A "your move": a wrong move should be taken back with the lesson's answer and the hint; the right move played and the
   lesson going on. At the end: "Lesson done … Again in 3 days"; the home's card should no longer list it, the study's list
   should say "done · again in 3 days", on both devices after a sync.
+- Miss 9. Bxd6, 10. g5, 11. Qg3 or 12. g4 (the lessons' positions) in a training session: its "Session done" should name the
+  lesson that teaches it, for 12 hours after the miss.

@@ -18616,7 +18616,10 @@ and make a lesson with this new format - that later shows up for me in the app."
   - a checklist line, first of its folds after "Leave out moves" (before its lines and idea cards: his order, a lesson
     teaching what he missed in them): the lessons with an anchor among the line's positions (`branchPositionsOf`, the
     lead-up and notes included, as its idea cards); open when one is new or due;
-  - the home page, under the training card: a "Lessons" card of the new ones and those due again, until opened.
+  - the home page, under the training card: a "Lessons" card of the new ones and those due again, until opened;
+  - where he trains: a graded session's end ("Session done", "Line done") names the lessons that teach a move he missed in
+    the last 12 hours (a "your move" whose right move's card `r|<key>|<uci>` has an Again since then,
+    `lessonsForMisses`). Not in the middle of a session: a link there would leave it.
 - **The check** (`node scripts/lessons/check.ts <data repo> [--study] [--lesson] [--nodes N] [--no-engine] [--maia]
   [--sf-cache DIR] [--json]`, `scripts/lessons/check-lib.ts`): reads each lesson as the app does (every SAN, square and
   colour letter), then the anchors against the study (an error where no chapter has one, a warning where another chapter
@@ -18632,7 +18635,7 @@ and make a lesson with this new format - that later shows up for me in the app."
 
 Tests: `test/unit/core/lessons/lesson.test.ts` (the parser and every refusal, the step model from the start, a FEN and the
 step before, castling, the board's pieces taken off and faded, the grade, the path, the study's deletion, validate-data,
-the events and their refusals, the ladder, where lessons show, the player's state, the words spoken),
+the events and their refusals, the ladder, where lessons show, a session's misses, the player's state, the words spoken),
 `test/unit/scripts/lessonsCheck.test.ts` (the files, the anchors, the sizes, NOT BEST, CLOSE and NOT WORSE with a fake
 engine, the repertoire's move), the route and title in `fsm.test.ts` and `title.test.ts`, and `test/e2e/lessons.spec.ts`
 (desktop and phone: new on the home, opened from the study page and from a checklist line, stepped by key, button, dot and

@@ -10,7 +10,8 @@ import { classifyPath, lessonPath } from '../../../../src/core/data/layout.ts';
 import { validateDataRepo } from '../../../../src/core/data/validate.ts';
 import { boardUci, fenWithout, gradeAsk, lessonPositions, parseLesson, piecesOn, sanTokens, type Lesson } from '../../../../src/core/lessons/lesson.ts';
 import { answer, back, boardAt, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs } from '../../../../src/core/lessons/player.ts';
-import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsWaiting, markWords, parseLessonCard } from '../../../../src/core/lessons/progress.ts';
+import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, markWords, parseLessonCard } from '../../../../src/core/lessons/progress.ts';
+import { positionKey } from '../../../../src/core/chess/positionKey.ts';
 import { sayMoves, spokenText } from '../../../../src/core/lessons/speaker.ts';
 import { formatEvent, parseLog, type KnownEvent } from '../../../../src/core/progress/events.ts';
 import { toDeviceEvents } from '../../../../src/core/progress/replay.ts';
@@ -304,4 +305,15 @@ test('the words spoken: a step’s own speech, else its text with SAN read as wo
   assert.equal(sayMoves('e8=Q+ wins; Nbd7 holds; Rxe1# ends it.'), 'e8 promotes to Queen check wins; Knight b d7 holds; Rook takes e1 mate ends it.');
   assert.equal(sayMoves('2 of 5 reviews, move 12.'), '2 of 5 reviews, move 12.');
   assert.deepEqual(Object.keys(lessonJson()).sort(), ['anchors', 'chapter', 'created', 'id', 'side', 'source', 'steps', 'study', 'summary', 'title', 'version']);
+});
+
+test('where he trains: a lesson that teaches a move he missed since a time, by the right move’s repertoire card', () => {
+  const l = lesson();
+  const card = `r|${AFTER_E6}|e2e3`;
+  const review = (n: number, t: number, g: number) => toDeviceEvents('Dev1Test', parseLog(formatEvent({ v: 1, n, t: new Date(t).toISOString(), k: 'review', card, g } as KnownEvent)).lines);
+  const of = (events: ReturnType<typeof review>) => (c: string) => (c === card ? events : []);
+  assert.deepEqual(lessonsForMisses([l], of(review(1, T0, 1)), T0 - DAY, positionKey).map((x) => x.id), ['bishop-out-first']);
+  // Graded Good, or missed before the time: not named.
+  assert.deepEqual(lessonsForMisses([l], of(review(1, T0, 3)), T0 - DAY, positionKey), []);
+  assert.deepEqual(lessonsForMisses([l], of(review(1, T0 - 2 * DAY, 1)), T0 - DAY, positionKey), []);
 });

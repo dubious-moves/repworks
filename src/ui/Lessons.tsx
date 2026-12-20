@@ -5,7 +5,7 @@
 import { modeHash } from '../core/app/fsm.ts';
 import type { Lesson } from '../core/lessons/lesson.ts';
 import { markWords } from '../core/lessons/progress.ts';
-import { lessonNotesOf, lessonsOf, lessonsOnPositions, lessonsWaitingNow, progressOf } from '../app/lessons.ts';
+import { lessonNotesOf, lessonsForMissesNow, lessonsOf, lessonsOnPositions, lessonsWaitingNow, progressOf } from '../app/lessons.ts';
 import { decidingNow } from '../app/time.ts';
 
 /** A lesson as a row: its title (the link), its mark, and its summary. */
@@ -103,5 +103,21 @@ export function HomeLessons() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** At a training session's end (§5.304): the lessons that teach a move missed in the last hours; nothing when none. */
+export function MissLessons() {
+  const lessons = lessonsForMissesNow();
+  if (!lessons.length) return null;
+  return (
+    <div class="miss-lessons" data-testid="miss-lessons">
+      <p>{lessons.length === 1 ? 'A lesson teaches a move you missed:' : 'Lessons teach moves you missed:'}</p>
+      <ul class="lesson-list">
+        {lessons.map((l) => (
+          <LessonRow key={`${l.study}/${l.id}`} lesson={l} />
+        ))}
+      </ul>
+    </div>
   );
 }

@@ -3,7 +3,8 @@
 // player records, the speech port and the player's settings (per device, in localStorage).
 import { computed, signal } from '@preact/signals';
 import type { Lesson } from '../core/lessons/lesson.ts';
-import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsWaiting, type LessonProgress } from '../core/lessons/progress.ts';
+import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, type LessonProgress } from '../core/lessons/progress.ts';
+import { keyFen } from '../core/chess/positionKey.ts';
 import { SILENT, type Speaker } from '../core/lessons/speaker.ts';
 import { PACE_FACTOR, type Pace } from '../core/lessons/player.ts';
 import { recordEvent } from './state.ts';
@@ -103,6 +104,13 @@ export function progressOf(l: Lesson): LessonProgress {
 /** The lessons with an anchor among some positions (a checklist line's), newest first. */
 export function lessonsOnPositions(sid: string, positions: ReadonlySet<string>): Lesson[] {
   return lessonsAt(lessonsOf(sid), positions);
+}
+
+/** The lessons that teach a move missed in the last 12 hours: a training session's end names them. */
+export function lessonsForMissesNow(): Lesson[] {
+  const data = trainData.value;
+  if (!data) return [];
+  return lessonsForMisses(allLessons.value, data.eventsOf, decidingNow() - 12 * 3_600_000, (fen) => keyFen(fen)?.key ?? fen);
 }
 
 /** The lessons new or due across studies: the home's mark. */

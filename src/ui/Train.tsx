@@ -31,6 +31,7 @@ import { nodeAt, positionAt, startPosition } from '../core/study/tree.ts';
 import { lineThrough } from '../core/train/browse.ts';
 import { studyLine, walkPlace } from '../core/train/pools.ts';
 import { Board } from './Board.tsx';
+import { MissLessons } from './Lessons.tsx';
 import { useBoardMirror } from './boardMirror.ts';
 import { BoardNote } from './BoardLink.tsx';
 import { ModeSwitch } from './ModeSwitch.tsx';
@@ -365,6 +366,7 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
           )}
         </p>
       )}
+      {!practice && <MissLessons />}
       {after && trainPrefs.value.lineEnd === 'go' && <GoingOn line={after.line} number={after.number} data={trainData.value ?? props.s.data} from={props.s.line} />}
       <div class="actions">
         {after && !props.nextNear && <NextLineButton line={after.line} />}

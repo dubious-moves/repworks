@@ -70,6 +70,21 @@ export function lessonProgress(events: readonly DeviceEvent[], now: number): Les
 /** Whole days until `at`, rounded up (0 when it has come). */
 export const daysUntil = (at: number, now: number): number => Math.max(0, Math.ceil((at - now) / DAY_MS));
 
+/**
+ * The lessons that teach a move he missed since `since` (ms): those with a "your move" step whose right move's
+ * repertoire card (`r|<position key>|<uci>`) has a review graded Again since then. Shown where he trains, at a
+ * session's end. `keyOf` gives a FEN's position key.
+ */
+export function lessonsForMisses(lessons: readonly Lesson[], eventsOf: (card: string) => readonly DeviceEvent[], since: number, keyOf: (fen: string) => string): Lesson[] {
+  return lessons.filter((l) =>
+    l.steps.some((s) => {
+      if (!s.ask) return false;
+      const card = `r|${keyOf(s.shown)}|${s.ask.moves[0]!.uci}`;
+      return eventsOf(card).some((e) => e.t >= since && e.event?.k === 'review' && e.event.g === 1);
+    }),
+  );
+}
+
 /** A lesson's mark in words, as the lists show it. */
 export function markWords(p: LessonProgress, now: number): string {
   switch (p.mark) {
