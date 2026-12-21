@@ -22,7 +22,13 @@
 //        "ask": { "moves": ["Bxf4", …], "hint": "…"?, "wrong": { "Nf3": "why not", … }? }?
 //                                    "your move": played on the board, right when one of `moves`; the
 //                                    lesson goes on from the first of them
+//        "mistake": true?            a step of a mistake line: a wrong move of ours and what it leads to,
+//                                    shown so that it can't be taken for a line to learn (PLAN.md §5.306)
 //     }, … ] }
+//
+// A mistake line is a run of steps marked `mistake`, a step with a `fen` starting a new one. Each run
+// plays a move of the lesson's side, its first such move the mistake it shows ("9. g5"), named on the
+// player's banner over every step of the run; a "your move" step is never part of one.
 //
 // Any problem refuses the whole lesson (only a session writes it, so a lesson shown in part would be
 // a lesson the session never checked); every problem is named. Pure.
@@ -61,7 +67,27 @@ export interface LessonAsk {
   wrong: { san: string; uci: string; text: string }[];
 }
 
+/** A move a step plays (its `moves`, then its `move`), from the position before it. */
+export interface PlayedMove extends LessonMove {
+  /** The FEN before the move. */
+  from: string;
+}
+
+/** A step of a mistake line: the wrong move of ours the run shows. */
+export interface LessonMistake {
+  /** The wrong move with its number, as the banner names it: "9. g5", "12...Qb6". */
+  label: string;
+  san: string;
+  uci: string;
+  /** The FEN the wrong move is played from. */
+  from: string;
+  /** The run's first step: where its words are said to be a mistake. */
+  first: boolean;
+}
+
 export interface LessonStep {
+  /** The position the step starts from: its `fen`, else where the step before ended (the start for the first). */
+  start: string;
   /** The position the step starts at, its `moves` played: the step's move is played from here. */
   before: string;
   /** The move played into it with animation. */
@@ -79,6 +105,10 @@ export interface LessonStep {
   text: string;
   speech?: string;
   ask?: LessonAsk;
+  /** Every move the step plays, its `moves` then its `move` (not a "your move" answer). */
+  played: PlayedMove[];
+  /** Set on a step of a mistake line. */
+  mistake?: LessonMistake;
 }
 
 export interface Lesson {
@@ -96,7 +126,7 @@ export interface Lesson {
 }
 
 const KEYS = new Set(['version', 'id', 'study', 'chapter', 'title', 'summary', 'side', 'anchors', 'source', 'created', 'steps']);
-const STEP_KEYS = new Set(['fen', 'moves', 'move', 'arrows', 'circles', 'highlight', 'dim', 'focus', 'hide', 'text', 'speech', 'ask']);
+const STEP_KEYS = new Set(['fen', 'moves', 'move', 'arrows', 'circles', 'highlight', 'dim', 'focus', 'hide', 'text', 'speech', 'ask', 'mistake']);
 const ASK_KEYS = new Set(['moves', 'hint', 'wrong']);
 const BRUSH: Record<string, Brush> = { G: 'green', R: 'red', B: 'blue', Y: 'yellow' };
 const ARROW = /^([GRBY])([a-h][1-8])([a-h][1-8])$/;
@@ -151,7 +181,7 @@ function squares(v: unknown, what: string): SquareName[] | string {
 }
 
 /** One step read from the position the one before ended at; `pos` is left at the step's end. */
-function readStep(raw: unknown, i: number, from: string): { step: LessonStep } | { error: string } {
+function readStep(raw: unknown, i: number, from: string): { step: LessonStep; mistake?: true; fresh?: boolean } | { error: string } {
   const at = `steps[${i}]`;
   const err = (e: string) => ({ error: `${at}: ${e}` });
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return err('not an object');
@@ -165,11 +195,14 @@ function readStep(raw: unknown, i: number, from: string): { step: LessonStep } |
   }
   const pos = positionOf(start)!;
   let lastMove: [SquareName, SquareName] | undefined;
+  const playedMoves: PlayedMove[] = [];
   if (o['moves'] !== undefined) {
     if (typeof o['moves'] !== 'string' || !sanTokens(o['moves']).length) return err('moves must be SAN moves, as "5. Bf4 Nh5"');
     for (const san of sanTokens(o['moves'])) {
+      const from = fenOf(pos);
       const played = play(pos, san);
       if (typeof played === 'string') return err(`moves: ${played}`);
+      playedMoves.push({ ...played, from });
       lastMove = [played.uci.slice(0, 2) as SquareName, played.uci.slice(2, 4) as SquareName];
     }
   }
@@ -179,6 +212,7 @@ function readStep(raw: unknown, i: number, from: string): { step: LessonStep } |
     if (typeof o['move'] !== 'string' || sanTokens(o['move']).length !== 1) return err('move must be one SAN move');
     const played = play(pos, sanTokens(o['move'])[0]!);
     if (typeof played === 'string') return err(`move: ${played}`);
+    playedMoves.push({ ...played, from: before });
     move = played;
     lastMove = [played.uci.slice(0, 2) as SquareName, played.uci.slice(2, 4) as SquareName];
   }
@@ -230,9 +264,11 @@ function readStep(raw: unknown, i: number, from: string): { step: LessonStep } |
   const hidden = new Set(lists.hide);
   dim = dim.filter((sq) => !hidden.has(sq));
 
+  if (o['mistake'] !== undefined && o['mistake'] !== true) return err('mistake must be true (or left out)');
   let ask: LessonAsk | undefined;
   let end = shown;
   if (o['ask'] !== undefined) {
+    if (o['mistake'] === true) return err('ask: a "your move" step is never part of a mistake line (leave mistake out)');
     const a = o['ask'];
     if (typeof a !== 'object' || a === null || Array.isArray(a)) return err('ask must be an object');
     const ao = a as Record<string, unknown>;
@@ -267,6 +303,7 @@ function readStep(raw: unknown, i: number, from: string): { step: LessonStep } |
   }
   return {
     step: {
+      start,
       before,
       ...(move ? { move } : {}),
       shown,
@@ -279,8 +316,41 @@ function readStep(raw: unknown, i: number, from: string): { step: LessonStep } |
       text: o['text'] as string,
       ...(o['speech'] !== undefined ? { speech: o['speech'] as string } : {}),
       ...(ask ? { ask } : {}),
+      played: playedMoves,
     },
+    ...(o['mistake'] === true ? { mistake: true, fresh: o['fen'] !== undefined } : {}),
   };
+}
+
+/** A move's SAN with its number, from the FEN before it: "9. g5", "12...Qb6". */
+export function numberedSan(fen: string, san: string): string {
+  const [, turn, , , , full] = fen.split(' ');
+  const n = Number(full) || 1;
+  return turn === 'b' ? `${n}...${san}` : `${n}. ${san}`;
+}
+
+/**
+ * The mistake lines: runs of steps marked `mistake` (a step with a `fen` starts a new run), each named by
+ * its first move of the lesson's side, which every step of the run carries. A run with no move of that side
+ * shows no mistake of ours: an error, at its first step.
+ */
+function markMistakes(steps: LessonStep[], marks: ({ fresh: boolean } | undefined)[], side: 'white' | 'black'): string[] {
+  const errors: string[] = [];
+  const turn = side === 'white' ? 'w' : 'b';
+  let i = 0;
+  while (i < steps.length) {
+    if (!marks[i]) {
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < steps.length && marks[j] && !marks[j]!.fresh) j++;
+    const wrong = steps.slice(i, j).flatMap((s) => s.played).find((m) => m.from.split(' ')[1] === turn);
+    if (!wrong) errors.push(`steps[${i}]: a mistake line shows a wrong move of ${side === 'white' ? 'White' : 'Black'}'s (the lesson's side), and this one plays none`);
+    else for (let k = i; k < j; k++) steps[k]!.mistake = { label: numberedSan(wrong.from, wrong.san), san: wrong.san, uci: wrong.uci, from: wrong.from, first: k === i };
+    i = j;
+  }
+  return errors;
 }
 
 /**
@@ -288,6 +358,7 @@ function readStep(raw: unknown, i: number, from: string): { step: LessonStep } |
  * naming another study or id is not read. Any problem refuses it, every one named.
  */
 export function parseLesson(text: string, where?: { sid: string; id: string }): Parsed<Lesson> {
+  const marks: ({ fresh: boolean } | undefined)[] = [];
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -322,8 +393,10 @@ export function parseLesson(text: string, where?: { sid: string; id: string }): 
         break; // the steps after go on from this one's end
       }
       steps.push(read.step);
+      marks.push(read.mistake ? { fresh: !!read.fresh } : undefined);
       from = read.step.end;
     }
+    if (!errors.length && (o['side'] === 'white' || o['side'] === 'black')) errors.push(...markMistakes(steps, marks, o['side']));
   }
   if (errors.length) return { ok: false, errors };
   return {

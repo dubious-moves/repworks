@@ -2866,3 +2866,6 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   should say "done · again in 3 days", on both devices after a sync.
 - Miss 9. Bxd6, 10. g5, 11. Qg3 or 12. g4 (the lessons' positions) in a training session: its "Session done" should name the
   lesson that teaches it, for 12 hours after the miss.
+- Mistake lines (§5.306, 2026-12-21): in "h5 is in: h6, or g4?", the steps showing 12. h6 should read at once as a
+  mistake, not a line to learn: the red banner "✗ Mistake: 12. h6?" over the text, the board framed red, the move's
+  squares red, the step dots red. Say whether it is obvious enough on the phone, where the banner sits under the board.

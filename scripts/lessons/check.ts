@@ -14,13 +14,20 @@
 // over 280 characters, a right move 3 to 8 win points under the best (CLOSE: accept the best too, or say
 // why not), a named wrong move less than 5 under the answer (NOT WORSE). Exit 1 with an error, 0 otherwise
 // (warnings are read, not obeyed blindly); 2 when the command itself can't run.
+//
+// Mistake lines (PLAN.md §5.306): a move of ours in a step not marked `mistake` that is not the repertoire's
+// move there (NOT THE REPERTOIRE), a mistake line whose move is the repertoire's, a step that goes on from a
+// mistake line's position unmarked and without a fen, and a mistake line whose wrong move he played in fewer
+// than 2 reviews (ONCE, NEVER: read from every device's progress log) are errors; a move of ours at a position
+// the study lacks, unmarked, a warning (OFF THE STUDY).
 import { existsSync } from 'node:fs';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { readStudy, worktree } from '../data-repo.ts';
 import { readTree } from '../read-tree.ts';
 import { createEngines, quitAll } from '../audit/engine.ts';
-import { checkFile, engineFindings, findingLine, lessonFiles, repertoireMoves, type Finding } from './check-lib.ts';
+import { checkFile, engineFindings, findingLine, lessonFiles, mistakeFrequencyFindings, mistakeLineFindings, repertoireMoves, wrongMovesPlayed, type Finding } from './check-lib.ts';
+import { readProgress } from '../../src/core/progress/files.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 
 const [dir, ...rest] = process.argv.slice(2);
@@ -56,6 +63,10 @@ const chapters = (sid: string): Chapter[] | undefined => {
   return chaptersOf.get(sid);
 };
 
+// His wrong moves in training, from every device's progress log: what a mistake line must have been played.
+const progressFiles = new Map([...files].filter(([p]) => p.startsWith('progress/')));
+const wrongPlayed = wrongMovesPlayed(readProgress(progressFiles).events);
+
 const engines = flags.has('no-engine') ? undefined : createEngines({ engine: 'sf19', size: 2, ...(flags.get('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {}) });
 const search = engines
   ? async (fen: string, o: { lines?: number; moves?: string[] }) => (await engines.search({ fen, nodes, lines: o.lines ?? 1, ...(o.moves ? { moves: o.moves } : {}) })).map((l) => ({ pv: l.pv, score: l.score }))
@@ -70,6 +81,7 @@ for (const file of found) {
   if (checked.lesson) {
     entry.title = checked.lesson.title;
     entry.steps = checked.lesson.steps.length;
+    entry.findings.push(...mistakeLineFindings(checked.lesson, repertoireMoves(chapters(file.sid) ?? [])), ...mistakeFrequencyFindings(checked.lesson, wrongPlayed));
     if (search) {
       const e = await engineFindings(checked.lesson, search, repertoireMoves(chapters(file.sid) ?? []));
       entry.findings.push(...e.findings);

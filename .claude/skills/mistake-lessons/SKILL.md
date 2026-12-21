@@ -53,6 +53,13 @@ those listed (one or the other); `hide` takes pieces off for the step. `text` is
 `moves`; a named `wrong` move gets its own answer, any other "Not this one"; `hint` on request or after a
 miss; the lesson goes on from the first of `moves`. An ask step plays no `move` and hides no piece.
 
+**Mistake lines** (PLAN.md §5.306): every step that shows a wrong move of ours, or goes on from one, carries
+`"mistake": true`. A run of marked steps is one mistake line (a step with a `fen` starts a new one), named by its
+first move of the lesson's side; the app shows a red banner "✗ Mistake: 9. g5?" over every step of it, frames the board
+red and says so aloud, so it can't be taken for a line to learn. The step after a mistake line starts afresh with a
+`fen` (back to the repertoire's position), never going on from where the mistake left the board. A "your move" step is
+never marked.
+
 Anything the app can't read refuses the whole lesson (it is not shown), so run the check below.
 
 ## The work
@@ -74,7 +81,12 @@ Anything the app can't read refuses the whole lesson (it is not shown), so run t
      (g5 only when it hits a knight; Bxd6 before g5);
    - **two similar positions confused**: the same structure with one piece elsewhere, where the right
      move differs; show both, side by side in steps, and say what decides.
-   A miss once in many reviews, or a move he has since got right four times, is not a pattern. Read the
+   A miss once in many reviews, or a move he has since got right four times, is not a pattern. **A wrong move is
+   shown only when he played it 2 or more times** at that position (the misses' "played instead": `h6 ×3` counts,
+   `Qg3` alone does not; the owner, 2026-12-21: "A one time mistake could've been a mouse slip"): as a mistake line or
+   named in a text. A move he played once may stay only as a "your move" step's `wrong` answer (seen only if he plays
+   it again). A move of ours missed often with a different wrong move each time is still worth a lesson: teach the
+   right move and its reason, without a mistake line. Read the
    idea deck's cards that hold the positions (the misses' last column) and the chapter's comments there:
    the lesson must agree with them, and should say what a card did not make clear.
 4. **Check every claim** as the opening-ideas skill does (`scripts/ideas/cv.ts look | engine | grade |
@@ -88,8 +100,9 @@ Anything the app can't read refuses the whole lesson (it is not shown), so run t
 5. **Write the lesson**: 6 to 15 steps.
    - Open with the position and the idea in one sentence; then show it: the move played, its arrows,
      the squares that matter filled, the rest of the pieces dimmed (`focus`) when only a few matter.
-   - Show the contrast: his wrong move played, Black's answer, why it fails (one or two steps, the
-     punishing line as moves; `hide` a piece to show what it was doing).
+   - Show the contrast, where he made the wrong move twice or more: his wrong move played, Black's answer, why it
+     fails (one or two steps, the punishing line as moves; `hide` a piece to show what it was doing), every one of
+     those steps marked `"mistake": true`, its text saying how often he played it ("you played it here 3 times").
    - End with "your move" steps at the positions he missed (each one an anchor), every right move the
      repertoire accepts in `moves`, his usual wrong moves in `wrong` with one sentence each.
    - Text: short and plain, one idea a step, moves in SAN with their numbers ("8. g5", "9...Ne8"), at most
@@ -103,7 +116,10 @@ Anything the app can't read refuses the whole lesson (it is not shown), so run t
      step, checks every SAN and square, the anchors against the study, the sizes, and grades each "your
      move" with Stockfish 19 at a fixed node count (NOT BEST is an error unless the answer is the
      repertoire's own move; CLOSE and NOT WORSE are warnings to read, with Maia's shares beside them).
-     Fix every error; answer every warning (accept the move too, or say in the text why not).
+     Fix every error; answer every warning (accept the move too, or say in the text why not). Since §5.306 it also
+     refuses a move of ours shown unmarked that is not the repertoire's (NOT THE REPERTOIRE: mark it a mistake), a
+     step going on from a mistake line without a `fen`, and a mistake line whose move he played fewer than 2 times
+     (ONCE, NEVER), and warns of a move of ours at a position the study lacks (OFF THE STUDY).
    - `node scripts/validate-data.ts ../repworks-data` (a lesson that doesn't read is an error there).
    - `node scripts/audit/audit.ts scan ../repworks-data --study <id>` before the push.
    - Commit the lesson files (a message naming the misses they come from), `git pull --rebase`, push `main`.

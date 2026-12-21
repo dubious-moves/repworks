@@ -217,3 +217,39 @@ test('a lesson opened from a checklist line holding its anchor, Show on its "you
   expect([...git.textsOf()].find(([p]) => p === broken)?.[1]).toBe(brokenText);
   expect(AFTER_E6).toContain(' w KQkq -');
 });
+
+test('a mistake line (§5.306): a red banner naming the wrong move, the board framed red, its dots marked; gone at the fresh start after it', async ({ page }) => {
+  const id = 'g4-drops-a-pawn';
+  const text = lessonText({
+    id,
+    title: 'Not g4',
+    steps: [
+      { moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'The position.' },
+      { move: 'g4', text: '4. g4? (you played it twice) drops a pawn:', mistake: true },
+      { move: 'Nxg4', text: '4...Nxg4, and nothing comes back.', mistake: true },
+      { fen: 'rnbqkb1r/ppp2ppp/4pn2/3p4/3P1B2/2N5/PPP1PPPP/R2QKBNR w KQkq - 0 4', text: 'Your move.', ask: { moves: ['e3'] } },
+    ],
+  });
+  await setUp(page, [[`lessons/${LESSON_SID}/${id}.json`, text]]);
+  await page.evaluate((h) => (location.hash = h), `#/lesson/${LESSON_SID}/${id}`);
+  const lesson = page.getByTestId('lesson');
+  await expect(lesson).toHaveAttribute('data-step', '0');
+  await expect(page.getByTestId('lesson-mistake')).toHaveCount(0);
+  await expect(page.locator('.train-board.lesson-mistake')).toHaveCount(0);
+  // The run's dots marked from the start.
+  await expect(page.locator('.lesson-dot.mistake')).toHaveCount(2);
+  await page.getByTestId('lesson-next').click();
+  await expect(lesson).toHaveAttribute('data-step', '1');
+  await expect(page.getByTestId('lesson-mistake')).toHaveText('✗ Mistake: 4. g4? Not a move to learn: here is why it fails.');
+  await expect(page.getByTestId('lesson-count')).toHaveText('Step 2 of 4 · a mistake');
+  await expect(page.locator('.train-board.lesson-mistake .cg-wrap')).toHaveCSS('outline-style', 'solid');
+  // Every step of the run says so, the black move too.
+  await page.getByTestId('lesson-next').click();
+  await expect(lesson).toHaveAttribute('data-step', '2');
+  await expect(page.getByTestId('lesson-mistake')).toContainText('4. g4?');
+  // The fresh start after it is no longer a mistake.
+  await page.getByTestId('lesson-next').click();
+  await expect(lesson).toHaveAttribute('data-step', '3');
+  await expect(page.getByTestId('lesson-mistake')).toHaveCount(0);
+  await expect(page.locator('.train-board.lesson-mistake')).toHaveCount(0);
+});

@@ -3,6 +3,8 @@
 // hidden, and a short text under the board, read aloud when Speak is on. A "your move" step waits for a
 // move on the board: right, it is played and the lesson goes on; wrong, it is taken back with the
 // lesson's own answer to that move or a plain "not this one", and the hint; Show gives the answer.
+// A step of a mistake line (PLAN.md §5.306) is shown as one: a red banner naming the wrong move over the
+// text, the board framed in red with the move marked red, its dots red, and its first words say so.
 // ◀ ▶, the arrow keys or a swipe step through; Play steps on by itself at the pace chosen (after the
 // words are said, with Speak on), and waits at a "your move" step. Opening it, finishing it and each
 // "your move" answered are `lesson` events, synced as the rest.
@@ -15,7 +17,7 @@ import type { Key } from '@lichess-org/chessground/types';
 import { boardUci, fenWithout, piecesOn, type Lesson } from '../core/lessons/lesson.ts';
 import { answer, back, boardAt, canBack, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs, type Pace, type PlayerState } from '../core/lessons/player.ts';
 import { daysUntil, markWords } from '../core/lessons/progress.ts';
-import { spokenText } from '../core/lessons/speaker.ts';
+import { stepWords } from '../core/lessons/speaker.ts';
 import type { AskVerdict } from '../core/lessons/lesson.ts';
 import { lessonById, lessonPrefs, lessonSpeaker, progressOf, recordLessonDone, recordLessonMove, recordLessonStart, saveLessonPrefs, sayStep, stopSaying } from '../app/lessons.ts';
 import { decidingNow } from '../app/time.ts';
@@ -96,7 +98,7 @@ function Player(props: { lesson: Lesson }) {
   }, [s.at]);
 
   // The step's words said when Speak is on; Play waits on them.
-  const text = spokenText(step.text, step.speech);
+  const text = stepWords(step);
   const said = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     said.current = sayStep(text);
@@ -231,7 +233,7 @@ function Player(props: { lesson: Lesson }) {
         </div>
       </div>
       <div class="train-grid">
-        <div class="train-board">
+        <div class={`train-board${step.mistake ? ' lesson-mistake' : ''}`}>
           <Board
             fen={boardFen}
             materialFen={fen}
@@ -255,10 +257,15 @@ function Player(props: { lesson: Lesson }) {
         <div class="train-panel lesson-panel">
           <p class="lesson-count muted" data-testid="lesson-count">
             Step {s.at + 1} of {lesson.steps.length}
-            {step.ask ? ' · your move' : ''}
+            {step.ask ? ' · your move' : step.mistake ? ' · a mistake' : ''}
           </p>
           <Dots lesson={lesson} s={s} onPick={(i) => setS((x) => goTo(lesson, x, i))} />
-          <p class={`lesson-text${step.ask ? ' lesson-ask' : ''}`} data-testid="lesson-text">
+          {step.mistake && (
+            <p class="lesson-mistake-banner" role="note" data-testid="lesson-mistake">
+              <span class="lesson-mistake-x" aria-hidden="true">✗</span> Mistake: <strong>{step.mistake.label}?</strong> Not a move to learn: here is why it fails.
+            </p>
+          )}
+          <p class={`lesson-text${step.ask ? ' lesson-ask' : ''}${step.mistake ? ' lesson-text-mistake' : ''}`} data-testid="lesson-text">
             {step.text}
           </p>
           {step.ask && (
@@ -351,7 +358,7 @@ function Dots(props: { lesson: Lesson; s: PlayerState; onPick(i: number): void }
         const state = i === props.s.at ? 'at' : step.ask ? (a?.firstOk ? 'right' : a?.firstOk === false ? 'missed' : 'ask') : i < props.s.at ? 'seen' : '';
         return (
           <li key={i}>
-            <button type="button" class={`lesson-dot ${state}`} aria-label={`Step ${i + 1}${step.ask ? ', your move' : ''}`} aria-current={i === props.s.at ? 'step' : undefined} onClick={() => props.onPick(i)} />
+            <button type="button" class={`lesson-dot ${state}${step.mistake ? ' mistake' : ''}`} aria-label={`Step ${i + 1}${step.ask ? ', your move' : step.mistake ? ', a mistake' : ''}`} aria-current={i === props.s.at ? 'step' : undefined} onClick={() => props.onPick(i)} />
           </li>
         );
       })}

@@ -8,11 +8,11 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { classifyPath, lessonPath } from '../../../../src/core/data/layout.ts';
 import { validateDataRepo } from '../../../../src/core/data/validate.ts';
-import { boardUci, fenWithout, gradeAsk, lessonPositions, parseLesson, piecesOn, sanTokens, type Lesson } from '../../../../src/core/lessons/lesson.ts';
+import { boardUci, fenWithout, gradeAsk, lessonPositions, numberedSan, parseLesson, piecesOn, sanTokens, type Lesson } from '../../../../src/core/lessons/lesson.ts';
 import { answer, back, boardAt, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs } from '../../../../src/core/lessons/player.ts';
 import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, markWords, parseLessonCard } from '../../../../src/core/lessons/progress.ts';
 import { positionKey } from '../../../../src/core/chess/positionKey.ts';
-import { sayMoves, spokenText } from '../../../../src/core/lessons/speaker.ts';
+import { sayMoves, spokenText, stepWords } from '../../../../src/core/lessons/speaker.ts';
 import { formatEvent, parseLog, type KnownEvent } from '../../../../src/core/progress/events.ts';
 import { toDeviceEvents } from '../../../../src/core/progress/replay.ts';
 import { deleteStudy } from '../../../../src/core/study/manage.ts';
@@ -74,6 +74,38 @@ test('a step from a FEN; move numbers and ellipses read; castling as the king’
   assert.deepEqual(r.value.steps[1]!.lastMove, ['e8', 'c8']);
   assert.equal(r.value.steps[2]!.shown.split(' ')[0], '2k4r/8/8/8/8/8/3r1RK1/R7');
   assert.deepEqual(sanTokens('5. Bf4 Nh5 6...Bxf4 7…exf4'), ['Bf4', 'Nh5', 'Bxf4', 'exf4']);
+});
+
+test('a mistake line (§5.306): its steps carry the wrong move of ours, a fen starts a new run; its refusals', () => {
+  const r = steps([
+    { moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'The position.' },
+    { move: 'g4', text: '4. g4? drops a pawn.', mistake: true },
+    { move: 'Nxg4', text: '4...Nxg4.', mistake: true },
+    { moves: '5. Qd2', move: 'e5', text: 'And the centre goes too.', mistake: true },
+    { fen: 'rnbqkb1r/ppp2ppp/4pn2/3p4/3P1B2/2N5/PPP1PPPP/R2QKBNR w KQkq - 0 4', moves: '4. e3', move: 'Bd6', text: 'A black move first, then ours.', mistake: true },
+    { fen: 'rnbqkb1r/ppp2ppp/4pn2/3p4/3P1B2/2N5/PPP1PPPP/R2QKBNR w KQkq - 0 4', text: 'Your move.', ask: { moves: ['e3'], wrong: { g4: 'No.' } } },
+  ]);
+  assert.ok(r.ok, errorsOf(r).join('; '));
+  const [a, b, c, d, e, f] = r.value.steps;
+  assert.equal(a!.mistake, undefined);
+  assert.deepEqual(b!.mistake, { label: '4. g4', san: 'g4', uci: 'g2g4', from: 'rnbqkb1r/ppp2ppp/4pn2/3p4/3P1B2/2N5/PPP1PPPP/R2QKBNR w KQkq - 0 4', first: true });
+  assert.deepEqual([c!.mistake?.label, c!.mistake?.first, d!.mistake?.label, d!.mistake?.first], ['4. g4', false, '4. g4', false]);
+  // A fen starts a new run, named by its first move of ours (4. e3, after which ...Bd6 is Black's).
+  assert.deepEqual([e!.mistake?.label, e!.mistake?.first], ['4. e3', true]);
+  assert.equal(f!.mistake, undefined);
+  // What each step played, from where; the step's start.
+  assert.deepEqual(d!.played.map((m) => m.san), ['Qd2', 'e5']);
+  assert.equal(d!.played[1]!.from, d!.before);
+  assert.equal(e!.start, 'rnbqkb1r/ppp2ppp/4pn2/3p4/3P1B2/2N5/PPP1PPPP/R2QKBNR w KQkq - 0 4');
+  assert.equal(c!.start, b!.end);
+  assert.equal(numberedSan('r1b2rk1/pp3ppp/2nqpn2/3p4/3P2P1/2N2Q2/PPP2P1P/2KR1BNR b - - 0 12', 'Qb6'), '12...Qb6');
+  // The words: said to be a mistake at the run's first step only.
+  assert.equal(stepWords(b!), 'A mistake, not to play: g4. g4? drops a pawn.');
+  assert.equal(stepWords(c!), 'Knight takes g4.');
+  // Refused: a mistake not true, a "your move" in a mistake line, a run with no move of the lesson's side.
+  assert.match(errorsOf(steps([{ moves: '1. e4', text: 'x', mistake: 'yes' }])).join(), /mistake must be true/);
+  assert.match(errorsOf(steps([{ moves: '1. e4', text: 'x' }, { text: 'x', mistake: true, ask: { moves: ['e5'] } }])).join(), /never part of a mistake line/);
+  assert.match(errorsOf(steps([{ moves: '1. e4', text: 'x' }, { move: 'e5', text: 'x', mistake: true }])).join(), /steps\[1\]: a mistake line shows a wrong move of White's \(the lesson's side\), and this one plays none/);
 });
 
 test('every refusal of the file, each named', () => {

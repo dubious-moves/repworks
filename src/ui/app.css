@@ -8069,6 +8069,45 @@ button.course-group.on {
   border-color: #d9604a; /* fixed */
 }
 
+/* A step of a mistake line (§5.306): the board framed red, its move marked red, a banner over the text, red dots. */
+.train-board.lesson-mistake .cg-wrap {
+  outline: 4px solid #d9604a; /* fixed */
+  outline-offset: 1px;
+}
+
+.train-board.lesson-mistake .cg-wrap square.last-move {
+  background: rgb(217 96 74 / 55%); /* fixed */
+}
+
+.lesson-mistake-banner {
+  margin: 2px 0;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: #d9604a; /* fixed */
+  color: #fff; /* fixed */
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.lesson-mistake-x {
+  font-size: 1.15rem;
+  margin-right: 2px;
+}
+
+.lesson-text.lesson-text-mistake {
+  border-left: 4px solid #d9604a; /* fixed */
+  padding-left: 8px;
+}
+
+.lesson-dot.mistake {
+  border-color: #d9604a; /* fixed */
+  border-width: 2px;
+}
+
+.lesson-dot.mistake.seen {
+  background: rgb(217 96 74 / 45%); /* fixed */
+}
+
 .lesson-controls button.on {
   outline: 2px solid var(--accent);
 }

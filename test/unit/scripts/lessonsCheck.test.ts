@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { parseLesson, type Lesson } from '../../../src/core/lessons/lesson.ts';
 import type { Score } from '../../../src/core/engine/uci.ts';
-import { checkFile, engineFindings, findingLine, lessonFiles, repertoireMoves, staticFindings, type Search } from '../../../scripts/lessons/check-lib.ts';
+import { checkFile, engineFindings, findingLine, lessonFiles, mistakeFrequencyFindings, mistakeLineFindings, repertoireMoves, staticFindings, wrongMovesPlayed, type Search } from '../../../scripts/lessons/check-lib.ts';
 import { AFTER_E6, LESSON_LINE, lessonText } from '../../support/lessonFixture.ts';
 
 const chapter = (cid: string, moves: string) => {
@@ -82,4 +82,29 @@ test('each "your move" graded: the answer against the best, a named wrong move a
   // The wrong move as good as the answer: NOT WORSE.
   r = await engineFindings(lesson(), fake({ e2e3: 30, g2g4: 28, g1f3: 25 }));
   assert.deepEqual(r.findings.map((f) => [f.level, f.text.split(':')[0]]), [['warning', 'NOT WORSE']]);
+});
+
+test('mistake lines (§5.306): a move of ours off the repertoire marked, a fresh start after one, a mistake he made twice', () => {
+  const rep = repertoireMoves([own]);
+  const at = (list: unknown[]) => lesson({ steps: list });
+  const texts = (l: Lesson) => mistakeLineFindings(l, rep).map((f) => `${f.level} ${(f.step ?? -1) + 1}: ${f.text.split(':')[0]}`);
+  // Unmarked: 4. g4 reads as a move to learn (an error); 5. Qd2 after it is at a position the study lacks.
+  assert.deepEqual(texts(at([{ moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'x' }, { moves: '4. g4 Nxg4 5. Qd2', text: 'x' }])), ['error 2: NOT THE REPERTOIRE', 'warning 2: OFF THE STUDY']);
+  // Marked, and the step after starts afresh: nothing to say. Going on from it unmarked: an error.
+  const marked = [{ moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'x' }, { moves: '4. g4 Nxg4 5. Qd2', text: 'x', mistake: true }];
+  const fresh = { fen: 'rnbqkb1r/ppp2ppp/4pn2/3p4/3P1B2/2N5/PPP1PPPP/R2QKBNR w KQkq - 0 4', text: 'Your move.', ask: { moves: ['e3'] } };
+  assert.deepEqual(texts(at([...marked, fresh])), []);
+  assert.deepEqual(texts(at([...marked, { text: 'On from there.' }])), ['error 3: goes on from the mistake line before it (4. g4)']);
+  // A mistake line of the repertoire's own move: an error.
+  assert.deepEqual(texts(at([{ moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'x' }, { move: 'e3', text: 'x', mistake: true }, fresh])), ["error 2: the mistake line's move 4. e3 is the repertoire's own move there"]);
+
+  // How often he played it: by the review events' wrong moves at the position, a review counted once; castling read either way.
+  const key = AFTER_E6;
+  const review = (w: string[]) => ({ event: { k: 'review', card: `r|${key}|e2e3`, g: 1, w } });
+  const played = wrongMovesPlayed([review(['g2g4', 'g2g4']), review(['g2g4', 'e1h1']), { event: { k: 'storm', card: `r|${key}|e2e3`, w: ['g2g4'] } }, { event: { k: 'review', card: 'r|x|e2e3', g: 3 } }]);
+  assert.deepEqual([...played.get(key)!], [['g2g4', 2], ['e1g1', 1]]);
+  const g4 = at([...marked, fresh]);
+  assert.deepEqual(mistakeFrequencyFindings(g4, played).map((f) => [f.level, f.step, f.text]), [['note', 1, 'mistake line 4. g4: he played it in 2 reviews']]);
+  assert.deepEqual(mistakeFrequencyFindings(g4, wrongMovesPlayed([review(['g2g4'])])).map((f) => [f.level, f.text.split(':')[0]]), [['error', 'ONCE']]);
+  assert.deepEqual(mistakeFrequencyFindings(g4, new Map()).map((f) => [f.level, f.text.split(':')[0]]), [['error', 'NEVER']]);
 });

@@ -1,7 +1,10 @@
 // The check of a session's lessons (PLAN.md §5.304), the part with no process in it: which files, what
 // the parser refuses, what reads but is likely wrong (an anchor no position of the study has, a step's
 // text too long for a phone, a lesson too short or too long), and each "your move" graded by an engine
-// given as a function (Stockfish at fixed nodes in `check.ts`, a fake in the tests).
+// given as a function (Stockfish at fixed nodes in `check.ts`, a fake in the tests). Since §5.306: a move of
+// ours shown as a line to learn must be the repertoire's (else it is a mistake line, marked so), a step after
+// a mistake line starts afresh from a FEN, and a mistake line shows a wrong move he played twice or more in
+// training (once could be a slip of the mouse).
 import { Chess, type Position } from 'chessops/chess';
 import type { NormalMove } from 'chessops/types';
 import { makeUci } from 'chessops/util';
@@ -9,7 +12,7 @@ import { parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { classifyPath } from '../../src/core/data/layout.ts';
-import { parseLesson, type Lesson } from '../../src/core/lessons/lesson.ts';
+import { numberedSan, parseLesson, type Lesson } from '../../src/core/lessons/lesson.ts';
 import { whiteShare } from '../../src/core/engine/winning.ts';
 import type { Score } from '../../src/core/engine/uci.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
@@ -192,6 +195,83 @@ export function checkFile(file: LessonFile, chapters: readonly Chapter[] | undef
   if (!read.ok) return { findings: read.errors.map((text) => ({ level: 'error' as const, text })) };
   if (!chapters) return { lesson: read.value, findings: [{ level: 'error', text: `study ${file.sid} is not in the checkout` }] };
   return { lesson: read.value, findings: staticFindings(read.value, chapters) };
+}
+
+/**
+ * What a mistake line must be (PLAN.md §5.306), against the repertoire's moves by position:
+ * - a move of the lesson's side in a step not marked `mistake` is the repertoire's move where the study has the
+ *   position (else NOT THE REPERTOIRE, an error: shown unmarked it reads as a move to learn); at a position the
+ *   study lacks, a warning (OFF THE STUDY);
+ * - a mistake line's wrong move is not the repertoire's own move (an error);
+ * - the step after a mistake line starts from a `fen` or is part of one (an error: it would go on from the
+ *   mistake's position as if it were the repertoire's).
+ */
+export function mistakeLineFindings(lesson: Lesson, repertoire: ReadonlyMap<string, ReadonlySet<string>>): Finding[] {
+  const out: Finding[] = [];
+  const turn = lesson.side === 'white' ? 'w' : 'b';
+  lesson.steps.forEach((s, i) => {
+    if (s.mistake?.first) {
+      const known = repertoire.get(keyOf(s.mistake.from));
+      if (known?.has(s.mistake.uci)) out.push({ level: 'error', step: i, text: `the mistake line's move ${s.mistake.label} is the repertoire's own move there: a mistake line shows a move the repertoire does not play` });
+    }
+    const prev = lesson.steps[i - 1];
+    if (prev?.mistake && !s.mistake && s.start === prev.end) out.push({ level: 'error', step: i, text: `goes on from the mistake line before it (${prev.mistake.label}): start it with a fen, or mark it mistake` });
+    if (s.mistake) return;
+    for (const m of s.played) {
+      if (m.from.split(' ')[1] !== turn) continue;
+      const known = repertoire.get(keyOf(m.from));
+      const label = numberedSan(m.from, m.san);
+      if (!known) out.push({ level: 'warning', step: i, text: `OFF THE STUDY: ${label} is played at a position the study lacks; if it is a mistake or goes on from one, mark the step mistake` });
+      else if (!known.has(m.uci)) out.push({ level: 'error', step: i, text: `NOT THE REPERTOIRE: ${label} is not the repertoire's move here (${[...known].map((u) => sanOf(m.from, u)).join(', ')}): shown unmarked it reads as a move to learn; mark the step mistake` });
+    }
+  });
+  return dedupe(out);
+}
+
+const dedupe = (fs: Finding[]): Finding[] => {
+  const seen = new Set<string>();
+  return fs.filter((f) => {
+    const k = `${f.level}|${f.step}|${f.text}`;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+};
+
+/** How often he must have played a wrong move in training for a lesson to show it as a mistake line. */
+export const MISTAKE_MIN = 2;
+
+/** His wrong moves in training by position key: each wrong move (standard UCI) with the reviews it was played in. */
+export function wrongMovesPlayed(events: readonly { event?: unknown }[]): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const e of events) {
+    const ev = e.event as { k?: string; card?: string; w?: unknown } | undefined;
+    if (!ev || ev.k !== 'review' || typeof ev.card !== 'string' || !ev.card.startsWith('r|') || !Array.isArray(ev.w)) continue;
+    const key = ev.card.split('|')[1]!;
+    let at = out.get(key);
+    if (!at) out.set(key, (at = new Map()));
+    for (const uci of new Set(ev.w.filter((u): u is string => typeof u === 'string').map(castleUci))) at.set(uci, (at.get(uci) ?? 0) + 1);
+  }
+  return out;
+}
+
+/** Castling written as the king taking its rook, read as the king's two squares (a lesson's spelling). */
+const castleUci = (uci: string): string => ({ e1h1: 'e1g1', e1a1: 'e1c1', e8h8: 'e8g8', e8a8: 'e8c8' } as Record<string, string>)[uci] ?? uci;
+
+/**
+ * Each mistake line's wrong move against what he played in training (PLAN.md §5.306): played fewer than
+ * `MISTAKE_MIN` times there, it is an error (ONCE, NEVER): once could be a slip of the mouse, and a lesson shows
+ * only a mistake he makes. A note names the count of each.
+ */
+export function mistakeFrequencyFindings(lesson: Lesson, played: ReadonlyMap<string, ReadonlyMap<string, number>>, min = MISTAKE_MIN): Finding[] {
+  const out: Finding[] = [];
+  lesson.steps.forEach((s, i) => {
+    if (!s.mistake?.first) return;
+    const n = played.get(keyOf(s.mistake.from))?.get(s.mistake.uci) ?? 0;
+    if (n >= min) out.push({ level: 'note', step: i, text: `mistake line ${s.mistake.label}: he played it in ${n} reviews` });
+    else out.push({ level: 'error', step: i, text: `${n ? 'ONCE' : 'NEVER'}: he played ${s.mistake.label} ${n ? 'once' : 'never'} in training here; a lesson shows a mistake he made ${min} times or more (once could be a slip): leave it to a "your move" step's wrong answer` });
+  });
+  return out;
 }
 
 /** A finding as a report's line. */

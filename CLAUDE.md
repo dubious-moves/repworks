@@ -95,7 +95,8 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   app at `#/lesson/<sid>/<id>`, on the study page, under the checklist lines holding an anchor and on the home until opened).
   Before a push: `node scripts/lessons/check.ts <data repo> [--study <id>] [--lesson <id>] [--maia]` (every step played, every
   SAN and square checked, each "your move" graded by Stockfish 19 at fixed nodes; `--help` is the file's head), then
-  validate-data and `audit.ts scan`.
+  validate-data and `audit.ts scan`. A wrong move of ours is shown only as a mistake line (`"mistake": true`, a red banner in the app) and only
+  when he played it twice or more (§5.306); the check refuses the rest.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in

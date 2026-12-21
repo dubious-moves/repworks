@@ -3515,3 +3515,19 @@ The technical calls, each with its reason:
 - **Where lessons show**: the study page's Lessons list, a checklist line's "Lessons" before its lines and idea cards (his
   order: ideas first, a lesson teaching the idea he missed), and the home's Lessons card for new and due ones.
 - **Speech is the browser's own (Web Speech API), off by default**, a voice and a rate per device. Nothing is fetched.
+
+## Revision of 2026-12-21 (a lesson's mistake lines: PLAN.md §5.306)
+- **A lesson step may be marked `"mistake": true`**: a run of marked steps (a `fen` starting a new run) is a mistake
+  line, named by its first move of the lesson's side ("9. g5"), and the player shows every step of it as one: a red
+  banner "✗ Mistake: 9. g5? Not a move to learn", the board framed red with the move's squares red, its dots red, and
+  its first words spoken as a mistake. Why: the owner, 2026-12-21: "When showing a common mistake as a line, it needs to
+  be very obvious that we're looking at a mistake (not something to learn)." The format stays `version: 1` (an added,
+  optional field); a version of the app before this one refuses a lesson that has it, so the code is deployed before
+  any lesson uses it. My call: a mark on each step rather than a step kind or a separate list, so a mistake line is
+  written as any other steps and a "your move" can never be inside one.
+- **A lesson shows a wrong move only when he made it twice or more** (the review events' `w` at that position). Why: the
+  owner, 2026-12-21: "Generally, we shouldn't show a mistake unless it's somewhat common. A one time mistake could've
+  been a mouse slip." `scripts/lessons/check.ts` refuses a mistake line played fewer than 2 times (ONCE, NEVER) and a
+  move of ours shown unmarked that is not the repertoire's (NOT THE REPERTOIRE); the skill keeps such a move out of the
+  texts too, and leaves it only as a "your move" step's `wrong` answer, which shows only if he plays it again. The bar
+  is 2 (`MISTAKE_MIN`), cheap to change.

@@ -51,3 +51,12 @@ export function sayMoves(text: string): string {
     .replace(/\s{2,}/g, ' ')
     .trim();
 }
+
+/**
+ * What a lesson step says aloud: its words, said to be a mistake at the first step of a mistake line
+ * (PLAN.md §5.306), as the banner over the board shows it to the eye.
+ */
+export function stepWords(step: { text: string; speech?: string; mistake?: { label: string; first: boolean } }): string {
+  const words = spokenText(step.text, step.speech);
+  return step.mistake?.first ? `A mistake, not to play: ${sayMoves(step.mistake.label)}. ${words}` : words;
+}

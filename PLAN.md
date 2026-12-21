@@ -18711,3 +18711,32 @@ orders), `auditScreenOnce.test.ts` (the batch's own folder read from a scratch, 
 chapter's notes), `auditFaults1220.test.ts` (the note's part, add-chapters, a flag with no value, screened's .gz, unlock,
 `check` with a SETTLED record and one without evidence), `auditDeepFaults1216.test.ts` (the SETTLED evidence and what it
 cancels).
+
+#### 5.306 A lesson's mistake lines, and only mistakes he makes (the owner, 2026-12-21, built)
+
+"For the new type of lessons: When showing a common mistake as a line, it needs to be very obvious that we're looking at
+a mistake (not something to learn). I noticed that some lessons showed a mistake that was made a single time. Generally,
+we shouldn't show a mistake unless it's somewhat common. A one time mistake could've been a mouse slip."
+
+- **The mark** (`src/core/lessons/lesson.ts`, DECISIONS.md 2026-12-21): a step's `"mistake": true`. A run of marked steps
+  is a mistake line, a step with a `fen` starting a new run; the run's first move of the lesson's side is its mistake
+  (`LessonStep.mistake`: `label` "9. g5", its SAN, UCI and position, `first` at the run's first step). Refused: `mistake`
+  not `true`, a "your move" step marked, a run with no move of the lesson's side. Each step also keeps `start` (its
+  `fen`, else the step before's end) and `played` (every move it plays, with the position before), for the check.
+- **The player** (`src/ui/Lesson.tsx`): on every step of a run, a red banner over the text, "✗ Mistake: 9. g5? Not a
+  move to learn: here is why it fails.", "· a mistake" beside the step count, the text with a red edge, the board
+  framed red (`.train-board.lesson-mistake`) with the move's squares red, the run's dots ringed red from the start; the
+  run's first step says "A mistake, not to play: g5." before its words (`stepWords`, `src/core/lessons/speaker.ts`).
+- **The check** (`scripts/lessons/check-lib.ts`): `mistakeLineFindings` against the study's moves: a move of ours in an
+  unmarked step that is not the repertoire's move there, NOT THE REPERTOIRE (an error); at a position the study lacks,
+  OFF THE STUDY (a warning); a mistake line whose move is the repertoire's own (an error); a step that goes on unmarked
+  from a mistake line without a `fen` (an error). `mistakeFrequencyFindings`: a mistake line whose move he played in
+  fewer than 2 reviews at that position (`wrongMovesPlayed`, the review events' `w` from every device's log, a review
+  counted once, castling read either way) is ONCE or NEVER, an error; otherwise a note with the count.
+- **The skill**: a wrong move appears in a lesson (as a line or named in a text) only when he played it 2+ times; one he
+  played once stays only as a "your move" step's `wrong` answer. The two lessons of §5.304 corrected: "Against ...c5"
+  showed 9. g5, 10. Qg3 and 10. h4, each played once (now taught without them); "h5 is in" showed 8. Qh3, played once
+  (out), and 12. h6, played 3 times (now a marked mistake line).
+
+Tests: `lesson.test.ts` (the runs, the label, the words, the refusals), `lessonsCheck.test.ts` (each finding, the counts),
+`lessons.spec.ts` (desktop and phone: the banner, the frame, the dots, gone at the fresh start after the run).
