@@ -3550,3 +3550,21 @@ The technical calls, each with its reason:
   exploration lets Practical read them.
 - **LOST ROW, a high item `check` counts (0 in a repertoire study).** My call, from the coordinator's brief: a call that
   leaves the top on what Practical said, or a row both engines prefer within 5, without a word of why.
+
+## Revision of 2026-12-21 (systems compared only at a like depth: PLAN.md §5.308)
+- **A comparison of systems of unlike depth is no verdict.** Was: `compare` set each system's count of positions below a
+  decision side by side whatever depth each was grown to, and `grow --deep-like` was there for a batch to remember. Now:
+  `compare` reads each system's line ends (reach and move numbers) and says DEPTH UNEQUAL (exit 4) where the median reach
+  is more than 2 times apart or the median line end more than a move apart; the theory rows read NOT COMPARABLE and it
+  names the shallower and the command to grow it deeper. `grow` grows as deep as another system at its root by itself
+  (`--no-deep-like "<reason>"` to opt out). A batch report ticks systems.md's "Before a verdict" list (depth equal; 0
+  ENGINE ONLY and 0 SHARP unsettled in drilled lines; equal Elo and bands; the worst-case line; the deep score), and a
+  comparison that fails one is reported as not a verdict. Why: the owner, 2026-12-21, of 5. Ne2's "17 positions of ours
+  against 58" for 5. Bd3: "\"Ne2 is less to learn\" - mostly because it's super shallow? It doesn't cover nearly the same
+  depth as Bd3. I feel like the same mistakes are being made over and over again in this repertoire project.", then "Fix
+  tools then regrow"; as of H1/H2 on 2026-12-16. The tolerance (2 times, 1 move) is mine, in audit.json's `compare.depth`,
+  his to change.
+- **`grow --regrow` keeps only his discussed moves below the root's move.** Was: growing on below the study's move kept
+  every move of ours below it as forced, so a regrow under changed rules changed nothing (47 moves in ne2-regrow). Now, with
+  `--regrow`, only his discussed moves are kept (the judge's meaning of 2026-12-06); the rest are chosen again and his are
+  named for his review. My call, on the coordinator's brief.

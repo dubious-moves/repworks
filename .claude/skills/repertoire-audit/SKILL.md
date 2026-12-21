@@ -28,7 +28,8 @@ structure) of …"): a chapter's pass 1 first, then its subtrees' pass 2, chapte
 answers to merge; [chessdb.md](chessdb.md) for ChessDB's exploration; [unattended.md](unattended.md)
 when nobody started you by hand; [local.md](local.md) when the batch runs on the owner's PC with his
 local index of Lichess games; [systems.md](systems.md) when two or more systems are compared or one is built
-out (`audit.ts grow` and `compare`, PLAN.md §5.289: never a tree builder of your own);
+out (`audit.ts grow` and `compare`, PLAN.md §5.289: never a tree builder of your own; systems compared only at a like
+depth, and a report ticks systems.md's "Before a verdict" list, §5.308);
 [mistakes.md](mistakes.md) once, before your first batch.
 
 ## Where everything is

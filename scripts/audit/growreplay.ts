@@ -7,7 +7,11 @@
 // beside Practical (since). A measure of the loop's schedule, on the owner's own tree, not a run.
 //
 //   node scripts/audit/growreplay.ts <tree.json[.gz]> [--force "<line> => <move>"]… [--prefer "<line> => <move>"]…
-//     [--batch 24] [--rates d5,d7,screen,sf] [--json] [--md replay.md [--title T]]
+//     [--batch 24] [--rates d5,d7,screen,sf] [--json] [--md replay.md [--title T] [--checkout DIR] [--regrow-dir W]]
+//
+// Since PLAN.md §5.308: replay.md ends with the command that grows the tree again (`grow --regrow`, the tree's study,
+// chapter, root and system, its folder as --reuse-from; --checkout the data repo, ../repworks-data by default, and
+// --regrow-dir the work folder): below the root's move only his discussed moves are kept, deep mode by itself.
 //
 // Since PLAN.md §5.307 (the grow fix of 2026-12-21): the replay reads the recorded Practical with Maia's rows too, lists each
 // ask the recorded run never had (the rules changed: a row not read now goes to Maia's re-ask, depth 7 and Stockfish) with
@@ -193,12 +197,27 @@ export async function replay(recorded: GrowTree, o: { force?: Record<string, str
 }
 
 /**
+ * The command that grows the replayed tree again on the PC (PLAN.md §5.308): the batch ne2-regrow-2026-12-21 ran the
+ * command replay.md gave by hand, `grow` on below the root's move, and it regrew nothing (every move of the study below was
+ * kept as forced). `--regrow` keeps only his discussed moves there; deep mode comes by itself where another system is
+ * played at the root; the recorded tree's folder is read for its kept reports.
+ */
+export function regrowCommand(recorded: Pick<GrowTree, 'study' | 'chapter' | 'system' | 'root'>, o: { checkout?: string; dir?: string; reuseFrom?: string; cache?: string; sfCache?: string; ortNode?: string } = {}): string {
+  const q = (x: string) => `"${x.replace(/"/g, '\\"')}"`;
+  return [
+    'node scripts/audit/audit.ts grow', o.checkout ?? '../repworks-data', '--study', recorded.study, '--chapter', recorded.chapter, '--line', q(recorded.root), '--system', q(recorded.system),
+    '--regrow', '--dir', o.dir ?? '<work folder>', '--cache', o.cache ?? '~/cache/a', '--sf-cache', o.sfCache ?? '~/cache/sf', '--ort-node', o.ortNode ?? '~/ort',
+    ...(o.reuseFrom ? ['--reuse-from', o.reuseFrom] : []),
+  ].join(' ');
+}
+
+/**
  * The replay as a report (PLAN.md §5.307): each choice that changes (the position, the old move and rule, the new move,
  * rule, flags, words and numbers; provisional where the replay stood in for an answer the recorded run never had), the asks
  * a real run would make, the positions the recorded tree had below a changed move (the replay does not grow there: no game
  * after a new move was recorded), and the lost-row check on the recorded calls and on the replayed ones.
  */
-export function replayMarkdown(recorded: GrowTree, got: Replayed, o: { title: string; source: string; intro?: readonly string[]; where?: ReadonlyMap<string, string> }): string {
+export function replayMarkdown(recorded: GrowTree, got: Replayed, o: { title: string; source: string; intro?: readonly string[]; where?: ReadonlyMap<string, string>; regrow?: Parameters<typeof regrowCommand>[1] }): string {
   const chosenNow = Object.values(got.tree.nodes).filter((n) => n.chosen);
   const recordedChosen = Object.values(recorded.nodes).filter((n) => n.chosen);
   const nowKeys = new Set(chosenNow.map((n) => n.key));
@@ -238,6 +257,17 @@ export function replayMarkdown(recorded: GrowTree, got: Replayed, o: { title: st
   out.push(...(got.lostBefore.length ? got.lostBefore.map((l) => `- ${l.line} **${l.move}** (${l.rule}): ${l.lost.map((x) => x.why).join('; ')}${got.differs.some((d) => d.line === l.line) ? ' — its choice changes in the replay' : ''}.`) : ['- none']));
   out.push('', `## LOST ROW in the replayed calls (${lostNow.length})`, '');
   out.push(...(lostNow.length ? lostNow.map((n) => `- ${n.line} **${n.chosen!.move}**: ${n.chosen!.why.slice(n.chosen!.why.indexOf('LOST ROW'))}`) : ['- none']));
+  const rootMove = recorded.nodes[recorded.rootKey]?.chosen?.move;
+  out.push(
+    '',
+    '## To grow it again (PLAN.md §5.308)',
+    '',
+    `Below the root's move only his discussed moves stay (\`--regrow\`: corrections.md, audit.json's exceptions or width.keep, a review list he answered); every other move below is chosen again by the rules, and grow.md names his it did not keep. Where another system is played at the root, the tree is grown as deep as it by itself (grow.md's head says which, and whether the depth was met). Where the study plays another move than ${rootMove ?? 'the recorded one'} at the root, give \`--cut "<the root> <that move>" --force "${recorded.root} => ${rootMove ?? '<the move>'}: <the reason>"\` in place of --regrow.`,
+    '',
+    '```',
+    regrowCommand(recorded, { reuseFrom: dirname(o.source), ...(o.regrow ?? {}) }),
+    '```',
+  );
   return `${out.join('\n')}\n`;
 }
 
@@ -321,7 +351,9 @@ if (import.meta.main) {
     const raw = readFileSync(callsFile);
     for (const c of JSON.parse((callsFile.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8')) as { line: string; where: string }[]) where.set(c.line, c.where);
   }
-  if (md) writeFileSync(md, replayMarkdown(recorded, got, { title: value('--title') ?? `grow replayed: ${recorded.system}`, source: file, where }));
+  // The command to grow it again (PLAN.md §5.308): --checkout (the data repo, ../repworks-data) and --regrow-dir (its work folder).
+  const regrow = { ...(value('--checkout') ? { checkout: value('--checkout')! } : {}), ...(value('--regrow-dir') ? { dir: value('--regrow-dir')! } : {}) };
+  if (md) writeFileSync(md, replayMarkdown(recorded, got, { title: value('--title') ?? `grow replayed: ${recorded.system}`, source: file, where, regrow }));
   const t = wallTimes(got.events, rates);
   const min = (s: number) => `${(s / 60).toFixed(1)} min`;
   if (args.includes('--json')) process.stdout.write(`${JSON.stringify({ same: got.same, differs: got.differs, rates, ...t }, null, 1)}\n`);

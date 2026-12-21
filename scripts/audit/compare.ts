@@ -100,6 +100,119 @@ export function riskOver<T extends { reach: number; risk?: Risk }>(list: readonl
   };
 }
 
+/* ------------------------------------------------------------------ depth (PLAN.md §5.308, the owner, 2026-12-21) */
+
+/**
+ * How deep a system is below a decision: its line ends (the drilled lines' last moves of ours, a line into a note none), the
+ * reach of each by the measure deep mode grows by (growrun.ts `lineEnds`: the games' shares, Maia's where the games after
+ * our move are thin), and the move numbers they end at. The owner, 2026-12-21, after 5. Ne2's "17 positions of ours against
+ * 58" for 5. Bd3: "mostly because it's super shallow? It doesn't cover nearly the same depth as Bd3."
+ */
+export interface Depth {
+  ends: number;
+  /** The line ends' reach: the median, and the 10th percentile (a tenth of them are reached less). */
+  median?: number;
+  p10?: number;
+  /** The move numbers of the line ends: the median, the deepest. */
+  moveMedian?: number;
+  deepest?: number;
+  /** Line ends with a share by Maia on the way (the games under the thin bar). */
+  maia: number;
+}
+
+/** The tolerance of the depth check (audit.json's `compare.depth`): the median reach `reach` times apart, the median line end `moves` moves apart. */
+export const DEPTH_TOLERANCE = { reach: 2, moves: 1 };
+
+const quantile = (sorted: readonly number[], p: number): number => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))]!;
+
+/** The move number a line to and with a move ends at, by its plies from move 1. */
+export const moveNumberOf = (plies: number): number => Math.ceil(plies / 2);
+
+/** A system's depth from its line ends (each its reach, its plies from move 1, and whether Maia gave a share on the way). */
+export function depthOf(ends: readonly { reach: number; plies: number; maia: boolean }[]): Depth {
+  const reach = ends.map((e) => e.reach).filter((r) => r > 0 && Number.isFinite(r)).sort((a, b) => a - b);
+  const moves = ends.map((e) => moveNumberOf(e.plies)).sort((a, b) => a - b);
+  return {
+    ends: ends.length,
+    ...(reach.length ? { median: quantile(reach, 0.5), p10: quantile(reach, 0.1) } : {}),
+    ...(moves.length ? { moveMedian: quantile(moves, 0.5), deepest: moves.at(-1)! } : {}),
+    maia: ends.filter((e) => e.maia).length,
+  };
+}
+
+const oneInText = (r: number | undefined) => (r !== undefined && r > 0 ? `1 in ${Math.round(1 / r).toLocaleString('en')}` : '-');
+
+/** A depth in words: "14 line ends; reach median 1 in 3,800, 10% under 1 in 9,100; move 8 median, 14 deepest; 3 by Maia". */
+export function depthText(d: Depth | undefined): string {
+  if (!d) return '-';
+  if (!d.ends) return 'no line end';
+  return `${d.ends} line end(s); reach median ${oneInText(d.median)}, a tenth under ${oneInText(d.p10)}; move ${d.moveMedian ?? '-'} median, ${d.deepest ?? '-'} deepest${d.maia ? `; ${d.maia} with a share by Maia` : ''}`;
+}
+
+/**
+ * Whether two systems' depths differ beyond the tolerance, and which is the shallower: undefined where they meet it. The
+ * reach first (the measure `grow --deep-like` aims at), then the move numbers. A system with no line end below the decision
+ * against one with some is unequal.
+ */
+export function depthUnequal(a: Depth, b: Depth, tol: { reach: number; moves: number } = DEPTH_TOLERANCE): { shallower: 'a' | 'b'; why: string[] } | undefined {
+  const why: string[] = [];
+  let shallower: 'a' | 'b' | undefined;
+  if (!a.ends !== !b.ends) return { shallower: a.ends ? 'b' : 'a', why: ['one has no line end below the decision'] };
+  if (a.median !== undefined && b.median !== undefined) {
+    const ratio = Math.max(a.median, b.median) / Math.min(a.median, b.median);
+    if (ratio > tol.reach) {
+      why.push(`the median reach ${oneInText(a.median)} against ${oneInText(b.median)}, ${ratio.toFixed(1)} times apart (the bar ${tol.reach})`);
+      shallower = a.median > b.median ? 'a' : 'b';
+    }
+  }
+  if (a.moveMedian !== undefined && b.moveMedian !== undefined && Math.abs(a.moveMedian - b.moveMedian) > tol.moves) {
+    why.push(`the median line end move ${a.moveMedian} against ${b.moveMedian}, ${Math.abs(a.moveMedian - b.moveMedian)} moves apart (the bar ${tol.moves})`);
+    shallower ??= a.moveMedian < b.moveMedian ? 'a' : 'b';
+  }
+  return why.length ? { shallower: shallower!, why } : undefined;
+}
+
+/** One pair of systems of unequal depth at a decision: the shallower, the deeper, and why. */
+export interface DepthPair {
+  decision: number;
+  shallower: string;
+  deeper: string;
+  why: string[];
+}
+
+/** Every pair of systems of unequal depth, decision by decision (the systems with a move there). */
+export function depthPairs(systems: readonly SystemColumn[], decisions: number, tol: { reach: number; moves: number } = DEPTH_TOLERANCE): DepthPair[] {
+  const out: DepthPair[] = [];
+  for (let i = 0; i < decisions; i++) {
+    for (let x = 0; x < systems.length; x++) for (let y = x + 1; y < systems.length; y++) {
+      const a = systems[x]!.decisions[i]?.depth;
+      const b = systems[y]!.decisions[i]?.depth;
+      if (!a || !b) continue;
+      const u = depthUnequal(a, b, tol);
+      if (u) out.push({ decision: i, shallower: u.shallower === 'a' ? systems[x]!.name : systems[y]!.name, deeper: u.shallower === 'a' ? systems[y]!.name : systems[x]!.name, why: u.why });
+    }
+  }
+  return out;
+}
+
+/**
+ * The words under the table where depth is unequal (PLAN.md §5.308): at each decision, each pair with both depths side by
+ * side and why, that this is no verdict, and the command that grows the shallower as deep as the deeper.
+ */
+export function depthNotice(decisions: readonly string[], systems: readonly SystemColumn[], pairs: readonly DepthPair[], command: (p: DepthPair) => string): string[] {
+  if (!pairs.length) return [];
+  const out: string[] = [];
+  for (const p of pairs) {
+    const at = (name: string) => systems.find((s) => s.name === name)?.decisions[p.decision];
+    out.push(
+      `DEPTH UNEQUAL at ${decisions[p.decision]}: ${p.shallower} (${at(p.shallower)?.move ?? '-'}: ${depthText(at(p.shallower)?.depth)}) against ${p.deeper} (${at(p.deeper)?.move ?? '-'}: ${depthText(at(p.deeper)?.depth)}); ${p.why.join('; ')}.`,
+      `  NOT A VERDICT: no count of theory below this decision is compared (the rows marked NOT COMPARABLE), and a deep score or a backed-up score of trees of unlike depth differs by depth as well. Grow ${p.shallower} as deep as ${p.deeper}, then compare again:`,
+      `  ${command(p)}`,
+    );
+  }
+  return out;
+}
+
 /** One decision in one system, as far as it was measured. */
 export interface DecisionCell {
   move?: string;
@@ -121,6 +234,8 @@ export interface DecisionCell {
   /** CONFLICT (his rule of 2026-12-16, about 14:30 UTC): the engines' move 4+ win points better, against Practical's lead; TAKE where the gap is as large. */
   conflict?: string;
   positions: number;
+  /** How deep the system is below the decision (PLAN.md §5.308): its line ends, their reach and move numbers. */
+  depth?: Depth;
   /** Our move's risk at the decision, after preparation (each reply's score backed up through the lines below it), and the ply of the reply after it. */
   risk?: Risk;
   replyPly?: number;
@@ -141,7 +256,9 @@ export interface SystemColumn {
   positions: number;
   decisions: DecisionCell[];
   /** Against the first system: the positions of ours that go, his among them, his original file's moves and comments that go, and the deck check's lines that differ. */
-  cost?: { gone: number; his: number; fileMoves?: number; fileComments?: number; deck?: string[] };
+  cost?: { gone: number; his: number; fileMoves?: number; fileComments?: number; deck?: string[]; other?: string };
+  /** The study and chapter the system is read in, where the systems are read in more than one (`--system "Name=<checkout>#<sid>/<cid>"`). */
+  where?: string;
 }
 
 const n1 = (x: number | undefined, unit = '') => (x === undefined || !Number.isFinite(x) ? '-' : `${x.toFixed(1)}${unit}`);
@@ -155,16 +272,27 @@ const mean = (w: ReturnType<typeof weighted>, unit = '') => (w.mean === undefine
 export const THIN_GAMES = 20;
 
 /** The comparison as the bf5 report's table: a column a system, a block a decision, then the cost to learn. */
-export function compareTable(decisions: readonly string[], systems: readonly SystemColumn[], thin = THIN_GAMES, sources: { games: string; ratings: string } = { games: 'the explorer', ratings: "Lichess's explorer" }, bands: readonly Band[] = [], bandFirst = 10): string {
+export function compareTable(decisions: readonly string[], systems: readonly SystemColumn[], thin = THIN_GAMES, sources: { games: string; ratings: string } = { games: 'the explorer', ratings: "Lichess's explorer" }, bands: readonly Band[] = [], bandFirst = 10, depthTol: { reach: number; moves: number } = DEPTH_TOLERANCE): string {
   const out: string[] = [];
+  // Depth (PLAN.md §5.308): while two systems' depths differ beyond the tolerance, no count of theory is a verdict.
+  const pairs = depthPairs(systems, decisions.length, depthTol);
+  const unequalAt = (i: number) => pairs.some((p) => p.decision === i);
+  const NC = ' (NOT COMPARABLE: DEPTH UNEQUAL)';
+  const anyUnequal = pairs.length > 0;
   const row = (label: string, cells: readonly string[]) => out.push(`| ${label} | ${cells.join(' | ')} |`);
   out.push(`| | ${systems.map((s) => s.name).join(' | ')} |`, `|---|${systems.map(() => '---').join('|')}|`);
   const base = systems[0]!;
-  row('Positions of ours in the chapter', systems.map((s) => `${s.positions.toLocaleString('en')}${s === base ? '' : ` (${s.positions - base.positions >= 0 ? '+' : ''}${s.positions - base.positions})`}`));
+  row('Positions of ours in the chapter', systems.map((s) => `${s.positions.toLocaleString('en')}${s.where ? ` in ${s.where}` : ''}${s === base || s.where !== base.where ? '' : ` (${s.positions - base.positions >= 0 ? '+' : ''}${s.positions - base.positions})`}${anyUnequal ? NC : ''}`));
   decisions.forEach((line, i) => {
     const cell = (f: (d: DecisionCell) => string) => systems.map((s) => f(s.decisions[i]!));
     row(`**At ${line}**`, cell((d) => d.move ?? '-'));
     row('Reached (every move order into it)', cell((d) => (d.reach !== undefined && d.reach > 0 ? oneIn(d.reach) : '-')));
+    row('Depth below it: the line ends, their reach (by the games, by Maia where thin), their move numbers', cell((d) => depthText(d.depth)));
+    row(`Depth equal (the median reach within ${depthTol.reach} times, the median line end within ${depthTol.moves} move(s))`, systems.map((s) => {
+      if (!s.decisions[i]?.depth) return '-';
+      const mine = pairs.filter((p) => p.decision === i && (p.shallower === s.name || p.deeper === s.name));
+      return mine.length ? `DEPTH UNEQUAL: ${mine.map((p) => (p.shallower === s.name ? `shallower than ${p.deeper}` : `deeper than ${p.shallower}`)).join(', ')}` : 'yes';
+    }));
     row('Practical d5 / d7', cell((d) => `${n1(d.d5)} / ${n1(d.d7)}`));
     row(`Prepared, our move in the games (${sources.games})`, cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}${d.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}` : '-'}`));
     row(`Our move at equal Elo (${sources.ratings}: its games and ratings; ELO where the score leans on the rating gap)`, cell((d) => `${eloText(d.equal)}${d.equal && d.equal.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}`));
@@ -179,9 +307,10 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
     row('Stockfish 19, ChessDB', cell((d) => `${pawns(d.sf)}, ${pawns(d.cdb)}`));
     row('REFUTED (his rule of 2026-12-16: both engines 0.50+ behind their best and at 0.00 or under; ChessDB alone without --sf)', cell((d) => (d.move === undefined ? '-' : d.refuted ? `REFUTED: ${d.refuted}` : 'no')));
     row('CONFLICT (his rule of 2026-12-16: the engines\' gap in win points against Practical\'s lead, one to one; TAKE where the gap is as large)', cell((d) => (d.move === undefined ? '-' : d.conflict ? `CONFLICT: ${d.conflict}` : 'no')));
-    row('Our move, backed-up score (Practical through our own lines below: reads above the deep score and Practical, compare it only across systems)', cell((d) => (d.atDepth ? `${n1(d.atDepth.value)} over ${d.atDepth.positions} position(s) of ours${d.atDepth.reported < d.atDepth.positions ? ` (${d.atDepth.reported} with a report)` : ''}` : '-')));
+    const nc = unequalAt(i) ? NC : '';
+    row('Our move, backed-up score (Practical through our own lines below: reads above the deep score and Practical, compare it only across systems)', cell((d) => (d.atDepth ? `${n1(d.atDepth.value)} over ${d.atDepth.positions} position(s) of ours${d.atDepth.reported < d.atDepth.positions ? ` (${d.atDepth.reported} with a report)` : ''}${nc}` : '-')));
     row(`Common replies after preparation: worst, spread, under ${RISK_DEFAULTS.bad}%`, cell((d) => (d.risk ? `${replyName(d.replyPly, d.risk.worst.san)} ${n1(d.risk.worst.v)} (${Math.round(100 * d.risk.worst.share)}%), ${d.risk.common.length > 1 ? n1(d.risk.spread) : 'the only one'}, ${d.risk.under} of ${d.risk.common.length}${d.risk.trap ? `; TRAP: ${replyName(d.replyPly, d.risk.trap.reply.san)} ${n1(d.risk.trap.reply.v)} carries ${d.risk.trap.part >= 1 ? 'all' : `${Math.round(100 * d.risk.trap.part)}%`} of the edge` : ''}` : '-')));
-    row('Positions of ours below it', cell((d) => String(d.positions)));
+    row('Positions of ours below it', cell((d) => `${d.positions}${nc}`));
     for (const k of [0, 1]) {
       const n = base.decisions[i]!.first[k]?.n;
       if (n === undefined) continue;
@@ -196,14 +325,14 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
       row(`First ${n}: worst common reply, spread`, cell((d) => (d.first[k]?.risk?.valued ? `${mean(d.first[k]!.risk!.worst)}, ${mean(d.first[k]!.risk!.spread)}` : '-')));
     }
     row('Worst-case line (the common reply where we score lowest, level by level)', cell((d) => d.worstLine ?? '-'));
-    row('Line ends that score badly', cell((d) => (d.ends ? `${d.ends.bad} of ${d.ends.of}` : '-')));
-    row('Drilled replies, hard / mid (the judge)', cell((d) => (d.judged ? `${d.judged.drilled}: ${d.judged.hard} / ${d.judged.mid}${d.judged.wants ? `, and ${d.judged.wants} more the judge wants` : ''}` : 'not given (--judged)')));
-    row('Deep score (deeprep on held-out games: not rating-adjusted)', cell((d) => d.deep ?? 'not given (--deep)'));
+    row('Line ends that score badly', cell((d) => (d.ends ? `${d.ends.bad} of ${d.ends.of}${nc}` : '-')));
+    row('Drilled replies, hard / mid (the judge)', cell((d) => (d.judged ? `${d.judged.drilled}: ${d.judged.hard} / ${d.judged.mid}${d.judged.wants ? `, and ${d.judged.wants} more the judge wants` : ''}${nc}` : 'not given (--judged)')));
+    row('Deep score (deeprep on held-out games: not rating-adjusted)', cell((d) => (d.deep ? `${d.deep}${nc}` : 'not given (--deep)')));
   });
   row('**Cost to learn**', systems.map(() => ''));
-  row('Your positions that go', systems.map((s) => (s.cost ? `${s.cost.gone} (${s.cost.his} yours)` : 'none')));
-  row("Your original file's moves that go", systems.map((s) => (s.cost?.fileMoves === undefined ? (s.cost ? 'no original file' : 'none') : `${s.cost.fileMoves}${s.cost.fileComments ? ` (and ${s.cost.fileComments} of your comments)` : ''}`)));
-  row('Deck check: lines that differ', systems.map((s) => (s.cost?.deck === undefined ? (s.cost ? 'not given (--deck-check)' : 'none') : s.cost.deck.length ? `${s.cost.deck.length}: ${s.cost.deck.map((l) => l.replace(/\|/g, '/').slice(0, 160)).join(' // ')}` : 'none')));
+  row('Your positions that go', systems.map((s) => (s.cost?.other ? s.cost.other : s.cost ? `${s.cost.gone} (${s.cost.his} yours)${anyUnequal ? NC : ''}` : 'none')));
+  row("Your original file's moves that go", systems.map((s) => (s.cost?.other ? 'not counted' : s.cost?.fileMoves === undefined ? (s.cost ? 'no original file' : 'none') : `${s.cost.fileMoves}${s.cost.fileComments ? ` (and ${s.cost.fileComments} of your comments)` : ''}`)));
+  row('Deck check: lines that differ', systems.map((s) => (s.cost?.other ? 'not counted' : s.cost?.deck === undefined ? (s.cost ? 'not given (--deck-check)' : 'none') : s.cost.deck.length ? `${s.cost.deck.length}: ${s.cost.deck.map((l) => l.replace(/\|/g, '/').slice(0, 160)).join(' // ')}` : 'none')));
   return out.join('\n');
 }
 

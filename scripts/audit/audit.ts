@@ -273,6 +273,17 @@
 //                  [--depth 10] [--rounds 6] [--no-judge] [--fresh] [--explorer ADDRESS] [--reuse-from DIR …] [--no-reuse]
 //                  [--reuse-days 14] [--thin 20] [--deep-like "<the existing system's line with its move>"] [--deep-floor N]
 //                  [--after <an earlier decision's work folder or ops.json> …] [--explore-out sharp.pgn] [--keep-below]
+//                  [--regrow] [--no-deep-like "<reason>"] [--deep-like-from <checkout>] [--deep-like-chapter <[study id/]chapter id>]
+//                  Deep by default (PLAN.md §5.308, the owner, 2026-12-21): where another system is played at the root (a
+//                  different move of ours from its position, in any repertoire or trial chapter of the side in any study of
+//                  the data repo, by any move order; a move --cut counts), the tree is grown as deep as the one with the most
+//                  below it, as with --deep-like, said in grow.md's head; --no-deep-like "<reason>" opts out (the reason in
+//                  grow.md). --deep-like reads its line in any such chapter (the grown chapter first, else the one with the most
+//                  below it; --deep-like-chapter names the chapter), --deep-like-from in another checkout's studies. grow.md's head checks the depth reached by compare's tolerance (DEPTH NOT
+//                  MET a finding) and says where reply shares past the games are Maia's alone.
+//                  --regrow: below the root's move (the study's one move there, or a branch given by --force) only his
+//                  discussed moves are kept (judge's meaning, §5.258: corrections.md, audit.json's exceptions or width.keep,
+//                  a review list he answered); every other move below is grown again by the rules, his named in grow.md.
 //                  A root with one move of ours (no choice) is grown on below that move, kept (forced), as below a choice's
 //                  branch given by --force; --cut it to grow another in its place (§5.296). --keep-below: what stands below
 //                  the branch or that move stays drilled as it is, his comments with it, and the tree only adds to it.
@@ -325,7 +336,8 @@
 //                  and at depth, the worst-case line, flags CLOSE/ASK/FLAG/SIBLING DIFFERS/RISK/RISK UNPROVEN/UNDER 50/TRAP), grow.md, grow.json, judge-check.txt, grow-parts.txt (where the time went), W/practical/ (the
 //                  reports, kept for judge --practical, ends --prepared, siblings and compare). Exit 0; 1 with a finding (a target the judge still misses, a
 //                  budget's stop, a note dropped, lint); 2 on a stop (the local explorer, ChessDB's rate limit, usage)
-//   compare      --chapter C --system "Name=<checkout>" … --at "<the line where we move>" … --cache DIR [--practical X.json|folder]
+//   compare      --chapter C --system "Name=<checkout>[#<study id>/<chapter id>]" … --at "<the line where we move>" … --cache DIR [--practical X.json|folder]
+//                  (#…: that system read in another study's chapter, its cost against the first not counted; PLAN.md §5.308)
 //                  [--ask --dir W [--ort-node DIR]] [--judged "Name=judge.json"] [--deep "Name=eval.txt"] [--deck-check
 //                  "Name=check.txt"] [--first 10,20] [--sf] [--thin 20] [--out compare.md [--json]] (a win rate on under --thin games: THIN, read by nothing)
 //                  [--bands default|"name=all|ratings|speeds@ratings[|<explorer>];…"] (by rating band and speed: our move raw ±SE
@@ -341,7 +353,12 @@
 //                  round's judge file); the deep score (--deep: deeprep eval's output); and against the first system the
 //                  positions of ours that go (his among them), his original file's moves and comments that go, and the deck
 //                  check's lines that differ (--deck-check: each system's `check --deck` output). Practical from kept reports;
-//                  --ask --dir W asks what none has. Exit 1 while a number is missing
+//                  --ask --dir W asks what none has. Depth (PLAN.md §5.308): each system's line ends below each decision (their
+//                  count, reach median and 10th percentile by the games, by Maia where thin, move numbers median and deepest);
+//                  two systems whose median reach is more than audit.json's compare.depth.reach (2) times apart, or whose
+//                  median line end is more than compare.depth.moves (1) moves apart, are DEPTH UNEQUAL: the theory rows read
+//                  NOT COMPARABLE, and the words under the table name the shallower and the grow --deep-like command for it.
+//                  Exit 4 on DEPTH UNEQUAL (no verdict); else 1 while a number is missing; else 0
 //
 // Alternatives (PLAN.md §5.283, §5.284): two moves of ours at one node are one choice in the app, the first variation the main
 // move. Every command that reads what is drilled (inventory, difficulty, judge, ends, siblings, pools, lint, moves, screened)
@@ -454,8 +471,9 @@ import { CONFLICT_DEFAULTS, conflictOf, enginesGap, prepared, RISK_DEFAULTS, ref
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
 import { keptScreens, keptScreensAround } from './kept.ts';
-import { compareTable, deepScore, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
-import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, pastGamesText, reachPastGames, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type PastGames, type PracticalAsk, type Reading } from './growrun.ts';
+import { compareTable, deepScore, depthNotice, depthOf, depthPairs, depthText as systemDepthText, depthUnequal, DEPTH_TOLERANCE, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
+import { otherSystem, systemAtText, systemsAt, type SystemAt, type SystemSource } from './systemsat.ts';
+import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, pastGamesText, reachPastGames, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type LineEnd, type PastGames, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
 import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
@@ -470,7 +488,7 @@ import { wentNowhere, wentNowhereText } from './deps.ts';
 import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, isTransposeNote, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below']);
+const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below', 'regrow']);
 const [command, ...args] = process.argv.slice(2);
 /** The usage lines of a command that name a flag: what to give it, for a flag given with no value. */
 function usageOf(cmd: string | undefined, flag: string): string {
@@ -5268,6 +5286,46 @@ async function alternativesCommand(): Promise<number> {
 const manyOf = (name: string): string[] => (flags.get(name) ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
 
 /** `"<line where we move> => <move>: <reason>"`, a system's own move or a plan move with why (the reason is kept in calls.json). */
+/** The Maia that deep mode and compare's depth read a reply's share by where the games are thin: its name with the rating. */
+function maiaNameNow(): string {
+  return `Maia 3 (23M, with history) at ${maiaEloFor(FILTER.ratings ?? [])}`;
+}
+
+/**
+ * Maia's likelihood of each move (deep mode, compare's depth): the app's Maia, the 23M model with the moves before as
+ * history, at the rating the app reads his filter by; one question at a time, each position asked once. `wrap` takes each
+ * question as it is sent (grow counts it as a part).
+ */
+function maiaLikely(wrap: (next: Promise<{ san: string; prob: number }[] | undefined>) => Promise<{ san: string; prob: number }[] | undefined> = (p) => p): { port: (fen: string, path: readonly string[]) => Promise<{ san: string; prob: number }[] | undefined>; asked: () => number } {
+  const maiaElo = maiaEloFor(FILTER.ratings ?? []);
+  const memo = new Map<string, Promise<{ san: string; prob: number }[] | undefined>>();
+  let tail: Promise<unknown> = Promise.resolve();
+  let asked = 0;
+  const port = (fen: string, path: readonly string[]): Promise<{ san: string; prob: number }[] | undefined> => {
+    const k = fenKey(fen);
+    if (!memo.has(k)) {
+      const run = async () => {
+        useModel('23m');
+        const before: string[] = [];
+        const p = Chess.default();
+        for (const san of path) {
+          before.push(makeFen(p.toSetup()));
+          const m = parseSan(p, san);
+          if (!m) return undefined;
+          p.play(m);
+        }
+        asked++;
+        return (await askMaia(Chess.fromSetup(parseFen(fen).unwrap()).unwrap(), maiaElo, before)).moves.map((m) => ({ san: m.san, prob: m.prob }));
+      };
+      const next = tail.then(run, run);
+      tail = next.catch(() => undefined);
+      memo.set(k, wrap(next));
+    }
+    return memo.get(k)!;
+  };
+  return { port, asked: () => asked };
+}
+
 function moveAt(text: string, flag: string): { at: string; move: string; reason: string } {
   const m = /^(.*?)\s*=>\s*([^:\s]+)\s*:\s*(.+)$/s.exec(text);
   if (!m || !m[3]!.trim()) fail(`--${flag} takes "<the line where we move> => <move>: <the reason>" (the reason is logged with the choice): ${text}`);
@@ -5372,9 +5430,19 @@ async function growCommand(): Promise<number> {
   const below = (p: readonly string[]) => branchPath !== undefined && p.length > branchPath.length && isUnder(p, branchPath);
   const cutsInside = cutPaths.filter(below);
   // The study's moves of ours below the branch, kept as they stand (forced): each position's first move left after --cut.
-  const kept: { line: string; move: string }[] = [];
+  const kept: { line: string; move: string; why?: string }[] = [];
   const notKept: string[] = [];
   const unsaid: string[] = [];
+  // --regrow (PLAN.md §5.308; the batch ne2-regrow-2026-12-21: grown on below 5. Ne2, its 47 moves below were kept as
+  // forced and nothing was regrown, and a cut of 5. Ne2 was refused because the root then went on in another chapter):
+  // below the root's move only his discussed moves are kept (judge's meaning, §5.258: corrections.md, audit.json's
+  // exceptions or width.keep, a review list he answered); every other move is grown again by the rules, his named for review.
+  const regrow = flags.has('regrow');
+  if (regrow && keepBelow) fail('grow: --regrow grows below the root\'s move afresh and --keep-below keeps what stands there: give one');
+  if (regrow && !branchPath) fail(`grow: --regrow grows afresh below the root's move (the study's one move at the root, or a branch of a choice given by --force), and ${lineOfPath(rootSans)} has none in ${chapterName(chapter)}`);
+  const discussedHere = regrow ? discussedIn(o, state, chapter) : undefined;
+  const whoseHere = regrow ? whoseMoveOf(o, state, chapter) : undefined;
+  const regrown: { line: string; move: string; his: boolean }[] = [];
   if (branchPath) {
     const branchLine = lineOf(chapter, branchPath);
     for (const v of visits(chapter)) {
@@ -5389,8 +5457,13 @@ async function growCommand(): Promise<number> {
       const key = positionKeyOf(v.before);
       if (forced.has(key) || prefer.has(key)) continue;
       const move = sanAt(v.before, v.node.san)!;
-      forced.set(key, { move, reason: `The study's move below the branch ${branchLine}, kept as it stands (--cut ${lineOf(chapter, v.path)} grows this position afresh).` });
-      kept.push({ line: lineOf(chapter, v.path.slice(0, -1)), move });
+      const why = discussedHere?.of(v.path);
+      if (discussedHere && !why) {
+        regrown.push({ line: lineOf(chapter, v.path), move, his: whoseHere!.of(v.path).his !== undefined });
+        continue;
+      }
+      forced.set(key, { move, reason: why ? `His move below the branch ${branchLine}, discussed (${why}): kept as it stands (--regrow).` : `The study's move below the branch ${branchLine}, kept as it stands (--cut ${lineOf(chapter, v.path)} grows this position afresh).` });
+      kept.push({ line: lineOf(chapter, v.path.slice(0, -1)), move, ...(why ? { why } : {}) });
     }
   }
   const based = cutAndReroot(o.study.chapters, chapter, cutPaths.filter((c) => !below(c)), branchPath ? [branchPath] : []);
@@ -5493,33 +5566,9 @@ async function growCommand(): Promise<number> {
 
   // Maia's likelihood of each move (deep mode): the app's Maia, the 23M model with the moves before as history, at the
   // rating the app reads his filter by; one question at a time, each position asked once.
-  const maiaElo = maiaEloFor(FILTER.ratings ?? []);
-  const maiaName = `Maia 3 (23M, with history) at ${maiaElo}`;
-  const maiaMemo = new Map<string, Promise<{ san: string; prob: number }[] | undefined>>();
-  let maiaTail: Promise<unknown> = Promise.resolve();
-  let maiaAsked = 0;
-  const likelyPort = (fen: string, path: readonly string[]): Promise<{ san: string; prob: number }[] | undefined> => {
-    const k = fenKey(fen);
-    if (!maiaMemo.has(k)) {
-      const run = async () => {
-        useModel('23m');
-        const before: string[] = [];
-        const p = Chess.default();
-        for (const san of path) {
-          before.push(makeFen(p.toSetup()));
-          const m = parseSan(p, san);
-          if (!m) return undefined;
-          p.play(m);
-        }
-        maiaAsked++;
-        return (await askMaia(Chess.fromSetup(parseFen(fen).unwrap()).unwrap(), maiaElo, before)).moves.map((m) => ({ san: m.san, prob: m.prob }));
-      };
-      const next = maiaTail.then(run, run);
-      maiaTail = next.catch(() => undefined);
-      maiaMemo.set(k, part('Maia (deep mode)', `${maiaName}: each reply's share where the games after our move are under ${numbers.thin}`, () => next, () => ({ cache: 0, asked: maiaAsked })));
-    }
-    return maiaMemo.get(k)!;
-  };
+  const maiaName = maiaNameNow();
+  const maia = maiaLikely((next) => part('Maia (deep mode)', `${maiaName}: each reply's share where the games after our move are under ${numbers.thin}`, () => next, () => ({ cache: 0, asked: maia.asked() })));
+  const likelyPort = maia.port;
 
   // A root no game reaches (the batch h2-apply-2026-12-16: four of his lines ended on Black's move past the games, and grow
   // refused each): the line the games reach times Maia's likelihood of each opponent's move after it, as deep mode reads a
@@ -5540,42 +5589,73 @@ async function growCommand(): Promise<number> {
   // comparison to make sense ... it deserves to be deep, even if we have to use Maia likelihood at the end"): the system is
   // grown down to the reach at which the existing system's drilled lines end (their median, by the same measure), along
   // its likely replies, a reply's share Maia's where the games are under the thin bar, and drilled whole.
-  let deep: { like?: { line: string; spread: NonNullable<ReturnType<typeof spreadOf>>; maiaEnds: number }; floor: number } | undefined;
-  if (flags.has('deep-like') || flags.has('deep-floor')) {
+  // Grown deep by default (PLAN.md §5.308; the owner, 2026-12-21, after 5. Ne2's "17 positions of ours against 58": "It
+  // doesn't cover nearly the same depth as Bd3"; his decision "Fix tools then regrow"): where another system is played at
+  // the root (a different move of ours from its position, in any repertoire or trial chapter of the side, any study of the
+  // data repo, by any move order), the tree is grown as deep as it, the one with the most below it, unless --deep-like
+  // names one or --no-deep-like "<reason>" opts out.
+  const systemMove = forced.get(rootKey)?.move;
+  const likeSources: SystemSource[] = flags.has('deep-like-from')
+    ? (() => {
+      const other = openSide(flags.get('deep-like-from')!) ?? fail(`--deep-like-from: ${flags.get('deep-like-from')} is not a data repo checkout`);
+      return otherStudies({ side: other, sid: '' }).filter((x) => x.kind === 'repertoire' && !x.archived).map((x) => ({ sid: x.id, name: x.name, chapters: x.chapters }));
+    })()
+    : [{ sid: o.sid, name: o.study.meta.name, chapters: o.study.chapters }, ...otherStudies(o).filter((x) => x.kind === 'repertoire' && !x.archived).map((x) => ({ sid: x.id, name: x.name, chapters: x.chapters }))];
+  // --deep-like-chapter <chapter id> (or <study id>/<chapter id>): the other system read in that chapter only (5. Bd3 in
+  // JX3v8kXM's k2kyJU1R, where a trial chapter holds a larger copy of it with a trial of its own below).
+  const likeChapter = flags.get('deep-like-chapter');
+  const chapterOk = (x: SystemAt) => likeChapter === undefined || likeChapter === x.chapter.id || likeChapter === `${x.sid}/${x.chapter.id}`;
+  const atRoot = systemsAt(likeSources, rootKey, sideOf, side).filter(chapterOk);
+  const others = atRoot.filter((x) => systemMove === undefined || bareSan(x.move) !== bareSan(systemMove));
+  const sysText = (x: SystemAt) => systemAtText(x, lineOf, chapterName);
+  const noDeep = flags.get('no-deep-like');
+  if (flags.has('no-deep-like') && !noDeep?.trim()) fail('--no-deep-like takes the reason, kept in grow.md: --no-deep-like "<why this system is not grown as deep as the other>"');
+  if (noDeep !== undefined && (flags.has('deep-like') || flags.has('deep-floor') || likeChapter !== undefined)) fail('grow: --no-deep-like with --deep-like, --deep-like-chapter or --deep-floor: give one');
+  if (likeChapter !== undefined && !atRoot.length && !flags.has('deep-like')) fail(`grow: --deep-like-chapter ${likeChapter}: no move of ours at ${lineOfPath(rootSans)} there, by any move order`);
+  let likeBy: 'given' | 'itself' | undefined;
+  let likeAt: SystemAt | undefined;
+  if (flags.has('deep-like')) {
+    const given = canonical(sansOf(flags.get('deep-like')!)) ?? fail(`--deep-like: not a line from move 1: ${flags.get('deep-like')}`);
+    if (given.length % 2 !== (white ? 1 : 0) || !positionAt(given)) fail(`--deep-like takes a line to and with a move of ours, the existing system's (its drilled lines below are measured): ${flags.get('deep-like')}`);
+    const key = positionKeyOf(positionAt(given.slice(0, -1))!);
+    const found = systemsAt(likeSources, key, sideOf, side).filter(chapterOk).filter((x) => sanAt(positionAt(given.slice(0, -1))!, x.move) === sanAt(positionAt(given.slice(0, -1))!, given.at(-1)!));
+    // The grown chapter first (the batch's own), then the one with the most below it.
+    likeAt = found.find((x) => x.sid === o.sid && x.chapter.id === chapter.id) ?? found[0];
+    if (!likeAt) fail(`--deep-like: no repertoire or trial chapter of the side ${likeChapter !== undefined ? `named ${likeChapter} ` : ''}${flags.has('deep-like-from') ? `in ${flags.get('deep-like-from')}` : 'in the data repo'} plays ${given.at(-1)} after ${lineOfPath(given.slice(0, -1))}, by any move order: ${flags.get('deep-like')}`);
+    if (lineOfPath(likeAt.path) !== lineOfPath(given.slice(0, -1)) || likeAt.chapter.id !== chapter.id) note(`grow: --deep-like: ${lineOfPath(given.slice(0, -1))} goes on at ${lineOf(likeAt.chapter, likeAt.path)}${likeAt.chapter.id === chapter.id ? '' : ` (${likeAt.study}, chapter "${chapterName(likeAt.chapter)}")`}: read there`);
+    likeBy = 'given';
+  } else if (noDeep === undefined && !flags.has('deep-floor') && others.length) {
+    likeAt = otherSystem(atRoot, systemMove)!;
+    likeBy = 'itself';
+    note(`grow: deep mode by itself (PLAN.md §5.308): another system is played at the root, ${sysText(likeAt)}; grown as deep as it (--no-deep-like "<reason>" opts out)`);
+  }
+  let deep: { like?: { line: string; spread: NonNullable<ReturnType<typeof spreadOf>>; maiaEnds: number; ends: LineEnd[]; at: SystemAt; by: 'given' | 'itself' }; floor: number } | undefined;
+  if (likeAt || flags.has('deep-floor')) {
     let floor = flags.has('deep-floor') ? 1 / num('deep-floor', 0) : undefined;
     if (floor !== undefined && !(floor > 0 && floor <= 1)) fail('--deep-floor takes N, a reach of 1 in N');
     let like: NonNullable<typeof deep>['like'];
-    if (flags.has('deep-like')) {
-      let likePath = canonical(sansOf(flags.get('deep-like')!)) ?? fail(`--deep-like: not a line from move 1: ${flags.get('deep-like')}`);
-      // An order that reaches the existing system's root by a note (polish-bb4-2026-12-20): read where the chapter goes on.
-      if (!nodeAtSans(chapter, likePath) && likePath.length) {
-        const p = placesOf(o.study.chapters).get(positionKeyOf(positionAt(likePath.slice(0, -1)) ?? Chess.default()));
-        if (p && p.chapter.id === chapter.id && nodeAtSans(chapter, [...p.path, likePath.at(-1)!])) {
-          note(`grow: --deep-like: ${lineOfPath(likePath.slice(0, -1))} goes on at ${lineOf(chapter, p.path)}: read there`);
-          likePath = [...p.path, likePath.at(-1)!];
-        }
-      }
-      if (!nodeAtSans(chapter, likePath) || likePath.length % 2 !== (white ? 1 : 0)) fail(`--deep-like takes a line of ${chapterName(chapter)} to and with a move of ours, the existing system's (its drilled lines below are measured): ${flags.get('deep-like')}`);
-      const at = likePath.slice(0, -1);
-      const likeGames = await part('games', '', () => fetchGames(look, positionsNeeded(o.study.chapters, chapter, at, [at]), 'grow: the games on the ways into --deep-like'), gamesCount);
-      const reach0 = reachVia(o.study.chapters, (f) => likeGames.get(f))(chapter, at);
-      if (!(reach0 > 0)) fail(`grow: the reach of ${lineOfPath(at)} (--deep-like) is not known`);
-      const ends = await part('depth (--deep-like)', "the existing system's line ends, each reach by the games, by Maia where they are thin", () => systemLineEnds(chapter, likePath, reach0, { games: (f) => look.explorer(f), likely: likelyPort }, numbers.thin), gamesCount);
+    if (likeAt) {
+      const likePath = [...likeAt.path, likeAt.move];
+      const at = likeAt.path;
+      const likeGames = await part('games', '', () => fetchGames(look, positionsNeeded(likeAt!.chapters, likeAt!.chapter, at, [at]), 'grow: the games on the ways into --deep-like'), gamesCount);
+      const reach0 = reachVia(likeAt.chapters, (f) => likeGames.get(f))(likeAt.chapter, at);
+      if (!(reach0 > 0)) fail(`grow: the reach of ${lineOfPath(at)} (--deep-like${likeBy === 'itself' ? ', taken by itself' : ''}) is not known${likeBy === 'itself' ? '; --no-deep-like "<reason>" grows at the judge\'s bars' : ''}`);
+      const ends = await part('depth (--deep-like)', "the existing system's line ends, each reach by the games, by Maia where they are thin", () => systemLineEnds(likeAt!.chapter, likePath, reach0, { games: (f) => look.explorer(f), likely: likelyPort }, numbers.thin), gamesCount);
       const spread = spreadOf(ends.map((e) => e.reach)) ?? fail(`grow: no line end below ${lineOfPath(likePath)} (--deep-like) has a reach`);
       floor ??= spread.median;
-      like = { line: lineOfPath(likePath), spread, maiaEnds: ends.filter((e) => e.maia).length };
+      like = { line: lineOfPath(likePath), spread, maiaEnds: ends.filter((e) => e.maia).length, ends, at: likeAt, by: likeBy! };
       note(`grow: deep mode: ${lineOfPath(likePath)} has ${spreadText(spread)}; grown to ${oneIn(floor)}`);
     }
     deep = { ...(like ? { like } : {}), floor: floor! };
     settings = { ...settings, floor: floor!, bar: settings.floor, depth: flags.has('depth') ? num('depth', 10) : 30, deep: { thin: numbers.thin, maia: maiaName } };
   }
 
-  const stamp = JSON.stringify({ root: lineOfPath(rootSans), cuts: cutPaths.map((c) => lineOfPath(c)), forces, prefers, ...(branchPath ? { branch: lineOfPath(branchPath), kept } : {}), practical: state.practical ?? [], explorer: sourceKey(look.source), floor: Math.round(1 / settings.floor), width: [width.rule.narrow, width.rule.wide, width.rule.oneIn, width.rule.floor ?? 0], likely: settings.likelyOneIn, depth: settings.depth, numbers, ...(deep ? { deep: { floor: Math.round(1 / deep.floor), thin: numbers.thin, maia: maiaName } } : {}) });
+  const stamp = JSON.stringify({ root: lineOfPath(rootSans), cuts: cutPaths.map((c) => lineOfPath(c)), forces, prefers, ...(branchPath ? { branch: lineOfPath(branchPath), kept: kept.map((k) => ({ line: k.line, move: k.move })) } : {}), ...(regrow ? { regrow: true } : {}), practical: state.practical ?? [], explorer: sourceKey(look.source), floor: Math.round(1 / settings.floor), width: [width.rule.narrow, width.rule.wide, width.rule.oneIn, width.rule.floor ?? 0], likely: settings.likelyOneIn, depth: settings.depth, numbers, ...(deep ? { deep: { floor: Math.round(1 / deep.floor), thin: numbers.thin, maia: maiaName } } : {}) });
   const treeFile = join(dir, 'tree.json');
   let tree: GrowTree;
   if (existsSync(treeFile) && !flags.has('fresh')) {
     tree = JSON.parse(readFileSync(treeFile, 'utf8')) as GrowTree;
-    if (tree.stamp !== stamp) fail(`grow: ${shownPath(treeFile)} was grown on other settings (the root, the cuts, the forced or plan moves, the explorer, the bars or the width rule differ): --fresh grows it again (what Practical answered is kept in ${shownPath(pdir)} and the caches), or give another --dir.`);
+    if (tree.stamp !== stamp) fail(`grow: ${shownPath(treeFile)} was grown on other settings (the root, the cuts, the forced or plan moves, the explorer, the bars, the width rule, deep mode (taken by itself where another system is played at the root since PLAN.md §5.308) or --regrow differ): --fresh grows it again (what Practical answered is kept in ${shownPath(pdir)} and the caches), or give another --dir.`);
     note(`grow: resumed from ${shownPath(treeFile)}: ${Object.values(tree.nodes).filter((n) => n.chosen).length} position(s) chosen`);
     tree.rootReach = rootReach;
   } else tree = newTree({ study: o.sid, chapter: chapter.id, system, root: rootSans, reach: rootReach, stamp });
@@ -5885,6 +5965,24 @@ async function growCommand(): Promise<number> {
     `- **This tree** (the same measure): ${spreadText(spreadOf(endsNow.map((n) => n.reach)))}.`,
     `- **Shares**: by the games where the games after our move are ${numbers.thin} or more; by ${maiaName} where under (${maiaReplies} drilled repl(y/ies) here; calls.json's "share" says which reached each position). No data-backed move rests on a row of under ${numbers.thin} games.`,
   ] : [];
+  // The depth check (PLAN.md §5.308): this tree's line ends against the existing system's, by compare's tolerance.
+  const depthTol = { ...DEPTH_TOLERANCE, ...(state.compare?.depth ?? {}) };
+  const likeDepth = deep?.like ? depthOf(deep.like.ends) : undefined;
+  const treeDepth = deep?.like ? depthOf(endsNow.map((n) => ({ reach: n.reach, plies: n.path.length + 1, maia: false }))) : undefined;
+  const depthMiss = likeDepth && treeDepth ? depthUnequal(likeDepth, treeDepth, depthTol) : undefined;
+  if (depthMiss && depthMiss.shallower === 'b') findings.push(`DEPTH NOT MET: this tree is shallower than ${deep!.like!.line} (${depthMiss.why.join('; ')}): run again with more --minutes, or a lower --deep-floor, before it is compared`);
+  const deepHead: string[] = deep?.like
+    ? [
+      `- **Deep mode** (${deep.like.by === 'itself' ? 'taken by itself, PLAN.md §5.308: another system is played at the root; --no-deep-like "<reason>" opts out' : '--deep-like'}): as deep as ${sysText(deep.like.at)}.${deep.like.by === 'itself' && others.length > 1 ? ` The other moves at the root: ${others.slice(1).map(sysText).join('; ')}.` : ''}`,
+      `- **Depth reached** (compare's check: the median reach within ${depthTol.reach} times, the median line end within ${depthTol.moves} move(s); audit.json's compare.depth): ${deep.like.line}: ${systemDepthText(likeDepth)}; this tree: ${systemDepthText(treeDepth)}: ${depthMiss ? `NOT MET, ${depthMiss.why.join('; ')}${depthMiss.shallower === 'b' ? ' (this tree is the shallower)' : ' (this tree is the deeper)'}` : 'met'}.`,
+      ...(maiaReplies || deep.like.maiaEnds ? [`- **Past the games, Maia alone**: where the games after our move are under ${numbers.thin}, a reply's share is ${maiaName}'s likelihood and nothing else: ${maiaReplies} drilled repl(y/ies) of this tree; ${deep.like.maiaEnds} of the existing system's line ends have such a share on the way.`] : []),
+    ]
+    : noDeep !== undefined
+      ? [`- **Not grown deep** (--no-deep-like): "${noDeep}".${others.length ? ` Other systems at the root: ${others.map(sysText).join('; ')}. compare will read the two as of unequal depth (DEPTH UNEQUAL) unless they meet.` : ''}`]
+      : [];
+  const regrowHead: string[] = regrow
+    ? [`- **Regrown** (--regrow, PLAN.md §5.308): below ${lineOf(chapter, branchPath!)} only his discussed moves are kept (forced, ${kept.length})${kept.length ? `: ${kept.map((k) => `${lineOfPath([...sansOf(k.line), k.move])} (${k.why})`).join('; ')}` : ''}. Grown again by the rules (${regrown.length}): ${regrown.filter((r) => r.his).length} of his, for his review${regrown.some((r) => r.his) ? `: ${regrown.filter((r) => r.his).map((r) => r.line).join('; ')}` : ''}; ${regrown.filter((r) => !r.his).length} a session's${regrown.some((r) => !r.his) ? `: ${regrown.filter((r) => !r.his).map((r) => r.line).join('; ')}` : ''}. Where the tree now plays another move at one of these positions, calls.json names it.`]
+    : [];
   const allRuns = [...earlierRuns, thisRun('done')];
   const clockOf = (ms: number) => `${Math.round(ms / 60_000)} min`;
   const timing = `${partsText(sumParts(allRuns.map((r) => r.parts)), `Where the time went (grow ${system}; ${allRuns.length > 1 ? `${allRuns.length} runs of grow added up` : 'one run'}; this run: ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`)}\n  wall time ${clockOf(allRuns.reduce((a, r) => a + r.ms, 0))} (Stockfish's parts run beside Practical's, so the parts add up to more)${allRuns.length > 1 ? `\n  runs: ${allRuns.map((r, i) => `${i + 1}. ${r.started} ${clockOf(r.ms)} (${r.ended === 'done' ? 'ended' : r.ended === 'running' ? 'killed or cut off, its parts as of its last minute; resumed by the next' : 'stopped, resumed by the next'})`).join('; ')}` : ''}`;
@@ -5893,6 +5991,8 @@ async function growCommand(): Promise<number> {
     '',
     `From ${tree.root} (reached ${oneIn(rootReach)} ${pastGames ? `past the games: ${pastGamesText(pastGames, maiaName)}` : 'over every move order'}), chapter "${chapterName(chapter)}" (${o.study.meta.name}, ${shownPath(o.side.where)}). Games: ${look.sourceText}.`,
     '',
+    ...deepHead,
+    ...regrowHead,
     `- **Grown**: ${all.filter((n) => n.chosen).length} position(s) of ours (${all.filter((n) => n.kind === 'full' && n.chosen).length} with their replies read, ${all.filter((n) => n.kind === 'shown' && n.chosen).length} with our move alone), ${tree.asked} asked at Practical${reusedPositions ? ` (this run took ${reusedPositions} from other systems' kept reports, asked the same way: --reuse-from and the batch folders)` : ''}.`,
     `- **Written**: ${lines.ours} position(s) of ours in the tree, ${lines.drilled} drilled repl(y/ies), ${lines.notes} "transposes to" note(s); ${count((c) => c.where === 'comment')} more of our moves in comment lines and sentences.`,
     ...(earlier.length ? [`- **Earlier decisions, judged again with this one** (--after): ${earlier.map((e) => `${e.root}: ${e.drilled.length ? `drilled from its comments ${e.drilled.join('; ')}` : 'nothing more to drill'}${e.left.length ? `; left: ${e.left.join('; ')}` : ''}`).join('. ')}.`] : []),
@@ -6004,7 +6104,7 @@ async function growCommand(): Promise<number> {
   clearInterval(partsTicker);
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
   saveParts('done');
-  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, ...(pastGames ? { pastGames } : {}), at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, intoRoot: based.intoRoot, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
+  writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, ...(deep?.like ? { deepLike: { line: deep.like.line, by: deep.like.by, study: deep.like.at.sid, chapter: deep.like.at.chapter.id, depth: likeDepth, tree: treeDepth, met: !depthMiss } } : {}), ...(noDeep !== undefined ? { noDeepLike: noDeep } : {}), ...(regrow ? { regrow: { kept, regrown } } : {}), ...(pastGames ? { pastGames } : {}), at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, intoRoot: based.intoRoot, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
   if (decided) writeFileSync(join(dir, 'judge-check.txt'), `${decided.last.text}\n`);
   appendFileSync(join(dir, 'grow-steps.log'), [...parts.values()].map((p) => partSteps('grow', p, Date.now())).join(''));
   say(out.join('\n'));
@@ -6067,12 +6167,24 @@ async function compareCommand(): Promise<number> {
     return reportIndex.get(`${fenKey(fen)}|${depth}`) ?? [];
   };
   const practicalAt = (fen: string, san: string, depth: number) => reportsAt(fen, depth).flatMap((p) => p.candidates.filter((c) => bareSan(c.san) === bareSan(san) && practicalValued(c)))[0];
-  const opened = systems.map(([name, where]) => {
+  // A system may be read in another study and chapter (PLAN.md §5.308: 5. Bd3 in JX3v8kXM's k2kyJU1R against 5. Ne2 in the
+  // trial study's mgXaDRk9; the batch ne2-regrow-2026-12-21 moved the grown ops into a scratch of the other study by hand):
+  // --system "Name=<checkout>#<study id>/<chapter id>" (or #<chapter id> in --study). Its cost against the first is not counted.
+  const specOf = (spec: string) => {
+    const hash = spec.lastIndexOf('#');
+    const where = hash > 0 ? spec.slice(0, hash) : spec;
+    const ref = hash > 0 ? spec.slice(hash + 1) : '';
+    const [sid, cid] = ref.includes('/') ? (ref.split('/') as [string, string]) : [o0.sid, ref || chapter0.id];
+    return { where, sid, cid, ref: `${sid}/${cid}` };
+  };
+  const opened = systems.map(([name, spec]) => {
+    const { where, sid, cid, ref } = specOf(spec);
     const s = openSide(where) ?? fail(`--system ${name}: ${where} is not a data repo checkout`);
-    const study = readStudy(s.tree, s.where, o0.sid);
+    const study = readStudy(s.tree, s.where, sid);
     const chapters = dropAlternatives(study.chapters).chapters;
-    const chapter = chapters.find((c) => c.id === chapter0.id) ?? fail(`--system ${name}: ${where} has no chapter ${chapter0.id}`);
-    return { name, o: { side: s, study: { ...study, chapters }, sid: o0.sid } as Opened, chapters, chapter };
+    const chapter = chapters.find((c) => c.id === cid) ?? fail(`--system ${name}: ${where} has no chapter ${cid} in the study ${sid}`);
+    if (sideOf(chapter) !== sideOf(chapter0)) fail(`--system ${name}: ${ref} is a chapter of the other side`);
+    return { name, o: { side: s, study: { ...study, chapters }, sid } as Opened, chapters, chapter, ref };
   });
   const columns: SystemColumn[] = [];
   const lists: string[] = [];
@@ -6087,7 +6199,9 @@ async function compareCommand(): Promise<number> {
   const bandFirst = sizes[0] ?? 10;
   note(`compare: equal Elo from ${ratingsWord}: the ratings${look.source.kind === 'local' ? ' (the local index records none)' : ''}`);
   const riskNumbers = { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) };
-  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; allList?: OurPosition[]; ends?: { bad: number; of: number }; reach?: number; eq?: EloRead; bands?: BandCell[] }[] }[] = [];
+  // Depth (PLAN.md §5.308): each system's line ends below each decision, a reply's share Maia's where the games are thin.
+  const maiaDepth = maiaLikely();
+  const work: { sys: (typeof opened)[number]; cells: { d: string[]; move?: string; fen: string; inv?: Inventory; firstList: Shown[]; all: number; allList?: OurPosition[]; ends?: { bad: number; of: number }; reach?: number; eq?: EloRead; bands?: BandCell[]; depth?: ReturnType<typeof depthOf> }[] }[] = [];
   for (const sys of opened) {
     const cells = [];
     for (const d of decisions) {
@@ -6128,6 +6242,9 @@ async function compareCommand(): Promise<number> {
       const equalEnds = await endsAtEqual(R.look, sys.chapter, ends, (f) => games.get(f), rule);
       const rows = endRows({ chapter: sys.chapter, ends, games: (f) => games.get(f), reach: (p) => via(sys.chapter, p), rootOf: () => below, past: pastOf(look), untouched: [], rule, equal: equalEnds });
       const eqHere = await equalAt(R.look, d, move);
+      const reachHere = via(sys.chapter, d);
+      const depthEnds = reachHere > 0 && Number.isFinite(reachHere) ? await systemLineEnds(sys.chapter, below, reachHere, { games: (f) => look.explorer(f), likely: maiaDepth.port }, thinGames) : [];
+      const depth = depthOf(depthEnds);
       // Each band: our move at the decision, and over the first N positions (raw and at equal Elo, weighted by reach).
       const bandCells: BandCell[] = [];
       for (const { b, L, ratings } of bandLooks) {
@@ -6140,7 +6257,7 @@ async function compareCommand(): Promise<number> {
         const ok = (x: (typeof reads)[number]) => x.r !== undefined && x.r.games >= thinGames;
         bandCells.push({ name: b.name, ...(read ? { read } : {}), first: { raw: weighted(reads, (x) => (ok(x) ? x.r!.raw : undefined)), equal: weighted(reads, (x) => (ok(x) ? x.r!.equal : undefined)), thinLeft: reads.filter((x) => x.r && !ok(x)).length, elo: reads.filter((x) => ok(x) && x.r!.elo).length } });
       }
-      cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: via(sys.chapter, d), ...(eqHere ? { eq: eqHere } : {}), ...(bandCells.length ? { bands: bandCells } : {}) });
+      cells.push({ d, move, fen, inv, firstList, all: all.length, allList: all, ends: { bad: rows.filter((r) => r.kind === 'BAD').length, of: rows.length }, reach: reachHere, depth, ...(eqHere ? { eq: eqHere } : {}), ...(bandCells.length ? { bands: bandCells } : {}) });
       for (const depth of [5, 7]) if (!practicalAt(fen, move, depth)) toAsk.set(`${fenKey(fen)}|${bareSan(move)}|${depth}`, { moves: lineOfPath(d), candidates: [move] });
     }
     work.push({ sys, cells });
@@ -6299,6 +6416,7 @@ async function compareCommand(): Promise<number> {
         ...(conflictHere ? { conflict: conflictHere } : {}),
         ...(sf !== undefined ? { sf } : {}),
         positions: c.all,
+        ...(c.depth ? { depth: c.depth } : {}),
         ...(dRisk ? { risk: dRisk, replyPly: c.d.length + 1 } : {}),
         ...(cd.deepValue ? { atDepth: cd.deepValue } : {}),
         ...(cd.line ? { worstLine: cd.line } : {}),
@@ -6317,7 +6435,8 @@ async function compareCommand(): Promise<number> {
     }
     const mine = oursIn(sys.chapter);
     let cost: SystemColumn['cost'];
-    if (sys !== baseSys) {
+    if (sys !== baseSys && sys.ref !== baseSys.ref) cost = { gone: Number.NaN, his: Number.NaN, other: `${sys.ref}, another chapter than ${baseSys.name}'s ${baseSys.ref}: not counted` };
+    else if (sys !== baseSys) {
       const gone = [...baseOurs].filter(([k]) => !mine.has(k));
       const baseDeck = deckLines(baseSys.name);
       const deck = deckLines(sys.name);
@@ -6329,19 +6448,41 @@ async function compareCommand(): Promise<number> {
         ...(deck && baseDeck ? { deck: deck.filter((l) => !baseDeck.includes(l)) } : {}),
       };
     }
-    columns.push({ name: sys.name, positions: mine.size, decisions: cellsOut, ...(cost ? { cost } : {}) });
+    columns.push({ name: sys.name, positions: mine.size, decisions: cellsOut, ...(cost ? { cost } : {}), ...(sys.ref !== baseSys.ref || opened.some((x) => x.ref !== baseSys.ref) ? { where: sys.ref } : {}) });
   }
   look.close();
   E?.quit();
   const missing = [...toAsk.values()].filter((v) => !reports.some((p) => fenKey(p.fen) === lineFenKey(v.moves)));
+  // Depth (PLAN.md §5.308; the owner, 2026-12-21: "Ne2 is less to learn" - mostly because it's super shallow?"): two systems
+  // of unlike depth below a decision are no verdict; the command that grows the shallower as deep as the deeper.
+  const depthTol = { ...DEPTH_TOLERANCE, ...(state.compare?.depth ?? {}) };
+  const pairs = depthPairs(columns, decisions.length, depthTol);
+  const whereOf = (name: string) => specOf(systems.find(([n]) => n === name)![1]).where;
+  const refOf = (name: string) => opened.find((x) => x.name === name)!.ref;
+  const growCommandFor = (p: (typeof pairs)[number]) => {
+    const d = decisions[p.decision]!;
+    const line = lineOfPath(d);
+    const move = (name: string) => columns.find((c) => c.name === name)?.decisions[p.decision]?.move;
+    const base = systems[0]![0];
+    const deeperFrom = `${whereOf(p.deeper) === whereOf(base) ? '' : ` --deep-like-from ${whereOf(p.deeper)}`} --deep-like-chapter ${refOf(p.deeper)}`;
+    const how = p.shallower === base
+      ? `--keep-below`
+      : move(p.shallower) && move(base) && bareSan(move(p.shallower)!) === bareSan(move(base)!)
+        ? `--regrow`
+        : `${move(base) ? `--cut "${lineOfPath([...d, move(base)!])}" ` : ''}--force "${line} => ${move(p.shallower) ?? '<its move>'}: <the system's reason, as it was grown>"`;
+    const [sSid, sCid] = refOf(p.shallower).split('/') as [string, string];
+    return `node scripts/audit/audit.ts grow ${whereOf(base)} --study ${sSid} --chapter ${sCid} --system ${p.shallower} --line "${line}" ${how} --deep-like "${move(p.deeper) ? lineOfPath([...d, move(p.deeper)!]) : `${line} <its move>`}"${deeperFrom} --dir <work folder>/grow-${p.shallower}-deep --cache ${flags.get('cache') ?? '<cache folder>'} --sf-cache <dir> --ort-node <dir> (with the --plan, --cut, --force and --prefer it was grown with; then apply on a scratch and compare again)`;
+  };
   const text = [
     `# compare: ${systems.map(([n]) => n).join(', ')}`,
     '',
     `Chapter "${chapterName(chapter0)}" (${o0.study.meta.name}). Games: ${look.sourceText}. Practical from the kept reports (the study's flags, over what each report asked). "First N": the positions of ours below the decision, the most reached first (every move order, each position once), our move's Practical d5 value, prepared score and own score in the games, weighted by reach. Common replies (risk.ts; his words of 2026-12-15, rules.md section 1): after our move, each reply of ${Math.round(100 * riskNumbers.share)}% or more, or of ${Math.round(100 * riskNumbers.minShare)}%+ where still reached at the judge's lowest bar, with our score after it at depth: where the system has our move after the reply, that move's score, which is the mean of its own replies' scores by their shares, down to the last move prepared (Practical's value there, depth 5; the decision's from depth 7 where asked); Practical's value after the reply where nothing is prepared or no report has the position. "worst" and "spread" are the lowest of them and the best less the lowest, over the first N weighted by reach; the worst-case line follows that lowest reply level by level, each bracket the reply's share and our score after it; TRAP: one reply carries more than half of the move's edge over 50% while another common reply is under ${riskNumbers.bad}%. Not the games' raw score after one move, and not deeprep's deep score (given with --deep). A line end scores badly under ${endsRuleOf(state).rule.bad}% on ${endsRuleOf(state).rule.minGames}+ games.`,
     '',
-    compareTable(decisions.map((d) => lineOfPath(d)), columns, thinGames, { games: look.source.kind === 'local' ? 'the local index' : "Lichess's explorer", ratings: ratingsWord }, bands, bandFirst),
+    ...(pairs.length ? [`**DEPTH UNEQUAL** below ${[...new Set(pairs.map((p) => lineOfPath(decisions[p.decision]!)))].join(', ')}: NOT A VERDICT (PLAN.md §5.308). Read the words under the table.`, ''] : []),
+    compareTable(decisions.map((d) => lineOfPath(d)), columns, thinGames, { games: look.source.kind === 'local' ? 'the local index' : "Lichess's explorer", ratings: ratingsWord }, bands, bandFirst, depthTol),
     ...(bands.length ? ['', ...bandOrderText(decisions.map((d) => lineOfPath(d)), columns, bands, thinGames)] : []),
     '',
+    ...(pairs.length ? [...depthNotice(decisions.map((d) => lineOfPath(d)), columns, pairs, growCommandFor), ''] : [`Depth: every system's line ends below each decision within the tolerance (the median reach within ${depthTol.reach} times, the median line end within ${depthTol.moves} move(s); audit.json's compare.depth).`, '']),
     ...(missing.length ? [`NOT COMPLETE: Practical has no kept report for ${missing.length} position(s) (a "-" or "N of M" above): --ask --dir <work folder> runs it (depth 5; the decisions at depth 7 too).`, ''] : []),
     `Deep score: deeprep's eval is the owner's own tool (qchess_extension, on his PC): node tools/deeprep.mjs eval <held-out months> <the chapter as each system has it> --side ${side} --moves "<the decision's line>", its output given as --deep "Name=<file>".`,
     '',
@@ -6351,9 +6492,10 @@ async function compareCommand(): Promise<number> {
     '',
   ].join('\n');
   if (flags.has('out')) writeFileSync(flags.get('out')!, text);
-  if (flags.has('json') && flags.has('out')) writeFileSync(flags.get('out')!.replace(/\.md$/, '') + '.json', `${JSON.stringify({ decisions: decisions.map((d) => lineOfPath(d)), systems: columns }, null, 1)}\n`);
+  if (flags.has('json') && flags.has('out')) writeFileSync(flags.get('out')!.replace(/\.md$/, '') + '.json', `${JSON.stringify({ decisions: decisions.map((d) => lineOfPath(d)), systems: columns, depth: { tolerance: depthTol, unequal: pairs.map((p) => ({ ...p, decision: lineOfPath(decisions[p.decision]!), command: growCommandFor(p) })) } }, null, 1)}\n`);
   say(text);
-  return missing.length ? 1 : 0;
+  // Exit 4 on DEPTH UNEQUAL (no verdict), above 1 (NOT COMPLETE).
+  return pairs.length ? 4 : missing.length ? 1 : 0;
 }
 
 const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand, grow: growCommand, compare: compareCommand };

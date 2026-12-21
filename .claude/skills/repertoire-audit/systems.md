@@ -66,6 +66,17 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   one of them asked at Practical the same way (the same settings, the same moves asked, every row done, at most
   `--reuse-days` old, audit.json's `screen.reuseDays`, 14) is taken from its report, not searched again; the study's
   batch folders are read too. `--no-reuse` reads none. `grow.md` says how many it took.
+- **Equal depth, by default** (PLAN.md §5.308; the owner, 2026-12-21, after 5. Ne2's "17 positions of ours against 58" for
+  5. Bd3: "mostly because it's super shallow? It doesn't cover nearly the same depth as Bd3"; his correction 1 in
+  coordination.md): where another system is played at the root (a different move of ours from its position, in any
+  repertoire or trial chapter of the side, in any study of the data repo, by any move order; the move `--cut` counts),
+  `grow` takes `--deep-like` to it by itself, the one with the most below it, and says so in grow.md's head (`Deep mode`,
+  `taken by itself`). `--deep-like` reads its line in any such chapter (the grown chapter first), `--deep-like-chapter
+  <study id>/<chapter id>` names the chapter (5. Bd3 in JX3v8kXM/k2kyJU1R, where the trial chapter BU3dUMdA holds a larger
+  copy of it with its own 7. Ne2 below), `--deep-like-from <checkout>` reads another checkout. `--no-deep-like "<reason>"`
+  opts out, its reason in grow.md: only for a tree that is not compared (a sideline built out), never to save time.
+  grow.md's head checks the depth by compare's own tolerance (`Depth reached`: met, or NOT MET, a finding where this tree is
+  the shallower: run on with more `--minutes`) and says where reply shares past the games are Maia's alone.
 - **Equal depth** (`--deep-like "<the existing system's line, to and with its move>"`, the owner, 2026-12-16): grown as
   deep as the existing system by one measure of reach (the median reach of its drilled line ends; `--deep-floor N` for 1
   in N), a reply's share Maia's likelihood where the games after our move are under 20 (`--thin`), and drilled whole down
@@ -90,6 +101,14 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   the tree only adds (no cut there; a reply he drills is no comment line; the tree's words on a move of his appended after
   his text). Use it for a line re-homed whole, or a branch whose replies he has decided; without it what stood below is cut
   and grown again by the audit's rules (his undiscussed replies judged as a session's), as before.
+- **A fresh regrow below the root's move: `--regrow`** (PLAN.md §5.308; the batch ne2-regrow-2026-12-21: grown on below
+  5. Ne2, its 47 moves of ours below were kept as forced and nothing was regrown, and `--cut` of 5. Ne2 was refused because
+  the root then went on in another chapter): below the root's move (the study's one move there, or a branch given by
+  `--force`) only his **discussed** moves are kept as forced, by the judge's meaning (§5.258: corrections.md, audit.json's
+  exceptions or width.keep, a review list he answered); every other move of ours below is chosen again by the rules.
+  grow.md's `Regrown` lists what was kept and why, and every move not kept, his apart (for his review list: where the tree
+  now plays another move there, the change is his to see) from a session's. Use it to grow a tree again under changed
+  rules; not with `--keep-below`. `growreplay --md` ends with this command for the tree it replayed.
 - **An order into a line end of the study** (a drilled position the study goes on from nowhere, as 6. O-O-O Nc6 7. g4 into
   6. g4 Nc6 7. O-O-O): grow ends it with one "transposes to" note and grows nothing below it, as into any drilled
   position; `grow.md` names each ("Into a line end of the study"). The replies there are the line end's own: judge it with
@@ -278,8 +297,34 @@ The first system is the study as it stands. `--ask --dir` runs Practical (depth 
 too) on the positions no kept report has; without it they read `-` and the command exits 1. The deep score is
 deeprep's `eval` on his PC (`node tools/deeprep.mjs eval <held-out months> <the chapter as each system has
 it> --side white --moves "<the decision's line>"`, qchess_extension), its output given with `--deep`. The
-table is the report's; say under it what each row cannot see (a new tree is shallower than his reviewed one,
-so part of a gap in the deep score is depth).
+table is the report's; say under it what each row cannot see.
+
+**Depth** (PLAN.md §5.308): each system's line ends below each decision (`Depth below it`: their count, their reach's
+median and 10th percentile by the games, by Maia where they are thin, their move numbers' median and deepest). Two
+systems whose median reach is more than 2 times apart, or whose median line end is more than one move apart (audit.json's
+`compare.depth`, `reach` and `moves`), are **DEPTH UNEQUAL**: the head says NOT A VERDICT, the theory rows (positions of
+ours, drilled replies, line ends, the backed-up and deep scores, the cost) read NOT COMPARABLE, the words under the table
+name the shallower system and give the `grow --deep-like` command that grows it as deep, and the command exits **4**.
+Grow it, apply, and compare again; never report a count of theory from a run that exited 4.
+
+A system may be read in another study's chapter: `--system "Bd3=$D#JX3v8kXM/k2kyJU1R"` (its cost against the first is
+not counted). So 5. Bd3 in the repertoire and 5. Ne2 in the trial study are compared as they stand, with no ops moved by
+hand into a scratch of the other study.
+
+### Before a verdict (the batch report ticks each; the owner, 2026-12-21: "the same mistakes are being made over and over again")
+
+A comparison that fails one of these is reported as **not a verdict**, with what it lacks and the command that gets it:
+
+- [ ] **Depth equal**: `compare` exited 0 or 1, not 4, and its `Depth equal` row reads `yes` for every system at every
+  decision (each grown system's grow.md: `Depth reached: met`).
+- [ ] **0 ENGINE ONLY and 0 SHARP unsettled in drilled lines** (`check`'s counts on each scratch, a SETTLED record for each
+  one explored, §5.305); any in comment lines named, with its line.
+- [ ] **Equal Elo and bands**: our move at equal Elo (not the raw score where it reads `ELO`), and `--bands default` with the
+  order by band; a rate on under 20 games is THIN and decides nothing.
+- [ ] **The worst-case line** of each system, quoted.
+- [ ] **The deep score** (deeprep's `eval`, `--deep`) of each system, at the same depth.
+
+Then the verdict, and his corrections (notes/JX3v8kXM/coordination.md, "His corrections") read against it.
 
 ## 5. The report and what he answers
 
@@ -356,22 +401,32 @@ $A grow ../bf5-base --study $S --chapter k2kyJU1R --system N --line "$P" --cut "
 git -C $D worktree remove ../bf5-base
 ```
 
-5. Ne2 against 5. Bd3 at 4... Bb4 (the batches polish-bb4-2026-12-20 and polish-c5-2026-12-20 could not; §5.305): the
-existing system is 5. Bd3 as the study has it, so `--deep-like` it, and grow 5. Ne2 with 5. Bd3 cut. The note at 2... e6 3.
-Bf4 Bb4 4. e3 Nf6 stays, leading to 5. Ne2.
+5. Ne2 against 5. Bd3 at 4... Bb4, grown again at 5. Bd3's depth (PLAN.md §5.308, the owner's "Fix tools then regrow" of
+2026-12-21): 5. Ne2 is regrown in the trial chapter mgXaDRk9 (09So0H0F) as deep as 5. Bd3 in JX3v8kXM/k2kyJU1R, applied on a
+scratch, and compared with 5. Bd3 where it stands. `--regrow` grows everything below 5. Ne2 again but his discussed moves (his
+8. Qd2 and 7. Nc1 of the morning are not discussed: grow.md names them, and the rules chose both in ne2-regrow); the
+siblings' 6. a3 at 5... O-O is the earlier batches' plan move (plan-B.json).
 
 ```sh
-R="1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4"
-t grow-ne2 $A grow $D --study $S --chapter k2kyJU1R --system Ne2 --line "$R" --cut "$R 5. Bd3" \
-  --force "$R => Ne2: System Ne2: 5. Ne2 in 5. Bd3's place." --deep-like "$R 5. Bd3" \
-  --dir $W/grow-ne2 --cache ~/cache/a --sf-cache ~/cache/sf --ort-node ~/ort > $W/grow-ne2.log 2>&1
+A="node scripts/audit/audit.ts"; D=../repworks-data; S=09So0H0F; C=mgXaDRk9
+R="1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4"; OLD=$D/notes/09So0H0F/batches/ne2-regrow-2026-12-21
+t grow-ne2 $A grow $D --study $S --chapter $C --system Ne2 --line "$R" --regrow \
+  --deep-like "$R 5. Bd3" --deep-like-chapter JX3v8kXM/k2kyJU1R \
+  --prefer "$R 5. Ne2 O-O => a3: The siblings' move (rules.md section 2): every other reply to 5. Ne2 is met by 6. a3; kept over 6. h4 by the batch ne2-5th-b-2026-12-20 (compare-oo.md)." \
+  --reuse-from $OLD/grow-B --dir $W/grow-ne2 --cache ~/cache/a --sf-cache ~/cache/sf --ort-node ~/ort \
+  --explorer localhost:9337 --minutes 120 > $W/grow-ne2.log 2>&1    # exit 1 NOT COMPLETE: the same command goes on
 $A scratch $D --study $S --to ../scratch-ne2
-t apply-ne2 $A apply ../scratch-ne2 --study $S --ops $W/grow-ne2/ops.json --base $(cat $B/base.txt)
-git -C ../scratch-ne2 add -A && git -C ../scratch-ne2 commit -qm "session: system Ne2"
-t compare $A compare $D --study $S --chapter k2kyJU1R --system "Bd3=$D" --system "Ne2=../scratch-ne2" --at "$R" \
-  --cache ~/cache/a --sf --sf-cache ~/cache/sf --practical $W/grow-ne2/practical --ask --dir $W/compare --ort-node ~/ort \
+# On the scratch only: the regrow cuts his two choices below 5. Ne2 (8. Qd2/Rg1, 7. Nc1/Ng1); in the study that is his word.
+t apply-ne2 $A apply ../scratch-ne2 --study $S --ops $W/grow-ne2/ops.json --drop-alternatives
+git -C ../scratch-ne2 add -A && git -C ../scratch-ne2 commit -qm "session: 5. Ne2 regrown at 5. Bd3's depth"
+t compare $A compare $D --study $S --chapter $C --system "Bd3=$D#JX3v8kXM/k2kyJU1R" --system "Ne2=../scratch-ne2" \
+  --at "$R" --cache ~/cache/a --sf --sf-cache ~/cache/sf --practical $W/grow-ne2/practical --ask --dir $W/compare \
+  --ort-node ~/ort --explorer localhost:9337 --bands default \
   --deep "Bd3=$B/engine/deep/eval-bd3.txt" --deep "Ne2=$B/engine/deep/eval-ne2.txt" --out $B/compare.md --json
 ```
+
+Read grow.md's head first (`Deep mode` as deep as 5. Bd3 in k2kyJU1R, `Depth reached: met`, `Regrown`), then compare's exit:
+4 is DEPTH UNEQUAL (run grow on, then compare again), never a verdict.
 
 The same at 4... c5 (5. Nb5 today, the note at 3... c5 4. e3 e6): `R="1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 c5"`, `--cut
 "$R 5. Nb5"`, the system's move forced, `--deep-like "$R 5. Nb5"`.

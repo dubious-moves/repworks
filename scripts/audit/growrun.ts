@@ -712,6 +712,8 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
 /** One line end of a system: the line to and with our last move, its reach, and whether a share on the way was Maia's. */
 export interface LineEnd {
   line: string;
+  /** The plies from move 1 to and with our last move (its move number: half of it, rounded up). */
+  plies: number;
   reach: number;
   maia: boolean;
 }
@@ -730,7 +732,7 @@ export async function lineEnds(chapter: Chapter, below: readonly string[], reach
   const walk = async (node: MoveNode, path: string[], reach: number, maia: boolean): Promise<void> => {
     // `node` is a move of ours; its children are the replies.
     if (!node.children.length) {
-      if (!node.comments.some((t) => isTransposeNote(t))) out.push({ line: lineOfPath(path), reach, maia });
+      if (!node.comments.some((t) => isTransposeNote(t))) out.push({ line: lineOfPath(path), plies: path.length, reach, maia });
       return;
     }
     const pos = positionAt(path);

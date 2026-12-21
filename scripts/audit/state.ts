@@ -203,6 +203,12 @@ export interface AuditState {
    * `cdbTie` (the owner, 2026-12-21): of the rows within `close` of the top, ChessDB's best is taken where it leads ours by
    * `gap` centipawns (15), `gapBad` (10) where ChessDB has its best at 0.00 or under, and Stockfish has it not `engineGap` below.
    */
+  /**
+   * The depth check of `compare` (PLAN.md §5.308; the owner, 2026-12-21: "It doesn't cover nearly the same depth as Bd3"):
+   * two systems are of unequal depth below a decision where the median reach of their line ends is more than `reach` times
+   * apart (2), or their median line end more than `moves` moves apart (1). Absent: those numbers.
+   */
+  compare?: { depth?: { reach?: number; moves?: number } };
   grow?: { close?: number; contend?: number; engineGap?: number; few?: number; many?: number; thin?: number; contenders?: number; risk?: { share?: number; minShare?: number; margin?: number; good?: number; bad?: number; spread?: number; part?: number; refuteGap?: number; refuteAt?: number; refuteWithin?: number }; sharp?: { only?: number; tactic?: number }; conflict?: { rate?: number; flag?: number }; cdbTie?: { gap?: number; gapBad?: number } };
   /**
    * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games

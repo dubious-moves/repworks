@@ -18843,3 +18843,74 @@ tie-break above and at 0.00 or under, Stockfish against, the plan move giving wa
 `auditDeepFaults1216.test.ts` (Maia's values feed depth 7; a row not read goes to depth 7); the faults in `auditGrow.test.ts`
 (`--minutes` inside a batch; decide's cuts and the kept ends; check's LOST ROW and a scratch from a scratch),
 `auditWidth.test.ts` (`--practical` gzipped and a folder), `chessdbLimit.test.ts` (an analysis refusal holds no lookup).
+
+#### 5.308 Systems compared only at a like depth: compare's depth check, grow deep by default, `--regrow` (the owner, 2026-12-21, built)
+
+The owner, 2026-12-21, after the batch ne2-regrow-2026-12-21 reported that 5. Ne2 needs "17 positions of ours against 58"
+for 5. Bd3: "\"Ne2 is less to learn\" - mostly because it's super shallow? It doesn't cover nearly the same depth as Bd3.
+I feel like the same mistakes are being made over and over again in this repertoire project." He was right: 5. Bd3 (JX3v8kXM
+k2kyJU1R) has its median line end at move 10 and its deepest at 15, 3 of 12 lines ending by move 8; 5. Ne2 (09So0H0F
+mgXaDRk9) at move 8 and 14, 9 of 14 by move 8. The regrow grew 5. Ne2 at the judge's bars without `--deep-like`, then
+`compare` set its count beside a deeper tree. He had said the same of H1/H2 on 2026-12-16 ("Both H1 and H2 needs to be
+extended similarly to the current 7. g4 for the comparison to make sense"; "it deserves to be deep, even if we have to use
+Maia likelihood at the end"); `--deep-like` was built then, but nothing made a batch use it. His decision: "Fix tools then
+regrow". The safeguard lives in the tools, not in a brief (coordination.md's "His corrections", item 1).
+
+Built:
+
+1. **`compare` checks depth** (`compare.ts` `depthOf`, `depthUnequal`, `depthPairs`, `depthNotice`): for each system at each
+   decision, `Depth below it`: its line ends (the drilled lines' last moves of ours, a line into a note none), their reach
+   (median and 10th percentile, by the games, by Maia's likelihood where the games after our move are under the thin bar, as
+   `grow --deep-like` reads them: growrun.ts `lineEnds`, now with each end's plies) and their move numbers (median, deepest).
+   Two systems whose median reach is more than 2 times apart, or whose median line end is more than one move apart
+   (audit.json's new `compare.depth`, `reach` 2 and `moves` 1: my numbers, from the brief's start), are **DEPTH UNEQUAL**:
+   the head says NOT A VERDICT; `Positions of ours in the chapter` and `below it`, the backed-up score, the line ends, the
+   judge's drilled replies, the deep score and the cost read NOT COMPARABLE (the rows at the move itself stand); under the
+   table each pair with both depths side by side and why, and the `grow --deep-like` command that grows the shallower as deep
+   (`--keep-below` where the shallower is the study as it stands, `--regrow` where both play the same move, else `--cut` and
+   `--force`; `--deep-like-chapter`, and `--deep-like-from` where the deeper is another checkout). **Exit 4** on DEPTH
+   UNEQUAL, above 1 (NOT COMPLETE); `--json` has `depth.unequal` with each command.
+   A system may be read in another study's chapter, `--system "Name=<checkout>#<study id>/<chapter id>"` (5. Bd3 in
+   JX3v8kXM/k2kyJU1R against 5. Ne2 in the trial study; the batch had moved the grown ops into a scratch of the other study by
+   hand): its cost against the first is not counted, and the chapter is named beside its positions.
+2. **`grow` is deep by default** (`scripts/audit/systemsat.ts` `systemsAt`, `otherSystem`): at its root grow finds every move
+   of ours played from the root's position, in any repertoire or trial chapter of the side, in any study of the data repo
+   (not a reference or archived one), by any move order (a move `--cut` counts: it is the system replaced). Where one other
+   than the system's own move is there and no `--deep-like` is given, grow takes `--deep-like` to it, the one with the most
+   below it, and says so in grow.md's head (`Deep mode`, `taken by itself`, the others listed). `--no-deep-like "<reason>"`
+   opts out, its reason in grow.md (`Not grown deep`, the other systems named, and that compare will read them as unequal).
+   `--deep-like` reads its line in any such chapter, the grown chapter first, else the one with the most below it;
+   `--deep-like-chapter <[study id/]chapter id>` names the chapter (at 4... Bb4 the trial chapter BU3dUMdA holds 5. Bd3 with
+   205 moves below it, a copy of k2kyJU1R's 86 with its own 7. Ne2 trial; both end at a median move 12, deepest 15, counting
+   their drilled line ends without a note, a count of mine that is not the brief's), `--deep-like-from <checkout>` reads another checkout's studies. Its reach is counted over that study's
+   own orders. grow.md's head checks what was reached by compare's tolerance (`Depth reached`: both depths, met or NOT MET;
+   NOT MET where this tree is the shallower is a finding, exit 1: run on) and says where reply shares past the games are
+   Maia's alone (`Past the games, Maia alone`: this tree's drilled replies weighed so, and the existing system's line ends with
+   such a share on the way). grow.json keeps `deepLike` (or `noDeepLike`). A tree grown before this rule with another
+   system at its root does not resume (its stamp lacks deep mode): `--fresh`, or `--no-deep-like` with the reason.
+3. **`--regrow`**: below the root's move (the study's one move there, §5.296, or a branch of a choice given by `--force`)
+   only his discussed moves are kept as forced, by the judge's meaning (§5.258, `discussedIn`: corrections.md, audit.json's
+   exceptions or width.keep, a review list he answered); every other move of ours below is chosen again by the rules. grow.md's
+   `Regrown` lists what was kept and why, and every move not kept, his (by `whoseMoveOf`, for his review) apart from a
+   session's; grow.json keeps `regrow`. Not with `--keep-below`. The batch's other faults: `--cut` of the root's move is still
+   refused where the root then goes on in another chapter (one position, one place); `--regrow` makes that cut unneeded.
+   `growreplay --md` ends with `## To grow it again`: the `grow --regrow` command for the tree it replayed (its study,
+   chapter, root and system; its folder as `--reuse-from`; `--checkout`, `--regrow-dir`), where replay.md's hand-written
+   command grew on below 5. Ne2 and kept all 47 moves (`regrowCommand`).
+4. **"Before a verdict"** in systems.md, a list the batch report ticks: depth equal (compare's check passes), 0 ENGINE ONLY and
+   0 SHARP unsettled in drilled lines (any in comment lines named), equal Elo and bands, the worst-case line, the deep score. A
+   comparison that fails one is reported as not a verdict. DECISIONS.md's revision log has the rule.
+
+Not built: a depth check inside `sim.ts` (simulated games play past the line ends by Maia, so depth does not bias them the
+same way); a cut of the root's move that re-homes where the root goes on in another chapter.
+
+Tests: `test/unit/scripts/auditDepthTools.test.ts` (the depth and its tolerance on the two systems' measured shapes; the
+table's NOT COMPARABLE and the words; the systems at a position by any order and study; growreplay's command; `compare` on two
+fixture systems of unlike depth, exit 4 with the command, one read in another study's chapter, and at a like depth none;
+`grow` at a root with another system in another study taking `--deep-like` by itself, `--deep-like` reading another study,
+a line none plays, `--no-deep-like`; `--regrow` keeping a discussed move and growing an undiscussed one again), each with a
+control run; `auditGrow.test.ts`'s commands at the judge's bars now say `--no-deep-like`, and its fixture moved to
+`test/unit/scripts/growFixture.ts` (more studies, a chapter's moves, corrections.md, the commit's message).
+
+The command a PC batch runs to regrow 5. Ne2 at 5. Bd3's depth and compare the two: systems.md, "5. Ne2 against 5. Bd3 at
+4... Bb4".
