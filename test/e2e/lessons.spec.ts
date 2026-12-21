@@ -240,7 +240,7 @@ test('a mistake line (§5.306): a red banner naming the wrong move, the board fr
   await expect(page.locator('.lesson-dot.mistake')).toHaveCount(2);
   await page.getByTestId('lesson-next').click();
   await expect(lesson).toHaveAttribute('data-step', '1');
-  await expect(page.getByTestId('lesson-mistake')).toHaveText('✗ Mistake: 4. g4? Not a move to learn: here is why it fails.');
+  await expect(page.getByTestId('lesson-mistake')).toHaveText('✗ Mistake: 4. g4? Not the repertoire’s move: here is what it leads to.');
   await expect(page.getByTestId('lesson-count')).toHaveText('Step 2 of 4 · a mistake');
   await expect(page.locator('.train-board.lesson-mistake .cg-wrap')).toHaveCSS('outline-style', 'solid');
   // Every step of the run says so, the black move too.

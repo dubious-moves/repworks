@@ -3519,7 +3519,7 @@ The technical calls, each with its reason:
 ## Revision of 2026-12-21 (a lesson's mistake lines: PLAN.md §5.306)
 - **A lesson step may be marked `"mistake": true`**: a run of marked steps (a `fen` starting a new run) is a mistake
   line, named by its first move of the lesson's side ("9. g5"), and the player shows every step of it as one: a red
-  banner "✗ Mistake: 9. g5? Not a move to learn", the board framed red with the move's squares red, its dots red, and
+  banner "✗ Mistake: 9. g5? Not the repertoire's move", the board framed red with the move's squares red, its dots red, and
   its first words spoken as a mistake. Why: the owner, 2026-12-21: "When showing a common mistake as a line, it needs to
   be very obvious that we're looking at a mistake (not something to learn)." The format stays `version: 1` (an added,
   optional field); a version of the app before this one refuses a lesson that has it, so the code is deployed before

@@ -18723,8 +18723,8 @@ we shouldn't show a mistake unless it's somewhat common. A one time mistake coul
   (`LessonStep.mistake`: `label` "9. g5", its SAN, UCI and position, `first` at the run's first step). Refused: `mistake`
   not `true`, a "your move" step marked, a run with no move of the lesson's side. Each step also keeps `start` (its
   `fen`, else the step before's end) and `played` (every move it plays, with the position before), for the check.
-- **The player** (`src/ui/Lesson.tsx`): on every step of a run, a red banner over the text, "✗ Mistake: 9. g5? Not a
-  move to learn: here is why it fails.", "· a mistake" beside the step count, the text with a red edge, the board
+- **The player** (`src/ui/Lesson.tsx`): on every step of a run, a red banner over the text, "✗ Mistake: 9. g5? Not the
+  repertoire’s move: here is what it leads to." (not "why it fails": a move he played may be as good by the engine), "· a mistake" beside the step count, the text with a red edge, the board
   framed red (`.train-board.lesson-mistake`) with the move's squares red, the run's dots ringed red from the start; the
   run's first step says "A mistake, not to play: g5." before its words (`stepWords`, `src/core/lessons/speaker.ts`).
 - **The check** (`scripts/lessons/check-lib.ts`): `mistakeLineFindings` against the study's moves: a move of ours in an

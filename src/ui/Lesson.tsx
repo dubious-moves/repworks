@@ -262,7 +262,7 @@ function Player(props: { lesson: Lesson }) {
           <Dots lesson={lesson} s={s} onPick={(i) => setS((x) => goTo(lesson, x, i))} />
           {step.mistake && (
             <p class="lesson-mistake-banner" role="note" data-testid="lesson-mistake">
-              <span class="lesson-mistake-x" aria-hidden="true">✗</span> Mistake: <strong>{step.mistake.label}?</strong> Not a move to learn: here is why it fails.
+              <span class="lesson-mistake-x" aria-hidden="true">✗</span> Mistake: <strong>{step.mistake.label}?</strong> Not the repertoire’s move: here is what it leads to.
             </p>
           )}
           <p class={`lesson-text${step.ask ? ' lesson-ask' : ''}${step.mistake ? ' lesson-text-mistake' : ''}`} data-testid="lesson-text">
