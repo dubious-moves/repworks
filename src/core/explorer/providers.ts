@@ -286,6 +286,13 @@ export interface ProviderStats {
   chessdbGaveUp?: number;
   /** Refusals found in the cache (written before §5.234) and skipped, never read as an answer. */
   chessdbLimitedCached?: number;
+  /**
+   * Refusals of an analysis request (`queue`, `store`; PLAN.md §5.307): counted apart, never pausing the lookups' lane
+   * (the batch ne2-5th-b-2026-12-20 met 750 refusals in one run while a lookup from elsewhere answered in a second).
+   */
+  chessdbAnalyseLimited?: number;
+  /** Analysis requests not sent while the analysis pause held (fire and forget: asked again another time). */
+  chessdbAnalyseSkipped?: number;
   chessdbAnalyse?: number;
   localRequests?: number;
   rateHeaders?: Record<string, string>;
@@ -366,6 +373,9 @@ export function createProviders(o: ProvidersOptions): Providers {
   let cdbPausedUntil = 0;
   let cdbPauseFrom = -Infinity; // when the last pause began
   let cdbStrikes = 0; // refusals since the last answer, counting one a pause
+  // Analysis requests (`queue`, `store`) pause on their own (PLAN.md §5.307): a refusal of one never holds the lookups.
+  let analysePausedUntil = 0;
+  let analyseStrikes = 0;
   const bump = (k: keyof ProviderStats) => {
     stats[k] = ((stats[k] as number | undefined) || 0) + 1;
   };
@@ -373,7 +383,7 @@ export function createProviders(o: ProvidersOptions): Providers {
   // A ChessDB request waits out a rate-limit pause in its lane slot, so nothing else goes out either
   // until the pause is over. Its answer's body is read here: a refusal (HTTP 429 or the body, §5.234)
   // pauses the lane and rejects with `rateLimited`, so no caller reads or caches it.
-  function cdbFetch(url: string): Promise<unknown> {
+  function cdbFetch(url: string, kind: 'look' | 'analyse' = 'look'): Promise<unknown> {
     const wait = cdbPausedUntil - now();
     let sent = 0;
     return (wait > 0 ? sleep(wait) : Promise.resolve())
@@ -386,8 +396,18 @@ export function createProviders(o: ProvidersOptions): Providers {
         else if (!res.ok) throw HttpError(res.status);
         return (res.status === 429 ? Promise.resolve(null) : res.json()).then((json) => {
           if (!chessdbRateLimited(res.status, json)) {
-            cdbStrikes = 0;
+            if (kind === 'look') cdbStrikes = 0;
+            else analyseStrikes = 0;
             return json;
+          }
+          if (kind === 'analyse') {
+            // An analysis request refused: no lookup waits for it; the next ones wait out a pause of their own.
+            bump('chessdbAnalyseLimited');
+            analyseStrikes++;
+            analysePausedUntil = now() + Math.min(CDB_PAUSE_MAX_MS, CDB_PAUSE_MS * 2 ** (analyseStrikes - 1));
+            const e = HttpError(429, 'ChessDB refused the analysis request for its rate limit');
+            e.rateLimited = true;
+            throw e;
           }
           bump('chessdbLimited');
           // Requests already on their way when a pause began are refused with it: one strike a pause.
@@ -643,11 +663,20 @@ export function createProviders(o: ProvidersOptions): Providers {
     if (going) return going;
     const p = o.cache.get('chessdb', 'ask|' + what, TTL.analyse).then((done) => {
       if (done) return false;
+      // While ChessDB refuses analysis requests, none is sent (not recorded as asked: asked again another time).
+      if (analysePausedUntil > now()) {
+        bump('chessdbAnalyseSkipped');
+        return false;
+      }
       return cdbLane(() => {
+        if (analysePausedUntil > now()) {
+          bump('chessdbAnalyseSkipped');
+          return Promise.resolve(false);
+        }
         bump('chessdbAnalyse');
         const url = CHESSDB_URL + '?action=' + (uci ? 'store' : 'queue') + '&json=1&board=' + encodeURIComponent(fen) + (uci ? '&move=move:' + uci : '');
         // A refusal rejects here (cdbFetch) and is not recorded as asked: asked again next time.
-        return cdbFetch(url).then(() => {
+        return cdbFetch(url, 'analyse').then(() => {
           const t = { t: now() };
           // The position-level record is what chessdb() checks to know it should look again.
           return Promise.all([o.cache.put('chessdb', 'ask|' + what, t), uci ? o.cache.put('chessdb', 'ask|' + key, t) : null]).then(() => true);

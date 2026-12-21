@@ -102,10 +102,22 @@ test('a refusal already in a cache (written before) is skipped, counted, and ask
   assert.equal(s.stats.chessdbLimitedCached, 1);
 });
 
-test('a refused request for analysis is not recorded as asked', async () => {
+test('a refused request for analysis is not recorded as asked; the next waits out a pause of its own (skipped, not sent)', async () => {
   const s = setup([res(LIMIT), res({ status: 'ok' })]);
   await assert.rejects(s.p.analyse(FEN));
+  assert.equal(await s.p.analyse(FEN), false, 'inside the analysis pause: not sent');
+  assert.equal(s.stats.chessdbAnalyseSkipped, 1);
+  s.clock.t += CDB_PAUSE_MS;
   assert.equal(await s.p.analyse(FEN), true);
   assert.equal(s.sent.length, 2);
-  assert.ok(s.sent[1]! >= CDB_PAUSE_MS);
+  assert.equal(s.stats.chessdbAnalyseLimited, 1);
+  assert.equal(s.stats.chessdbLimited, undefined, 'counted apart from the lookups\' refusals');
+});
+
+test('a refused analysis request never pauses the lookups (PLAN.md §5.307: 750 refusals in one grow run)', async () => {
+  const s = setup([res(LIMIT), res(OK)]);
+  await assert.rejects(s.p.analyse(FEN));
+  const v = await s.p.chessdb(FEN.replace('4P3', '3P4'));
+  assert.equal(v.status, 'ok');
+  assert.equal(s.sent[1], s.sent[0], 'the lookup went out at once');
 });

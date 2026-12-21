@@ -24,7 +24,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -545,6 +545,23 @@ test('the lines for apply: comments in the house style, a drilled order first, n
   assert.equal(all.drilled + all.notes, treeReplies(tree).length);
 });
 
+test('--minutes inside a batch (PLAN.md §5.307): read after each ask, the positions chosen by then kept, the rest grown on the next run', async () => {
+  const w = world();
+  await growLoop(w.tree, w.ports, { ...w.opts, maxAsked: 1 });
+  // A clock that moves 10 minutes with each Practical run; the budget ends 15 minutes on.
+  let t = 0;
+  const ports: GrowPorts = { ...w.ports, practical: async (list, depth) => ((t += 600_000), w.ports.practical(list, depth)), now: () => t };
+  const got = await growLoop(w.tree, ports, { ...w.opts, batch: 24, deadline: t + 900_000 });
+  assert.match(got.stopped ?? '', /^the time given, inside a batch: \d+ of its \d+ position\(s\) chosen and kept/);
+  assert.equal(nodeAt(w.tree, '1. d4 d5 2. c4 e6').chosen, undefined, '2... e6 waited on depth 7: not chosen');
+  assert.equal(nodeAt(w.tree, '1. d4 d5 2. c4 c6').chosen?.move, 'Nc3', 'chosen at depth 5 before the time ran out: kept');
+  const tree = JSON.parse(w.saved.at(-1)!) as GrowTree;
+  assert.equal(nodeAt(tree, '1. d4 d5 2. c4 c6').chosen?.move, 'Nc3', 'and saved');
+  const rest = await growLoop(tree, w.ports, w.opts);
+  assert.equal(rest.stopped, undefined);
+  assert.equal(nodeAt(tree, '1. d4 d5 2. c4 e6').chosen?.move, 'Nc3');
+});
+
 test('the deciding loop: what the judge names is drilled with the line up to it, a reply the tree lacks is grown, a bad end is carried on', async () => {
   const w = world();
   await growLoop(w.tree, w.ports, w.opts);
@@ -587,6 +604,38 @@ test('the deciding loop: what the judge names is drilled with the line up to it,
   assert.ok(d.last.ok);
   assert.equal(readings[0], 'all');
   assert.deepEqual(d.left, []);
+});
+
+test("decide makes the cuts the judge's own check lists, a bad end's carried replies kept and read as width.keep (PLAN.md §5.307)", async () => {
+  const w = world();
+  await growLoop(w.tree, w.ports, w.opts);
+  const tree = w.tree;
+  const row = (line: string, drill: boolean, stand?: string): Judged => ({ path: sansOf(line), drill, stand: stand ?? 'drilled', share: 0.3 });
+  const keeps: string[][] = [];
+  const judge = async (lines: { lines: string[] }, all: boolean, keep: readonly string[] = []): Promise<Reading> => {
+    if (all) return { rows: [row('1. d4 d5 2. c4 e6', true), row('1. d4 d5 2. c4 c6', true), row('1. d4 d5 2. c4 e6 3. Nc3 Nf6', true)], misses: [], ok: true, text: '' };
+    keeps.push([...keep]);
+    const text = lines.lines.map((l) => l.replace(/\s*\{[^}]*\}/g, '')).join('\n');
+    // The check lists 2... c6 as a cut while it is drilled, and the carried-on 4... Be7 too unless it is read as kept.
+    const cuts: Judged[] = [];
+    if (/ c6 3\. Nc3/.test(text)) cuts.push(row('1. d4 d5 2. c4 c6', true, 'clickable: unclear, easy answer'));
+    if (/ Be7 5\. e3/.test(text) && !keep.some((k) => k.endsWith('Be7'))) cuts.push(row('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7', true, 'clickable: unclear, easy answer'));
+    return { rows: [], misses: [], ok: true, text: '', cuts };
+  };
+  const d = await decide(tree, {
+    judge,
+    grow: async () => {
+      await growLoop(tree, w.ports, w.opts);
+    },
+    score: async (fen) => (fen.split(' ').slice(0, 4).join(' ') === key('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5') ? { score: 45, games: 500 } : { score: 56, games: 500 }),
+    note: () => undefined,
+  }, { settings: w.settings, rounds: 6, ends: { bad: 50, minGames: 100, prepared: 52, common: 0.2, levels: 3 } });
+  const e = (parent: string, san: string) => edgeId(key(parent), san);
+  assert.ok(!d.drilled.has(e('1. d4 d5', 'c6')), 'the cut made');
+  assert.deepEqual(d.cut, ['1. d4 d5 2. c4 c6 (clickable: unclear, easy answer)']);
+  assert.ok(d.drilled.has(e('1. d4 d5 2. c4 e6 3. Nc3 Nf6', 'Be7')), "a bad end's carried reply stays drilled");
+  assert.ok(keeps.some((k) => k.includes('1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7')), 'and the judge reads it as kept by name');
+  assert.ok(!d.lines.lines.some((l) => / c6 3\. Nc3 /.test(l.replace(/\s*\{[^}]*\}/g, ''))), 'no line drills 2... c6 now');
 });
 
 test('single-move branches: at a position with three or more, extended by their most played reply, the most reached first, until two are left (h4-plan-2026-12-16)', async () => {
@@ -938,6 +987,36 @@ test('check counts the ENGINE ONLY moves of a repertoire study against targets.e
     assert.equal(made.status, 0, made.stderr + made.stdout);
     const applied = await runAsync([AUDIT, 'apply', scratch, '--study', fx.sid, '--ops', join(b, 'ops.json')], fx.env);
     assert.match(applied.stdout, /WARNING: the ops bring 1 ENGINE ONLY move\(s\) into the repertoire[\s\S]*1\. d4 d5 2\. c4 e6 3\. Nc3 \(Main\): Nc3/);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('check counts LOST ROW against targets.lostRows; a scratch is made from a scratch, its commits with it (PLAN.md §5.307)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-grow-lost-'));
+  const fx = await growFixture(dir);
+  try {
+    const b = join(fx.repo, 'notes', fx.sid, 'batches', 'trial', 'grow', 'T');
+    mkdirSync(b, { recursive: true });
+    writeFileSync(join(b, 'calls.json'), JSON.stringify([{ line: '1. d4 d5', move: 'Nf3', flags: ['CLOSE', 'LOST ROW'], decision: 'x. LOST ROW (a high item): c4 was the top on what Practical said at depth 5 (60.0, UNVALUED 30%); the call does not say why it was not taken.' }]));
+    const got = await runAsync([AUDIT, 'check', fx.repo, '--study', fx.sid], fx.env);
+    assert.match(got.stdout, /lost rows.*1 move\(s\) of the study that grow marked LOST ROW.*target at most 0/);
+    assert.match(got.stdout, /1\. d4 d5 2\. Nf3 \(Main\): Nf3, from notes\/Study001\/batches\/trial\/grow\/T\/calls\.json: LOST ROW \(a high item\): c4 was the top/);
+    // A scratch of a scratch: refused before; now its commits come along and it is marked as of the real checkout.
+    const s1 = join(dir, 's1');
+    assert.equal((await runAsync([AUDIT, 'scratch', fx.repo, '--study', fx.sid, '--to', s1], fx.env)).status, 0);
+    writeFileSync(join(s1, 'notes', fx.sid, 'x.txt'), 'x\n');
+    spawnSync('git', ['-C', s1, 'add', '-A'], { encoding: 'utf8' });
+    spawnSync('git', ['-C', s1, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'in s1'], { encoding: 'utf8' });
+    const s2 = join(dir, 's2');
+    const made = await runAsync([AUDIT, 'scratch', s1, '--study', fx.sid, '--to', s2], fx.env);
+    assert.equal(made.status, 0, made.stderr + made.stdout);
+    assert.match(made.stdout, /Made from the scratch .*s1 \(of .* at [0-9a-f]{7}\): its 1 commit\(s\) since [0-9a-f]{7} are here and not in/);
+    assert.ok(existsSync(join(s2, 'notes', fx.sid, 'x.txt')), "the first scratch's commit is in the second");
+    const lock = await runAsync([AUDIT, 'lock', s2, '--study', fx.sid, '--session', 'x'], fx.env);
+    assert.notEqual(lock.status, 0, 'a scratch takes no lock');
+    assert.match(lock.stdout + lock.stderr, new RegExp(`scratch clone of ${fx.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), 'named as of the real checkout');
   } finally {
     await fx.close();
     rmSync(dir, { recursive: true, force: true });

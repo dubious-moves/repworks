@@ -294,7 +294,7 @@ export interface PositionResult {
   /** The candidates were the app's own rows (none were given), or those with the candidates named added (`rows`, §5.256). */
   autoRows: boolean;
   /** Requests made for this position (the providers' counters): explorer, ChessDB, 429s. */
-  requests: { explorer: number; chessdb: number; explorer429: number; chessdb429: number; local?: number; chessdbLimited?: number; chessdbGaveUp?: number };
+  requests: { explorer: number; chessdb: number; explorer429: number; chessdb429: number; local?: number; chessdbLimited?: number; chessdbGaveUp?: number; chessdbAnalyseLimited?: number };
   seconds: number;
   at: string;
   /** The local index the games came from (`local:<id>`); absent: Lichess's explorer. */
@@ -446,7 +446,7 @@ export function createRunner(o: RunnerOptions): Runner {
       key: settingsKey(o.settings),
       candidates: rows.map((san) => candidateOf(san, results.get(san), rowOf.get(moveKey(san)), p.turn, equal.get(san))),
       autoRows: autoRowsUsed,
-      requests: { explorer: diff('explorerRequests'), chessdb: diff('chessdbRequests'), explorer429: diff('explorer429'), chessdb429: diff('chessdb429'), ...(o.settings.explorer ? { local: diff('localRequests') } : {}), ...(diff('chessdbLimited') ? { chessdbLimited: diff('chessdbLimited') } : {}), ...(diff('chessdbGaveUp') ? { chessdbGaveUp: diff('chessdbGaveUp') } : {}) },
+      requests: { explorer: diff('explorerRequests'), chessdb: diff('chessdbRequests'), explorer429: diff('explorer429'), chessdb429: diff('chessdb429'), ...(o.settings.explorer ? { local: diff('localRequests') } : {}), ...(diff('chessdbLimited') ? { chessdbLimited: diff('chessdbLimited') } : {}), ...(diff('chessdbGaveUp') ? { chessdbGaveUp: diff('chessdbGaveUp') } : {}), ...(diff('chessdbAnalyseLimited') ? { chessdbAnalyseLimited: diff('chessdbAnalyseLimited') } : {}) },
       seconds: Math.round((o.now() - started) / 1000),
       at: new Date(o.now()).toISOString(),
       ...(o.settings.explorer ? { source: sourceKey({ kind: 'local', index: o.settings.explorer }), pastIndex: o.pastIndex?.count() ?? 0 } : {}),

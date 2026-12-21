@@ -94,6 +94,11 @@ export interface Scratch {
   rev: string;
   /** When it was made (ISO). */
   at: string;
+  /**
+   * Made from another scratch (PLAN.md §5.307): that scratch's folder and its own base in `from`; this clone holds the
+   * commits made in it since, which `from` has not.
+   */
+  via?: { dir: string; rev: string };
 }
 
 function gitDirOf(dir: string): string {
@@ -111,7 +116,7 @@ export function scratchOf(dir: string): Scratch | undefined {
     const path = join(gitDirOf(dir), 'repworks-audit-scratch');
     if (!existsSync(path)) return undefined;
     const o = JSON.parse(readFileSync(path, 'utf8')) as Partial<Scratch>;
-    return typeof o.from === 'string' ? { from: o.from, rev: String(o.rev ?? ''), at: String(o.at ?? '') } : undefined;
+    return typeof o.from === 'string' ? { from: o.from, rev: String(o.rev ?? ''), at: String(o.at ?? ''), ...(o.via && typeof o.via.dir === 'string' ? { via: { dir: o.via.dir, rev: String(o.via.rev ?? '') } } : {}) } : undefined;
   } catch {
     return undefined;
   }

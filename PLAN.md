@@ -18809,8 +18809,37 @@ A comes out 8. b4 (`ChessDB decides`, ENGINE ONLY: still not read), Case B 8. Qd
 with ChessDB's best at -0.02; ENGINE ONLY until Maia's re-ask or depth 7 reads it). A tree grown before this rule does not
 resume (its stamp's numbers lack `cdbTie`): grow it again with `--fresh`, the kept reports and caches answering what was asked.
 
+The grow faults the last batches reported (ne2-5th-b-2026-12-20's Faults section):
+
+1. **`--minutes` inside a batch** (`growLoop`): the budget is read after each ask returns, not only between batches (its
+   first batch, the root's own Practical search, ran 2 h 34 min past `--minutes 75`). A position chosen by then is kept and
+   saved; the rest stay to choose, their answers so far on their nodes; "the time given, inside a batch: N of its M
+   position(s) chosen and kept". A Practical run itself is not cut: the budget holds from the next ask.
+2. **750 ChessDB rate-limit refusals in one run, no other process asking.** Not settled by the evidence kept (the run's
+   log is on the PC; the summary kept is run 3's, 0 refusals). The likely cause, from the code: `--analyse` (in every audit
+   command's flags) sends a `queue` or `store` request for each position ChessDB does not know, in the lookups' own lane, and
+   a refusal of one paused every lookup (30 s, doubling); run 1 searched 14 new positions whose rows rested on unknown ones
+   (UNVALUED), runs 2 and 3 read 122 of 126 from the report. So an analysis request's refusal now pauses only the analysis
+   requests (`chessdbAnalyseLimited`, `chessdbAnalyseSkipped` in `src/core/explorer/providers.ts`; a lookup goes out at
+   once), and practical.ts's last line counts them apart ("N of its analysis requests (--analyse) refused besides"): the next
+   run says which kind was refused. Not changed: the in-flight count (3), `--revisit`'s cycle.
+3. **`judge --practical`** reads a `.json.gz` report and a folder (every `*_out.json(.gz)` under it, the inputs and summaries
+   left out); a folder with none says so (exit 2). Any list flag reads `.json.gz`.
+4. **grow makes the cuts its own check lists** (`decide`): the judge's check on the result listed three drilled replies as
+   cuts ("clickable: unclear, easy answer") while every target was met, and grow left them drilled. Two were a bad end's
+   replies carried on (the batch's width.keep); the judge now reads those as kept by name (`DecidePorts.judge`'s `keep`).
+   The others are cut (the measure's, the 2026-12-01 rules', the width rule's), unless kept (a bad end carried on, a
+   single-move branch extended, deep mode), the result read again, twice at most; grow.md's "Cut by the judge's own check".
+5. **`scratch` from a scratch**: cloned from it, its commits with it, marked as of the real checkout (`Scratch.via`), and
+   the words say which commits the real checkout lacks and the `apply --ops a.json@REV,b.json@REV2` they need.
+6. **grow-parts.json each minute**: a run killed from outside kept no parts, so grow-parts.txt missed it. The parts (a part
+   still running counted to the minute) are written every minute as `running`; the next run reads such a run as "killed or
+   cut off, its parts as of its last minute".
+
 Tests: `test/unit/scripts/auditGrowFix1221.test.ts` (Case A and Case B as recorded, with the old calls' LOST ROW; the
 tie-break above and at 0.00 or under, Stockfish against, the plan move giving way, `grow.cdbTie`'s bars, a forced move;
 `withMaia`; the lost-row check; the replay on Case B; `moves`' CDB TIE), and the changed expectations in `auditGrow.test.ts`
 (4. f3 e6: 5. Qd2 by the tie-break, 10 cp at -0.01 against -0.11; ChessDB alone 0.40 ahead within 3) and
-`auditDeepFaults1216.test.ts` (Maia's values feed depth 7; a row not read goes to depth 7).
+`auditDeepFaults1216.test.ts` (Maia's values feed depth 7; a row not read goes to depth 7); the faults in `auditGrow.test.ts`
+(`--minutes` inside a batch; decide's cuts and the kept ends; check's LOST ROW and a scratch from a scratch),
+`auditWidth.test.ts` (`--practical` gzipped and a folder), `chessdbLimit.test.ts` (an analysis refusal holds no lookup).

@@ -16,6 +16,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import { classOf, type MoveRow } from '../../../scripts/audit/difficulty.ts';
@@ -251,6 +252,34 @@ test("judge --out keeps the Practical files it read, and --check reads them from
     const gone = judge('--check', '--from', out);
     assert.equal(gone.status, 1);
     assert.ok(gone.stdout.includes("MISSING: Practical's file(s) p2.json, which the judge before read"), gone.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('judge --practical reads a gzipped report and a folder of reports (PLAN.md §5.307: batch folders keep them gzipped)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-width-gz-'));
+  try {
+    const f = judgeFiles(dir);
+    const repo = scratchRepo(join(dir, 'a'), { narrow: 3 });
+    const judge = (...more: string[]) => run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', f.diff, ...more);
+    const gz = join(dir, 'p1_out.json.gz');
+    writeFileSync(gz, gzipSync(readFileSync(f.practical)));
+    const one = judge('--check', '--practical', gz);
+    assert.equal(one.status, 0, one.stdout + one.stderr);
+    assert.ok(one.stdout.includes('Practical: Nf3 60.0 against cxd5 58.0'), 'the gzipped report read');
+    const folder = join(dir, 'batch', 'grow-X', 'practical');
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'grow-d5_out.json.gz'), gzipSync(readFileSync(f.practical)));
+    writeFileSync(join(folder, 'grow-d5.json'), '[]');
+    const all = judge('--check', '--practical', join(dir, 'batch'));
+    assert.equal(all.status, 0, all.stdout + all.stderr);
+    assert.ok(all.stdout.includes('Practical: Nf3 60.0 against cxd5 58.0'), 'the folder\'s reports read, its inputs file left out');
+    const empty = join(dir, 'empty');
+    mkdirSync(empty);
+    const none = judge('--check', '--practical', empty);
+    assert.equal(none.status, 2);
+    assert.match(none.stderr + none.stdout, /a folder with no Practical report in it/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

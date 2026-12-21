@@ -257,7 +257,11 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
     return out;
   };
 
-  const chooseBatch = async (nodes: GrowNode[]) => {
+  // The budget inside a batch too (PLAN.md §5.307; the batch ne2-5th-b-2026-12-20: its first batch, the root's own
+  // Practical search, ran 2 h 34 min past --minutes 75): read after each ask returns; a position chosen by then is kept
+  // (saved with the tree), the rest stay to choose, their answers so far kept on their nodes.
+  const overTime = () => o.deadline !== undefined && ports.now() >= o.deadline;
+  const chooseBatch = async (nodes: GrowNode[]): Promise<boolean> => {
     // The screen (Stockfish) runs beside Practical's first run of the batch: nothing that run asks depends on it.
     const screened = Promise.all(nodes.map(async (n) => {
       n.screen ??= await ports.screen(n.fen);
@@ -280,6 +284,7 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
     };
     await Promise.all([screened, ask(nodes.filter((n) => !n.rows5).map((n) => ({ node: n, candidates: named(n), rows: true })), 5)]);
     for (let round = 0; round < 10; round++) {
+      if (round > 0 && overTime()) return true;
       const need5: PracticalAsk[] = [];
       const need7: PracticalAsk[] = [];
       const needSf: { node: GrowNode; sans: string[] }[] = [];
@@ -341,7 +346,9 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
       ]);
     }
     const left = nodes.filter((n) => !n.chosen);
+    if (left.length && overTime()) return true;
     if (left.length) throw new Error(`grow: no move could be chosen at ${left.map((n) => n.line).join('; ')}: Practical, the games or Stockfish gave no answer for what was asked`);
+    return false;
   };
 
   // A move into a position the study continues from ends its line with one note (a tree an older run grew read again).
@@ -376,9 +383,13 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
     if (o.maxAsked !== undefined && tree.asked >= o.maxAsked) return { chosen, stopped: `the positions given (${o.maxAsked}): ${todo.length} position(s) not grown, the most reached ${oneIn(todo[0]!.reach)} (${todo[0]!.line})` };
     const batch = todo.slice(0, Math.max(1, Math.min(o.batch, o.maxAsked !== undefined ? o.maxAsked - tree.asked : o.batch)));
     ports.note(`grow: ${batch.length} position(s) of ${todo.length} to go, the most reached ${oneIn(batch[0]!.reach)} (${batch[0]!.line}); ${Object.values(tree.nodes).filter((n) => n.chosen).length} chosen so far`);
-    await chooseBatch(batch);
+    const cut = await chooseBatch(batch);
     tree.asked += batch.length;
     ports.save(tree);
+    if (cut) {
+      const left = pending(tree);
+      return { chosen, stopped: `the time given, inside a batch: ${batch.filter((n) => n.chosen).length} of its ${batch.length} position(s) chosen and kept, ${left.length} position(s) not grown, the most reached ${oneIn(left[0]!.reach)} (${left[0]!.line}); run again to go on` };
+    }
   }
 }
 
@@ -393,11 +404,21 @@ export interface Reading {
   text: string;
   /** The positions with two or more single-move branches (singles.ts), as the check counts them: three or more a finding. */
   singles?: readonly { path: readonly string[]; singles: readonly { reply: string; ours: string }[]; kind: 'FINDING' | 'JUDGEMENT' }[];
+  /**
+   * The drilled replies the check lists as cuts (the measure's, the rules of 2026-12-01: the hard bar and "unclear, easy
+   * answer", the width rule's): made by `decide` unless kept (PLAN.md §5.307; the batch ne2-5th-b-2026-12-20 found three
+   * left drilled while "every target is met").
+   */
+  cuts?: Judged[];
 }
 
 export interface DecidePorts {
-  /** The judge on the lines given, applied to the study in memory: `all`, the tree whole with no comment; else the result as it would be written. */
-  judge(lines: TreeLines, all: boolean): Promise<Reading>;
+  /**
+   * The judge on the lines given, applied to the study in memory: `all`, the tree whole with no comment; else the result as
+   * it would be written. `keep`: lines from move 1 read as kept by name (the replies carried on at a bad end, as the batch
+   * puts them in width.keep), so the check does not list them as cuts.
+   */
+  judge(lines: TreeLines, all: boolean, keep?: readonly string[]): Promise<Reading>;
   /** The growing loop again, for the positions the deciding added. */
   grow(): Promise<void>;
   /** Our side's score in the games at a position (0 to 100) and how many, for the line ends. */
@@ -456,6 +477,8 @@ export interface Decided {
    * not be extended and why.
    */
   singles: { extended: string[]; pairs: string[]; not: string[] };
+  /** The replies cut because the judge's own check listed them as cuts (each a line from move 1, with its reason). */
+  cut: string[];
 }
 
 /**
@@ -519,7 +542,7 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
       write();
       if (rounds >= o.rounds) return;
       rounds++;
-      last = await ports.judge(lines, false);
+      last = await ports.judge(lines, false, [...keep]);
       for (const [e, r] of rowsByEdge(tree, last.rows)) if (!rows.has(e)) rows.set(e, r);
       const before = drilled.size;
       drilled = drilledBy(tree, last.misses, drilled);
@@ -654,9 +677,34 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
       await readResult();
     }
   }
+  // The cuts the judge's own check lists (PLAN.md §5.307): made, unless the reply is kept (a bad end carried on, a single-move
+  // branch extended, deep mode's whole tree); then the result read again. Twice at most: a reply the next reading drills
+  // again stays drilled.
+  const cut: string[] = [];
+  if (!o.drillAll) {
+    for (let i = 0; i < 2; i++) {
+      const byPath = new Map(treeReplies(tree).map((x) => [x.path.map(bare).join(' '), x]));
+      const keptLine = (path: readonly string[]) => [...keep, ...extended].some((k) => {
+        const kk = k.split(' ').filter((t) => !/^\d+\.+$/.test(t)).map(bare);
+        return kk.length <= path.length && kk.every((m, j) => m === bare(path[j]!));
+      });
+      const now = (last.cuts ?? []).flatMap((r) => {
+        const x = byPath.get(r.path.map(bare).join(' '));
+        return x && drilled.has(x.edge) && !keptLine(r.path) ? [{ x, r }] : [];
+      });
+      if (!now.length) break;
+      for (const { x, r } of now) {
+        drilled.delete(x.edge);
+        cut.push(`${lineOfPath([...r.path])}${r.stand ? ` (${r.stand})` : ''}`);
+      }
+      ports.note(`grow: the judge's own check listed ${now.length} drilled repl(y/ies) as cuts: made (${now.map((c) => lineOfPath([...c.r.path])).join('; ')})`);
+      rounds = Math.max(0, rounds - 1);
+      await readResult();
+    }
+  }
   write();
   const pairs = (last.singles ?? []).map((s) => `${s.kind === 'FINDING' ? 'STILL A FINDING' : 'two'} at ${lineOfPath([...s.path])}: ${s.singles.map((b) => `${b.reply} ${b.ours}`).join('; ')}`);
-  return { drilled, inTree, lines, rounds, last, first, rows, ends, keep: [...keep], left: [...left], singles: { extended: [...extended], pairs, not: [...notExtended] } };
+  return { drilled, inTree, lines, rounds, last, first, rows, ends, keep: [...keep], left: [...left], singles: { extended: [...extended], pairs, not: [...notExtended] }, cut };
 }
 
 /* ------------------------------------------------------------------ how deep a system is (deep mode) */

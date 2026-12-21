@@ -247,7 +247,7 @@ let gated: LocalIndex | undefined;
 const http: Http = (url, init) => (gated && url.startsWith(`${gated.address}/lichess?`) ? localGate(gated.address).http(url, init) : plain(url, init));
 
 /** The run's counts, written to --summary FILE at the end however it ends (§5.233). */
-const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0, chessdbLimited: 0, chessdbCachedRefusals: 0, stoppedBy: '', reused: 0, reusedFrom: {} as Record<string, number>, reuseMissed: { none: 0, changed: 0, old: 0, short: 0 } as Record<ReuseMiss, number>, reuseDays: 0, reuseFiles: 0, revisited: 0 };
+const totals = { positions: 0, resumed: 0, asked: 0, local: 0, explorer: 0, chessdb: 0, seconds: 0, chessdbLimited: 0, chessdbAnalyseLimited: 0, chessdbCachedRefusals: 0, stoppedBy: '', reused: 0, reusedFrom: {} as Record<string, number>, reuseMissed: { none: 0, changed: 0, old: 0, short: 0 } as Record<ReuseMiss, number>, reuseDays: 0, reuseFiles: 0, revisited: 0 };
 const started = Date.now();
 
 /** Exit status of a run the local explorer stopped, or ChessDB's rate limit (§5.234): audit.ts moves stops on it. */
@@ -404,6 +404,7 @@ async function main(): Promise<void> {
       totals.explorer += r.requests.explorer;
       totals.chessdb += r.requests.chessdb;
       totals.chessdbLimited += r.requests.chessdbLimited ?? 0;
+      totals.chessdbAnalyseLimited += r.requests.chessdbAnalyseLimited ?? 0;
       // ChessDB kept refusing for its rate limit (§5.234): a row's value is short of it, so nothing of this position is kept.
       if (r.requests.chessdbGaveUp) {
         totals.stoppedBy = 'chessdb';
@@ -473,7 +474,7 @@ const closing = (code: number) => {
   const g = gated ? localGate(gated.address).stats() : undefined;
   if (g?.sent) say(gateText(g));
   // How to tell the run was clean (§5.234): 0 refusals. Each was asked again; none is in the values.
-  say(`ChessDB rate limit: ${totals.chessdbLimited} refusal(s) this run, each asked again after a pause (0 in a clean run)${totals.stoppedBy === 'chessdb' ? '; the run stopped on it' : ''}${chessdbInFlightFromEnv() !== undefined ? `; ${chessdbInFlightFromEnv()} lookup(s) in flight (REPWORKS_CHESSDB_IN_FLIGHT)` : ''}.`);
+  say(`ChessDB rate limit: ${totals.chessdbLimited} refusal(s) this run, each asked again after a pause (0 in a clean run)${totals.chessdbAnalyseLimited ? `; ${totals.chessdbAnalyseLimited} of its analysis requests (--analyse) refused besides, pausing only those (PLAN.md §5.307)` : ''}${totals.stoppedBy === 'chessdb' ? '; the run stopped on it' : ''}${chessdbInFlightFromEnv() !== undefined ? `; ${chessdbInFlightFromEnv()} lookup(s) in flight (REPWORKS_CHESSDB_IN_FLIGHT)` : ''}.`);
   const file = flags.get('summary');
   // The code it ends with (§5.256): a process its watchdog had to end from outside reads 1 on Windows, whatever it set.
   if (file) writeFileSync(file, `${JSON.stringify({ ...totals, code, seconds: Math.round((Date.now() - started) / 1000), ...(g ? { gate: g } : {}) })}\n`);

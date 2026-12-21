@@ -2396,10 +2396,36 @@ function jsonFiles<T>(name: string): T[] {
 /** A list flag's values: a comma list, or the flag given several times (or both). */
 const listOf = (name: string): string[] => (flags.get(name) ?? '').split(',').map((f) => f.trim()).filter(Boolean);
 
+/**
+ * Each file of a list flag, read: a `.json.gz` unzipped (batch folders keep their reports gzipped), and for `--practical` a
+ * folder read as every Practical report under it (`*_out.json`, `*_out.json.gz`; PLAN.md §5.307: the batch
+ * ne2-5th-b-2026-12-20 had to unzip its reports into the work folder, a folder refused with EISDIR).
+ */
 function readJsonFiles<T>(name: string, files: readonly string[]): T[] {
-  return files.map((f) => {
+  const expanded = files.flatMap((f) => {
+    let dir = false;
     try {
-      return JSON.parse(readFileSync(f, 'utf8')) as T;
+      dir = statSync(f).isDirectory();
+    } catch {
+      // Missing: read below, which names it.
+    }
+    if (!dir) return [f];
+    if (name !== 'practical') fail(`--${name} ${f}: a folder; give its file(s)`);
+    const found: string[] = [];
+    const walk = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(join(d, e.name));
+        else if (/_out\.json(\.gz)?$/.test(e.name)) found.push(join(d, e.name));
+      }
+    };
+    walk(f);
+    if (!found.length) fail(`--${name} ${f}: a folder with no Practical report in it (no *_out.json or *_out.json.gz)`);
+    return found.sort();
+  });
+  return expanded.map((f) => {
+    try {
+      const raw = readFileSync(f);
+      return JSON.parse((f.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8')) as T;
     } catch (e) {
       fail(`--${name} ${f}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -4283,18 +4309,24 @@ async function roundCommand(): Promise<number> {
 function scratchCommand(): number {
   const o = open();
   if (o.side.rev) fail('a scratch clone is made from the checkout: give the folder');
-  if (scratchOf(o.side.dir)) fail(`REFUSED: ${o.side.dir} is a scratch clone itself: make one from the real checkout`);
+  // A scratch made from a scratch (PLAN.md §5.307; the batch ne2-5th-b-2026-12-20 made its second scratches from the real
+  // checkout and reset them to the first's commit by hand): cloned from it, so its commits come along, and marked as of the
+  // real checkout, with the scratch it came through.
+  const parent = scratchOf(o.side.dir);
   const to = need('to');
   if (existsSync(to)) fail(`REFUSED: ${to} exists: give a new folder`);
   const rev = revParse(o.side.dir, 'HEAD') ?? fail(`${o.side.dir} is not a git checkout`);
-  const from = git(o.side.dir, 'rev-parse', '--show-toplevel').trim();
+  const source = git(o.side.dir, 'rev-parse', '--show-toplevel').trim();
+  const from = parent ? parent.from : source;
   // LF as the checkout has it, whatever the machine's global core.autocrlf (Windows' is true: the PC's first scratch clone had CRLF files, §5.238).
-  const made = spawnSync('git', ['clone', '-q', '-c', 'core.autocrlf=false', '--no-local', `file://${from}`, to], { encoding: 'utf8' });
+  const made = spawnSync('git', ['clone', '-q', '-c', 'core.autocrlf=false', '--no-local', `file://${source}`, to], { encoding: 'utf8' });
   if (made.status !== 0) fail(`git clone failed: ${made.stderr.trim()}`);
   for (const r of git(to, 'remote').split('\n').map((x) => x.trim()).filter(Boolean)) git(to, 'remote', 'remove', r);
-  markScratch(to, { from, rev, at: new Date().toISOString() });
+  markScratch(to, { from, rev, at: new Date().toISOString(), ...(parent ? { via: { dir: source, rev: parent.rev } } : {}) });
   const dirty = scratchDirtyWords(git(o.side.dir, 'status', '--porcelain', '-uall', '--', 'studies', 'notes'));
+  const own = parent ? git(source, 'rev-list', '--count', `${parent.rev}..HEAD`).trim() : '0';
   say(`Scratch clone of ${from} at ${rev.slice(0, 7)} in ${to}: no remote (nothing can be pushed from it), no lock taken or needed there; apply and review lists write in it only.${dirty}`);
+  if (parent) say(`Made from the scratch ${source} (of ${from} at ${parent.rev.slice(0, 7)}): ${own === '0' ? 'it has no commit of its own, so the base is one the real checkout has' : `its ${own} commit(s) since ${parent.rev.slice(0, 7)} are here and not in ${from}: apply the ops they came from there first, in order (apply --ops a.json@${parent.rev.slice(0, 7)},b.json@${rev.slice(0, 7)})`}.`);
   say(`Prepare and check the batch there with --base ${rev.slice(0, 7)}; then in ${from}, once the gate of its chapters is open (audit.ts gate --chapter …): audit.ts lock --chapter …, git pull, apply --ops <the ops> --base ${rev.slice(0, 7)}, check, commit, push, unlock. Delete ${to} at the end.`);
   return 0;
 }
@@ -5399,7 +5431,9 @@ async function growCommand(): Promise<number> {
   // showed the 6 of the run that resumed it). --fresh starts them again with the tree.
   const runStart = Date.now();
   const partsFile = join(dir, 'grow-parts.json');
-  type GrowRunParts = { started: string; ms: number; ended: 'stopped' | 'done'; parts: Part[] };
+  // `running`: written each minute while the run goes (PLAN.md §5.307: a run killed from outside left no parts, and
+  // grow-parts.txt missed it); a run read back as `running` was killed or cut off, its parts as of its last minute.
+  type GrowRunParts = { started: string; ms: number; ended: 'stopped' | 'done' | 'running'; parts: Part[] };
   let earlierRuns: GrowRunParts[] = [];
   if (!flags.has('fresh') && existsSync(partsFile)) {
     try {
@@ -5408,10 +5442,29 @@ async function growCommand(): Promise<number> {
       earlierRuns = [];
     }
   }
-  const thisRun = (ended: GrowRunParts['ended']): GrowRunParts => ({ started: new Date(runStart).toISOString(), ms: Date.now() - runStart, ended, parts: [...parts.values()] });
-  const saveParts = (ended: GrowRunParts['ended']) => writeFileSync(partsFile, `${JSON.stringify({ runs: [...earlierRuns, thisRun(ended)] }, null, 1)}\n`);
-  // A part's wall time is the time some call of it was running (calls side by side are not added up), its counts those of its counters.
   const running = new Map<string, { n: number; since: number; c0: { cache: number; asked: number } }>();
+  // A part still running counts its time so far (a run killed in the middle of one keeps it).
+  const thisRun = (ended: GrowRunParts['ended']): GrowRunParts => {
+    const now = Date.now();
+    const list = [...parts.values()].map((p) => ({ ...p }));
+    for (const [name, r] of running) {
+      if (r.n <= 0) continue;
+      const had = list.find((p) => p.name === name);
+      if (had) had.ms += now - r.since;
+      else list.push({ name, ms: now - r.since, cache: 0, asked: 0, note: '' });
+    }
+    return { started: new Date(runStart).toISOString(), ms: now - runStart, ended, parts: list };
+  };
+  const saveParts = (ended: GrowRunParts['ended']) => writeFileSync(partsFile, `${JSON.stringify({ runs: [...earlierRuns, thisRun(ended)] }, null, 1)}\n`);
+  const partsTicker = setInterval(() => {
+    try {
+      saveParts('running');
+    } catch {
+      // The next minute, or the end, writes them.
+    }
+  }, 60_000);
+  partsTicker.unref();
+  // A part's wall time is the time some call of it was running (calls side by side are not added up), its counts those of its counters.
   const part = async <T>(name: string, what: string, work: () => Promise<T>, count: () => { cache: number; asked: number } = () => ({ cache: 0, asked: 0 })): Promise<T> => {
     const r = running.get(name) ?? { n: 0, since: 0, c0: { cache: 0, asked: 0 } };
     if (r.n++ === 0) Object.assign(r, { since: Date.now(), c0: count() });
@@ -5685,13 +5738,13 @@ async function growCommand(): Promise<number> {
     const withTree = withLines(based.ops, chapter.id, ls);
     return branchPath ? onBranch(withTree, chapter.id, [...rootSans, tree.nodes[tree.rootKey]!.chosen?.move ?? branchSan!]) : withTree;
   };
-  const judgeOn = async (lines: TreeLines, all: boolean): Promise<Reading> => {
+  const judgeOn = async (lines: TreeLines, all: boolean, keep: readonly string[] = []): Promise<Reading> => {
     const done = applied(o.study.chapters, opsFor(lines.lines));
     if (done.errors.length) fail(`grow: the tree's lines could not be applied:\n  ${done.errors.join('\n  ')}`);
-    return judgeAt(done.chapters, chapter.id, rootSans, all);
+    return judgeAt(done.chapters, chapter.id, rootSans, all, keep);
   };
-  /** The judge on a study as given, below a root (this tree's, or an earlier decision's). */
-  const judgeAt = async (chapters: Chapter[], chapterId: string, rootAt: readonly string[], all: boolean): Promise<Reading> => {
+  /** The judge on a study as given, below a root (this tree's, or an earlier decision's); `keep` read as width.keep's. */
+  const judgeAt = async (chapters: Chapter[], chapterId: string, rootAt: readonly string[], all: boolean, keep: readonly string[] = []): Promise<Reading> => {
     const oR: Opened = { ...o, study: { ...o.study, chapters } };
     const chapterR = chapters.find((c) => c.id === chapterId)!;
     const prefix = nodeAtSans(chapterR, rootAt)!.path;
@@ -5703,10 +5756,10 @@ async function growCommand(): Promise<number> {
     const diff: DifficultyFile = { engine: await M.engine(), nodes: NODES, prefix, ...measured };
     E18.quit();
     const owned = ownedInventory(oR, state, chapterR, inv).inv;
-    const j = judgeRowsFor(oR, chapterR, owned, owned, diff, width.rule, practicalFiles, all);
+    const j = judgeRowsFor(oR, chapterR, owned, owned, diff, keep.length ? { ...width.rule, keep: [...(width.rule.keep ?? []), ...keep] } : width.rule, practicalFiles, all);
     const singles = singleBranches(chapterR, prefix).filter((x) => !untouchedAt(j.untouched, x.path));
     const check = judgeCheck(j.rows.filter((r) => !r.untouched), singles, undefined, state.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {});
-    return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR), singles };
+    return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR), singles, cuts: [...check.cuts, ...check.bars, ...check.narrow] };
   };
   const endsRule = endsRuleOf(state).rule;
   // --keep-below: a reply the study drills below the branch by the tree's own order is a move there, never a comment's line.
@@ -5834,7 +5887,7 @@ async function growCommand(): Promise<number> {
   ] : [];
   const allRuns = [...earlierRuns, thisRun('done')];
   const clockOf = (ms: number) => `${Math.round(ms / 60_000)} min`;
-  const timing = `${partsText(sumParts(allRuns.map((r) => r.parts)), `Where the time went (grow ${system}; ${allRuns.length > 1 ? `${allRuns.length} runs of grow added up` : 'one run'}; this run: ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`)}\n  wall time ${clockOf(allRuns.reduce((a, r) => a + r.ms, 0))} (Stockfish's parts run beside Practical's, so the parts add up to more)${allRuns.length > 1 ? `\n  runs: ${allRuns.map((r, i) => `${i + 1}. ${r.started} ${clockOf(r.ms)} (${r.ended === 'done' ? 'ended' : 'stopped, resumed by the next'})`).join('; ')}` : ''}`;
+  const timing = `${partsText(sumParts(allRuns.map((r) => r.parts)), `Where the time went (grow ${system}; ${allRuns.length > 1 ? `${allRuns.length} runs of grow added up` : 'one run'}; this run: ${runs} run(s) of practical.ts, ${judgeRuns} reading(s) of the judge)`)}\n  wall time ${clockOf(allRuns.reduce((a, r) => a + r.ms, 0))} (Stockfish's parts run beside Practical's, so the parts add up to more)${allRuns.length > 1 ? `\n  runs: ${allRuns.map((r, i) => `${i + 1}. ${r.started} ${clockOf(r.ms)} (${r.ended === 'done' ? 'ended' : r.ended === 'running' ? 'killed or cut off, its parts as of its last minute; resumed by the next' : 'stopped, resumed by the next'})`).join('; ')}` : ''}`;
   const out: string[] = [
     `# grow: ${system}`,
     '',
@@ -5920,6 +5973,12 @@ async function growCommand(): Promise<number> {
     ...(decided?.singles.pairs ?? []).map((l) => `- ${l}`),
     ...(decided?.singles.not ?? []).map((l) => `- not extended: ${l}`),
     '',
+    `## Cut by the judge's own check (${decided?.cut.length ?? 0}; PLAN.md §5.307)`,
+    '',
+    "Drilled replies the judge's check on the result listed as cuts (the measure's, the hard bar and \"unclear, easy answer\" of 2026-12-01, the width rule's), made here unless kept (a bad end carried on, a single-move branch extended); each now a clickable line or a sentence in the comment on our move before it.",
+    '',
+    ...(decided?.cut.length ? decided.cut.map((l) => `- ${l}`) : ['- none']),
+    '',
     `## Findings (${findings.length})`,
     '',
     ...findings.map((f) => `- ${f}`),
@@ -5942,6 +6001,7 @@ async function growCommand(): Promise<number> {
   }
   writeFileSync(join(dir, 'calls.json'), `${JSON.stringify(calls, null, 1)}\n`);
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
+  clearInterval(partsTicker);
   writeFileSync(join(dir, 'grow-parts.txt'), `${timing}\n`);
   saveParts('done');
   writeFileSync(join(dir, 'grow.json'), `${JSON.stringify({ system, root: tree.root, reach: rootReach, ...(pastGames ? { pastGames } : {}), at: shownPath(o.side.where), source: look.sourceText, cuts: cutPaths.map((c) => lineOf(chapter, c)), moved: based.moved, intoRoot: based.intoRoot, positions: lines.ours, drilled: lines.drilled, notes: lines.notes, joined: lines.joined, chapter: chapter.id, after: afters.map((a) => shownPath(a.file)), earlier, grown: all.filter((n) => n.chosen).length, asked: tree.asked, judge: decided ? { rounds: decided.rounds, ok: decided.last.ok } : null, ends: decided?.ends ?? [], keep: decided?.keep ?? [], singles: decided?.singles ?? null, sentences: lines.sentences, findings, stopped, parts: [...parts.values()] }, null, 1)}\n`);
