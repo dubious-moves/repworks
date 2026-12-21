@@ -161,8 +161,18 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   lead, one to one. With rule `the engines outweigh Practical` the tool took the engines' move (Practical's pick named);
   without, ours stayed with the engines' move 4+ win points better. Either way a high item for his list, both numbers in
   it; a plan or system move named as such ("Qxf4 is the plan move; the engines have exf4 7.0 win points better").
-- `ENGINE ONLY` and `SHARP` (his rule of 2026-12-16, rules.md section 1): where Practical had no row or its top was
-  UNVALUED, the tool asked Practical with Maia's replies first; a move that still rests on the engines alone is ENGINE
+- `CDB TIE` / rule `ChessDB breaks the tie` (his rule of 2026-12-21, rules.md section 2, PLAN.md §5.307): within 3 of the
+  top at Practical, ChessDB's best by 15 cp (10 where its best is at 0.00 or under; `grow.cdbTie`) was taken over the move
+  the other rules chose (named, with its rule: a plan or siblings' move gives way), Stockfish not 0.30 against it. A forced
+  move stays, flagged CLOSE with the tie-break's words. Read it like a CLOSE; his to turn back with `--force`.
+- `LOST ROW` (high, the owner, 2026-12-21): the call never said why it did not take a row that was the top on what
+  Practical said, or that both engines had ahead within 5. Never applied silently: grow the position again (since §5.307 a
+  row Practical does not read is a contender, goes to depth 7 and Stockfish, and Maia's re-ask feeds the rules), or
+  `--force` with his reason. `check` counts them (0 in a repertoire study). `growreplay <tree.json.gz> --md replay.md`
+  lists them on an older tree, with the choices the rules of §5.307 change and the asks they need.
+- `ENGINE ONLY` and `SHARP` (his rule of 2026-12-16, rules.md section 1): where Practical had no row or a row near the top
+  was UNVALUED, the tool asked Practical with Maia's replies first (its values feed the ordinary rules; a row it returns
+  unchanged is named: on under 10 games its replies are Maia's already, so what the row lacks is ChessDB's values); a move that still rests on the engines alone is ENGINE
   ONLY (fine in a trial, never in the repertoire: explore it, or decide it by hand and say so in the report), or SHARP
   where the position is an only move, a tactic or a check. Give `--explore-out $W/sharp-F.pgn` and run cdbexplore on it
   (`explore-run`, as for `explore-pgn --moves`) before the system goes into the repertoire; `check` counts ENGINE ONLY

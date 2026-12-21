@@ -3531,3 +3531,22 @@ The technical calls, each with its reason:
   move of ours shown unmarked that is not the repertoire's (NOT THE REPERTOIRE); the skill keeps such a move out of the
   texts too, and leaves it only as a "your move" step's `wrong` answer, which shows only if he plays it again. The bar
   is 2 (`MISTAKE_MIN`), cheap to change.
+## Revision of 2026-12-21 (grow: rows not read never dropped, his ChessDB tie-break, LOST ROW: PLAN.md §5.307)
+- **ChessDB breaks a tie at Practical.** Was: within 3 at Practical, the ordinary rules (the plan move, the data-backed move,
+  the engines only where both are 0.30+ for a row, the siblings' move, the safer move) and Practical's top; ChessDB alone
+  decided nothing. Now: of the rows within 3 of the top, ChessDB's best is taken where it leads our choice by 15 cp, 10 cp
+  where ChessDB has its best at 0.00 or under, unless Stockfish has it 0.30+ below ours; it comes before the plan,
+  data-backed and siblings' moves, a forced move stays (CLOSE). In `moves` such a row is a CHANGE? (ASK where his decision).
+  Why: the owner, 2026-12-21: "When multiple moves have similar practical evaluation but one move has better chessdb, the
+  move with chessdb is probably the better alternative, especially when our position is bad (<0 eval)", of 8. Qd2 at 1. Nc3
+  d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 O-O 6. a3 Bd6 7. Bxd6 Qxd6. The bars (15, 10) are the coordinator's brief, in
+  `audit.json`'s `grow.cdbTie`, his to change. It turns some older calls: the bf5 batch's 5. e3 at 4. f3 e6 (Practical d7
+  56.7 against Qd2 55.7, ChessDB -0.11 against -0.01) reads 5. Qd2 now.
+- **A row Practical does not read (UNVALUED) is never dropped.** Was: "an unvalued row under a readable top is simply not
+  read", and a re-ask with Maia's replies chose its own top alone. Now: it competes on what Practical said, goes to depth 7
+  and Stockfish, Maia's values feed the ordinary rules, and the engines weigh a row still not read. Why: the owner,
+  2026-12-21, of 8. b4 ("Everything was pointing at b4, how could h4 have been chosen?") and 8. Qd2. My call: a move chosen
+  that is still not read stays ENGINE ONLY (his rule of 2026-12-16), so 8. b4 and 8. Qd2 come out ENGINE ONLY until an
+  exploration lets Practical read them.
+- **LOST ROW, a high item `check` counts (0 in a repertoire study).** My call, from the coordinator's brief: a call that
+  leaves the top on what Practical said, or a row both engines prefer within 5, without a word of why.

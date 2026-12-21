@@ -48,6 +48,8 @@ export interface AltSettings {
   refuteAt: number;
   /** The exchange rate's numbers (audit.json's grow.conflict; his rule of 2026-12-16). */
   conflict?: { rate?: number; flag?: number };
+  /** His ChessDB tie-break's bars (audit.json's grow.cdbTie; 2026-12-21). */
+  cdbTie?: { gap?: number; gapBad?: number };
 }
 
 export const ALT_DEFAULTS: AltSettings = { fromMove: 7, practicalGap: 2, sfGap: 0.15, oneIn: 5000, share: 0.1, cost: 0.3, lines: 4, refuteGap: RISK_DEFAULTS.refuteGap, refuteAt: RISK_DEFAULTS.refuteAt };
@@ -139,6 +141,11 @@ export interface AltCandidate {
   refuted?: { main?: string; alt?: string };
   /** CONFLICT (his rule of 2026-12-16, about 14:30 UTC): the engines' best 4+ win points better than the main move, in words. */
   conflict?: string;
+  /**
+   * CDB TIE (his rule of 2026-12-21; grow.ts `cdbTieOf`): ChessDB has the alternative ahead of the main move by the tie-break's
+   * bar while Practical has them within 3: by his rule it would be the main move, not an alternative; in words.
+   */
+  cdbTie?: string;
   plan?: PlanTest;
   replies?: ReplyCheck[];
   verdict: AltVerdict;
@@ -392,6 +399,20 @@ export async function scanAlternatives(chapter: Chapter, prefix: readonly string
       const mainRef = refutedOf(f, f.sp.main, f.main);
       const mainConflict = mainRef ? undefined : conflictOfMain(f, pr);
       if (mainConflict) Object.assign(base, { conflict: mainConflict });
+      // His ChessDB tie-break (2026-12-21), the same bars as grow: the alternative ChessDB's better by 15 cp (10 where its
+      // best is at 0.00 or under) within 3 at Practical, Stockfish not 0.30 against it.
+      {
+        const cm = f.cdb?.find((m) => bare(m.san) === bare(f.sp.main))?.cp;
+        const cx = f.cdb?.find((m) => bare(m.san) === bare(c.san))?.cp;
+        const a = pr?.get(f.sp.main);
+        const b = pr?.get(c.san);
+        const t = { gap: 15, gapBad: 10, ...(s.cdbTie ?? {}) };
+        const bestCdb = f.cdb?.length ? Math.max(...f.cdb.map((m) => m.cp)) : undefined;
+        const bar = bestCdb !== undefined && bestCdb <= 0 ? t.gapBad : t.gap;
+        if (cm !== undefined && cx !== undefined && a !== undefined && b !== undefined && a - b < 3 && cx - cm >= bar && f.main - c.cp < 30) {
+          Object.assign(base, { cdbTie: `ChessDB ${c.san} ${pawns(cx)} against ${f.sp.main} ${pawns(cm)} (${cx - cm} cp, the bar ${bar}), Practical ${a.toFixed(1)} against ${b.toFixed(1)}: by his tie-break (2026-12-21) ${base.altLabel} would be the main move` });
+        }
+      }
       const altRef = refutedOf(f, c.san, c.cp);
       if (mainRef || altRef) Object.assign(base, { refuted: { ...(mainRef ? { main: mainRef } : {}), ...(altRef ? { alt: altRef } : {}) } });
       if (altRef) {
@@ -468,6 +489,7 @@ export function altScanText(scan: AltScan, chapter: Chapter, chapterLabel: strin
     if (c.hisMiss) out.push(`    his training: played ${c.altLabel} for ${c.mainLabel} ${c.hisMiss} time(s)`);
     if (c.refuted?.main) out.push(`    REFUTED: the main move ${c.mainLabel} (his rule of 2026-12-16): ${c.refuted.main}`);
     if (c.conflict) out.push(`    CONFLICT: the main move ${c.mainLabel} (his rule of 2026-12-16, a high item): ${c.conflict}`);
+    if (c.cdbTie) out.push(`    CDB TIE (a high item): ${c.cdbTie}`);
     if (c.plan) {
       out.push(`    ${c.plan.same ? 'SAME PLAN' : 'OTHER PLAN'}: ${c.plan.shared.length} of 3 of our moves shared (${c.plan.shared.join(', ') || 'none'})${c.plan.transposes ? `; transposes to ${c.plan.transposes.line}` : ''}`);
       out.push(`      main: ${plyText(c.plan.mainPlies, pos)}`);

@@ -111,15 +111,27 @@ test("the bf5 batch's choices: each move it chose by hand, by the rule it named"
   assert.equal(root.practical, 'e3');
   assert.match(root.why, /Measured, not chosen: Practical d5 has e3 53\.3 against f3 51\.1/);
 
-  // 4. f3 e6: the batch forced 5. e3 after its depth 7 and the engines; here it is Practical's top at depth 7, a close call.
+  // 4. f3 e6: the batch forced 5. e3 after its depth 7 and the engines. Since his ChessDB tie-break (2026-12-21) it is
+  // 5. Qd2: 1.0 under e3 at depth 7, ChessDB -0.01 against -0.11 (10 cp, the bar where ChessDB's best is at 0.00 or under),
+  // Stockfish 19 -0.12 against -0.25 (not against it).
   const e6 = choose(
     { rows5: rows([['e3', 56.2, 11059, -11], ['h4', 54.9, 10324, -62], ['Qd2', 53.5, 13450, -1], ['a3', 52.0, 6711, -28], ['g4', 51.5, 193669, 0], ['e4', 47.9, 5651, -103]]) },
     { rows7: rows([['e3', 56.7, 11059, -11], ['h4', 55.9, 10324, -62], ['Qd2', 55.7, 13450, -1]]), sf: { e3: -25, h4: -84, Qd2: -12 } },
   );
-  assert.equal(e6.move, 'e3');
-  assert.equal(e6.rule, 'Practical');
+  assert.equal(e6.move, 'Qd2');
+  assert.equal(e6.rule, 'ChessDB breaks the tie');
+  assert.equal(e6.practical, 'e3');
+  assert.ok(e6.flags.includes('CLOSE'));
+  assert.match(e6.why, /ChessDB Qd2 -0\.01 against e3 -0\.11, 10 cp ahead \(the bar 10, ChessDB's best at 0\.00 or under\)/);
   assert.deepEqual(e6.asked, ['d7 e3,h4,Qd2', 'sf e3,h4,Qd2'], 'the three rows within 3 at depth 5 go to depth 7 and to Stockfish; g4, 4.7 under, does not');
-  assert.ok(!e6.flags.includes('CLOSE'), 'Practical\'s top kept: no CLOSE (h4-plan-2026-12-16: CLOSE only where the choice moved off the top or the siblings\' move)');
+  // The same with ChessDB's best above 0.00: the bar is 15, and 10 cp does not break the tie; Practical's top stands, no CLOSE.
+  const e6up = choose(
+    { rows5: rows([['e3', 56.2, 11059, 39], ['h4', 54.9, 10324, -12], ['Qd2', 53.5, 13450, 49], ['a3', 52.0, 6711, 22], ['g4', 51.5, 193669, 0], ['e4', 47.9, 5651, -53]]) },
+    { rows7: rows([['e3', 56.7, 11059, 39], ['h4', 55.9, 10324, -12], ['Qd2', 55.7, 13450, 49]]), sf: { e3: 25, h4: -34, Qd2: 38 } },
+  );
+  assert.equal(e6up.move, 'e3');
+  assert.equal(e6up.rule, 'Practical');
+  assert.ok(!e6up.flags.includes('CLOSE'), 'Practical\'s top kept: no CLOSE (h4-plan-2026-12-16: CLOSE only where the choice moved off the top or the siblings\' move)');
 
   // 4. f3 Nc6: the batch kept 5. g4, the f3 system's move, against an edge of 0.8 at depth 7 (a plan move here: its twins are in other lines).
   const plan = { move: 'g4', reason: "The f3 system's move with ...Nf6 in, as after 2... Bf5 3. f3 Nf6 and 2... c6 3. Bf4 Bf5 4. f3 Nf6." };
@@ -198,9 +210,15 @@ test('what it asks for before it decides, and the rules between close rows', () 
   // Both engines clearly for the row 1.5 under: the engines decide.
   const lifted = chooseMove({ rows5: base, rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 60]]), sf: sfMap({ Nf3: 10, Bd3: 55 }) });
   assert.ok('chosen' in lifted && lifted.chosen.move === 'Bd3' && lifted.chosen.rule === 'the engines decide');
-  // One engine only: Practical's top stands.
-  const kept = chooseMove({ rows5: base, rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 60]]), sf: sfMap({ Nf3: 10, Bd3: 20 }) });
+  // One engine only (Stockfish 0.45 for Bd3, ChessDB 0.05: under the tie-break's 15 cp): Practical's top stands.
+  const kept = chooseMove({ rows5: base, rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 25]]), sf: sfMap({ Nf3: 10, Bd3: 55 }) });
   assert.ok('chosen' in kept && kept.chosen.move === 'Nf3' && !kept.chosen.flags.includes('CLOSE'));
+  // ChessDB alone 0.40 ahead within 3 (his tie-break, 2026-12-21), Stockfish not 0.30 against it: ChessDB's best.
+  const tied = chooseMove({ rows5: base, rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 60]]), sf: sfMap({ Nf3: 10, Bd3: 20 }) });
+  assert.ok('chosen' in tied && tied.chosen.move === 'Bd3' && tied.chosen.rule === 'ChessDB breaks the tie' && tied.chosen.flags.includes('CLOSE'));
+  // Stockfish 0.30 or more against it: not taken.
+  const sfAgainst = chooseMove({ rows5: base, rows7: rows([['Nf3', 60.5, 5000, 20], ['Bd3', 59, 4000, 60]]), sf: sfMap({ Nf3: 50, Bd3: 20 }) });
+  assert.ok('chosen' in sfAgainst && sfAgainst.chosen.move === 'Nf3');
   // The siblings' move 1.5 under is kept; with an engine clearly against it, it is not.
   const sib = { move: 'Bd3', text: '4... c5 and 4... a6 at 1. Nc3 d5' };
   const keepSib = chooseMove({ rows5: base, rows7: at7, sibling: sib, sf: sfMap({ Nf3: 10, Bd3: 5 }) });

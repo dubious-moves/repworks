@@ -324,16 +324,23 @@ const fenAt = (line: string) => makeFen(positionAt(sansOf(line))!.toSetup());
 test('no row, or the top UNVALUED: Practical with Maia\'s replies first; still nothing, the engines decide, ENGINE ONLY or SHARP by the stated test', () => {
   const at = '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 O-O 6. h4 c5 7. h5 cxd4 8. exd4 Nc6';
   // The top UNVALUED: Maia asked before the engines.
-  const unvalued: ChooseIn = { rows5: [{ san: 'O-O-O', said: 66, unvalued: 0.4, short: 'UNVALUED 40%', games: 3, cdb: -10 }, { san: 'Bxd6', said: 62, unvalued: 0.3, short: 'UNVALUED 30%', games: 0, cdb: -20 }], fen: fenAt(at) };
+  const unvalued: ChooseIn = { rows5: [{ san: 'O-O-O', said: 66, unvalued: 0.4, short: 'UNVALUED 40%', games: 3, cdb: -15 }, { san: 'Bxd6', said: 62, unvalued: 0.3, short: 'UNVALUED 30%', games: 0, cdb: -20 }], fen: fenAt(at) };
   assert.deepEqual(chooseMove(unvalued), { needs: { maia: true } });
-  const byMaia = chooseMove({ ...unvalued, rowsMaia: [{ san: 'Bxd6', value: 61.0, said: 61, games: 0 }, { san: 'Nge2', value: 59.5, said: 59.5, games: 0 }] });
+  // Maia's values feed the ordinary rules (the owner, 2026-12-21): the rows within 3 go to depth 7 and Stockfish, never the top taken alone.
+  const maia = [{ san: 'O-O-O', value: 60.0, said: 60, games: 3 }, { san: 'Bxd6', value: 61.0, said: 61, games: 0 }, { san: 'Nge2', value: 59.5, said: 59.5, games: 0 }];
+  assert.deepEqual(chooseMove({ ...unvalued, rowsMaia: maia }), { needs: { d7: ['Bxd6', 'O-O-O', 'Nge2'], sf: ['Bxd6', 'O-O-O', 'Nge2'] } });
+  // Depth 7 reads none of them (each UNVALUED there): Maia's values at depth 5 stand, and Practical's top on them is chosen, said so.
+  const short7 = maia.map((r) => ({ san: r.san, said: r.value - 1, unvalued: 0.5, short: 'UNVALUED 50%', games: r.games }));
+  const byMaia = chooseMove({ ...unvalued, rowsMaia: maia, rows7: short7, sf: new Map([['O-O-O', -20], ['Bxd6', -25], ['Nge2', -30]]) });
   assert.ok('chosen' in byMaia);
   assert.equal(byMaia.chosen.rule, 'Practical with Maia');
   assert.equal(byMaia.chosen.move, 'Bxd6');
-  assert.ok(byMaia.chosen.flags.includes('CLOSE') && !byMaia.chosen.flags.includes('ENGINE ONLY'));
-  assert.match(byMaia.chosen.why, /Practical d5 with Maia's likelihood for the replies \(practical\.ts --maia-only\): Bxd6 61\.0, 1\.5 above Nge2 59\.5/);
+  assert.ok(!byMaia.chosen.flags.includes('ENGINE ONLY'));
+  assert.match(byMaia.chosen.why, /Practical with Maia's replies \(practical\.ts --maia-only\) values O-O-O 60\.0 \(was 66\.0 UNVALUED 40%\), Bxd6 61\.0 \(was 62\.0 UNVALUED 30%\)/);
   // Maia gives nothing readable: the engines, and the move marked ENGINE ONLY (a quiet position, the screen's lines close).
-  const quiet = { ...unvalued, rowsMaia: [], sf: new Map([['O-O-O', -10], ['Bxd6', -20]]), screen: [{ san: 'Nge2', cp: -23 }, { san: 'Bxd6', cp: -29 }, { san: 'Qg3', cp: -83 }] };
+  const none7 = [{ san: 'O-O-O', games: 3, short: 'no row at depth 7' }, { san: 'Bxd6', games: 0, short: 'no row at depth 7' }];
+  const quiet = { ...unvalued, rowsMaia: [], rows7: none7, sf: new Map([['O-O-O', -10], ['Bxd6', -20]]), screen: [{ san: 'Nge2', cp: -23 }, { san: 'Bxd6', cp: -29 }, { san: 'Qg3', cp: -83 }] };
+  assert.deepEqual(chooseMove({ ...quiet, rows7: undefined }), { needs: { d7: ['O-O-O', 'Bxd6'] } }, 'a row not read goes to depth 7 like any other (the owner, 2026-12-21)');
   const eng = chooseMove(quiet);
   assert.ok('chosen' in eng);
   assert.ok(eng.chosen.flags.includes('ENGINE ONLY'), eng.chosen.flags.join(','));

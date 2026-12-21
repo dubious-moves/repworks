@@ -18,7 +18,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
-import { UNVALUED_MAX } from '../../src/core/explorer/search.ts';
+import { PE_DEFAULTS, UNVALUED_MAX } from '../../src/core/explorer/search.ts';
 import { lineText } from '../../src/core/study/search.ts';
 import { UNLIKELY } from './clickables.ts';
 import { GUIDE_REACH, GUIDE_SHARE, MID, lowestBar } from './difficulty.ts';
@@ -49,7 +49,7 @@ const same = (a: string, b: string) => bare(a) === bare(b);
  * `engineGap` centipawns (ChessDB's sweep bar, 0.30); a pick on under `few` games gives way to one on `many` or more;
  * `risk`: risk.ts's numbers (the common replies, the margin of a clearly safer move, what is good and bad).
  */
-export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, thin: 20, contenders: 5, risk: RISK_DEFAULTS, sharp: { only: 100, tactic: 50 }, conflict: CONFLICT_DEFAULTS };
+export const GROW_DEFAULTS = { close: 3, contend: 5, engineGap: 30, few: 10, many: 50, thin: 20, contenders: 5, risk: RISK_DEFAULTS, sharp: { only: 100, tactic: 50 }, conflict: CONFLICT_DEFAULTS, cdbTie: { gap: 15, gapBad: 10 } };
 export type GrowNumbers = typeof GROW_DEFAULTS;
 
 /** One candidate at one depth, from our side: Practical's value where it may be read, what it said where not, and the results beside it. */
@@ -70,6 +70,10 @@ export interface Row {
   cdb?: number;
   /** The replies after it of 2% or more, each with Practical's value after it (the report's `--replies`): what risk.ts reads. */
   replies?: ReplyValue[];
+  /** Its value is Practical's with Maia's replies (practical.ts --maia-only), put in for a row Practical did not read (`withMaia`). */
+  by?: 'maia';
+  /** What Practical said before Maia's value was put in, in words. */
+  maiaWas?: string;
 }
 
 /** A candidate as scripts/practical-lib.ts reports it, as far as a row reads it. */
@@ -130,7 +134,8 @@ export type Rule =
   | 'Stockfish decides'
   | 'Stockfish, no row'
   | 'Practical with Maia'
-  | 'the engines outweigh Practical';
+  | 'the engines outweigh Practical'
+  | 'ChessDB breaks the tie';
 
 /** The Stockfish screen's row at the position (audit.ts moves' own search: 1,000,000 nodes, three lines), centipawns from our side. */
 export interface ScreenTop {
@@ -197,6 +202,8 @@ export interface Chosen {
    * (`REFUTATION`) where it is worse for us than the worst common reply: a reply that can happen, not a common one.
    */
   refutation?: { san: string; cp: number; by: string; found?: number; of?: number };
+  /** The rows the decision weighed (the contenders it compared, and the rows its words name with a reason): the lost-row check reads it. */
+  weighed?: string[];
 }
 
 /** The engines' best reply in words, as the risk names it: "REFUTATION 9... Nxd4: found by 2 of 22, ChessDB +1.31 for Black". */
@@ -245,7 +252,9 @@ export function sharpness(fen: string | undefined, screen: readonly ScreenTop[] 
 /** A choice that rests on the engines alone marked: SHARP where the position passes the test, else ENGINE ONLY (his rule of 2026-12-16). */
 function engineMarked(c: Chosen, o: Pick<ChooseIn, 'fen' | 'screen' | 'rowsMaia'>, n: { only: number; tactic: number }): Chosen {
   const sharp = sharpness(o.fen, o.screen, n);
-  const maia = o.rowsMaia?.length ? ` Practical with Maia's replies read no row either (${o.rowsMaia.map((r) => `${r.san} ${r.short ?? v1(r.said)}`).join(', ')}).` : o.rowsMaia ? " Practical with Maia's replies gave no row either." : '';
+  // What Practical with Maia's replies made of the move chosen (`withMaia` names the rest).
+  const m = o.rowsMaia?.length ? find(o.rowsMaia, c.move) : undefined;
+  const maia = o.rowsMaia?.length ? (m?.value !== undefined ? '' : ` Practical with Maia's replies ${m ? `does not read ${c.move} either (${m.short ?? v1(m.said)})` : `has no row for ${c.move}`}.`) : o.rowsMaia ? " Practical with Maia's replies gave no row either." : '';
   return sharp
     ? { ...c, why: `${c.why}${maia} SHARP (${sharp}): the engines may decide here (his rule of 2026-12-16); explore it deeply (grow --explore-out).`, flags: [...new Set([...c.flags, 'SHARP'])] }
     : { ...c, why: `${c.why}${maia} ENGINE ONLY: the move rests on the engines alone, acceptable in a trial, never in the repertoire (his rule of 2026-12-16): explore it, or decide it by hand.`, flags: [...new Set([...c.flags, 'ENGINE ONLY'])] };
@@ -324,7 +333,10 @@ export function refutation(san: string, o: { rows5: readonly Row[]; sf?: Readonl
  *      and this row's is 3 or more above it) is taken where neither engine is clearly against it (the safer move). Both
  *      read at depth 7 only: Practical's value after each reply with our moves chosen to that depth, never the games'
  *      raw score after one move; `riskAfter` reads the choice again on the grown lines;
- *    - else the top.
+ *    - else the top;
+ *    - then his ChessDB tie-break (2026-12-21), which the plan, data-backed and siblings' moves give way to: of the rows within
+ *      `close` of the top, ChessDB's best where it leads our choice by `cdbTie.gap` (`gapBad` at 0.00 or under) and
+ *      Stockfish does not have it `engineGap` below ours; a row near the top still not read that Stockfish is clearly for.
  * 5. The risk of the move chosen is kept with it, whatever the rule: ASK where it has a common reply under 50 and a
  *    candidate within `contend` of it is clearly safer (outside `close` the choice is his), TRAP where its edge rests on
  *    one reply. At depth 5 a row within `contend` of a top it is clearly safer than is a contender (asked at depth 7), as
@@ -332,7 +344,11 @@ export function refutation(san: string, o: { rows5: readonly Row[]; sf?: Readonl
  */
 export function chooseMove(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const got = chooseMoveBase(o);
-  return 'chosen' in got ? weighEngines(o, got.chosen) : got;
+  if (!('chosen' in got)) return got;
+  const weighed = weighEngines(o, got.chosen);
+  if (!('chosen' in weighed)) return weighed;
+  // The lost-row check (the owner, 2026-12-21): a row the call does not say why it was not taken is a high item.
+  return { chosen: markLost(weighed.chosen, lostRows(o, weighed.chosen, o.numbers?.contend ?? GROW_DEFAULTS.contend)) };
 }
 
 /**
@@ -357,9 +373,10 @@ function weighEngines(o: ChooseIn, c: Chosen): { chosen: Chosen } | { needs: Nee
   // Stockfish on our move by name where the screen's lines lack it and some row has a Stockfish eval to set it against.
   if (sfOf(c.move) === undefined && o.rows5.some((r) => !same(r.san, c.move) && sfOf(r.san) !== undefined)) return { needs: { sf: [c.move] } };
   const sfMine = sfOf(c.move);
+  // A row Practical does not read competes on what it said (the owner, 2026-12-21).
   const practicalOf = (rows: readonly Row[] | undefined, a: string, b: string) => {
-    const x = find(rows, a)?.value;
-    const y = find(rows, b)?.value;
+    const x = effOf(find(rows, a));
+    const y = effOf(find(rows, b));
     return x !== undefined && y !== undefined ? { a: x, b: y } : undefined;
   };
   // Every other row the engines read, weighed against ours: its gap in win points (each engine's eval of that move against
@@ -383,18 +400,99 @@ function weighEngines(o: ChooseIn, c: Chosen): { chosen: Chosen } | { needs: Nee
   const head = `CONFLICT (his rule of 2026-12-16: one Practical point for ${n.rate === 1 ? 'one win point' : `${n.rate} win point(s)`}): ${system ? `${bare(c.move)} is ${system}; ` : ''}`;
   const take = takeable[0];
   if (take && c.rule !== 'forced') {
-    return { chosen: { move: take.r.san, rule: 'the engines outweigh Practical', why: `${head}${one(take)}: the engines' gap is as large as Practical's lead or larger, so ${take.r.san} is taken.${flagged.length > 1 ? ` Also: ${flagged.filter((w) => w !== take).map(one).join('; ')}.` : ''} ${bare(c.move)} had been chosen by ${c.rule}: ${c.why}`, numbers: c.numbers, flags: [...new Set(['CONFLICT', 'CLOSE', ...c.flags.filter((f) => !['CLOSE', 'SIBLING DIFFERS', ...(refutedKept ? ['ASK'] : [])].includes(f))])], practical: refutedKept ? c.move : (c.practical ?? c.move) } };
+    return { chosen: { move: take.r.san, rule: 'the engines outweigh Practical', why: `${head}${one(take)}: the engines' gap is as large as Practical's lead or larger, so ${take.r.san} is taken.${flagged.length > 1 ? ` Also: ${flagged.filter((w) => w !== take).map(one).join('; ')}.` : ''} ${bare(c.move)} had been chosen by ${c.rule}: ${c.why}`, numbers: c.numbers, flags: [...new Set(['CONFLICT', 'CLOSE', ...c.flags.filter((f) => !['CLOSE', 'SIBLING DIFFERS', ...(refutedKept ? ['ASK'] : [])].includes(f))])], practical: refutedKept ? c.move : (c.practical ?? c.move), weighed: [...new Set([...(c.weighed ?? []), c.move, ...flagged.map((w) => w.r.san)])] } };
   }
-  return { chosen: { ...c, why: `${c.why} ${head}${flagged.map(one).join('; ')}: ${take ? "the engines' gap is as large or larger, but the move is forced" : flagged.every((w) => w.lead !== undefined) ? "Practical's lead is larger" : 'Practical has no value for the engines\' move: his to weigh'}, so ${bare(c.move)} stays; a high item for his list.`, flags: [...new Set([...c.flags, 'CONFLICT'])] } };
+  return { chosen: { ...c, weighed: [...new Set([...(c.weighed ?? []), ...flagged.map((w) => w.r.san)])], why: `${c.why} ${head}${flagged.map(one).join('; ')}: ${take ? "the engines' gap is as large or larger, but the move is forced" : flagged.every((w) => w.lead !== undefined) ? "Practical's lead is larger" : 'Practical has no value for the engines\' move: his to weigh'}, so ${bare(c.move)} stays; a high item for his list.`, flags: [...new Set([...c.flags, 'CONFLICT'])] } };
+}
+
+/** A row's number as the rules read it: Practical's value where it may be read, else what it said (an UNVALUED row competes on that, never dropped: the owner, 2026-12-21). */
+export const effOf = (r: Row | undefined): number | undefined => r?.value ?? r?.said;
+
+/**
+ * Practical with Maia's replies (practical.ts --maia-only) put with depth 5's rows (the owner, 2026-12-21: the re-ask feeds
+ * the ordinary rules): a row Practical did not read takes Maia's value where Maia's run reads it (`by: 'maia'`); one Maia's
+ * run returns unchanged, or does not list, stays as it was and is named; a row only Maia's run lists is added. The ne2 batch
+ * (ne2-5th-b-2026-12-20, 8. b4): with the study's Maia on, the replies below a move of under `maiaOnlyBelow` games (10) are
+ * Maia's already, so the re-ask is the same search and returns the row unchanged; what such a row lacks is ChessDB's values.
+ */
+export function withMaia(rows5: readonly Row[], rowsMaia: readonly Row[] | undefined): { rows: Row[]; valued: Row[]; unchanged: Row[]; missing: Row[]; words: string } {
+  if (!rowsMaia) return { rows: [...rows5], valued: [], unchanged: [], missing: [], words: '' };
+  const valued: Row[] = [];
+  const unchanged: Row[] = [];
+  const missing: Row[] = [];
+  const rows = rows5.map((r) => {
+    if (r.value !== undefined) return r;
+    const m = find(rowsMaia, r.san);
+    if (m?.value !== undefined) {
+      const { short: _short, ...rest } = r;
+      const x: Row = { ...rest, value: m.value, said: m.value, by: 'maia', ...(m.unvalued !== undefined ? { unvalued: m.unvalued } : {}), ...(m.replies ? { replies: m.replies } : {}), maiaWas: r.said === undefined ? (r.short ?? 'no value') : `${v1(r.said)} ${r.short ?? 'not read'}` };
+      if (m.unvalued === undefined) delete x.unvalued;
+      valued.push(x);
+      return x;
+    }
+    if (r.said === undefined) return r;
+    if (m) unchanged.push(r);
+    else missing.push(r);
+    return r;
+  });
+  for (const m of rowsMaia) if (m.value !== undefined && !find(rows5, m.san)) rows.push({ ...m, by: 'maia' });
+  const cause = (r: Row) => (r.games < PE_DEFAULTS.maiaOnlyBelow ? `: on ${r.games} game(s) its replies are Maia's already (under ${PE_DEFAULTS.maiaOnlyBelow}), so the re-ask is the same search; what it lacks is ChessDB's values below it (an exploration, or ChessDB's analysis)` : ': what it lacks is ChessDB\'s values below it (an exploration, or ChessDB\'s analysis)');
+  const words = [
+    valued.length ? `Practical with Maia's replies (practical.ts --maia-only) values ${valued.map((r) => `${r.san} ${v1(r.value)} (was ${r.maiaWas})`).join(', ')}` : '',
+    ...unchanged.map((r) => `the re-ask with Maia's replies returned ${r.san} unchanged (${v1(r.said)}, ${r.short ?? 'not read'})${cause(r)}`),
+    missing.length ? `the re-ask with Maia's replies has no row for ${missing.map((r) => `${r.san} (${v1(r.said)}, ${r.short ?? 'not read'})`).join(', ')}` : '',
+  ].filter(Boolean);
+  return { rows, valued, unchanged, missing, words: words.length ? `${words.join('; ')}.` : '' };
+}
+
+/**
+ * His ChessDB tie-break (the owner, 2026-12-21: "When multiple moves have similar practical evaluation but one move has better
+ * chessdb, the move with chessdb is probably the better alternative, especially when our position is bad (<0 eval)"): of the
+ * rows within `close` of the top at Practical (each read at the deepest depth it has, an UNVALUED row by what Practical said),
+ * ChessDB's best, where it leads `ours` by `gap` centipawns or more (`gapBad` where ChessDB has its best at 0.00 or under) and
+ * Stockfish does not have it `engineGap` or more below ours. Undefined: no such row.
+ */
+export function cdbTieOf(field: readonly Row[], ours: string, sf: (san: string) => number | undefined, n: { gap: number; gapBad: number; engineGap: number }): { row: Row; lead: number; bar: number; text: string } | undefined {
+  const mine = find(field, ours);
+  const withCdb = field.filter((r) => r.cdb !== undefined);
+  if (mine?.cdb === undefined || !withCdb.length) return undefined;
+  const best = withCdb.reduce((a, b) => (b.cdb! > a.cdb! ? b : a));
+  if (same(best.san, ours)) return undefined;
+  const lead = best.cdb! - mine.cdb;
+  const bar = best.cdb! <= 0 ? n.gapBad : n.gap;
+  if (lead < bar) return undefined;
+  const a = sf(ours);
+  const b = sf(best.san);
+  if (a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b) && a - b >= n.engineGap) return undefined;
+  return { row: best, lead, bar, text: `ChessDB ${best.san} ${pawn(best.cdb)} against ${bare(ours)} ${pawn(mine.cdb)}, ${lead} cp ahead (the bar ${bar}${best.cdb! <= 0 ? ', ChessDB\'s best at 0.00 or under' : ''}), Stockfish 19 ${pawn(b)} against ${pawn(a)}` };
 }
 
 function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const n = { ...GROW_DEFAULTS, ...(o.numbers ?? {}) };
   const rn = { ...RISK_DEFAULTS, ...(n.risk ?? {}) };
-  const numbers = () => numbersText(o);
+  const tieN = { ...GROW_DEFAULTS.cdbTie, ...(n.cdbTie ?? {}), engineGap: n.engineGap };
+  const eff = (r: Row) => effOf(r)!;
   // The risk of a candidate: from depth 7's replies where it was asked there (`deep`), else depth 5's.
   const riskIn = { ...(o.at ? { reach: o.at.reach, bar: o.at.bar } : {}), numbers: rn };
-  const riskAt = (san: string, deep = true) => riskOf((deep ? find(o.rows7, san)?.replies : undefined) ?? find(o.rows5, san)?.replies, riskIn);
+  // The named candidates: each must have a row at depth 5 before anything is read.
+  const named = [o.forced?.move, o.prefer?.move, o.sibling?.move, ...(o.transposes ?? []).map((t) => t.move)].filter((m): m is string => m !== undefined);
+  const lacking = [...new Set(named.map(bare))].filter((m) => !find(o.rows5, m));
+  if (lacking.length) return { needs: { d5: lacking } };
+  const sfOf = (san: string) => (o.sf ? [...o.sf].find(([k]) => same(k, san))?.[1] : undefined);
+  /** Stockfish 19 on a move: searched by name, else the screen's line. */
+  const sfAny = (san: string) => sfOf(san) ?? o.screen?.find((t) => same(t.san, san))?.cp;
+
+  // Practical with Maia's replies (his rule of 2026-12-16), asked where Practical has no row or a row it does not read is
+  // within `contend` of the top; its values feed the ordinary rules (the owner, 2026-12-21), never the top taken alone.
+  const said0 = o.rows5.filter((r) => effOf(r) !== undefined);
+  const first5 = said0.length ? said0.reduce((a, b) => (eff(b) > eff(a) ? b : a)) : undefined;
+  const unreadNear = first5 ? said0.filter((r) => r.value === undefined && eff(first5) - eff(r) < n.contend) : [];
+  if (!o.forced && (!first5 || unreadNear.length) && !o.rowsMaia) return { needs: { maia: true } };
+  const maia = withMaia(o.rows5, o.forced ? undefined : o.rowsMaia);
+  const rows5 = maia.rows;
+  const numbers = () => `${numbersText(o)}${o.rowsMaia?.length ? `; Practical with Maia ${o.rowsMaia.map((r) => `${r.san} ${r.value !== undefined ? v1(r.value) : `${v1(r.said)} (${r.short ?? 'not read'})`}`).join(', ')}` : ''}`;
+  const maiaWords = maia.words ? ` ${maia.words}` : '';
+  const riskAt = (san: string, deep = true) => riskOf((deep ? find(o.rows7, san)?.replies : undefined) ?? find(rows5, san)?.replies, riskIn);
   const saferThan = (a: string, b: string, deep = true) => clearlySafer(riskAt(a, deep), riskAt(b, deep), rn);
   const riskWords = (san: string, deep = true) => `${san}: ${riskText(riskAt(san, deep), o.at?.ply, rn)}`;
   /** The choice with its risk: the numbers, the words for it and the rows beside it, TRAP where its edge rests on one reply, ASK where a row near it is clearly safer. */
@@ -403,8 +501,8 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     const others = [...new Set(beside.map(bare))].filter((m) => !same(m, c.move) && riskAt(m));
     if (!mine && !others.length) return { chosen: c };
     const out: Chosen = { ...c, risk: { text: [riskWords(c.move), ...others.map((m) => riskWords(m))].join('; '), ...(mine ? { worst: mine.worst.v, spread: mine.spread, under: mine.under } : {}) } };
-    const v5 = (san: string) => find(o.rows5, san)?.value;
-    const safer = c.rule === 'the safer move' ? [] : o.rows5.filter((r) => r.value !== undefined && !same(r.san, c.move) && (v5(c.move) ?? -Infinity) - r.value < n.contend && saferThan(r.san, c.move)).sort((a, b) => riskAt(b.san)!.worst.v - riskAt(a.san)!.worst.v);
+    const v5 = (san: string) => find(rows5, san)?.value;
+    const safer = c.rule === 'the safer move' ? [] : rows5.filter((r) => r.value !== undefined && !same(r.san, c.move) && (v5(c.move) ?? -Infinity) - r.value < n.contend && saferThan(r.san, c.move)).sort((a, b) => riskAt(b.san)!.worst.v - riskAt(a.san)!.worst.v);
     if (safer.length) out.flags = [...new Set([...out.flags, 'ASK'])];
     if (mine?.trap) {
       const t = mine.trap;
@@ -417,38 +515,26 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     }
     return { chosen: out };
   };
-  // The candidates named: each must have a row at depth 5 before anything is read.
-  const named = [o.forced?.move, o.prefer?.move, o.sibling?.move, ...(o.transposes ?? []).map((t) => t.move)].filter((m): m is string => m !== undefined);
-  const lacking = [...new Set(named.map(bare))].filter((m) => !find(o.rows5, m));
-  if (lacking.length) return { needs: { d5: lacking } };
 
-  const said = o.rows5.filter((r) => r.said !== undefined);
-  const readable = o.rows5.filter((r) => r.value !== undefined);
-  const top5said = said.length ? said.reduce((a, b) => (b.said! > a.said! ? b : a)) : undefined;
+  const said = rows5.filter((r) => effOf(r) !== undefined);
+  const top5said = o.rows5.filter((r) => r.said !== undefined).reduce<Row | undefined>((a, b) => (!a || b.said! > a.said! ? b : a), undefined);
 
   if (o.forced) {
     const f = find(o.rows5, o.forced.move)!;
     const lead = top5said && f.said !== undefined && !same(top5said.san, f.san) ? top5said.said! - f.said : 0;
-    return withRisk({ move: f.san, rule: 'forced', why: `${o.forced.reason}${top5said && !same(top5said.san, f.san) ? ` Measured, not chosen: Practical d5 has ${top5said.san} ${v1(top5said.said)} against ${f.san} ${v1(f.said)}.` : ''}`, numbers: numbers(), flags: lead >= n.close ? ['ASK'] : [], ...(top5said && !same(top5said.san, f.san) ? { practical: top5said.san } : {}) }, top5said ? [top5said.san] : []);
+    // His ChessDB tie-break read beside a forced move: the move stays, flagged CLOSE where the tie-break would take another.
+    const topF = said.length ? said.reduce((a, b) => (eff(b) > eff(a) ? b : a)) : undefined;
+    const tie = topF ? cdbTieOf(said.filter((r) => eff(topF) - eff(r) < n.close || same(r.san, f.san)), f.san, sfAny, tieN) : undefined;
+    const tieWords = tie ? ` His ChessDB tie-break (2026-12-21) would take ${tie.row.san} (${tie.text}); the move is forced, so it stays: CLOSE.` : '';
+    return withRisk({ move: f.san, rule: 'forced', why: `${o.forced.reason}${top5said && !same(top5said.san, f.san) ? ` Measured, not chosen: Practical d5 has ${top5said.san} ${v1(top5said.said)} against ${f.san} ${v1(f.said)}.` : ''}${tieWords}`, numbers: numbers(), flags: [...(lead >= n.close ? ['ASK'] : []), ...(tie ? ['CLOSE'] : [])], ...(top5said && !same(top5said.san, f.san) ? { practical: top5said.san } : tie ? { practical: tie.row.san } : {}), weighed: said.map((r) => r.san) }, top5said ? [top5said.san] : []);
   }
-  // Practical with Maia's replies (his rule of 2026-12-16): where Practical has no row, or its top rests on UNVALUED
-  // replies, Practical is asked again with Maia's likelihood for the replies before the engines decide.
-  const maiaReadable = (o.rowsMaia ?? []).filter((r) => r.value !== undefined);
-  const byMaia = (why: string): { chosen: Chosen } => {
-    const top = maiaReadable.reduce((a, b) => (b.value! > a.value! ? b : a));
-    const second = maiaReadable.filter((r) => r !== top).sort((a, b) => b.value! - a.value!)[0];
-    return withRisk({ move: top.san, rule: 'Practical with Maia', why: `${why}; Practical d5 with Maia's likelihood for the replies (practical.ts --maia-only): ${top.san} ${v1(top.value)}${second ? `, ${v1(top.value! - second.value!)} above ${second.san} ${v1(second.value)}` : ', the only row'}.`, numbers: `${numbers()}; Practical with Maia ${maiaReadable.map((r) => `${r.san} ${v1(r.value)}`).join(', ')}`, flags: second && top.value! - second.value! < n.close ? ['CLOSE'] : [] }, second ? [second.san] : []);
-  };
   const sharpN = { ...GROW_DEFAULTS.sharp, ...(n.sharp ?? {}) };
-  if (!top5said) {
-    if (!o.rowsMaia) return { needs: { maia: true } };
-    if (maiaReadable.length) return byMaia('Practical has no row here (no games at the position and no move of ChessDB\'s)');
-    // No row with a value: no games here and no move of ChessDB's. Stockfish's best, said as a judgement.
+  if (!said.length) {
+    // No row with a value: no games here and no move of ChessDB's, and Maia's re-ask none either. Stockfish's best, said as a judgement.
     if (!o.best) return { needs: { best: true } };
     return { chosen: engineMarked({ move: o.best, rule: 'Stockfish, no row', why: `Practical has no row here (no games at the position and no move of ChessDB's): Stockfish 19's best, ${o.best}. A judgement, not a measured choice.`, numbers: numbers(), flags: ['ASK'] }, o, sharpN) };
   }
   const cdbGap = (a: Row, b: Row) => (a.cdb !== undefined && b.cdb !== undefined ? a.cdb - b.cdb : undefined);
-  const sfOf = (san: string) => (o.sf ? [...o.sf].find(([k]) => same(k, san))?.[1] : undefined);
   const sfGap = (a: Row, b: Row) => {
     const x = sfOf(a.san);
     const y = sfOf(b.san);
@@ -456,87 +542,73 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   };
   const needSf = (rows: readonly Row[]) => rows.filter((r) => sfOf(r.san) === undefined).map((r) => r.san);
 
-  // 2. Practical's top rests 25%+ on replies ChessDB gives no value: its gap is not read, and the engines decide among the
-  // rows near it (rules.md section 2; the bf5 batch's rule: ChessDB's best, Stockfish where ChessDB is level or it clearly disagrees).
-  if (top5said.value === undefined) {
-    if (!o.rowsMaia) return { needs: { maia: true } };
-    if (maiaReadable.length) return byMaia(`Practical's top is not read (${top5said.san} ${v1(top5said.said)} ${top5said.short}; PLAN.md §5.245)`);
-    const set = said.filter((r) => top5said.said! - r.said! < n.contend).sort((a, b) => b.said! - a.said!).slice(0, Math.max(n.contenders, 6));
-    const ask = needSf(set);
-    if (ask.length) return { needs: { sf: ask } };
-    const head = `Practical's top is not read (${top5said.san} ${v1(top5said.said)} ${top5said.short}; PLAN.md §5.245)`;
-    const sf = (r: Row) => sfOf(r.san) ?? -Infinity;
-    const byCdb = [...set].sort((a, b) => (b.cdb ?? -Infinity) - (a.cdb ?? -Infinity) || sf(b) - sf(a) || b.said! - a.said!);
-    const first = byCdb[0]!;
-    // CLOSE where the choice moved off what Practical said was its top, or off the siblings' move near it (below).
-    const sibNear = (r: Row) => {
-      const x = o.sibling && !same(o.sibling.move, r.san) ? find(o.rows5, o.sibling.move) : undefined;
-      return x?.said !== undefined && Math.abs((r.said ?? 0) - x.said) < n.close;
-    };
-    const done = (r: Row, rule: Rule, why: string): { chosen: Chosen } => ({ chosen: engineMarked({ move: r.san, rule, why: `${head}: ${why}`, numbers: numbers(), flags: [...(!same(top5said.san, r.san) || sibNear(r) ? ['CLOSE'] : []), ...(o.sibling && !same(o.sibling.move, r.san) ? ['SIBLING DIFFERS'] : [])], ...(same(top5said.san, r.san) ? {} : { practical: top5said.san }) }, o, sharpN) });
-    // Stockfish clearly for another row that ChessDB does not clearly have under its best: ChessDB is level or shallow there.
-    const bySf = [...set].sort((a, b) => sf(b) - sf(a));
-    const other = bySf[0]!;
-    if (other !== first && sf(other) - sf(first) >= n.engineGap && (first.cdb === undefined || other.cdb === undefined || first.cdb - other.cdb < n.engineGap)) return done(other, 'Stockfish decides', `ChessDB is level or close (${first.san} ${pawn(first.cdb)}, ${other.san} ${pawn(other.cdb)}), and Stockfish 19 has ${other.san} ${pawn(sfOf(other.san))} against ${first.san} ${pawn(sfOf(first.san))}.`);
-    if (first.cdb === undefined) return done(bySf[0]!, 'Stockfish decides', `ChessDB has no eval of these rows: Stockfish 19's first, ${bySf[0]!.san} ${pawn(sfOf(bySf[0]!.san))}.`);
-    const second = byCdb[1];
-    return done(first, 'ChessDB decides', `ChessDB's best of the rows within ${n.contend} of it, ${first.san} ${pawn(first.cdb)}${second ? ` (then ${second.san} ${pawn(second.cdb)})` : ''}; Stockfish 19 ${set.map((r) => `${r.san} ${pawn(sfOf(r.san))}`).join(', ')}.`);
-  }
-
-  // 3. The readable rows at depth 5.
-  const top5 = readable.reduce((a, b) => (b.value! > a.value! ? b : a));
+  // 3. The rows at depth 5, a row Practical does not read by what it said (never dropped: the owner, 2026-12-21).
+  const top5 = said.reduce((a, b) => (eff(b) > eff(a) ? b : a));
+  const topUnread = top5.value === undefined;
   // REFUTED (his rule of 2026-12-16, `refutation`): Practical's top that both engines refute is never chosen on Practical
   // alone; a plan move that is refuted is not kept.
   const refuted = (san: string) => refutation(san, o, rn.refuteGap, rn.refuteAt);
   {
-    const pr = o.prefer ? find(o.rows5, o.prefer.move) : undefined;
+    const pr = o.prefer ? find(rows5, o.prefer.move) : undefined;
     const ask = [top5, ...(pr && pr !== top5 ? [pr] : [])].filter((r) => refuted(r.san).state === 'need-sf').map((r) => r.san);
     if (ask.length) return { needs: { sf: ask } };
     if (pr && refuted(pr.san).state === 'yes') {
       const got = chooseMove({ ...o, prefer: undefined });
       if ('needs' in got) return got;
       const c = got.chosen;
-      return { chosen: { ...c, why: `${c.why} REFUTED: the plan move ${pr.san} (${o.prefer!.reason}) is not kept: ${refuted(pr.san).text} (his rule of 2026-12-16: never on Practical alone).`, flags: [...new Set([...c.flags, 'REFUTED', 'ASK'])] } };
+      return { chosen: { ...c, why: `${c.why} REFUTED: the plan move ${pr.san} (${o.prefer!.reason}) is not kept: ${refuted(pr.san).text} (his rule of 2026-12-16: never on Practical alone).`, flags: [...new Set([...c.flags, 'REFUTED', 'ASK'])], weighed: [...new Set([...(c.weighed ?? []), pr.san])] } };
     }
   }
   const topRefuted = refuted(top5.san).state === 'yes';
   // The moves the engines keep within `refuteWithin` of a refuted top: contenders (depth 7 decides among them).
   let kept: Row[] = [];
   if (topRefuted) {
-    const near = readable.filter((r) => r !== top5 && top5.value! - r.value! < rn.refuteWithin).sort((a, b) => b.value! - a.value!);
+    const near = said.filter((r) => r !== top5 && eff(top5) - eff(r) < rn.refuteWithin).sort((a, b) => eff(b) - eff(a));
     const ask = near.filter((r) => refuted(r.san).state === 'need-sf').map((r) => r.san);
     if (ask.length) return { needs: { sf: ask } };
     kept = near.filter((r) => refuted(r.san).state === 'no');
     if (!kept.length) {
-      const other = readable.filter((r) => r !== top5 && refuted(r.san).state !== 'yes').sort((a, b) => b.value! - a.value!)[0];
-      return withRisk({ move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(top5.value)}. REFUTED: ${refuted(top5.san).text}; no move the engines keep is within ${rn.refuteWithin} of it at Practical${other ? ` (the best, ${other.san} ${v1(other.value)}, is ${v1(top5.value! - other.value!)} under)` : ''}: his to weigh (his rule of 2026-12-16).`, numbers: numbers(), flags: ['REFUTED', 'ASK'], ...(other ? { practical: other.san } : {}) }, other ? [other.san] : []);
+      const other = said.filter((r) => r !== top5 && refuted(r.san).state !== 'yes').sort((a, b) => eff(b) - eff(a))[0];
+      return withRisk({ move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(eff(top5))}${topUnread ? ` (${top5.short ?? 'not read'})` : ''}. REFUTED: ${refuted(top5.san).text}; no move the engines keep is within ${rn.refuteWithin} of it at Practical${other ? ` (the best, ${other.san} ${v1(eff(other))}, is ${v1(eff(top5) - eff(other))} under)` : ''}: his to weigh (his rule of 2026-12-16).${maiaWords}`, numbers: numbers(), flags: ['REFUTED', 'ASK'], ...(other ? { practical: other.san } : {}), weighed: said.filter((r) => eff(top5) - eff(r) < rn.refuteWithin).map((r) => r.san) }, other ? [other.san] : []);
     }
   }
   const isNamed = (r: Row) => named.some((m) => same(m, r.san)) && !(o.forced && same(o.forced.move, r.san));
   // A top on a handful of games: the rows with games behind it are contenders (the data-backed rule reads them at depth 7).
-  const dataBacked5 = top5.games < n.few ? (readable.filter((r) => r.games >= Math.max(n.few, n.thin) && top5.value! - r.value! < n.close).sort((a, b) => b.value! - a.value!)[0] ?? readable.filter((r) => r.games >= n.many).sort((a, b) => b.value! - a.value!)[0]) : undefined;
+  const dataBacked5 = top5.games < n.few ? (said.filter((r) => r.games >= Math.max(n.few, n.thin) && eff(top5) - eff(r) < n.close).sort((a, b) => eff(b) - eff(a))[0] ?? said.filter((r) => r.games >= n.many).sort((a, b) => eff(b) - eff(a))[0]) : undefined;
   // The screen's best, where it has the provisional choice 0.50 or more behind (a FLAG, unless ours wins by two pawns): a candidate.
   const screenBest = o.screen?.[0];
   const topAtScreen = o.screen?.find((t) => same(t.san, top5.san));
   const flagged = screenBest !== undefined && !same(screenBest.san, top5.san) && (topAtScreen === undefined || (screenBest.cp - topAtScreen.cp >= FLAG_CP && topAtScreen.cp < WON_CP));
-  if (flagged && topAtScreen !== undefined && !find(o.rows5, screenBest.san)) return { needs: { d5: [screenBest.san] } };
-  const flagRow = flagged && topAtScreen !== undefined ? find(o.rows5, screenBest.san) : undefined;
+  if (flagged && topAtScreen !== undefined && !find(rows5, screenBest.san)) return { needs: { d5: [screenBest.san] } };
+  const flagRow = flagged && topAtScreen !== undefined ? find(rows5, screenBest.san) : undefined;
+  // A top Practical does not read: its lead is not read either, so the rows within `contend` of what it said are contenders
+  // (rule 2's set); else those within `close`. A row it does not read is one by the same bars as a readable one.
+  const bar = topUnread ? n.contend : n.close;
   const contenders = [...new Set([
     top5,
-    ...readable.filter((r) => top5.value! - r.value! < n.close),
-    ...readable.filter((r) => isNamed(r) && top5.value! - r.value! < n.contend),
+    ...said.filter((r) => eff(top5) - eff(r) < bar),
+    ...said.filter((r) => isNamed(r) && eff(top5) - eff(r) < n.contend),
     // A row clearly safer than the top (its worst common reply against the top's, which is under 50): depth 7 reads both.
-    ...readable.filter((r) => r !== top5 && top5.value! - r.value! < n.contend && saferThan(r.san, top5.san, false)),
+    ...said.filter((r) => r !== top5 && r.value !== undefined && eff(top5) - eff(r) < n.contend && saferThan(r.san, top5.san, false)),
     ...(dataBacked5 ? [dataBacked5] : []),
     ...kept.slice(0, 2),
-  ])].sort((a, b) => b.value! - a.value!).slice(0, n.contenders);
-  if (topRefuted && !contenders.some((r) => kept.includes(r))) contenders.splice(n.contenders - 1, 1, kept[0]!);
+  ])].sort((a, b) => eff(b) - eff(a)).slice(0, topUnread ? Math.max(n.contenders, 6) : n.contenders);
+  if (topRefuted && !contenders.some((r) => kept.includes(r))) contenders.splice(contenders.length - 1, 1, kept[0]!);
   const flags: string[] = flagRow ? ['FLAG'] : [];
-  const flagWords = flagRow ? ` The screen has ${top5.san} ${((screenBest!.cp - topAtScreen!.cp) / 100).toFixed(2)} behind ${screenBest!.san}; Practical has ${screenBest!.san} ${v1(flagRow.value ?? flagRow.said)}.` : '';
-  if (contenders.length === 1) {
-    const second = readable.filter((r) => r !== top5).sort((a, b) => b.value! - a.value!)[0];
+  const flagWords = flagRow ? ` The screen has ${top5.san} ${((screenBest!.cp - topAtScreen!.cp) / 100).toFixed(2)} behind ${screenBest!.san}; Practical has ${screenBest!.san} ${v1(effOf(flagRow))}.` : '';
+  /** Rows within `contend` of the choice that both engines have ahead of it, not among those weighed: said why in words (the lost-row check reads them). */
+  const aside = (move: string, weighed: readonly string[]): { words: string; sans: string[] } => {
+    const mine = find(rows5, move);
+    if (!mine) return { words: '', sans: [] };
+    const out = rows5.filter((r) => !same(r.san, move) && !weighed.some((w) => same(w, r.san)) && effOf(r) !== undefined && eff(mine) - eff(r) < n.contend && enginesAhead(r, mine, sfAny));
+    return { words: out.length ? ` Not contenders: ${out.map((r) => `${r.san} (Practical d5 ${v1(eff(r))}${r.value === undefined ? `, ${r.short ?? 'not read'}` : ''}, ${eff(top5) - eff(r) >= bar ? `${v1(eff(top5) - eff(r))} under the top, outside ${bar}` : `past the ${n.contenders} contenders`}; both engines have it ahead of ${bare(move)}: ChessDB ${pawn(r.cdb)} against ${pawn(mine.cdb)}, Stockfish 19 ${pawn(sfAny(r.san))} against ${pawn(sfAny(move))})`).join('; ')}.` : '', sans: out.map((r) => r.san) };
+  };
+  if (contenders.length === 1 && !topUnread) {
+    const second = said.filter((r) => r !== top5).sort((a, b) => eff(b) - eff(a))[0];
     const differs = o.sibling && !same(o.sibling.move, top5.san);
-    return withRisk({ move: top5.san, rule: 'Practical', why: `Practical d5: ${top5.san} ${v1(top5.value)}${second ? `, ${v1(top5.value! - second.value!)} above ${second.san} ${v1(second.value)}` : ', the only row'}.${differs ? ` The siblings' move ${o.sibling!.move} (${o.sibling!.text}) is ${underText(top5.value!, find(o.rows5, o.sibling!.move))}.` : ''}${flagWords}`, numbers: numbers(), flags: [...flags, ...(differs ? ['SIBLING DIFFERS'] : [])] }, second ? [second.san] : []);
+    const by = top5.by === 'maia';
+    const side = aside(top5.san, [top5.san]);
+    return withRisk({ move: top5.san, rule: by ? 'Practical with Maia' : 'Practical', why: `Practical d5${by ? " with Maia's replies" : ''}: ${top5.san} ${v1(top5.value)}${second ? `, ${v1(top5.value! - eff(second))} above ${second.san} ${v1(eff(second))}${second.value === undefined ? ` (${second.short ?? 'not read'})` : ''}` : ', the only row'}.${differs ? ` The siblings' move ${o.sibling!.move} (${o.sibling!.text}) is ${underText(top5.value!, find(rows5, o.sibling!.move))}.` : ''}${flagWords}${maiaWords}${side.words}`, numbers: numbers(), flags: [...flags, ...(differs ? ['SIBLING DIFFERS'] : [])], weighed: [top5.san, ...side.sans] }, second ? [second.san] : []);
   }
 
   // 4. Depth 7 and Stockfish on the contenders, asked together (the command runs them side by side: the same searches,
@@ -545,33 +617,84 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const sfAsk = needSf(contenders);
   if (lack7.length) return { needs: { d7: contenders.map((r) => r.san), ...(sfAsk.length ? { sf: sfAsk } : {}) } };
   if (sfAsk.length) return { needs: { sf: sfAsk } };
-  const at7 = contenders.map((r) => find(o.rows7, r.san)!).filter((r) => r.value !== undefined);
-  // Depth 7 read no contender (each UNVALUED or short there): depth 5 stands for them.
-  const rows0 = at7.length ? at7 : contenders;
-  const d = at7.length ? 7 : 5;
-  const top0 = rows0.reduce((a, b) => (b.value! > a.value! ? b : a));
+  // Each contender read at the deepest depth that reads it: depth 7's value, else depth 5's (Maia's included), else what
+  // Practical said (depth 7's, then 5's). None is dropped (the owner, 2026-12-21: 8. Qd2, UNVALUED, never reached depth 7).
+  const any7 = contenders.some((r) => find(o.rows7, r.san)?.value !== undefined);
+  const depthOfRow = new Map<string, 5 | 7>();
+  const rows0 = contenders.map((r): Row => {
+    const x = find(o.rows7, r.san);
+    const pick = (row: Row, d: 5 | 7) => {
+      depthOfRow.set(bare(row.san), d);
+      return { ...row, cdb: row.cdb ?? r.cdb, games: row.games || r.games };
+    };
+    if (any7 && x?.value !== undefined) return pick(x, 7);
+    if (r.value !== undefined) return pick(r, 5);
+    if (any7 && x?.said !== undefined) return pick(x, 7);
+    return pick(r, 5);
+  });
+  const d = any7 ? 7 : 5;
+  const dOf = (r: Row) => depthOfRow.get(bare(r.san)) ?? 5;
+  const top0 = rows0.reduce((a, b) => (eff(b) > eff(a) ? b : a));
   // A refuted contender is never chosen while one the engines keep is there (his rule of 2026-12-16); each contender has
   // Stockfish by now.
   const gone = rows0.filter((r) => refuted(r.san).state === 'yes');
   const rows = gone.length && gone.length < rows0.length ? rows0.filter((r) => !gone.includes(r)) : rows0;
-  const top = rows.reduce((a, b) => (b.value! > a.value! ? b : a));
-  const refutedWords = rows !== rows0 ? ` REFUTED, so not chosen (his rule of 2026-12-16: never on Practical alone): ${gone.map((r) => `${r.san} (Practical d${d} ${v1(r.value)}; ${refuted(r.san).text})`).join('; ')}.` : '';
-  const gap = (r: Row) => top.value! - r.value!;
-  const within = rows.filter((r) => r !== top && gap(r) < n.close);
-  const forIt = (r: Row) => (cdbGap(r, top) ?? -Infinity) >= n.engineGap && (sfGap(r, top) ?? -Infinity) >= n.engineGap;
-  const against = (r: Row) => (cdbGap(top, r) ?? -Infinity) >= n.engineGap || (sfGap(top, r) ?? -Infinity) >= n.engineGap;
-  const engines = (r: Row) => `ChessDB ${r.san} ${pawn(r.cdb)} against ${top.san} ${pawn(top.cdb)}, Stockfish 19 ${pawn(sfOf(r.san))} against ${pawn(sfOf(top.san))}`;
-  const at = (r: Row) => `Practical d${d} ${top.san} ${v1(top.value)}, ${r.san} ${v1(r.value)} (${v1(gap(r))} under)`;
-  const out = (r: Row, rule: Rule, why: string, extra: string[] = []): { chosen: Chosen } => {
+  const top = rows.reduce((a, b) => (eff(b) > eff(a) ? b : a));
+  const refutedWords = rows !== rows0 ? ` REFUTED, so not chosen (his rule of 2026-12-16: never on Practical alone): ${gone.map((r) => `${r.san} (Practical d${dOf(r)} ${v1(eff(r))}; ${refuted(r.san).text})`).join('; ')}.` : '';
+  const weighedAll = rows0.map((r) => r.san);
+  const readText = (r: Row) => `${r.san} ${v1(eff(r))}${dOf(r) !== d ? ` (d${dOf(r)})` : ''}${r.value === undefined ? ` (${r.short ?? 'not read'})` : r.by === 'maia' ? " (with Maia's replies)" : ''}`;
+  // `wrapped`: `why` holds an earlier call's words, its notes (the screen, REFUTED, Maia's) already in them.
+  const out = (r: Row, rule: Rule, why: string, extra: string[] = [], practicalTop = top0, wrapped = false): { chosen: Chosen } => {
     const differs = o.sibling && !same(o.sibling.move, r.san);
     // CLOSE (to look at) only where the choice moved off Practical's top, or off the siblings' move while that was within
     // `close` of ours (the batch h4-plan-2026-12-16: 104 of F's 236 positions were CLOSE, most of them the top kept with a
     // row within 3, which calls.json's numbers show and no batch needs to read again).
     const sibRow = differs ? rows.find((x) => same(x.san, o.sibling!.move)) : undefined;
-    const close = r !== top || top !== top0 || (sibRow?.value !== undefined && r.value! - sibRow.value < n.close);
+    const close = r !== top || top !== top0 || (sibRow && effOf(sibRow) !== undefined && eff(r) - eff(sibRow) < n.close);
     const lastRefuted = rows0.length === gone.length && gone.includes(r);
-    return withRisk({ move: r.san, rule, why: `${why}${flagWords}${refutedWords}${lastRefuted ? ` REFUTED: ${refuted(r.san).text}; every contender is: his to weigh.` : ''}`, numbers: numbers(), flags: [...new Set([...flags, ...(close ? ['CLOSE'] : []), ...extra, ...(differs ? ['SIBLING DIFFERS'] : []), ...(refutedWords ? ['REFUTED'] : []), ...(lastRefuted ? ['REFUTED', 'ASK'] : [])])], ...(r === top0 ? {} : { practical: top0.san }) }, rows0.map((x) => x.san));
+    const side = aside(r.san, weighedAll);
+    // A choice Practical makes on Maia's values is named so (the source of the value that decided).
+    const ruleNow: Rule = rule === 'Practical' && r.by === 'maia' ? 'Practical with Maia' : rule;
+    return withRisk({ move: r.san, rule: ruleNow, why: wrapped ? `${why}${side.words && !why.includes(side.words) ? side.words : ''}` : `${why}${flagWords}${refutedWords}${lastRefuted ? ` REFUTED: ${refuted(r.san).text}; every contender is: his to weigh.` : ''}${maiaWords}${side.words}`, numbers: numbers(), flags: [...new Set([...flags, ...(close ? ['CLOSE'] : []), ...extra, ...(differs ? ['SIBLING DIFFERS'] : []), ...(refutedWords ? ['REFUTED'] : []), ...(lastRefuted ? ['REFUTED', 'ASK'] : [])])], ...(r === practicalTop ? {} : { practical: practicalTop.san }), weighed: [...weighedAll, ...side.sans] }, rows0.map((x) => x.san));
   };
+
+  // 2, generalised. Practical's top at the deciding depth rests 25%+ on replies ChessDB gives no value (UNVALUED), Maia's
+  // re-ask included: its gap is not read, and the engines decide among the rows within `contend` of what it said (rules.md
+  // section 2; the bf5 batch's rule: ChessDB's best, Stockfish where ChessDB is level or it clearly disagrees). A move still
+  // not read when chosen rests on the engines: ENGINE ONLY, or SHARP by the stated test (his rule of 2026-12-16).
+  if (top.value === undefined) {
+    const set = rows.filter((r) => eff(top) - eff(r) < n.contend).sort((a, b) => eff(b) - eff(a));
+    const head = `Practical's top is not read (${top.san} ${v1(eff(top))} ${top.short ?? 'not read'} at depth ${dOf(top)}; PLAN.md §5.245)`;
+    const sf = (r: Row) => sfOf(r.san) ?? -Infinity;
+    const byCdb = [...set].sort((a, b) => (b.cdb ?? -Infinity) - (a.cdb ?? -Infinity) || sf(b) - sf(a) || eff(b) - eff(a));
+    const first = byCdb[0]!;
+    const sibNear = (r: Row) => {
+      const x = o.sibling && !same(o.sibling.move, r.san) ? find(rows, o.sibling.move) ?? find(rows5, o.sibling.move) : undefined;
+      return x !== undefined && effOf(x) !== undefined && Math.abs(eff(r) - eff(x)) < n.close;
+    };
+    const done = (r: Row, rule: Rule, why: string): { chosen: Chosen } => {
+      const side = aside(r.san, weighedAll);
+      const c: Chosen = { move: r.san, rule, why: `${head}: ${why}${same(r.san, top.san) ? ` ${r.san} is also Practical's top on what it said.` : ''}${refutedWords}${maiaWords}${side.words}`, numbers: numbers(), flags: [...(!same(top.san, r.san) || sibNear(r) ? ['CLOSE'] : []), ...(o.sibling && !same(o.sibling.move, r.san) ? ['SIBLING DIFFERS'] : []), ...(refutedWords ? ['REFUTED'] : [])], ...(same(top.san, r.san) ? {} : { practical: top.san }), weighed: [...weighedAll, ...side.sans] };
+      return { chosen: r.value === undefined ? engineMarked(c, o, sharpN) : c };
+    };
+    // Stockfish clearly for another row that ChessDB does not clearly have under its best: ChessDB is level or shallow there.
+    const bySf = [...set].sort((a, b) => sf(b) - sf(a));
+    const other = bySf[0]!;
+    if (other !== first && sf(other) - sf(first) >= n.engineGap && (first.cdb === undefined || other.cdb === undefined || first.cdb - other.cdb < n.engineGap)) return done(other, 'Stockfish decides', `ChessDB is level or close (${first.san} ${pawn(first.cdb)}, ${other.san} ${pawn(other.cdb)}), and Stockfish 19 has ${other.san} ${pawn(sfOf(other.san))} against ${first.san} ${pawn(sfOf(first.san))}.`);
+    if (first.cdb === undefined) return done(bySf[0]!, 'Stockfish decides', `ChessDB has no eval of these rows: Stockfish 19's first, ${bySf[0]!.san} ${pawn(sfOf(bySf[0]!.san))}.`);
+    const second = byCdb[1];
+    return done(first, 'ChessDB decides', `ChessDB's best of the rows within ${n.contend} of it, ${first.san} ${pawn(first.cdb)}${second ? ` (then ${second.san} ${pawn(second.cdb)})` : ''}; Practical ${set.map(readText).join(', ')}; Stockfish 19 ${set.map((r) => `${r.san} ${pawn(sfOf(r.san))}`).join(', ')}.`);
+  }
+
+  // The readable rows decide by the ordinary rules; the rows near the top Practical does not read are weighed after them,
+  // by his ChessDB tie-break and Stockfish (below).
+  const readable = rows.filter((r) => r.value !== undefined);
+  const gap = (r: Row) => top.value! - eff(r);
+  const within = readable.filter((r) => r !== top && gap(r) < n.close);
+  const forIt = (r: Row) => (cdbGap(r, top) ?? -Infinity) >= n.engineGap && (sfGap(r, top) ?? -Infinity) >= n.engineGap;
+  const against = (r: Row) => (cdbGap(top, r) ?? -Infinity) >= n.engineGap || (sfGap(top, r) ?? -Infinity) >= n.engineGap;
+  const engines = (r: Row) => `ChessDB ${r.san} ${pawn(r.cdb)} against ${top.san} ${pawn(top.cdb)}, Stockfish 19 ${pawn(sfOf(r.san))} against ${pawn(sfOf(top.san))}`;
+  const at = (r: Row) => `Practical d${d} ${top.san} ${v1(top.value)}, ${readText(r)} (${v1(gap(r))} under)`;
   // Risk among the rows near the top (the top and those within `close` of it): a row no engine is clearly against that is clearly safer than `r`.
   const field = [top, ...within];
   // Read at depth 7 only: both rows' replies from the depth 7 report.
@@ -583,55 +706,131 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const enginesAbove = (r: Row) => field.find((x) => x !== r && ((cdbGap(x, r) ?? -Infinity) >= n.engineGap || (sfGap(x, r) ?? -Infinity) >= n.engineGap));
   /** A named move kept within `close` of the top (the top itself included) where no engine is clearly against it and no row near the top is clearly safer. */
   const keep = (m: string | undefined, strict = false) => {
-    const r = m === undefined ? undefined : rows.find((x) => same(x.san, m));
+    const r = m === undefined ? undefined : readable.find((x) => same(x.san, m));
     return r && gap(r) < n.close && !(strict ? enginesAbove(r) : against(r)) && !saferOf(r) ? r : undefined;
   };
-  // A plan move first (the batch h4-plan-2026-12-16: a --prefer that was Practical's own top lost to the siblings' move, and
-  // the data-backed rule overrode another): kept within `close` of the top, the top included, where neither engine has a
-  // row near the top clearly above it. Before the data-backed rule, the engines' rule, a transposition and the siblings.
-  const plan = keep(o.prefer?.move, true);
-  if (plan) return out(plan, 'the plan move', `${o.prefer!.reason} ${plan === top ? `Practical d${d}: ${plan.san} ${v1(plan.value)}, the top${within.length ? `; ${within.map((r) => `${r.san} ${v1(r.value)}`).join(', ')} within ${n.close}` : ''}` : `${at(plan)}: an edge under ${n.close}`}, and neither engine has a row near the top clearly above it (${plan === top ? within.map((r) => engines(r)).join('; ') || `ChessDB ${pawn(plan.cdb)}, Stockfish 19 ${pawn(sfOf(plan.san))}` : engines(plan)}).`);
-  // An edge resting on no games (rules.md section 2: "prefer the data-backed move and Stockfish's best"; the batch
-  // h4-plan-2026-12-16: 8. Bd3 on 108 games, 7.3 under the top on 9, was taken over two rows 0.6 under it on 14 and 20 games
-  // that both engines preferred): the best row on `few` or more games within `close` of the top; else the best on `many` or
-  // more that neither engine has clearly below the top, his to weigh where it is `close` or more under.
-  if (top.games < n.few) {
-    // Never a row on under `thin` games (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information
-    // isn't very trustworthy at that point"): those are no data to back a move with.
-    const backedBy = Math.max(n.few, n.thin);
-    const near = rows.filter((r) => r !== top && r.games >= backedBy && gap(r) < n.close).sort((a, b) => b.value! - a.value! || b.games - a.games)[0];
-    if (near) return out(near, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(near)}; ${near.san} has ${near.games.toLocaleString('en')}): the best row on ${backedBy} or more games within ${n.close} of the top, the data-backed move (rules.md section 2).`);
-    const far = rows.filter((r) => r !== top && r.games >= Math.max(n.many, n.thin) && !against(r)).sort((a, b) => b.value! - a.value!)[0];
-    if (far) return out(far, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(far)}; ${far.san} has ${far.games.toLocaleString('en')}), no row on ${backedBy} or more games is within ${n.close} of it, and neither engine has ${far.san} clearly below it (${engines(far)}): the data-backed move (rules.md section 2).${gap(far) >= n.close ? ' His to weigh: the gap is wide.' : ''}`, gap(far) >= n.close ? ['ASK'] : []);
+  const cascade = (): { chosen: Chosen } => {
+    // A plan move first (the batch h4-plan-2026-12-16: a --prefer that was Practical's own top lost to the siblings' move, and
+    // the data-backed rule overrode another): kept within `close` of the top, the top included, where neither engine has a
+    // row near the top clearly above it. Before the data-backed rule, the engines' rule, a transposition and the siblings.
+    const plan = keep(o.prefer?.move, true);
+    if (plan) return out(plan, 'the plan move', `${o.prefer!.reason} ${plan === top ? `Practical d${d}: ${plan.san} ${v1(plan.value)}, the top${within.length ? `; ${within.map(readText).join(', ')} within ${n.close}` : ''}` : `${at(plan)}: an edge under ${n.close}`}, and neither engine has a row near the top clearly above it (${plan === top ? within.map((r) => engines(r)).join('; ') || `ChessDB ${pawn(plan.cdb)}, Stockfish 19 ${pawn(sfOf(plan.san))}` : engines(plan)}).`);
+    // An edge resting on no games (rules.md section 2: "prefer the data-backed move and Stockfish's best"; the batch
+    // h4-plan-2026-12-16: 8. Bd3 on 108 games, 7.3 under the top on 9, was taken over two rows 0.6 under it on 14 and 20 games
+    // that both engines preferred): the best row on `few` or more games within `close` of the top; else the best on `many` or
+    // more that neither engine has clearly below the top, his to weigh where it is `close` or more under.
+    if (top.games < n.few) {
+      // Never a row on under `thin` games (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information
+      // isn't very trustworthy at that point"): those are no data to back a move with.
+      const backedBy = Math.max(n.few, n.thin);
+      const near = readable.filter((r) => r !== top && r.games >= backedBy && gap(r) < n.close).sort((a, b) => b.value! - a.value! || b.games - a.games)[0];
+      if (near) return out(near, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(near)}; ${near.san} has ${near.games.toLocaleString('en')}): the best row on ${backedBy} or more games within ${n.close} of the top, the data-backed move (rules.md section 2).`);
+      const far = readable.filter((r) => r !== top && r.games >= Math.max(n.many, n.thin) && !against(r)).sort((a, b) => b.value! - a.value!)[0];
+      if (far) return out(far, 'the data-backed move', `${top.san}'s edge rests on ${top.games} game(s) (${at(far)}; ${far.san} has ${far.games.toLocaleString('en')}), no row on ${backedBy} or more games is within ${n.close} of it, and neither engine has ${far.san} clearly below it (${engines(far)}): the data-backed move (rules.md section 2).${gap(far) >= n.close ? ' His to weigh: the gap is wide.' : ''}`, gap(far) >= n.close ? ['ASK'] : []);
+    }
+    // The engines decide: they are clearly for a row within `close` of the top (both `engineGap` or more above it). Of the
+    // rows near the top that neither engine has clearly below that row, Practical's best is taken (the batch
+    // h4-plan-2026-12-16: g4 was taken over the top h4 while Nge2, 0.5 above g4 at depth 7, was not clearly below it at either engine).
+    const lifted = within.filter(forIt).sort((a, b) => b.value! - a.value!)[0];
+    if (lifted) {
+      const notBelow = (r: Row) => (cdbGap(lifted, r) ?? -Infinity) < n.engineGap && (sfGap(lifted, r) ?? -Infinity) < n.engineGap;
+      const best = field.filter((r) => r !== top && notBelow(r)).sort((a, b) => b.value! - a.value!)[0] ?? lifted;
+      return out(best, 'the engines decide', best === lifted
+        ? `${at(lifted)}: an edge under ${n.close}, and both engines are clearly for ${lifted.san} (${engines(lifted)}).`
+        : `${at(best)}: an edge under ${n.close}. Both engines are clearly for ${lifted.san} over ${top.san} (${engines(lifted)}); of the rows near the top that neither has clearly below ${lifted.san}, Practical's best is ${best.san} (${v1(best.value)} against ${lifted.san} ${v1(lifted.value)}; ChessDB ${pawn(best.cdb)} against ${pawn(lifted.cdb)}, Stockfish 19 ${pawn(sfOf(best.san))} against ${pawn(sfOf(lifted.san))}).`);
+    }
+    const moved = (o.transposes ?? []).map((t) => ({ t, r: keep(t.move) })).filter((x): x is { t: { move: string; to: string }; r: Row } => x.r !== undefined).sort((a, b) => b.r.value! - a.r.value!)[0];
+    if (moved) return out(moved.r, 'a transposition', `${moved.r.san} transposes to ${moved.t.to}: lines we already play (low theory, rules.md section 1). ${at(moved.r)}: an edge under ${n.close}, and neither engine is clearly against it (${engines(moved.r)}).`);
+    const sib = keep(o.sibling?.move);
+    if (sib) return out(sib, "the siblings' move", `The siblings' move: ${o.sibling!.text} are met with ${sib.san}. ${at(sib)}: an edge under ${n.close}, too little by itself to break a pattern (rules.md section 2), and neither engine is clearly against it (${engines(sib)}).`);
+    const second = rows.filter((r) => r !== top).sort((a, b) => eff(b) - eff(a))[0];
+    const lost = [o.prefer?.move, ...(o.transposes ?? []).map((t) => t.move), o.sibling?.move].filter((m): m is string => m !== undefined && !same(m, top.san)).filter((m, i, list) => list.findIndex((x) => same(x, m)) === i).map((m) => {
+      const r = rows.find((x) => same(x.san, m));
+      const safer = r && r.value !== undefined && gap(r) < n.close && !against(r) ? saferOf(r) : undefined;
+      return r ? `${r.san} is ${v1(gap(r))} under${r.value === undefined ? ` and not read (${r.short ?? 'no value'})` : ''}${against(r) && gap(r) < n.close ? `, and an engine is clearly against it (${engines(r)})` : ''}${safer ? `, and ${safer.san} is clearly safer (worst common reply ${v1(worstOf(safer))} against ${v1(worstOf(r))})` : ''}` : `${m} was ${underText(eff(top5), find(rows5, m))} at depth 5`;
+    });
+    // The safer move: within `close` of the top, its worst common reply clearly above the top's, which is under 50.
+    const safe = within.filter((r) => !against(r) && safer7(r.san, top.san)).sort((a, b) => worstOf(b)! - worstOf(a)! || b.value! - a.value!)[0];
+    if (safe) {
+      const planLost = o.prefer && same(o.prefer.move, top.san) ? ` The plan move ${top.san} gives way (--force keeps it).` : '';
+      return out(safe, 'the safer move', `Risk (rules.md section 1; his words of 2026-12-15: a branch where all common replies are good over a mix of great and mediocre). ${at(safe)}: an edge under ${n.close}. ${riskWords(top.san)}. ${riskWords(safe.san)}: ${v1(worstOf(safe)! - worstOf(top)!)} better, clearly (${rn.margin}+), and ${top.san}'s is under ${rn.bad}. Read on Practical's depth 7 after each reply; the scores at depth follow once the lines below are grown. Neither engine is clearly against ${safe.san} (${engines(safe)}).${lost.length ? ` ${lost.join('; ')}.` : ''}${planLost}`, ['RISK']);
+    }
+    return out(top, 'Practical', `Practical d${d}${top.by === 'maia' ? " with Maia's replies" : ''}: ${top.san} ${v1(top.value)}${second ? ` against ${readText(second)}` : ''}${lost.length ? `; ${lost.join('; ')}` : ''}.`);
+  };
+  const base = cascade();
+  const c = base.chosen;
+  // His ChessDB tie-break (the owner, 2026-12-21), before the plan, data-backed and siblings' rules: of the rows within
+  // `close` of the top (a row Practical does not read by what it said), ChessDB's best where it leads ours by the bar and
+  // Stockfish does not have it `engineGap` or more below ours.
+  const tieField = rows.filter((r) => eff(top) - eff(r) < n.close);
+  const tie = cdbTieOf(tieField, c.move, sfAny, tieN);
+  if (tie) {
+    const r = rows.find((x) => same(x.san, tie.row.san))!;
+    const was = c.rule === 'the plan move' ? `The plan move ${c.move} (${o.prefer?.reason ?? ''}) gives way` : c.rule === "the siblings' move" ? `The siblings' move ${c.move} (${o.sibling?.text ?? ''} are met with it) gives way` : `${c.move} (${c.rule}) gives way`;
+    const why = `His ChessDB tie-break (2026-12-21: "When multiple moves have similar practical evaluation but one move has better chessdb, the move with chessdb is probably the better alternative, especially when our position is bad"): within ${n.close} of the top at Practical (${tieField.map(readText).join(', ')}), ${tie.text}. ${was}: ${c.why}`;
+    const got = out(r, 'ChessDB breaks the tie', why, ['CLOSE'], top, true);
+    return r.value === undefined ? { chosen: engineMarked(got.chosen, o, sharpN) } : got;
   }
-  // The engines decide: they are clearly for a row within `close` of the top (both `engineGap` or more above it). Of the
-  // rows near the top that neither engine has clearly below that row, Practical's best is taken (the batch
-  // h4-plan-2026-12-16: g4 was taken over the top h4 while Nge2, 0.5 above g4 at depth 7, was not clearly below it at either engine).
-  const lifted = within.filter(forIt).sort((a, b) => b.value! - a.value!)[0];
-  if (lifted) {
-    const notBelow = (r: Row) => (cdbGap(lifted, r) ?? -Infinity) < n.engineGap && (sfGap(lifted, r) ?? -Infinity) < n.engineGap;
-    const best = field.filter((r) => r !== top && notBelow(r)).sort((a, b) => b.value! - a.value!)[0] ?? lifted;
-    return out(best, 'the engines decide', best === lifted
-      ? `${at(lifted)}: an edge under ${n.close}, and both engines are clearly for ${lifted.san} (${engines(lifted)}).`
-      : `${at(best)}: an edge under ${n.close}. Both engines are clearly for ${lifted.san} over ${top.san} (${engines(lifted)}); of the rows near the top that neither has clearly below ${lifted.san}, Practical's best is ${best.san} (${v1(best.value)} against ${lifted.san} ${v1(lifted.value)}; ChessDB ${pawn(best.cdb)} against ${pawn(lifted.cdb)}, Stockfish 19 ${pawn(sfOf(best.san))} against ${pawn(sfOf(lifted.san))}).`);
+  // Rule 2's second clause, generalised: a row near the top Practical does not read that Stockfish is clearly for (`engineGap`
+  // or more above ours) and ChessDB is not clearly against.
+  const unread = tieField.filter((r) => r.value === undefined && !same(r.san, c.move));
+  const mineRow = rows.find((x) => same(x.san, c.move));
+  const bySf = mineRow ? unread.filter((r) => (sfGap(r, mineRow) ?? -Infinity) >= n.engineGap && !((cdbGap(mineRow, r) ?? -Infinity) >= n.engineGap)).sort((a, b) => sfOf(b.san)! - sfOf(a.san)!)[0] : undefined;
+  if (bySf && mineRow) {
+    const got = out(bySf, 'Stockfish decides', `${bySf.san} is within ${n.close} of the top on what Practical said (${readText(bySf)}), not read, and Stockfish 19 is clearly for it (${pawn(sfOf(bySf.san))} against ${c.move} ${pawn(sfOf(c.move))}), ChessDB not clearly against it (${pawn(bySf.cdb)} against ${pawn(mineRow.cdb)}). ${c.move} had been chosen by ${c.rule}: ${c.why}`, ['CLOSE'], top, true);
+    return { chosen: engineMarked(got.chosen, o, sharpN) };
   }
-  const moved = (o.transposes ?? []).map((t) => ({ t, r: keep(t.move) })).filter((x): x is { t: { move: string; to: string }; r: Row } => x.r !== undefined).sort((a, b) => b.r.value! - a.r.value!)[0];
-  if (moved) return out(moved.r, 'a transposition', `${moved.r.san} transposes to ${moved.t.to}: lines we already play (low theory, rules.md section 1). ${at(moved.r)}: an edge under ${n.close}, and neither engine is clearly against it (${engines(moved.r)}).`);
-  const sib = keep(o.sibling?.move);
-  if (sib) return out(sib, "the siblings' move", `The siblings' move: ${o.sibling!.text} are met with ${sib.san}. ${at(sib)}: an edge under ${n.close}, too little by itself to break a pattern (rules.md section 2), and neither engine is clearly against it (${engines(sib)}).`);
-  const second = rows.filter((r) => r !== top).sort((a, b) => b.value! - a.value!)[0];
-  const lost = [o.prefer?.move, ...(o.transposes ?? []).map((t) => t.move), o.sibling?.move].filter((m): m is string => m !== undefined && !same(m, top.san)).filter((m, i, list) => list.findIndex((x) => same(x, m)) === i).map((m) => {
-    const r = rows.find((x) => same(x.san, m));
-    const safer = r && gap(r) < n.close && !against(r) ? saferOf(r) : undefined;
-    return r ? `${r.san} is ${v1(gap(r))} under${against(r) && gap(r) < n.close ? `, and an engine is clearly against it (${engines(r)})` : ''}${safer ? `, and ${safer.san} is clearly safer (worst common reply ${v1(worstOf(safer))} against ${v1(worstOf(r))})` : ''}` : `${m} was ${underText(top5.value!, find(o.rows5, m))} at depth 5`;
-  });
-  // The safer move: within `close` of the top, its worst common reply clearly above the top's, which is under 50.
-  const safe = within.filter((r) => !against(r) && safer7(r.san, top.san)).sort((a, b) => worstOf(b)! - worstOf(a)! || b.value! - a.value!)[0];
-  if (safe) {
-    const planLost = o.prefer && same(o.prefer.move, top.san) ? ` The plan move ${top.san} gives way (--force keeps it).` : '';
-    return out(safe, 'the safer move', `Risk (rules.md section 1; his words of 2026-12-15: a branch where all common replies are good over a mix of great and mediocre). ${at(safe)}: an edge under ${n.close}. ${riskWords(top.san)}. ${riskWords(safe.san)}: ${v1(worstOf(safe)! - worstOf(top)!)} better, clearly (${rn.margin}+), and ${top.san}'s is under ${rn.bad}. Read on Practical's depth 7 after each reply; the scores at depth follow once the lines below are grown. Neither engine is clearly against ${safe.san} (${engines(safe)}).${lost.length ? ` ${lost.join('; ')}.` : ''}${planLost}`, ['RISK']);
+  return base;
+}
+
+/** Both engines have `r` ahead of `mine` by any margin: ChessDB's evals and Stockfish 19's (searched by name, else the screen's), each known for both. */
+function enginesAhead(r: Row, mine: Row, sf: (san: string) => number | undefined): boolean {
+  const a = sf(r.san);
+  const b = sf(mine.san);
+  return r.cdb !== undefined && mine.cdb !== undefined && r.cdb > mine.cdb && a !== undefined && b !== undefined && Number.isFinite(a) && Number.isFinite(b) && a > b;
+}
+
+/**
+ * LOST ROW (the owner, 2026-12-21, after 8. b4 and 8. Qd2 were lost without a word: "This "grow" tool doesn't seem to do the
+ * job correctly"): a row the call does not say why it was not taken, where another row (one Practical does not read
+ * included) was the top on what Practical said at depth 5, or both engines had it ahead of the choice by any margin while it
+ * was within `contend` of it at Practical. A row the call weighed (`weighed`: the contenders it compared, and the rows its
+ * words name with a reason) is said why. A forced move is his: no row is lost to it. An older call with no `weighed` is read
+ * by what it asked: the rows at depth 7, Maia's rows where Maia decided, the rows the engines' rule names.
+ */
+export function lostRows(o: { rows5?: readonly Row[]; rows7?: readonly Row[]; rowsMaia?: readonly Row[]; sf?: ReadonlyMap<string, number> | Readonly<Record<string, number>>; screen?: readonly ScreenTop[] }, c: Chosen, contend = GROW_DEFAULTS.contend): { san: string; why: string }[] {
+  if (c.rule === 'forced' || !o.rows5?.length) return [];
+  const sfMap = o.sf instanceof Map ? o.sf : new Map(Object.entries(o.sf ?? {}));
+  const sf = (san: string) => [...sfMap].find(([k]) => same(k, san))?.[1] ?? o.screen?.find((t) => same(t.san, san))?.cp;
+  const explained = (san: string) => {
+    if (same(san, c.move)) return true;
+    if (c.weighed) return c.weighed.some((w) => same(w, san));
+    if (o.rows7?.some((r) => same(r.san, san))) return true;
+    if (c.rule === 'Practical with Maia') return o.rowsMaia?.some((r) => same(r.san, san) && r.value !== undefined) ?? false;
+    if (['ChessDB decides', 'Stockfish decides', 'the engines decide', 'the engines outweigh Practical'].includes(c.rule)) return new RegExp(`(^|[\\s(,;])${bare(san).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[\\s),;:]`).test(c.why);
+    return false;
+  };
+  // Maia's values in place of the rows Practical did not read, as the rules read them.
+  const rows = withMaia(o.rows5, o.rowsMaia).rows.filter((r) => effOf(r) !== undefined);
+  if (!rows.length) return [];
+  const out: { san: string; why: string }[] = [];
+  const top = rows.reduce((a, b) => (effOf(b)! > effOf(a)! ? b : a));
+  const mine = find(rows, c.move);
+  if (!explained(top.san)) out.push({ san: top.san, why: `${top.san} was the top on what Practical said at depth 5 (${v1(effOf(top))}${top.value === undefined ? `, ${top.short ?? 'not read'}` : top.by === 'maia' ? ", with Maia's replies" : ''})` });
+  if (mine && effOf(mine) !== undefined) {
+    for (const r of rows) {
+      if (same(r.san, c.move) || out.some((x) => same(x.san, r.san)) || explained(r.san)) continue;
+      if (effOf(mine)! - effOf(r)! >= contend || !enginesAhead(r, mine, sf)) continue;
+      out.push({ san: r.san, why: `both engines have ${r.san} ahead of ${bare(c.move)} (ChessDB ${pawn(r.cdb)} against ${pawn(mine.cdb)}, Stockfish 19 ${pawn(sf(r.san))} against ${pawn(sf(c.move))}) and it was within ${contend} at Practical d5 (${v1(effOf(r))}${r.value === undefined ? `, ${r.short ?? 'not read'}` : ''} against ${v1(effOf(mine))})` });
+    }
   }
-  return out(top, 'Practical', `Practical d${d}: ${top.san} ${v1(top.value)}${second ? ` against ${second.san} ${v1(second.value)}` : ''}${lost.length ? `; ${lost.join('; ')}` : ''}.`);
+  return out;
+}
+
+/** The lost-row check on a node's call: LOST ROW in its flags and its words, a high item (the owner, 2026-12-21). */
+export function markLost(c: Chosen, lost: readonly { san: string; why: string }[]): Chosen {
+  if (!lost.length) return c;
+  return { ...c, why: `${c.why} LOST ROW (a high item): ${lost.map((x) => x.why).join('; ')}; the call does not say why ${lost.length > 1 ? 'they were' : 'it was'} not taken.`, flags: [...new Set([...c.flags, 'LOST ROW'])] };
 }
 
 /* ------------------------------------------------------------------ the tree */

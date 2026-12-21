@@ -154,3 +154,56 @@ export function engineReading(chapters: readonly Chapter[], calls: readonly Engi
 export function engineMovesIn(chapters: readonly Chapter[], calls: readonly EngineCall[]): EngineFound[] {
   return engineReading(chapters, calls).found;
 }
+
+/**
+ * LOST ROW (the owner, 2026-12-21; grow.ts `lostRows`): the calls of the calls.json files under `dirs` that grow marked as
+ * leaving a row with no word of why, whose move the study plays at that position (any chapter, any move order). `check`
+ * counts them against `targets.lostRows` (0 in a repertoire study): a high item, settled by growing the position again
+ * under the rules of PLAN.md §5.307, or by a --force with his reason.
+ */
+export function lostRowsIn(chapters: readonly Chapter[], dirs: readonly string[]): { at: string; chapter: string; move: string; file: string; why: string }[] {
+  const want = new Map<string, { move: string; file: string; why: string }>();
+  const walk = (dir: string, depth: number) => {
+    if (depth > 6 || !existsSync(dir)) return;
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      let st;
+      try {
+        st = statSync(p);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) walk(p, depth + 1);
+      else if (name === 'calls.json' || name === 'calls.json.gz') {
+        let calls: { line?: string; move?: string; flags?: string[]; decision?: string }[];
+        try {
+          const raw = readFileSync(p);
+          calls = JSON.parse((name.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8')) as typeof calls;
+        } catch {
+          continue;
+        }
+        if (!Array.isArray(calls)) continue;
+        for (const c of calls) {
+          if (typeof c.line !== 'string' || typeof c.move !== 'string' || !c.flags?.includes('LOST ROW')) continue;
+          const pos = positionAt(sansOf(c.line));
+          if (!pos) continue;
+          const k = `${positionKeyOf(pos)}|${bare(c.move)}`;
+          const why = typeof c.decision === 'string' && c.decision.includes('LOST ROW') ? c.decision.slice(c.decision.indexOf('LOST ROW')) : 'LOST ROW';
+          if (!want.has(k)) want.set(k, { move: c.move, file: p, why });
+        }
+      }
+    }
+  };
+  for (const d of dirs) walk(d, 0);
+  const out: { at: string; chapter: string; move: string; file: string; why: string }[] = [];
+  const seen = new Set<string>();
+  for (const ch of chapters) for (const v of visits(ch)) {
+    if (!v.ours) continue;
+    const k = `${positionKeyOf(v.before)}|${bare(v.node.san)}`;
+    const hit = want.get(k);
+    if (!hit || seen.has(k)) continue;
+    seen.add(k);
+    out.push({ at: lineOf(ch, v.path), chapter: chapterName(ch), ...hit });
+  }
+  return out;
+}

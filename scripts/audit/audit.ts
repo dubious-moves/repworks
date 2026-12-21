@@ -278,7 +278,10 @@
 //                  the branch or that move stays drilled as it is, his comments with it, and the tree only adds to it.
 //                  A note of another order into the root keeps leading there, to the system, taking no subtree (§5.305);
 //                  --line at an order that ends in a note stops, naming the note and the --line/--cut to give there
-//                  No row, or Practical's top UNVALUED: Practical with Maia's replies (--maia-only) first; a move that still
+//                  A row Practical does not read (UNVALUED) competes on what it said, never dropped; Maia's re-ask feeds the
+//                  rules; within 3 of the top ChessDB's best by 15 cp (10 at 0.00 or under, grow.cdbTie) breaks the tie;
+//                  LOST ROW names a row a call never said why it did not take (PLAN.md §5.307, the owner, 2026-12-21).
+//                  No row, or a row not read near the top: Practical with Maia's replies (--maia-only) first; a move that still
 //                  rests on the engines alone is ENGINE ONLY, or SHARP where the position passes the test (an only move,
 //                  1.00+ ahead of the second; a check, capture or promotion 0.50+ ahead; in check: audit.json's grow.sharp
 //                  only, tactic); --explore-out writes the SHARP positions written as one PGN for cdbexplore (his rule of
@@ -401,7 +404,7 @@ import { readProgress } from '../../src/core/progress/files.ts';
 import { deckPositions, listed, missesOf, missesText } from './misses.ts';
 import { lostBranches, studyChoices, twoMovesNotChoice } from './studychoices.ts';
 import { ALT_DEFAULTS, altScanNotes, altScanText, scanAlternatives, type AltPorts } from './altscan.ts';
-import { engineCallsUnder, engineCallsOf, engineMovesIn, engineReading } from './engineonly.ts';
+import { engineCallsUnder, engineCallsOf, engineMovesIn, engineReading, lostRowsIn } from './engineonly.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { COMPACT_BYTES, compactedText, compactStore, filterLines } from '../cachefile.ts';
 import { checkComment, checkText, count, countsText, mistakeMark, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
@@ -988,6 +991,13 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
       ...cancelled.map((c) => `cancelled: ${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}, by SETTLED in ${relative(o.side.dir, c.by.file)}: ${c.text}`),
       ...read.refused.map((c) => `not cancelling: SETTLED ${c.line} ${c.move} in ${relative(o.side.dir, c.file)}: ${c.why}`),
     ]);
+  }
+  // LOST ROW (the owner, 2026-12-21): a move grow chose while a row it never said why it did not take was the top on what
+  // Practical said, or ahead at both engines within 5 at Practical; a repertoire study holds none (targets.lostRows).
+  {
+    const lost = lostRowsIn(chapters, [join(o.side.dir, 'notes', o.sid, 'batches')]);
+    const target = state.targets.lostRows ?? (o.study.meta.kind === 'repertoire' ? 0 : Infinity);
+    add('lost rows', lost.length <= target, `${lost.length} move(s) of the study that grow marked LOST ROW (a row it never said why it did not take; his word of 2026-12-21, PLAN.md §5.307: grow the position again, or --force it with his reason; target ${Number.isFinite(target) ? `at most ${target}` : 'none: not a repertoire study'})`, lost.map((c) => `${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}: ${c.why.slice(0, 300)}`));
   }
   add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes (${notes.elsewhere} into another repertoire study of the side, read there), ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => (n.away ? `${n.line} (${n.chapter}): "${n.was}" names a line this study no longer has, and its position goes on only in another study: give it back its line here, or "${n.now}"` : `${n.line} (${n.chapter}): should be "${n.now}"`)), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
 
@@ -2046,7 +2056,7 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
     const x = screened.find((r) => r.before === f.before && bareSan(r.san) === bareSan(f.ours));
     return x ? { ours: x.oursCp, best: x.bestCp, bestSan: x.bestSan } : undefined;
   };
-  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`), sf: sfOfFlag, refute: { gap: riskN.refuteGap, at: riskN.refuteAt, within: riskN.refuteWithin }, conflict: { ...CONFLICT_DEFAULTS, ...(state?.grow?.conflict ?? {}) } });
+  const rows = moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree, equal: (f, san) => eqs.get(`${f.before}|${bareSan(san)}`), sf: sfOfFlag, refute: { gap: riskN.refuteGap, at: riskN.refuteAt, within: riskN.refuteWithin }, conflict: { ...CONFLICT_DEFAULTS, ...(state?.grow?.conflict ?? {}) }, cdbTie: { ...GROW_DEFAULTS.cdbTie, ...(state?.grow?.cdbTie ?? {}) }, engineGap: state?.grow?.engineGap ?? GROW_DEFAULTS.engineGap });
   const head = { chapter: `"${chapterName(chapter)}"${prefix.length ? `, ${lineOf(chapter, prefix)}` : ''} (${o.study.meta.name}, ${o.side.where})${scope ? `: the moves of ours added or changed since ${scope.since}, ${jobs.filter((v) => !fromComment(v.path)).length} in the tree and ${jobs.filter((v) => fromComment(v.path)).length} in comment lines (§5.266)` : ''}`, moves: jobs.length, settings: [
     `The screen: ${nodes.toLocaleString('en')} nodes on one thread; FLAG 0.50 or more behind, NEAR 0.25 to 0.50 where the position is reached ${oneIn(NEAR_REACH)} or more; WON rows (ours +2.00 or more) left out.`,
     screenWords,
@@ -5128,7 +5138,7 @@ async function alternativesCommand(): Promise<number> {
   const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, prefix);
   const state = stateOf(o);
   const cfg = state.alternatives ?? {};
-  const settings = { fromMove: num('from-move', cfg.fromMove ?? ALT_DEFAULTS.fromMove), practicalGap: num('practical-gap', cfg.practicalGap ?? ALT_DEFAULTS.practicalGap), sfGap: num('sf-gap', cfg.sfGap ?? ALT_DEFAULTS.sfGap), refuteGap: state.grow?.risk?.refuteGap ?? ALT_DEFAULTS.refuteGap, refuteAt: state.grow?.risk?.refuteAt ?? ALT_DEFAULTS.refuteAt, ...(state.grow?.conflict ? { conflict: state.grow.conflict } : {}) };
+  const settings = { fromMove: num('from-move', cfg.fromMove ?? ALT_DEFAULTS.fromMove), practicalGap: num('practical-gap', cfg.practicalGap ?? ALT_DEFAULTS.practicalGap), sfGap: num('sf-gap', cfg.sfGap ?? ALT_DEFAULTS.sfGap), refuteGap: state.grow?.risk?.refuteGap ?? ALT_DEFAULTS.refuteGap, refuteAt: state.grow?.risk?.refuteAt ?? ALT_DEFAULTS.refuteAt, ...(state.grow?.conflict ? { conflict: state.grow.conflict } : {}), ...(state.grow?.cdbTie ? { cdbTie: state.grow.cdbTie } : {}) };
   if (!(settings.fromMove >= 1) || !(settings.practicalGap >= 0) || !(settings.sfGap >= 0)) fail('--from-move takes a move number (1 or more), --practical-gap points and --sf-gap pawns (0 or more)');
   const depth = num('practical-depth', 5);
   if (![1, 3, 5, 7].includes(depth)) fail("--practical-depth is 1, 3, 5 or 7 (the panel's depths)");
@@ -5375,7 +5385,7 @@ async function growCommand(): Promise<number> {
   const branchThere = branchKey ? places.get(branchKey) : undefined;
   if (branchThere) fail(`grow: the position after the branch ${lineOf(chapter, branchPath!)} goes on at ${placeText(branchThere, baseChapter)} as well: one position, one place. Grow it there.`);
   const width = widthOf(state);
-  const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) }, sharp: { ...GROW_DEFAULTS.sharp, ...(state.grow?.sharp ?? {}) }, conflict: { ...GROW_DEFAULTS.conflict, ...(state.grow?.conflict ?? {}) } };
+  const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) }, sharp: { ...GROW_DEFAULTS.sharp, ...(state.grow?.sharp ?? {}) }, conflict: { ...GROW_DEFAULTS.conflict, ...(state.grow?.conflict ?? {}) }, cdbTie: { ...GROW_DEFAULTS.cdbTie, ...(state.grow?.cdbTie ?? {}) } };
   // The thin bar (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information isn't very trustworthy"):
   // no data-backed move rests on fewer games, and in deep mode a reply's share under it is Maia's.
   numbers.thin = num('thin', numbers.thin);
@@ -5868,8 +5878,10 @@ async function growCommand(): Promise<number> {
     ...(based.intoRoot.length ? [`- **Into the root, kept** (${based.intoRoot.length}): ${based.intoRoot.join('; ')}. These orders reach ${lineOfPath(rootSans)} and keep leading there, to the system grown here; the root's reach counts them.`] : []),
     ...based.moved.map((m) => `- **Moved whole, with its comments**: ${m.from} (${m.moves} move(s)) now stands under ${m.to}${m.chapter === chapterName(chapter) ? '' : ` (${m.chapter})`}: ${m.by === 'position' ? 'that order met it by position, with no note (its line ended where the cut subtree went on)' : 'a "transposes to" note led there'}.${m.check ? ` CHECK the comment at ${m.check}: it names a transposition that may no longer hold.` : ''}`),
     '',
-    `## To look at (${flagged('ASK').length} ASK, ${flagged('CONFLICT').length} CONFLICT, ${flagged('ENGINE ONLY').length} ENGINE ONLY, ${flagged('SHARP').length} SHARP, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
+    `## To look at (${flagged('LOST ROW').length} LOST ROW, ${flagged('ASK').length} ASK, ${flagged('CONFLICT').length} CONFLICT, ${flagged('ENGINE ONLY').length} ENGINE ONLY, ${flagged('SHARP').length} SHARP, ${flagged('CLOSE').length} CLOSE: a choice that moved off Practical's top, or off the siblings' move within ${numbers.close}; in the tree first, then in comments, the most reached first)`,
     '',
+    // The owner, 2026-12-21: a row the call never said why it did not take (grow.ts lostRows); a high item, counted by check.
+    ...flagged('LOST ROW').map((c) => `- LOST ROW (high) ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision.slice(c.decision.indexOf('LOST ROW'))}`),
     ...flagged('ASK').map((c) => `- ASK ${c.line} **${c.move}** (${c.reach}, ${c.where}): ${c.decision}`),
     // His rule of 2026-12-16, about 14:30 UTC: the engines' gap against Practical's lead, one to one; a high item either way.
     ...flagged('CONFLICT').map((c) => `- CONFLICT (high) ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}${c.practical ? `, over ${c.practical}` : ''}): ${c.decision.slice(c.decision.indexOf('CONFLICT'))}`),

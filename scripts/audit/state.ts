@@ -117,7 +117,7 @@ export interface AuditState {
   /** By chapter id, then by the subtree's line as the ledger writes it ("1. Nc3 d5 2. d4 Nf6 3. Bf4 c5"). */
   subtrees: Record<string, Record<string, SubtreeState>>;
   /** What every check must give; a check with no target here must give 0. */
-  targets: { parenProse?: number; continuedTwice?: number; singlesMany?: number; routesOverMax?: number; twoMoves?: number; engineOnly?: number };
+  targets: { parenProse?: number; continuedTwice?: number; singlesMany?: number; routesOverMax?: number; twoMoves?: number; engineOnly?: number; lostRows?: number };
   /**
    * The idea deck checked against the study after every batch. `engine`: the Stockfish its moves
    * are graded with, `lite18` (the vendored build, the same file on every machine) unless the
@@ -200,8 +200,10 @@ export interface AuditState {
    * a reply of `share` (0.1) or more is common, or of `minShare` (0.05) where reached at the lowest bar; a move is clearly
    * safer when its worst common reply is `margin` (3) points above another's that is under `bad` (50), which is also what
    * `compare` counts under; `good` (53) is only counted in grow.md; trap-driven where one reply carries more than `part` (0.5) of the edge and is `spread` (10) above another common reply under `bad`.
+   * `cdbTie` (the owner, 2026-12-21): of the rows within `close` of the top, ChessDB's best is taken where it leads ours by
+   * `gap` centipawns (15), `gapBad` (10) where ChessDB has its best at 0.00 or under, and Stockfish has it not `engineGap` below.
    */
-  grow?: { close?: number; contend?: number; engineGap?: number; few?: number; many?: number; thin?: number; contenders?: number; risk?: { share?: number; minShare?: number; margin?: number; good?: number; bad?: number; spread?: number; part?: number; refuteGap?: number; refuteAt?: number; refuteWithin?: number }; sharp?: { only?: number; tactic?: number }; conflict?: { rate?: number; flag?: number } };
+  grow?: { close?: number; contend?: number; engineGap?: number; few?: number; many?: number; thin?: number; contenders?: number; risk?: { share?: number; minShare?: number; margin?: number; good?: number; bad?: number; spread?: number; part?: number; refuteGap?: number; refuteAt?: number; refuteWithin?: number }; sharp?: { only?: number; tactic?: number }; conflict?: { rate?: number; flag?: number }; cdbTie?: { gap?: number; gapBad?: number } };
   /**
    * The line ends' bars (PLAN.md §5.243, `audit.ts ends`): an end is BAD where our side scores under `bad`% in the games
    * there on `minGames` games or more; the prepared score is decent from `prepared`%. Absent, 50, 100 and 52.
@@ -302,6 +304,8 @@ export function parseAuditState(text: string): ReadState {
     if (!isMap(o.grow) || !['close', 'contend', 'engineGap', 'few', 'many', 'thin', 'contenders'].every((k) => g[k] === undefined || (typeof g[k] === 'number' && (g[k] as number) > 0))) errors.push('grow must be { close, contend (points), engineGap (centipawns), few, many, thin (games), contenders }, each optional and above 0');
     const cf = g['conflict'] as Record<string, unknown> | undefined;
     if (isMap(o.grow) && cf !== undefined && (!isMap(cf) || !Object.keys(cf).every((k) => ['rate', 'flag'].includes(k) && typeof cf[k] === 'number' && (cf[k] as number) > 0))) errors.push('grow.conflict must be { rate (Practical points a win point is worth), flag (win points) }, each optional and above 0');
+    const ct = g['cdbTie'] as Record<string, unknown> | undefined;
+    if (isMap(o.grow) && ct !== undefined && (!isMap(ct) || !Object.keys(ct).every((k) => ['gap', 'gapBad'].includes(k) && typeof ct[k] === 'number' && (ct[k] as number) > 0))) errors.push('grow.cdbTie must be { gap, gapBad } (centipawns: ChessDB\'s lead that breaks a tie within 3 at Practical, and where ChessDB has its best at 0.00 or under), each optional and above 0');
     const sh = g['sharp'] as Record<string, unknown> | undefined;
     if (isMap(o.grow) && sh !== undefined && (!isMap(sh) || !Object.keys(sh).every((k) => ['only', 'tactic'].includes(k) && typeof sh[k] === 'number' && (sh[k] as number) > 0))) errors.push('grow.sharp must be { only, tactic } (centipawns), each optional and above 0');
     const r = g['risk'] as Record<string, unknown> | undefined;

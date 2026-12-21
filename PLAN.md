@@ -18740,3 +18740,77 @@ we shouldn't show a mistake unless it's somewhat common. A one time mistake coul
 
 Tests: `lesson.test.ts` (the runs, the label, the words, the refusals), `lessonsCheck.test.ts` (each finding, the counts),
 `lessons.spec.ts` (desktop and phone: the banner, the frame, the dots, gone at the fresh start after the run).
+#### 5.307 grow: a row Practical does not read is never dropped, Maia's re-ask feeds the rules, his ChessDB tie-break, LOST ROW (the owner, 2026-12-21, built)
+
+The owner, 2026-12-21, after two bad choices in the 5. Ne2 trial tree (ne2-5th-b-2026-12-20, `grow-B`): "O-O a3 Ba5 h4 Ne4,
+8. h5.- Everything was pointing at b4, how could h4 have been chosen?"; "O-O a3 Bd6 Bxd6 Qxd6, 8. Rg1 - you say engines prefer
+it over Nf3 but that the best move is h3... but it looks like chessdb prefers Qd2 which have the same practical for me in app.
+Stockfish also prefers Qd2 at high depth"; "This "grow" tool doesn't seem to do the job correctly. How can we improve it?";
+"When multiple moves have similar practical evaluation but one move has better chessdb, the move with chessdb is probably
+the better alternative, especially when our position is bad (<0 eval)". Then: "Start the grow fix".
+
+What went wrong, both read from the batch's `tree.json.gz`:
+
+- **8. b4** (1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 O-O 6. a3 Ba5 7. h4 Ne4): Practical said 63.0 for it, UNVALUED
+  37% (8 games, ChessDB +0.79, the screen +0.96), 3.1 above 8. h5. The re-ask with Maia's replies (`--maia-only`) returned
+  it **identical**, and `byMaia` took the top of the rows it read, h5, without the engines; `weighEngines` had no Practical
+  value for b4, so CONFLICT could not weigh it. **Why the re-ask changed nothing**: the study's Practical flags have `--maia`
+  on, and below 10 games (`maiaOnlyBelow`) the depth-5 search already weighs the replies by Maia alone, so on 8 games the
+  `--maia-only` search is the same search (the same value to 14 digits; only the prepared split differs). The 37% is replies
+  ChessDB has no value for deeper down; Maia cannot give those. No cache key or missed re-ask: the re-ask cannot help a row
+  on under 10 games, and the words now say so.
+- **8. Qd2** (… 6. a3 Bd6 7. Bxd6 Qxd6): Practical said 52.0, UNVALUED 30%, within 3 of the top (Rg1 54.2), ChessDB's best
+  (-0.02) and level with the screen's (0.00). "An unvalued row under a readable top is simply not read", so it went to
+  neither Maia, depth 7 nor Stockfish; the data-backed rule then took Nf4 (-0.25), an ASK the batch forced to Rg1.
+
+Built (`scripts/audit/grow.ts` `chooseMoveBase`, `withMaia`, `cdbTieOf`, `lostRows`, `markLost`):
+
+1. **A row Practical does not read competes on what it said** (`effOf`: the value, else what Practical said). It is the top
+   where it said the most; it is a contender by the same bars as a readable row (within `close` of a readable top, within
+   `contend` of one not read: rule 2's set); it goes to depth 7 and Stockfish like the others. Each contender is read at
+   the deepest depth that reads it (depth 7's value, else depth 5's, Maia's included, else what Practical said), so none is
+   dropped at depth 7 either. Where the top at the deciding depth is still not read, the engines decide among the rows within
+   `contend` (rule 2, as before: ChessDB's best, Stockfish's where clearly for another and ChessDB not clearly against), and a
+   move chosen that is still not read is ENGINE ONLY or SHARP (his rule of 2026-12-16); one read is not marked. Below a
+   readable top, a row not read is weighed after the ordinary rules: by the tie-break (next), and by Stockfish where it is
+   `engineGap` above our choice and ChessDB not clearly against (rule 2's second clause, generalised).
+2. **Maia's re-ask feeds the ordinary rules**: asked where Practical has no row or a row it does not read is within `contend`
+   of the top; Maia's values take the place of the rows not read (`by: 'maia'`), a row only Maia's run lists is added, and
+   the engines' rule, CONFLICT, REFUTED, the data-backed rule, the siblings' and plan moves and risk choose among them all.
+   `byMaia` is gone; `rule: 'Practical with Maia'` names a choice Practical made on a Maia value. A row the re-ask returns
+   unchanged, or does not list, is named in the call's words, with the cause above where it is on under 10 games.
+3. **His ChessDB tie-break** (`cdbTieOf`, the rule `ChessDB breaks the tie`): after forced and REFUTED, before the plan move,
+   the data-backed move and the siblings' move (and the engines' rule, the transposition and the safer move after them):
+   of the rows within `close` (3) of the top at Practical, each at its deepest depth (a row not read by what Practical said),
+   ChessDB's best is taken where it leads our choice by `cdbTie.gap` (15 cp), `cdbTie.gapBad` (10 cp) where ChessDB has its
+   best at 0.00 or under, unless Stockfish has it `engineGap` (30) or more below ours. The move that gives way is named with
+   its rule and reason ("The plan move e3 (…) gives way"). A forced move stays, flagged CLOSE with the tie-break's words.
+   `audit.json`'s `grow.cdbTie` (`GROW_DEFAULTS.cdbTie`). The same rule in `moves` (`cdbTieAt`): our move within 3 of a
+   candidate ChessDB has ahead by the bar is a CHANGE? (an ASK where the move is his decision), never a KEEP or CLOSE,
+   `CDB TIE` in moves.md. And in `alternatives`: an alternative ChessDB has ahead of the main move by the bar within 3 at
+   Practical is named `CDB TIE` (by his rule it would be the main move).
+4. **LOST ROW** (`lostRows`, `markLost`): after each choice, a row the call does not say why it did not take, where it was the
+   top on what Practical said at depth 5 (Maia's values in), or both engines had it ahead of the choice by any margin while
+   it was within `contend` at Practical. Said why: the rows the call weighed (`Chosen.weighed`: the contenders compared,
+   CONFLICT's rows, and a row within `contend` both engines prefer that was not a contender, named in the words as "Not
+   contenders: … outside 3"). A forced move is his: none is lost to it. A call recorded before (no `weighed`) is read by what
+   it asked: depth 7's rows, Maia's where Maia decided, the rows the engines' rule names. LOST ROW is a high item first in
+   grow.md's "To look at"; `check` counts the study's moves grow marked so (`lostRowsIn`, `scripts/audit/engineonly.ts`)
+   against `targets.lostRows` (0 in a repertoire study).
+5. **`growreplay`** answers the recorded Maia rows too, lists each ask the recorded run never had (Maia's re-ask, depth 7,
+   Stockfish, depth 5) with the stand-in it used (depth 5's row for depth 7, the screen's line for Stockfish, depth 5's rows
+   as Maia's), runs the lost-row check on the recorded calls, and writes it all with `--md replay.md` (the positions that
+   change, provisional where a stand-in decided; the asks; the recorded positions below a changed move; LOST ROW before and
+   after).
+
+**The 5. Ne2 tree replayed** (`notes/JX3v8kXM/batches/grow-fix-2026-12-21/replay.md` in the data repo): 77 positions chosen,
+66 the same, 11 changed; 56 asks the recorded run never had at 22 positions; 17 recorded calls LOST ROW, none replayed. Case
+A comes out 8. b4 (`ChessDB decides`, ENGINE ONLY: still not read), Case B 8. Qd2 (`ChessDB breaks the tie`, 23 cp over Nf4
+with ChessDB's best at -0.02; ENGINE ONLY until Maia's re-ask or depth 7 reads it). A tree grown before this rule does not
+resume (its stamp's numbers lack `cdbTie`): grow it again with `--fresh`, the kept reports and caches answering what was asked.
+
+Tests: `test/unit/scripts/auditGrowFix1221.test.ts` (Case A and Case B as recorded, with the old calls' LOST ROW; the
+tie-break above and at 0.00 or under, Stockfish against, the plan move giving way, `grow.cdbTie`'s bars, a forced move;
+`withMaia`; the lost-row check; the replay on Case B; `moves`' CDB TIE), and the changed expectations in `auditGrow.test.ts`
+(4. f3 e6: 5. Qd2 by the tie-break, 10 cp at -0.01 against -0.11; ChessDB alone 0.40 ahead within 3) and
+`auditDeepFaults1216.test.ts` (Maia's values feed depth 7; a row not read goes to depth 7).
