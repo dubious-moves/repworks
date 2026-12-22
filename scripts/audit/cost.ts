@@ -15,7 +15,7 @@ import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKe
 import { playedLines } from '../../src/core/repertoire/lines.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
-import { chapterName, isTransposeNote, lineOf, nodeAtSans, sideOf, visits } from './study.ts';
+import { chapterName, isTransposeNote, lineOf, nodeAtSans, sideOf, visits, type Visit } from './study.ts';
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
 
@@ -101,33 +101,50 @@ function numbered(start: Position, sans: readonly string[]): string {
   return out.join(' ');
 }
 
+/** The study's positions joined by its moves, walked once for any number of costs (PLAN.md §5.310). */
+export interface CostIndex {
+  /** From each position, its moves: each with the position it reaches, in the study's order. */
+  edges: Map<PositionKey, { san: string; to: PositionKey }[]>;
+  starts: { key: PositionKey; pos: Position }[];
+  /** Each chapter's moves, in its order. */
+  visits: Map<Chapter, { v: Visit; from: PositionKey }[]>;
+}
+
+export function costIndex(chapters: readonly Chapter[]): CostIndex {
+  const out: CostIndex = { edges: new Map(), starts: [], visits: new Map() };
+  for (const c of chapters) {
+    const s = startPosition(c);
+    if (s && !out.starts.some((x) => x.key === positionKeyOf(s))) out.starts.push({ key: positionKeyOf(s), pos: s });
+    const list: { v: Visit; from: PositionKey }[] = [];
+    for (const v of visits(c)) {
+      const from = positionKeyOf(v.before);
+      const to = positionKeyOf(v.after);
+      list.push({ v, from });
+      const moves = out.edges.get(from) ?? [];
+      if (!moves.some((e) => e.to === to)) moves.push({ san: v.node.san, to });
+      out.edges.set(from, moves);
+    }
+    out.visits.set(c, list);
+  }
+  return out;
+}
+
 /**
  * The cost of changing the move at `path` (SANs from the chapter's start, to and with the move) of
- * `chapter`, over the whole study `chapters`. `owner`: ownerMoves of his original files.
+ * `chapter`, over the whole study `chapters`. `owner`: ownerMoves of his original files. `index`: the
+ * study's, made once for several costs.
  */
-export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: readonly string[], owner: ReadonlyMap<string, string> = new Map(), whose?: (path: readonly string[]) => string | undefined): Cost {
+export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: readonly string[], owner: ReadonlyMap<string, string> = new Map(), whose?: (path: readonly string[]) => string | undefined, index: CostIndex = costIndex(chapters)): Cost {
   const at = nodeAtSans(chapter, path);
   if (!at || !at.path.length) throw new Error(`no such move in ${chapterName(chapter)}: ${path.join(' ')}`);
   const up = nodeAtSans(chapter, at.path.slice(0, -1))!;
-  const cut = `${positionKeyOf(up.pos)}|${bare(at.path.at(-1)!)}`;
+  const cutSan = bare(at.path.at(-1)!);
   const side = sideOf(chapter);
   const ours = up.pos.turn === side;
 
   // The study's positions joined by its moves, the move asked about left out; what its starts still reach.
-  const edges = new Map<PositionKey, { san: string; to: PositionKey }[]>();
-  const starts: { key: PositionKey; pos: Position }[] = [];
-  for (const c of chapters) {
-    const s = startPosition(c);
-    if (s && !starts.some((x) => x.key === positionKeyOf(s))) starts.push({ key: positionKeyOf(s), pos: s });
-    for (const v of visits(c)) {
-      const from = positionKeyOf(v.before);
-      if (`${from}|${bare(v.node.san)}` === cut) continue;
-      const list = edges.get(from) ?? [];
-      const to = positionKeyOf(v.after);
-      if (!list.some((e) => e.to === to)) list.push({ san: v.node.san, to });
-      edges.set(from, list);
-    }
-  }
+  const { edges, starts } = index;
+  const cutFrom = positionKeyOf(up.pos);
   const way = new Map<PositionKey, string>();
   for (const s of starts) {
     if (way.has(s.key)) continue;
@@ -137,7 +154,7 @@ export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: rea
     while (queue.length) {
       const k = queue.shift()!;
       for (const e of edges.get(k) ?? []) {
-        if (way.has(e.to)) continue;
+        if (way.has(e.to) || (k === cutFrom && bare(e.san) === cutSan)) continue;
         const next = [...sans.get(k)!, e.san];
         sans.set(e.to, next);
         way.set(e.to, numbered(s.pos, next));
@@ -150,7 +167,8 @@ export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: rea
   const lines: string[] = [];
   const positions = new Map<PositionKey, CostPosition>();
   let comments = 0;
-  for (const v of visits(chapter)) {
+  const moves = index.visits.get(chapter) ?? [...visits(chapter)].map((v) => ({ v, from: positionKeyOf(v.before) }));
+  for (const { v, from: k } of moves) {
     if (!(below(v.path) || v.path.length === at.path.length && v.path.every((x, i) => x === at.path[i]))) continue;
     if (below(v.path) && v.node.comments.some((t) => t.trim() && !isTransposeNote(t))) comments++;
     if (!v.node.children.length) {
@@ -158,7 +176,6 @@ export function costOf(chapters: readonly Chapter[], chapter: Chapter, path: rea
       lines.push(`${lineOf(chapter, v.path)}${note ? ` {${note.replace(/\s+/g, ' ').trim()}}` : ''}`);
     }
     if (!v.ours || !below(v.path)) continue;
-    const k = positionKeyOf(v.before);
     if (positions.has(k)) continue;
     const other = way.get(k);
     // His original file first (by position and move), else whose the move of the chapter is (§5.239: his device's commits, no known writer).

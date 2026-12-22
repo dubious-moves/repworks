@@ -554,16 +554,17 @@ test("a list's look-first marks: none, most of them, a question without one", ()
   assert.deepEqual(lintMarks(six.map((m) => item(`d4 ${m}`))).map((l) => l.text), ['no position of 6 is of high priority ("priority": "high" on a note): give it to what he should read before the rest (the skill\'s levels)']);
   assert.deepEqual(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 2))), [], 'two of six');
   assert.match(lintMarks(six.map((m, i) => item(`d4 ${m}`, 'comment', i < 3)))[0]!.text, /^3 of 6 positions with a change \(no question\) are of high priority, more than about a third/);
-  // The skill marks every question (pass-1-moves.md section 4, §5.233): a list of questions alone is all marked, and the third counts the changes only.
+  // A list may mark every question (pass-1-moves.md section 4, §5.233): a list of questions alone is all marked, and the third counts the changes only.
   assert.deepEqual(lintMarks(six.map((m) => item(`d4 ${m}`, 'question', true))), [], "pass 2's list of questions about his text");
   assert.deepEqual(lintMarks([...six.slice(0, 3).map((m) => item(`d4 ${m}`, 'question', true)), ...six.slice(3).map((m, i) => item(`d4 ${m}`, 'comment', i < 1))]), [], 'three questions marked, one of three changes');
   // Two items at one move are one position; a small list may mark all it has.
   assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 d5', 'removed')]), []);
-  assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 Nf6', 'question')]).map((l) => l.text), ['the question at 1. d4 d4 Nf6 is not of high priority: every question is (pass-1-moves.md section 4)']);
+  assert.deepEqual(lintMarks([item('d4 d5', 'comment', true), item('d4 Nf6', 'question')]).map((l) => l.text), ['the question at 1. d4 d4 Nf6 carries no priority: give it one ("priority": "high", or "medium" or "low" where it can wait; pass-1-moves.md section 4)']);
   assert.deepEqual(lintMarks([]), []);
-  // The levels (§5.265): "priority": "high" is a mark as "first" is; a question of low priority is said.
+  // The levels (§5.265): "priority": "high" is a mark as "first" is; a question ranked medium or low stands (§5.310, the list
+  // simplify-bb4: four ranked questions were four findings).
   assert.deepEqual(lintMarks([{ ...item('d4 d5', 'comment'), priority: 'high' as const }, { ...item('d4 Nf6', 'question'), priority: 'high' as const }]), []);
-  assert.equal(lintMarks([{ ...item('d4 d5', 'comment'), priority: 'high' as const }, { ...item('d4 Nf6', 'question'), priority: 'low' as const }]).length, 1);
+  assert.deepEqual(lintMarks([{ ...item('d4 d5', 'comment'), priority: 'high' as const }, { ...item('d4 Nf6', 'question'), priority: 'low' as const }, { ...item('d4 f5', 'question'), priority: 'medium' as const }]), []);
 });
 
 test("a list's levels as written (§5.265): an item with no priority, and \"first\" beside another level, are warnings", () => {

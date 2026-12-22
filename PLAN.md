@@ -19010,10 +19010,67 @@ The "Tool faults" sections of three batches (`notes/JX3v8kXM/batches/swap-ne2-20
      exactly the two links that batch dropped by hand (cards 13 and 13b, at 4... Bb4: "we played Bd3, now Ne2").
    - `lock --study <deck id> --deck` (and `unlock`, `gate`, `status`) names the study the deck is of and the two forms that work.
 
-Not built: `chapter-diff --net` still reads a swap's commit as a session's (it works by commits, not by `copied`).
+Not built then: `chapter-diff --net` read a swap's commit as a session's (it worked by commits, not by `copied`); built in
+§5.310.
 
 Tests: `test/unit/scripts/auditFaults1222.test.ts` (the record and its mapping; a swap stated and unstated on a data repo with
 his device's commits, the source chapter removed after it, `cost`, `copied`, `put-chapter`, a source that is not there; the kept
 ends and `--explore-out` on the fixture; 11. g4 and 10. Qh5 as recorded; a Lichess request that hangs, a 5xx, 429s; the narrow
 steps; compare's command; the notes, the lint and the links of a deck), `ideaLinks.test.ts` (`changed since` over a history),
 `auditTools1202.test.ts` (the lock's words), `auditDepthTools.test.ts` (the command's folders).
+
+#### 5.310 Depth past a note, one search in compare's table, one set of bands, lists counted by their own items, and the other faults of simplify-bb4 and merge-bb4 (2026-12-22, built)
+
+The faults of two batches (`notes/JX3v8kXM/batches/simplify-bb4-2026-12-22/report.md` section 10 and
+`notes/JX3v8kXM/batches/merge-bb4-2026-12-22/report.md` section 7).
+
+1. **The depth of a line that ends in a note** (`growrun.ts` `lineEnds`, `pastNotes`; compare's and grow's). 9. Qd2 at 1. Nc3 d5
+   2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 c5 6. a3 Bxc3+ 7. Nxc3 cxd4 8. exd4 O-O is met by 9... Nc6 with a "transposes to" note
+   on the opponent's move: `compare` read no line end, said DEPTH UNEQUAL, and gave a grow command with nothing to grow. The
+   note, on our move or on the opponent's, is now followed to where the position goes on (the system's own study, else another
+   repertoire study of the side), notes there in turn, each place once with the reach of every note that leads there; a note
+   into the system's own lines adds nothing. The words count the ends past a note. grow measures the existing system, its own
+   tree and both its aims the same way, so its `Depth reached` and compare's check agree. Replayed on the batch's two scratches
+   (Lichess's explorer in place of the local index): 9. Qf3 one line end at move 10, 1 in 4,655; 9. Qd2 one at move 10, 1 in
+   7,439, past the note: equal.
+2. **One search in compare's table** (`compare.ts` `oneSearch`). Each system's move was read from the newest report that had
+   that move: 8. Rg3 78.3 from the study's, 8. Bg3 79.4 from the scratch's. Now, wherever the systems play different moves at a
+   position (the decision, or below it), the numbers come from the newest entry that has all of them, or none is shown (`NO ONE
+   SEARCH`, NOT COMPLETE, exit 1); the search is named under the table and in `--json`'s `searches`; the risk, the prepared
+   score and the backed-up score at the decision come from the same one, at one depth for every system; CONFLICT's lead too.
+   `--ask` asks one question of all the moves. practical.ts, resuming a report, asks only the move it lacks and writes it into
+   the same entry: such rows now carry the time of their own run (`searched`), and an entry of two runs is no one search. An
+   entry merged before this has no such mark and reads as one. Replayed: 78.3 and 76.5, as the report's own search over both had
+   it.
+3. **`lines --sf` and `lint` by one rule.** `lines` flagged from 0.50 pawns, `lint` marks above 5 win%: a move 0.54 and 3.7 win%
+   behind failed one unmarked and the other marked. `lines --sf` now asks `lint`'s own question (`moveFacts`: the same search,
+   nodes and engine, so the answers are shared through `--sf-cache`) and flags where the bands give a mark; the words say the
+   win%. `screen` and `moves` keep 0.50 and 0.25 pawns: they choose what to judge, not what to mark.
+4. **WENT NOWHERE** names a comment's line once, by its first position that went nowhere, with how many more follow.
+5. **Deep mode against a single move.** Where the other system is a single-move branch (nothing below its move), the like depth
+   is the move itself: no deep mode, met at once, the tree grown at the judge's bars (grow.json's `deepLike.single`). What
+   drilled 8... Qe7 (13%, 1 in 19,628) after 8. Bg3 was not deep mode but the judge's own rule (§5.240: a reply where Practical
+   has our move 5 or more above every other move stays drilled, whatever its class; no reach bar): 9. a3 68.5 against 9. Nf4
+   61.2, read again by `judge` on the batch's ops. So the grow at the judge's bars drills it too where it is reached 1 in 20,000
+   or more. Not changed: the rule is his.
+6. **`cost`** ran a git process for each version of a chapter it looked at (146 for one line, on Windows most of its 25
+   seconds), replayed each move through each version by itself, and made corrections.md plain again for every move. Now `git
+   cat-file --batch` gives many versions in one process (`gitBlobs`), one walk over a version settles every move (`whose.ts`
+   `runsOf`), and `--line` may be given several times, the study read once: 146 processes became 21, and nine lines take as long
+   as one (about 2 s in the cloud; not timed on his PC). `moves`, `judge`, `grow --regrow` and `clickables` read whose a move is
+   through the same code. The output is the same, byte for byte, as before on three lines of the chapter and on `copied --all`.
+7. **`lint --list`** names only a question that carries no priority; one ranked medium or low stands. A question no note ranks
+   is still high by default (`chapter-diff --review`).
+8. **A list is counted by its own items** (`answeredEach`), in `review-answers`, `tally`, `status` and the ledger alike: a
+   position is its items at one move, whatever other lists are open. Before, `tally` and `status` counted as the app shows it, a
+   position with items in two lists under the newer one, so a list's numbers and levels hung on the lists beside it (swap-ne2 17
+   or 22; simplify-bb4 4 high or 3). The app is as it was; the words say how many positions it shows under which newer list.
+   swap-ne2's row in audit.json's `batches` still says 17.
+9. **`chapter-diff --net`** reads whose a move is as `moves` and `cost` do (`scripts/audit/whose.ts`, taken out of audit.ts): a
+   move a session's commit brought is his where `copied`, his original file or his decisions say so. An added part is left out
+   only when every move of it is his; one partly his stays, and the words after the list say how many are his and name the
+   session's. A move of his that already stood there and that a session made the main one is the session's change. On the swap
+   (3f4a634c): 5. Ne2 stays, 113 of its 167 moves of ours his. Comments are read by their commit, as before.
+
+Tests: `test/unit/scripts/auditToolsBb4.test.ts` (1 to 6), `audit.test.ts` (7), `chapterDiff.test.ts` (8),
+`chapterDiffNet.test.ts` (9).

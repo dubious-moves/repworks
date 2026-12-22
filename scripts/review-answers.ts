@@ -2,23 +2,24 @@
 // The owner's answers to a study's review lists (PLAN.md §5.216), read from a data repo checkout:
 // each item of each list (review/<study id>/<name>.json, made by chapter-diff.ts --review) with
 // what the owner said in the app (OK, No, a note), from every device's log, and the items whose
-// move he changed in the chapter since, where the edit is the answer. By position, as the app
-// shows them (§5.218): the items at one move together, a position whose items are in several
-// lists under the newest of them. Each position with its priority (§5.265: `[high]`, `[medium]`, `[low]`;
+// move he changed in the chapter since, where the edit is the answer. By position (§5.218): the
+// items at one move together. Each list by its own items, whatever other lists are open, as `audit.ts
+// tally` and `status` count it (§5.310); a position the app shows under a newer list, because that one has
+// an item there too, is counted in both, and how many are is said. Each position with its priority (§5.265: `[high]`, `[medium]`, `[low]`;
 // an older list's "look first" as high, the rest medium), the counts by level, and an OK given by a list's
 // "OK all low" or "OK all open" marked and counted apart from one given position by position. A report that
 // writes nothing.
 //
 // Usage: node scripts/review-answers.ts <data-repo checkout> --study S [--list NAME] [--json]
 //   --study S    the study: its name (any case) or its id
-//   --list NAME  one list only (its items alone: one at a move another list also has an item at isn't joined with it)
+//   --list NAME  one list only: the same numbers as without it
 // Pull the checkout first: an answer is in the repo once the owner's device has synced.
 import { classifyPath, reviewDir } from '../src/core/data/layout.ts';
 import { parseChapterFile } from '../src/core/pgn/parse.ts';
 import type { Chapter } from '../src/core/study/model.ts';
 import { newestFirst, parseReviewList, type ReviewList } from '../src/core/study/reviewList.ts';
 import { parseStudyMeta } from '../src/core/study/studyMeta.ts';
-import { answered, answersMarkdown } from './chapter-diff-lib.ts';
+import { answeredEach, answersMarkdown } from './chapter-diff-lib.ts';
 import { readTree } from './read-tree.ts';
 
 function fail(message: string): never {
@@ -58,14 +59,14 @@ for (const [path, text] of files) {
   if (where.kind === 'review' && path.startsWith(reviewDir(sid))) {
     const r = parseReviewList(text);
     if (!r.ok) fail(`${path} can't be read: ${r.error}`);
-    if (flag('list') === undefined || flag('list') === r.list.name) lists.push(r.list);
+    lists.push(r.list);
   } else if (where.kind === 'chapter' && where.sid === sid) {
     const parsed = parseChapterFile(text, where.cid);
     if (parsed.ok) chapters.set(where.cid, parsed.chapter);
   }
 }
-if (flag('list') !== undefined && !lists.length) fail(`no list "${flag('list')}" for that study`);
-// The app's order (the newest first): a position whose items are in several lists is under the same list here as there.
+if (flag('list') !== undefined && !lists.some((l) => l.name === flag('list'))) fail(`no list "${flag('list')}" for that study`);
+// The app's order (the newest first).
 lists.sort(newestFirst);
-const out = answered(lists, files, chapters);
+const out = answeredEach(lists, files, chapters).filter((l) => flag('list') === undefined || flag('list') === l.list.name);
 process.stdout.write(args.includes('--json') ? `${JSON.stringify(out, null, 1)}\n` : answersMarkdown(out));

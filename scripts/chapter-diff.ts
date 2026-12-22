@@ -20,13 +20,17 @@
 //                  many commits between them (PLAN.md §5.224): leaves out what the owner has
 //                  settled. His own: the last commit between the sides that changed what an
 //                  item is about (a move standing at its path and the move first there; a
-//                  comment's text, arrows, glyphs, order) was not a session's. Answered: his
+//                  comment's text, arrows, glyphs, order) was not a session's; or a session's
+//                  commit brought the move and it is his as audit.ts moves and cost read it (PLAN.md
+//                  §5.310: copied from a chapter where he made it, audit.json's "copied"; his
+//                  original file; his decisions), every move of an added part; a part that is
+//                  partly his stays, and which moves are a session's is said. Answered: his
 //                  latest answer to an item of the same chapter, kind and path, in any list of
 //                  the study that is or was in the repo, is OK, and what it accepted still holds
 //                  of the chapter now (a comment's text, a part's lines, the move first, arrows,
 //                  glyphs, order; not the "was:" text). A No or a note alone never leaves an
 //                  item out; a note given with an OK is printed with the item. Says what it left out,
-//                  by reason, after the list (and in --json as "left"); with --review the list
+//                  by reason, after the list (and in --json as "left" and "partly"); with --review the list
 //                  holds what remains.
 //   --mark TEXT    also list the new version's comments holding TEXT, as open questions
 //   --wraps        report a comment whose only change is its line breaks and spaces
@@ -72,6 +76,7 @@ import { parseGames } from '../src/core/pgn/parse.ts';
 import type { Chapter } from '../src/core/study/model.ts';
 import { heldHere } from './audit/lock.ts';
 import { auditStatePath } from './audit/state.ts';
+import { whoseReader, type Opened } from './audit/whose.ts';
 import { openSide, readStudy, type Tree } from './data-repo.ts';
 import { markdown, report, reviewList, SITE, versionChapters, type Note, type Report, type Version } from './chapter-diff-lib.ts';
 import { gitSources, leftMarkdown, netFilter, onLine, type NetResult } from './chapter-diff-net.ts';
@@ -163,7 +168,18 @@ if (flags.has('net')) {
   const [a, b] = [openSide(sides[0]!), openSide(sides[1]!)];
   if (!a?.rev || !b || realpathSync(a.dir) !== realpathSync(b.dir) || now.sid === undefined || flags.has('old-study')) fail('--net compares two commits of one data repo checkout, one study: <dir>@<rev> <dir> (or <dir>@<rev>), no --old-study');
   try {
-    net = netFilter(r, old, now, gitSources(b.dir, a.rev, b.rev, now.sid), { wraps: flags.has('wraps') });
+    const o: Opened = { side: b, study: readStudy(b.tree, b.where, now.sid), sid: now.sid };
+    const reader = whoseReader({
+      note: (text) => void process.stderr.write(`${text}\n`),
+      stop: (message) => {
+        throw new Error(message);
+      },
+    });
+    const whose = (cid: string) => {
+      const chapter = o.study.chapters.find((c) => c.id === cid);
+      return chapter && reader.whoseMoveOf(o, reader.maybeState(o), chapter).of;
+    };
+    net = netFilter(r, old, now, { ...gitSources(b.dir, a.rev, b.rev, now.sid), whose }, { wraps: flags.has('wraps') });
   } catch (e) {
     fail(`--net: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
   }
@@ -198,6 +214,6 @@ if (flags.has('review')) {
   const summed = new Set(made.list.items.filter((i) => i.summary).map(positionKey)).size;
   process.stderr.write(`wrote ${path}: ${made.list.items.length} item(s) at ${places} position(s) (${levelWords({ high: byLevel.high.positions, medium: byLevel.medium.positions, low: byLevel.low.positions })}), ${made.list.items.filter((i) => i.text).length} with your words, ${summed} position(s) with your summary.${net ? ` Left out: ${net.left.length} item(s), listed after the change list.` : ''} Commit it with the study.\n`);
 }
-const text = flags.has('json') ? `${JSON.stringify(net ? { ...r, left: net.left, kept: net.kept } : r, null, 1)}\n` : `${markdown(r, { maxLines })}${net ? `\n${leftMarkdown(net)}` : ''}`;
+const text = flags.has('json') ? `${JSON.stringify(net ? { ...r, left: net.left, partly: net.partly, kept: net.kept } : r, null, 1)}\n` : `${markdown(r, { maxLines })}${net ? `\n${leftMarkdown(net)}` : ''}`;
 if (flags.has('out')) writeFileSync(flags.get('out')!, text);
 else process.stdout.write(text);

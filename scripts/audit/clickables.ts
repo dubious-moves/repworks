@@ -169,6 +169,8 @@ export interface MoveFacts {
   playedScore: string;
   /** The move played's score from the mover's side, in centipawns (a mate ±10,000): `WON` from WON_CP (§5.230). */
   playedCp?: number;
+  /** The best move's, the same way and from the same search. */
+  bestCp?: number;
 }
 
 /**
@@ -205,6 +207,7 @@ export async function moveFacts(search: (a: Ask) => Promise<FoundLine[]>, pos: P
     bestScore: pawns(best.score),
     playedScore: pawns(mine.score),
     playedCp: moverScore(mine.score, mover),
+    bestCp: moverScore(best.score, mover),
   };
 }
 

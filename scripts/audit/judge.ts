@@ -22,7 +22,7 @@ import { SINGLES_FINDING, singlesText, type SinglesAt } from './singles.ts';
 import { nodeAtSans, sansOf } from './study.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 import { WON_CP } from './engine.ts';
-import { UNLIKELY } from './clickables.ts';
+import { markFor, UNLIKELY } from './clickables.ts';
 import { notesUnder } from './notes.ts';
 import { practicalValued } from '../../src/core/explorer/search.ts';
 
@@ -135,12 +135,21 @@ export const screenMark = (behindCp: number, oursCp = -Infinity): ScreenMark => 
 
 /**
  * `lines --sf`'s word on a move of ours in a comment's line that is `gap` pawns behind the engine's best
- * (§5.236, §5.239): a move marked ?!, ? or ?? is shown as what not to play, no flag; one that wins too
- * (ours at WON_CP or more, from our side) is WON, no flag, as the screen has it; else FLAG from 0.50.
+ * (§5.236, §5.239), by the bands `lint` and `clickables` mark a move by (PLAN.md §5.310; `markFor` on the same
+ * search): FLAG where the win% it gives up (`drop`) earns a mark, over 5. A move marked ?!, ? or ?? is shown as what
+ * not to play, no flag; one that wins too (ours at WON_CP or more, from our side) is WON, no flag, as the screen has it.
+ * Until then FLAG was 0.50 pawns behind, and a move 0.54 and 3.7 win% behind failed one tool unmarked and the
+ * other marked (the batch simplify-bb4-2026-12-22, fault 3).
  */
-export function behindText(san: string, mark: string, gap: number, bestSan: string, oursCp: number): string {
-  if (gap < 0.3) return '';
-  const tail = mark ? ` (marked ${mark}: shown as what not to play, no flag; its mark's strength is lint's MARK/CLAIM)` : gap < 0.5 ? '' : screenMark(gap * 100, oursCp) === 'WON' ? ` WON (ours wins too, ${(oursCp / 100).toFixed(2)}: no flag)` : ' FLAG';
+export function behindText(san: string, mark: string, gap: number, bestSan: string, oursCp: number, drop: number): string {
+  const needs = markFor(drop);
+  if (gap < 0.3 && needs === '') return '';
+  const by = `${drop.toFixed(1)} win%`;
+  const tail = mark
+    ? ` (${by}; marked ${mark}: shown as what not to play, no flag; its mark's strength is lint's MARK/CLAIM)`
+    : needs === ''
+      ? ` (${by}: no band gives it a mark, no flag)`
+      : oursCp >= WON_CP ? ` WON (ours wins too, ${(oursCp / 100).toFixed(2)}: no flag)` : ` FLAG (${by}: ${needs} by the bands)`;
   return ` | ${san}${mark} is ${gap.toFixed(2)} behind ${bestSan}${tail}`;
 }
 

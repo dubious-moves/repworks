@@ -103,8 +103,8 @@ export function riskOver<T extends { reach: number; risk?: Risk }>(list: readonl
 /* ------------------------------------------------------------------ depth (PLAN.md §5.308, the owner, 2026-12-21) */
 
 /**
- * How deep a system is below a decision: its line ends (the drilled lines' last moves of ours, a line into a note none), the
- * reach of each by the measure deep mode grows by (growrun.ts `lineEnds`: the games' shares, Maia's where the games after
+ * How deep a system is below a decision: its line ends (the drilled lines' last moves of ours, a line into a note followed to
+ * where its position goes on, §5.310), the reach of each by the measure deep mode grows by (growrun.ts `lineEnds`: the games' shares, Maia's where the games after
  * our move are thin), and the move numbers they end at. The owner, 2026-12-21, after 5. Ne2's "17 positions of ours against
  * 58" for 5. Bd3: "mostly because it's super shallow? It doesn't cover nearly the same depth as Bd3."
  */
@@ -118,6 +118,8 @@ export interface Depth {
   deepest?: number;
   /** Line ends with a share by Maia on the way (the games under the thin bar). */
   maia: number;
+  /** Line ends past a "transposes to" note, where the position goes on (§5.310); absent when none. */
+  noted?: number;
 }
 
 /** The tolerance of the depth check (audit.json's `compare.depth`): the median reach `reach` times apart, the median line end `moves` moves apart. */
@@ -129,7 +131,7 @@ const quantile = (sorted: readonly number[], p: number): number => sorted[Math.m
 export const moveNumberOf = (plies: number): number => Math.ceil(plies / 2);
 
 /** A system's depth from its line ends (each its reach, its plies from move 1, and whether Maia gave a share on the way). */
-export function depthOf(ends: readonly { reach: number; plies: number; maia: boolean }[]): Depth {
+export function depthOf(ends: readonly { reach: number; plies: number; maia: boolean; noted?: boolean }[]): Depth {
   const reach = ends.map((e) => e.reach).filter((r) => r > 0 && Number.isFinite(r)).sort((a, b) => a - b);
   const moves = ends.map((e) => moveNumberOf(e.plies)).sort((a, b) => a - b);
   return {
@@ -137,6 +139,7 @@ export function depthOf(ends: readonly { reach: number; plies: number; maia: boo
     ...(reach.length ? { median: quantile(reach, 0.5), p10: quantile(reach, 0.1) } : {}),
     ...(moves.length ? { moveMedian: quantile(moves, 0.5), deepest: moves.at(-1)! } : {}),
     maia: ends.filter((e) => e.maia).length,
+    ...(ends.some((e) => e.noted) ? { noted: ends.filter((e) => e.noted).length } : {}),
   };
 }
 
@@ -146,7 +149,7 @@ const oneInText = (r: number | undefined) => (r !== undefined && r > 0 ? `1 in $
 export function depthText(d: Depth | undefined): string {
   if (!d) return '-';
   if (!d.ends) return 'no line end';
-  return `${d.ends} line end(s); reach median ${oneInText(d.median)}, a tenth under ${oneInText(d.p10)}; move ${d.moveMedian ?? '-'} median, ${d.deepest ?? '-'} deepest${d.maia ? `; ${d.maia} with a share by Maia` : ''}`;
+  return `${d.ends} line end(s); reach median ${oneInText(d.median)}, a tenth under ${oneInText(d.p10)}; move ${d.moveMedian ?? '-'} median, ${d.deepest ?? '-'} deepest${d.maia ? `; ${d.maia} with a share by Maia` : ''}${d.noted ? `; ${d.noted} past a "transposes to" note, where the position goes on` : ''}`;
 }
 
 /**
@@ -213,6 +216,35 @@ export function depthNotice(decisions: readonly string[], systems: readonly Syst
   return out;
 }
 
+/* ------------------------------------------------------------------ one search for the moves compared (PLAN.md §5.309, §5.310) */
+
+/** A report's row as the one-search rule reads it: `practicalValued` says whether Practical's value may be read. */
+export interface SearchRow {
+  san: string;
+  value?: number;
+  state?: string;
+  unvalued?: number;
+  /** In an entry two runs filled: when the row's run was (practical-lib.ts mergeReport). */
+  searched?: string;
+}
+
+/**
+ * One search over every move compared at a position: of the reports' entries there at one depth (`entries`, the newest
+ * first), the newest that has a row for each of `sans`; one where every row can be read comes before one where a row is
+ * UNVALUED. An entry two runs filled counts only where the rows read come from one of them. Undefined: no search has them all, and no two rows are set side by side ("two rows are only compared on one
+ * search"; until §5.310 `compare` read each system's move from the newest report that had it, so 8. Rg3's 78.3 from the study's
+ * report stood beside 8. Bg3's 79.4 from the scratch's, where one search has 78.3 and 76.5).
+ */
+export function oneSearch<C extends SearchRow, P extends { candidates: readonly C[] }>(entries: readonly P[], sans: readonly string[], valued: (c: C) => boolean): { entry: P; row(san: string): C } | undefined {
+  const all = entries.flatMap((entry) => {
+    const rows = new Map(entry.candidates.map((c) => [bare(c.san), c] as const));
+    const read = sans.flatMap((s) => rows.get(bare(s)) ?? []);
+    const runs = new Set(read.filter(valued).map((c) => c.searched));
+    return sans.length && read.length === sans.length && runs.size <= 1 ? [{ entry, row: (san: string) => rows.get(bare(san))! }] : [];
+  });
+  return all.find((x) => sans.every((s) => valued(x.row(s)))) ?? all[0];
+}
+
 /** One decision in one system, as far as it was measured. */
 export interface DecisionCell {
   move?: string;
@@ -220,6 +252,8 @@ export interface DecisionCell {
   reach?: number;
   d5?: number;
   d7?: number;
+  /** The depths at which the one search over the systems' moves has our move UNVALUED (not read). */
+  unread?: number[];
   prepared?: number;
   gamesScore?: number;
   games?: number;
@@ -293,7 +327,8 @@ export function compareTable(decisions: readonly string[], systems: readonly Sys
       const mine = pairs.filter((p) => p.decision === i && (p.shallower === s.name || p.deeper === s.name));
       return mine.length ? `DEPTH UNEQUAL: ${mine.map((p) => (p.shallower === s.name ? `shallower than ${p.deeper}` : `deeper than ${p.shallower}`)).join(', ')}` : 'yes';
     }));
-    row('Practical d5 / d7', cell((d) => `${n1(d.d5)} / ${n1(d.d7)}`));
+    const at = (d: DecisionCell, v: number | undefined, depth: number) => (v === undefined && d.unread?.includes(depth) ? 'UNVALUED' : n1(v));
+    row("Practical d5 / d7 (each depth one search over every system's move here, named under the table)", cell((d) => `${at(d, d.d5, 5)} / ${at(d, d.d7, 7)}`));
     row(`Prepared, our move in the games (${sources.games})`, cell((d) => `${n1(d.prepared)}, ${d.games ? `${n1(d.gamesScore, '%')} on ${d.games.toLocaleString('en')}${d.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}` : '-'}`));
     row(`Our move at equal Elo (${sources.ratings}: its games and ratings; ELO where the score leans on the rating gap)`, cell((d) => `${eloText(d.equal)}${d.equal && d.equal.games < thin ? ` (THIN: under ${thin} games, not read)` : ''}`));
     // By band (--bands): our move, then the first N positions of ours (weighted by reach; THIN cells left out).
@@ -450,6 +485,15 @@ export function bandOrderText(decisions: readonly string[], systems: readonly Sy
     const orders = bandOrders(systems.map((s) => s.name), systems.map((s) => s.decisions[i]?.bands ?? []), bands, thin);
     const changed = orders.filter((o) => o.changes).map((o) => o.band);
     out.push(`- At ${line}: ${orders.map((o) => `${o.band}: ${o.order}${o.by === 'raw' ? ' (raw)' : ''}`).join('; ')}. ${changed.length ? `THE ORDER CHANGES in ${changed.join(', ')} (against ${bands[0]!.name}).` : 'The same order in every band.'}`);
+  });
+  return out;
+}
+
+/** The lines under the table that name the search each decision's Practical numbers come from (PLAN.md §5.310). */
+export function searchText(decisions: readonly string[], searches: readonly { depth: number; moves: readonly string[]; from?: { file?: string; at?: string; source?: string } }[][]): string[] {
+  const out = [`Practical's searches (two rows are only compared on one search: each depth's numbers above come from the newest report entry that has every system's move at the position):`];
+  decisions.forEach((line, i) => {
+    out.push(`- At ${line}: ${(searches[i] ?? []).map((s) => `d${s.depth}, over ${s.moves.join(', ')}: ${s.from ? [s.from.file, s.from.at, s.from.source].filter(Boolean).join(', ') || 'a kept report' : `NO ONE SEARCH has ${s.moves.length > 1 ? 'them all' : 'it'}, so nothing is shown (--ask --dir <work folder> runs one)`}`).join('; ')}.`);
   });
   return out;
 }

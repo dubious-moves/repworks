@@ -17,6 +17,7 @@ import {
   drilledBy,
   edgeId,
   intoStudy,
+  keyAfter,
   lineOfPath,
   pending,
   positionAt,
@@ -41,8 +42,9 @@ import {
   type TreeLines,
 } from './grow.ts';
 import { prepared, riskOf, worstLine, worstLineText, type PreparedNode } from './risk.ts';
-import type { Chapter, MoveNode } from '../../src/core/study/model.ts';
-import { isTransposeNote, nodeAtSans } from './study.ts';
+import type { Chapter, MoveNode, RootNode } from '../../src/core/study/model.ts';
+import type { Place } from './notes.ts';
+import { isTransposeNote, nodeAtSans, sideOf, visits, type Colour } from './study.ts';
 import { SINGLES_FINDING } from './singles.ts';
 
 const bare = (s: string) => s.replace(/[+#!?]/g, '');
@@ -717,38 +719,164 @@ export interface LineEnd {
   plies: number;
   reach: number;
   maia: boolean;
+  /** Past a "transposes to" note (`pastNotes`). */
+  noted?: true;
+}
+
+/** A line that goes on elsewhere by a "transposes to" note: the position it reaches, the line to it and its reach. */
+export interface NoteJump {
+  key: string;
+  path: string[];
+  reach: number;
+  maia: boolean;
+}
+
+type EndPorts = Pick<GrowPorts, 'games' | 'likely'>;
+
+/**
+ * The line ends below a node of a chapter, with the notes its lines end in: a note on our move, or on the opponent's (the
+ * order that ends one move short, 9. Qd2 Nc6 {transposes to 8... Nc6 9. Qd2 O-O}). `path`: the line walked to it, its own
+ * order kept, so a move number is the line's.
+ */
+async function walkEnds(node: MoveNode | RootNode, path: readonly string[], reach: number, maia: boolean, ports: EndPorts, thin: number, at: { end(e: LineEnd, key: string): void; jump(j: NoteJump): void }): Promise<void> {
+  const pos = positionAt([...path]);
+  if (!pos) return;
+  const key = positionKeyOf(pos) as string;
+  if (!node.children.length) {
+    if ('san' in node && node.comments.some((t) => isTransposeNote(t))) at.jump({ key, path: [...path], reach, maia });
+    else at.end({ line: lineOfPath([...path]), plies: path.length, reach, maia }, key);
+    return;
+  }
+  const fen = makeFen(pos.toSetup());
+  const games = await ports.games(fen);
+  const thinHere = !games || games.total < thin;
+  const likely = thinHere && ports.likely ? await ports.likely(fen, [...path]) : undefined;
+  for (const reply of node.children) {
+    const g = games?.moves.find((m) => same(m.san, reply.san));
+    const share = !thinHere && games ? (g ? ((g.white ?? 0) + (g.draws ?? 0) + (g.black ?? 0)) / games.total : 0) : (likely?.find((m) => same(m.san, reply.san))?.prob ?? 0);
+    const to = [...path, reply.san];
+    if (!reply.children.length && reply.comments.some((t) => isTransposeNote(t))) {
+      const after = positionAt(to);
+      if (after) at.jump({ key: positionKeyOf(after) as string, path: to, reach: reach * share, maia: maia || thinHere });
+    }
+    for (const ours of reply.children) await walkEnds(ours, [...to, ours.san], reach * share, maia || thinHere, ports, thin, at);
+  }
+}
+
+/**
+ * The line ends past notes (PLAN.md §5.310): each position a note leads to followed where the study goes on from it (`places`,
+ * notes.ts placesOf), as the judge's walk follows it (§5.239), once whatever number of notes lead there, its reach theirs
+ * added up; notes met on the way followed in turn. Not followed: a position of the system itself (`own`), whose ends are
+ * counted there. A note on our move (`side`) into a position the study goes on from nowhere is a line end; one on the
+ * opponent's move into such a position is none.
+ */
+export async function pastNotes(side: Colour, jumps: readonly NoteJump[], places: ReadonlyMap<string, Place>, own: ReadonlySet<string>, ports: EndPorts, thin: number): Promise<LineEnd[]> {
+  const out = new Map<string, LineEnd>();
+  const done = new Set(own);
+  const end = (e: LineEnd, key: string) => {
+    const had = out.get(key);
+    if (had) had.reach += e.reach;
+    else if (!own.has(key)) out.set(key, { ...e, noted: true });
+  };
+  let now = [...jumps];
+  while (now.length) {
+    const next: NoteJump[] = [];
+    const by = new Map<string, NoteJump>();
+    for (const j of now) {
+      if (done.has(j.key)) continue;
+      const had = by.get(j.key);
+      // The most reached order names the line; the reach is every order's.
+      by.set(j.key, had ? { ...(j.reach > had.reach ? j : had), reach: had.reach + j.reach, maia: had.maia || j.maia } : j);
+    }
+    for (const j of by.values()) {
+      done.add(j.key);
+      const place = places.get(j.key);
+      const at = place && nodeAtSans(place.chapter, place.path);
+      const toMove = positionAt(j.path)?.turn;
+      if (!at) {
+        if (toMove !== undefined && toMove !== side) end({ line: lineOfPath(j.path), plies: j.path.length, reach: j.reach, maia: j.maia }, j.key);
+        continue;
+      }
+      const to = { end, jump: (x: NoteJump) => void next.push(x) };
+      // Our move to come there (the note stands on the opponent's move): each of ours in the study; else its replies.
+      if (toMove === side) for (const m of at.node.children) await walkEnds(m, [...j.path, m.san], j.reach, j.maia, ports, thin, to);
+      else await walkEnds(at.node, j.path, j.reach, j.maia, ports, thin, to);
+    }
+    now = next;
+  }
+  return [...out.values()];
+}
+
+/** Every position a chapter's lines at and below a line go on from or end at (one that ends in a note goes on elsewhere), by its key. */
+function positionsUnder(chapter: Chapter, below: readonly string[]): Set<string> {
+  const out = new Set<string>();
+  for (const v of visits(chapter)) if (v.path.length >= below.length && below.every((x, i) => v.path[i] === x) && (v.node.children.length || !v.node.comments.some((t) => isTransposeNote(t)))) out.add(positionKeyOf(v.after) as string);
+  return out;
 }
 
 /**
  * The line ends below a decision (`below`: the line to and with our move there) in a chapter as drilled, each with its
  * reach by the same measure deep mode grows by: `reach0` the position's (every move order), then each reply's share by
- * the games after our move where they are `thin` or more, else Maia's likelihood. A line that ends in a note goes on
- * elsewhere and is no end. The owner, 2026-12-16: "Both H1 and H2 needs to be extended similarly to the current 7. g4 for
- * the comparison to make sense".
+ * the games after our move where they are `thin` or more, else Maia's likelihood. The owner, 2026-12-16: "Both H1 and H2
+ * needs to be extended similarly to the current 7. g4 for the comparison to make sense".
+ *
+ * A line that ends in a note goes on elsewhere: with `places` it is followed there (`pastNotes`, its ends marked
+ * `noted`), without them it is no end. Until §5.310 no caller followed one, so a system that transposes at once (9. Qd2 in
+ * the batch simplify-bb4-2026-12-22) had no line end, and `compare` called its complete tree too shallow.
  */
-export async function lineEnds(chapter: Chapter, below: readonly string[], reach0: number, ports: Pick<GrowPorts, 'games' | 'likely'>, thin: number): Promise<LineEnd[]> {
+export async function lineEnds(chapter: Chapter, below: readonly string[], reach0: number, ports: EndPorts, thin: number, places?: ReadonlyMap<string, Place>): Promise<LineEnd[]> {
   const at = nodeAtSans(chapter, below);
   if (!at || !('san' in at.node)) return [];
   const out: LineEnd[] = [];
-  const walk = async (node: MoveNode, path: string[], reach: number, maia: boolean): Promise<void> => {
-    // `node` is a move of ours; its children are the replies.
-    if (!node.children.length) {
-      if (!node.comments.some((t) => isTransposeNote(t))) out.push({ line: lineOfPath(path), plies: path.length, reach, maia });
-      return;
+  const jumps: NoteJump[] = [];
+  await walkEnds(at.node as MoveNode, at.path, reach0, false, ports, thin, { end: (e) => void out.push(e), jump: (j) => void jumps.push(j) });
+  return places ? [...out, ...(await pastNotes(sideOf(chapter), jumps, places, positionsUnder(chapter, at.path), ports, thin))] : out;
+}
+
+/**
+ * The positions whose games `lineEnds` will ask for past notes, for a caller that asks them ahead with a word on how many:
+ * after each move of ours of every place the notes below `below` lead to, notes there followed in turn.
+ */
+export function notedFens(chapter: Chapter, below: readonly string[], places: ReadonlyMap<string, Place>): string[] {
+  const done = positionsUnder(chapter, below);
+  const fens = new Set<string>();
+  const look = (c: Chapter, under: readonly string[], first: boolean): string[] => {
+    const next: string[] = [];
+    for (const v of visits(c)) {
+      if (v.path.length < under.length || !under.every((x, i) => v.path[i] === x)) continue;
+      if (!v.node.children.length && v.node.comments.some((t) => isTransposeNote(t))) next.push(positionKeyOf(v.after) as string);
+      else if (!first && v.ours && v.node.children.length) fens.add(makeFen(v.after.toSetup()));
     }
-    const pos = positionAt(path);
-    if (!pos) return;
-    const fen = makeFen(pos.toSetup());
-    const games = await ports.games(fen);
-    const thinHere = !games || games.total < thin;
-    const likely = thinHere && ports.likely ? await ports.likely(fen, path) : undefined;
-    for (const reply of node.children) {
-      const g = games?.moves.find((m) => same(m.san, reply.san));
-      const share = !thinHere && games ? (g ? ((g.white ?? 0) + (g.draws ?? 0) + (g.black ?? 0)) / games.total : 0) : (likely?.find((m) => same(m.san, reply.san))?.prob ?? 0);
-      for (const ours of reply.children) await walk(ours, [...path, reply.san, ours.san], reach * share, maia || thinHere);
-    }
+    return next;
   };
-  await walk(at.node as MoveNode, [...at.path], reach0, false);
+  let now = look(chapter, below, true);
+  while (now.length) {
+    const next: string[] = [];
+    for (const key of now) {
+      const place = done.has(key) ? undefined : places.get(key);
+      done.add(key);
+      if (place) next.push(...look(place.chapter, place.path, false));
+    }
+    now = next;
+  }
+  return [...fens];
+}
+
+/** The notes the written tree's lines end in: a move of ours into a position of the study, a drilled reply into one. */
+export function treeJumps(tree: GrowTree, inTree: ReadonlySet<string>, drilled: ReadonlySet<string>): NoteJump[] {
+  const out: NoteJump[] = [];
+  for (const k of inTree) {
+    const n = tree.nodes[k]!;
+    if (!n.chosen) continue;
+    const maia = n.by === 'maia';
+    const path = [...n.path, n.chosen.move];
+    if (n.into !== undefined) {
+      const key = keyAfter(n);
+      if (key !== undefined) out.push({ key, path, reach: n.reach, maia });
+      continue;
+    }
+    for (const r of n.replies ?? []) if (r.note !== undefined && drilled.has(edgeId(n.key, r.san))) out.push({ key: r.key, path: [...path, r.san], reach: r.reach, maia: maia || r.by === 'maia' });
+  }
   return out;
 }
 
@@ -757,9 +885,24 @@ export async function lineEnds(chapter: Chapter, below: readonly string[], reach
  * measure `lineEnds` takes of the existing system, for grow.md's Depth and the aim at its median.
  */
 export function deepEnds(tree: GrowTree): GrowNode[] {
-  const drilled = new Set(treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge));
-  const inTree = assignPaths(tree, drilled);
+  const { inTree, drilled } = deepWritten(tree);
   return lineEndNodes(tree, inTree, drilled);
+}
+
+/** A tree's line ends past the notes its lines end in, as written: `written` its nodes and drilled replies, else a deep tree's (drilled whole). */
+export function treeNoted(tree: GrowTree, places: ReadonlyMap<string, Place>, ports: EndPorts, thin: number, written = deepWritten(tree)): Promise<LineEnd[]> {
+  const own = new Set<string>();
+  for (const k of written.inTree) {
+    own.add(k);
+    const after = tree.nodes[k]!.into === undefined ? keyAfter(tree.nodes[k]!) : undefined;
+    if (after !== undefined) own.add(after);
+  }
+  return pastNotes(positionAt(tree.nodes[tree.rootKey]!.path)!.turn, treeJumps(tree, written.inTree, written.drilled), places, own, ports, thin);
+}
+
+function deepWritten(tree: GrowTree): { inTree: ReadonlySet<string>; drilled: ReadonlySet<string> } {
+  const drilled = new Set(treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge));
+  return { inTree: assignPaths(tree, drilled), drilled };
 }
 
 /** The written line ends of the tree itself: a line of the study ended on our move (`ends`, §5.309) is not one of them. */
@@ -789,18 +932,20 @@ export function aimFloor(floor: number, median: number, target: number, lastMedi
  *
  * `picks`: the ends to carry on by one move now. `met`: the median is there. `why`: it cannot be brought there: no end with a
  * reply left, or the median reach would fall under `lowest` (the reach bar), so the two bars cannot both be met.
+ * `noted`: the ends past the tree's notes (`pastNotes`), counted in the medians, never carried on.
  */
-export function narrowStep(ends: readonly GrowNode[], goal: number, lowest: number): { met?: true; picks?: GrowNode[]; why?: string } {
+export function narrowStep(ends: readonly GrowNode[], goal: number, lowest: number, noted: readonly Pick<LineEnd, 'plies' | 'reach'>[] = []): { met?: true; picks?: GrowNode[]; why?: string } {
   const moveOf = (n: GrowNode) => Math.ceil((n.path.length + 1) / 2);
-  const mid = Math.min(ends.length - 1, Math.max(0, Math.round(0.5 * (ends.length - 1))));
+  const all = ends.length + noted.length;
+  const mid = Math.min(all - 1, Math.max(0, Math.round(0.5 * (all - 1))));
   const short = ends.filter((n) => moveOf(n) < goal);
-  const need = short.length - mid;
-  if (!ends.length || need <= 0) return { met: true };
+  const need = short.length + noted.filter((e) => Math.ceil(e.plies / 2) < goal).length - mid;
+  if (!all || need <= 0) return { met: true };
   const next = (n: GrowNode) => (n.replies ?? []).find((r) => r.note === undefined);
   const can = short.filter((n) => next(n) !== undefined).sort((a, b) => moveOf(b) - moveOf(a) || b.reach - a.reach);
   if (can.length < need) return { why: `${need} more line end(s) would have to reach move ${goal}, and only ${can.length} of the shorter ones have a reply to go on with (no games and no likelihood after the rest)` };
   const picks = can.slice(0, need);
-  const after = spreadOf(ends.map((n) => (picks.includes(n) ? next(n)!.reach : n.reach)))?.median;
+  const after = spreadOf([...ends.map((n) => (picks.includes(n) ? next(n)!.reach : n.reach)), ...noted.map((e) => e.reach)])?.median;
   if (after !== undefined && after < lowest) return { why: `carrying ${need} line end(s) on by their most played reply would put the median reach at ${oneIn(after)}, past the reach bar (${oneIn(lowest)}): this tree is wide where the other system is narrow, and the two bars cannot both be met` };
   return { picks };
 }

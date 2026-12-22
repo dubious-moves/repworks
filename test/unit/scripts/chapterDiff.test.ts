@@ -30,7 +30,9 @@ import { join } from 'node:path';
 import { parseHash } from '../../../src/core/app/fsm.ts';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { newestFirst, parseReviewList, reviewCard, writeReviewList, type ReviewList } from '../../../src/core/study/reviewList.ts';
-import { answered, answersMarkdown, appended, corrected, markdown, pairChapters, report, reviewList, SITE, type Version } from '../../../scripts/chapter-diff-lib.ts';
+import { answered, answeredEach, answersMarkdown, appended, corrected, markdown, pairChapters, report, reviewList, SITE, type Version } from '../../../scripts/chapter-diff-lib.ts';
+import { tallyOf } from '../../../scripts/audit/ledger.ts';
+import { listStand } from '../../../scripts/audit/status.ts';
 
 const pgn = (name: string, movetext: string) => `[Event "Test"]\n[ChapterName "${name}"]\n[Orientation "white"]\n\n${movetext} *\n`;
 function version(label: string, chapters: [cid: string | undefined, name: string, movetext: string][], sid?: string): Version {
@@ -294,6 +296,30 @@ test('the answers by position: one answer given to the items at a move, an item 
   // A position answered in part is said to be still open in the app.
   files.set('progress/Phone001/2026-11-30.jsonl', JSON.stringify({ v: 1, n: 6, t: '2026-11-30T10:00:00.000Z', k: 'answer', card: reviewCard(low.sid, low.name, list.items[6]!.id), a: 'no' }) + '\n');
   assert.ok(answersMarkdown(answered([high, low], files, chapters)).includes('1 OK, 1 No, 0 with a note only, 0 changed in the chapter since, 2 not answered. 1 more position answered in part: 3 positions still open in the app.'));
+});
+
+test("a list is counted by its own items, whatever other lists are open: review-answers, tally and status alike (§5.310; swap-ne2 was 17 positions to tally and 22 to review-answers)", () => {
+  const { list, now } = linesList();
+  const newer: ReviewList = { ...list, name: 'newer', title: 'Newer', created: '2026-11-28T10:00:00.000Z', items: list.items.filter((i) => i.kind !== 'removed').map((i) => ({ ...i, priority: 'low' as const })) };
+  const older: ReviewList = { ...list, name: 'older', title: 'Older', items: list.items.filter((i) => i.kind === 'removed').map((i) => ({ ...i, priority: 'high' as const })) };
+  const files = new Map([['progress/Phone001/2026-11-28.jsonl', `${JSON.stringify({ v: 1, n: 1, t: '2026-11-28T11:00:00.000Z', k: 'answer', card: reviewCard(older.sid, older.name, older.items[0]!.id), a: 'no' })}\n`]]);
+  const chapters = new Map(now.chapters.map((c) => [c.cid!, c.chapter] as const));
+  const both = answeredEach([older, newer].sort(newestFirst), files, chapters);
+  const [n, o] = both as [(typeof both)[number], (typeof both)[number]];
+  // The app has both of the older list's positions under the newer one: joined, the older list counted none.
+  assert.deepEqual(answered([newer, older], files, chapters).map((l) => l.positions.length), [4, 0]);
+  assert.deepEqual([n.positions.length, o.positions.length], [4, 2]);
+  assert.deepEqual([n.shownUnder, o.shownUnder], [undefined, [{ list: 'newer', positions: 2 }]]);
+  // No position takes the other list's level, or its answer.
+  assert.deepEqual([n.levels.high.positions, n.levels.low.positions, o.levels.high.positions], [0, 4, 2]);
+  assert.deepEqual([n.positionCounts.no, o.positionCounts.no], [0, 1]);
+  // The same numbers alone: what `review-answers --list` said all along.
+  const alone = answeredEach([older], files, chapters)[0]!;
+  assert.deepEqual([alone.positions, alone.positionCounts, alone.levels], [o.positions, o.positionCounts, o.levels]);
+  // tally and status count from the same.
+  assert.equal(tallyOf(o, '2026-12-22').positions, 2);
+  assert.deepEqual([listStand(o).positions, listStand(o).open, listStand(o).under], [2, 2, '2 of them shown in the app under newer (a newer list with an item there: counted in each)']);
+  assert.match(answersMarkdown(both), /## Older \(older\)\n\n2 positions \(3 items\): 0 OK, 1 No,[^\n]* 2 of them shown in the app under newer/);
 });
 
 test('"look first" (§5.220): a note\'s mark goes to its item, a change or a question; the answers say which positions were marked and how many of those he corrected', () => {

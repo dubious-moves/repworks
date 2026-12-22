@@ -876,13 +876,21 @@ export function movesMarkdown(rows: readonly MoveRow[], head: MovesHead): string
 const SAN = /^(?:[KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[QRBN])?|[a-h][1-8](?:=[QRBN])?|O-O-O|O-O)(?![\w-])/;
 const norm = (s: string) => s.replace(/(\d+)\.\s*\.\.\s*/g, '$1... ').replace(/(\d+)\.(?!\.)\s*/g, '$1. ').replace(/[+#!?]+/g, '').replace(/\s+/g, ' ').trim();
 
+const plainTexts = new Map<string, string>();
+
 /**
  * Whether a text (corrections.md, the owner's decisions) names a move's line: the line to the move
  * and the move, written in full from move 1, and not only as the start of a longer line (a
  * correction about 5. Nb5 does not name 4. e3 on its way).
  */
 export function namedIn(text: string, line: string): boolean {
-  const t = norm(text);
+  // One text (corrections.md, a hundred thousand characters) is asked about every move of a chapter: made plain once
+  // (§5.310). A few at a time: a copied chapter's study has its own beside this one's.
+  let t = plainTexts.get(text);
+  if (t === undefined) {
+    if (plainTexts.size >= 8) plainTexts.clear();
+    plainTexts.set(text, (t = norm(text)));
+  }
   const l = norm(line);
   if (!l) return false;
   for (let i = t.indexOf(l); i >= 0; i = t.indexOf(l, i + 1)) {

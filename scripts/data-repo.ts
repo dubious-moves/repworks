@@ -12,16 +12,51 @@ import { parseStudyMeta, reconcileChapterOrder } from '../src/core/study/studyMe
 export interface Tree {
   list(dir: string): string[];
   read(path: string): string | undefined;
+  /** Many files at once, in the order asked (at a commit: one git process, not one a file; PLAN.md §5.310). */
+  readAll(paths: readonly string[]): (string | undefined)[];
 }
 
 export function worktree(dir: string): Tree {
+  const read = (p: string) => (existsSync(join(dir, p)) ? readFileSync(join(dir, p), 'utf8') : undefined);
   return {
     list: (d) => (existsSync(join(dir, d)) ? readdirSync(join(dir, d)) : []),
-    read: (p) => (existsSync(join(dir, p)) ? readFileSync(join(dir, p), 'utf8') : undefined),
+    read,
+    readAll: (paths) => paths.map(read),
   };
 }
 
 export const git = (dir: string, ...a: string[]): string => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
+
+/**
+ * Many files of the history in one git process (`git cat-file --batch`): each `<rev>:<path>`, undefined where there is no
+ * such file. A process a file is what a whole history costs on Windows (`audit.ts cost`: 146 processes, 25 s on his PC;
+ * PLAN.md §5.310).
+ */
+export function gitBlobs(dir: string, specs: readonly string[]): (string | undefined)[] {
+  if (!specs.length) return [];
+  const out = execFileSync('git', ['-C', dir, 'cat-file', '--batch'], { input: `${specs.join('\n')}\n`, maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
+  let at = 0;
+  return specs.map(() => {
+    const eol = out.indexOf(10, at);
+    // "<hash> <type> <size>", or "<what was asked> missing" (or "ambiguous"), which has no content after it.
+    const head = /^[0-9a-f]{40,64} (\w+) (\d+)$/.exec(out.subarray(at, eol).toString());
+    at = eol + 1;
+    if (!head) return undefined;
+    const size = Number(head[2]);
+    const text = head[1] === 'blob' ? out.subarray(at, at + size).toString('utf8') : undefined;
+    at += size + 1;
+    return text;
+  });
+}
+
+/** A git command that may fail: whether it did, and what it printed (or why it failed). */
+export const tryGit = (dir: string, ...a: string[]): { ok: boolean; out: string } => {
+  try {
+    return { ok: true, out: git(dir, ...a) };
+  } catch (e) {
+    return { ok: false, out: e instanceof Error ? e.message : String(e) };
+  }
+};
 
 /** The full hash of a revision, or undefined when the checkout doesn't hold it. */
 export function revParse(dir: string, rev: string): string | undefined {
@@ -50,6 +85,7 @@ export function commit(dir: string, rev: string): Tree {
         return undefined;
       }
     },
+    readAll: (paths) => gitBlobs(dir, paths.map((p) => `${rev}:${p}`)),
   };
 }
 
@@ -71,8 +107,10 @@ export interface StudyAt {
  * is there when it can't be told.
  */
 export function readStudy(tree: Tree, where: string, wanted: string | undefined, hint?: string): StudyAt {
-  const metas = tree.list('studies').flatMap((sid) => {
-    const text = tree.read(`studies/${sid}/study.json`);
+  const sids = tree.list('studies');
+  const files = tree.readAll(sids.map((sid) => `studies/${sid}/study.json`));
+  const metas = sids.flatMap((sid, i) => {
+    const text = files[i];
     const meta = text === undefined ? undefined : parseStudyMeta(text, sid);
     return meta?.ok ? [meta.value] : [];
   });
@@ -90,8 +128,10 @@ export function readStudy(tree: Tree, where: string, wanted: string | undefined,
   const chapters: Chapter[] = [];
   const texts = new Map<string, string>();
   const notes = new Map<string, ImportNote[]>();
-  for (const cid of reconcileChapterOrder(meta.chapters, present)) {
-    const text = tree.read(`studies/${meta.id}/${cid}.pgn`);
+  const order = reconcileChapterOrder(meta.chapters, present);
+  const pgns = tree.readAll(order.map((cid) => `studies/${meta.id}/${cid}.pgn`));
+  for (const [i, cid] of order.entries()) {
+    const text = pgns[i];
     if (text === undefined) continue;
     const parsed = parseChapterFile(text, cid);
     if (!parsed.ok) throw new Error(`${where}: studies/${meta.id}/${cid}.pgn can't be read: ${parsed.reason}`);

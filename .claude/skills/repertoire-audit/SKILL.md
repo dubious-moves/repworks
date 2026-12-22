@@ -140,8 +140,9 @@ medium, a comment low):
 
 - **High**, a decision that is really his: a change to a move of his he hasn't discussed (`HIS, NOT DISCUSSED`); a
   close call (`CLOSE`, within 3 points, a shallow eval deciding); a recommendation against one of the measures (Practical,
-  ChessDB or Stockfish, or the system test); a draft of an idea or a rule; anything that removes his lines. Every
-  question is high, and every question still carries your recommendation.
+  ChessDB or Stockfish, or the system test); a draft of an idea or a rule; anything that removes his lines. A
+  question is high unless you rank it: one that can wait is medium or low, given on its note (`lint --list` names a
+  question with no level, PLAN.md §5.310). Every question still carries your recommendation.
 - **Medium**: a changed drilled move only one measure carries, or the measures disagree on; a new line drilled.
 - **Low**: comments and sentences; a change Practical, ChessDB and Stockfish all agree on by a clear margin; what he
   already decided in chat (in the list for the record); a cut by a rule he set.

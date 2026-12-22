@@ -157,13 +157,12 @@ export function listsTable(lists: readonly AnsweredList[]): string {
     items += l.counts.open;
     out.push(`| ${cell(l.list.name)} (${cell(l.list.title)}) | ${l.positions.length} | ${c.ok} | ${c.no} | ${c.noted} | ${c.moved} | ${c.open} | ${l.waiting} | ${l.items.length} (${l.counts.open}) |`);
   }
-  out.push('', `${waiting} position(s) still open in the app; ${items} item(s) not answered.`);
+  out.push('', `${waiting} position(s) still open in the app${lists.some((l) => l.shownUnder?.length) ? ' (one in two lists counted in each)' : ''}; ${items} item(s) not answered.`);
   return out.join('\n');
 }
 
-/** A list as it stands when its answers are merged: the batch's tally (§5.220). Positions as the panel counts them. */
 /**
- * A list's answers as a batch's tally. `bySession`: the positions shown as changed in the chapter
+ * A list's answers as a batch's tally (§5.220), its positions by its own items (`answeredEach`, §5.310). `bySession`: the positions shown as changed in the chapter
  * since that a session's commit changed, not his (§5.227): counted as `sessionEdited`, not as his
  * edit, and not as a "look first" position he corrected.
  */

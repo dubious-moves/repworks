@@ -24,6 +24,8 @@ interface ReadPosition {
   key?: string;
   at?: string;
   source?: string;
+  /** The report's file, as it was read. */
+  file?: string;
   candidates: ReadCandidate[];
 }
 
@@ -76,7 +78,7 @@ export function readReports(paths: readonly string[]): { positions: ReadPosition
   for (const f of files) {
     const found = positionsIn(readFileSync(f, 'utf8'));
     if (found.length) used++;
-    positions.push(...found);
+    for (const p of found) positions.push({ ...p, file: f });
   }
   return { positions, files: used };
 }

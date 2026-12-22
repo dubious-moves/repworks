@@ -649,6 +649,8 @@ export interface AnsweredPosition {
 }
 export interface AnsweredList {
   list: ReviewList;
+  /** Of its positions, those the app shows under a newer list that has an item there too (`answeredEach`). */
+  shownUnder?: { list: string; positions: number }[];
   /** The list's own items. */
   items: AnsweredItem[];
   counts: Record<ItemState, number>;
@@ -671,20 +673,24 @@ export interface AnsweredList {
 const fullLine = (i: { lead: string; part: string }) => `${i.lead}${i.lead && i.part ? ' ' : ''}${i.part}`;
 const noCounts = (): Record<ItemState, number> => ({ open: 0, ok: 0, no: 0, noted: 0, moved: 0 });
 
+/** The owner's answers from every device's log, by the review card they answer, the oldest first. */
+function answersByCard(files: ReadonlyMap<string, string>): Map<string, DeviceEvent[]> {
+  const byCard = new Map<string, DeviceEvent[]>();
+  for (const e of readProgress(files).events) {
+    if (e.event?.k !== 'answer') continue;
+    byCard.set(e.event.card, [...(byCard.get(e.event.card) ?? []), e]);
+  }
+  for (const list of byCard.values()) list.sort((a, b) => a.t - b.t || a.n - b.n);
+  return byCard;
+}
+
 /**
  * Each list with the owner's answers from every device's log, and whether the chapter has moved on
  * from an item (the owner edited it there: the edit is his answer). `files` are a data repo
  * checkout's (path → text), `lists` the lists as read, in the order the app shows them
  * (`newestFirst`), `chapters` the study's chapters by id.
  */
-export function answered(lists: readonly ReviewList[], files: ReadonlyMap<string, string>, chapters: ReadonlyMap<string, Chapter>): AnsweredList[] {
-  const byCard = new Map<string, DeviceEvent[]>();
-  for (const e of readProgress(files).events) {
-    if (e.event?.k !== 'answer') continue;
-    const card = e.event.card;
-    byCard.set(card, [...(byCard.get(card) ?? []), e]);
-  }
-  for (const list of byCard.values()) list.sort((a, b) => a.t - b.t || a.n - b.n);
+export function answered(lists: readonly ReviewList[], files: ReadonlyMap<string, string>, chapters: ReadonlyMap<string, Chapter>, byCard: ReadonlyMap<string, DeviceEvent[]> = answersByCard(files)): AnsweredList[] {
   const stand = (list: ReviewList, item: ReviewItem) => {
     const answer = answerOf(byCard.get(reviewCard(list.sid, list.name, item.id)) ?? []);
     return { state: itemState(item, answer, chapters.get(item.cid)), ...(answer ? { answer } : {}) };
@@ -723,6 +729,32 @@ export function answered(lists: readonly ReviewList[], files: ReadonlyMap<string
   });
 }
 
+/**
+ * The one rule a session counts a list by (PLAN.md §5.310), in `review-answers`, `tally`, `status` and the ledger: each list by
+ * its own items, a position being its items at one move, whatever other lists are open. The app shows a position whose
+ * items are in two lists once, under the newer; counted so, a list's numbers changed with the lists beside it (swap-ne2
+ * was 17 positions to `tally` beside simplify-bb4 and 22 to `review-answers --list`, and a position took the other list's
+ * level). `shownUnder` says how many of its positions the app has under which newer list. `lists` newest first.
+ */
+export function answeredEach(lists: readonly ReviewList[], files: ReadonlyMap<string, string>, chapters: ReadonlyMap<string, Chapter>): AnsweredList[] {
+  const byCard = answersByCard(files);
+  const newest = new Map<string, string>();
+  return lists.map((list) => {
+    const own = answered([list], files, chapters, byCard)[0]!;
+    const under = new Map<string, number>();
+    for (const p of own.positions) {
+      const key = positionKey(p);
+      const at = newest.get(key);
+      if (at === undefined) newest.set(key, list.name);
+      else under.set(at, (under.get(at) ?? 0) + 1);
+    }
+    return { ...own, ...(under.size ? { shownUnder: [...under].map(([name, positions]) => ({ list: name, positions })) } : {}) };
+  });
+}
+
+/** "5 of them shown in the app under simplify-bb4", or '' when every position is under its own list. */
+export const shownUnderWords = (l: Pick<AnsweredList, 'shownUnder'>): string => (l.shownUnder?.length ? `${l.shownUnder.map((u) => `${u.positions} of them shown in the app under ${u.list}`).join(', ')} (a newer list with an item there: counted in each)` : '');
+
 /** A position the owner did not simply accept: a No, a note, or his own edit of it in the chapter. */
 export const corrected = (state: ItemState): boolean => state === 'no' || state === 'noted' || state === 'moved';
 
@@ -743,7 +775,7 @@ export function answersMarkdown(lists: readonly AnsweredList[]): string {
     out.push(
       `## ${esc(l.list.title)} (${l.list.name})`,
       '',
-      `${plurals(l.positions.length, 'position')} (${plurals(shown, 'item')}): ${c.ok} OK, ${c.no} No, ${c.noted} with a note only, ${c.moved} changed in the chapter since, ${c.open} not answered.${partly > 0 ? ` ${plurals(partly, 'more position')} answered in part: ${plurals(l.waiting, 'position')} still open in the app.` : ''}`,
+      `${plurals(l.positions.length, 'position')} (${plurals(shown, 'item')}): ${c.ok} OK, ${c.no} No, ${c.noted} with a note only, ${c.moved} changed in the chapter since, ${c.open} not answered.${partly > 0 ? ` ${plurals(partly, 'more position')} answered in part: ${plurals(l.waiting, 'position')} still open in the app.` : ''}${l.shownUnder?.length ? ` ${shownUnderWords(l)}.` : ''}`,
       '',
     );
     out.push(`By priority: ${PRIORITIES.filter((v) => l.levels[v].positions).map((v) => `${l.levels[v].positions} ${v} (${l.levels[v].open} open)`).join(', ') || 'none'}.`, '');

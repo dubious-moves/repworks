@@ -222,9 +222,11 @@ before the push.
 
 `check` meets every target (a `MISS` is fixed, or explained before a target changes). `lines`
 says `NOT COMPLETE` until its last comment is in; read it against each new comment's words. Its
-`FLAG` is never on a move marked `?!`, `?` or `??` (shown as what not to play, being behind is its
-point): whether that mark is as strong as the win% it gives up is `lint --since --cache`'s `MARK`
-and `CLAIM`. `--line` without `--chapter` reads every chapter that has the line.
+`FLAG` is on a move of ours that gives up enough win% to earn a mark, over 5: the bands, the search and
+the node count of `lint` and `clickables`, so a move is never a flag to one and too little for a mark to the
+other (PLAN.md §5.310; until then `FLAG` was 0.50 pawns behind). It is never on a move marked `?!`, `?` or `??`
+(shown as what not to play, being behind is its point): whether that mark is as strong as the win% it gives
+up is `lint --since --cache`'s `MARK` and `CLAIM`. `--line` without `--chapter` reads every chapter that has the line.
 
 **A follow-up Practical run** (on rows `moves` did not settle, or Black's replies): name the
 candidates, two or three a position (`--positions` with `"candidates"`). With the app's own (five to
@@ -254,7 +256,8 @@ in the same sentence. A note on an **added part** goes at the part's first move 
 position, where the board goes); the panel's head shows the part to its end, and `lint --list` reads the words against
 both, so a move further down the part or another move at its first stands as it is (PLAN.md §5.296). **Every note gives its position's `"priority"`** (SKILL.md's "Priority in a
 review list", PLAN.md §5.265): questions and proposals are high (a question at an unchanged move is
-shown as one; **every question is high**, with your recommendation); high too: a move of his not
+shown as one, with your recommendation), unless you rank a question lower because it can wait: **every
+question carries its level** (PLAN.md §5.310); high too: a move of his not
 discussed, a change away from the system move or against one of the measures, a close call (within 3
 points, a ChessDB eval still shallow), a claim the second reader questioned, his lines removed.
 Medium: a change only one measure carries or the measures disagree on, a new line drilled. Low: a
@@ -293,7 +296,7 @@ $A lint $D --study $S --list <name>
 
 - **About 25 positions a list.** More: split by position with `--line` (several times for a few
   branches), each list its own name; never one position's items over two lists. `lint --list`
-  warns over 25, on no high position, on a question not high, on more than a third of the changes
+  warns over 25, on no high position, on a question with no level, on more than a third of the changes
   high (questions are not counted), and on a text too long; an item with no `priority` is a warning
   (`chapter-diff --review` writes one on every item).
 - **`audit.json`**: the chapter's `"moves": { "state": "open", "batch": "<name>" }` (`done` once his

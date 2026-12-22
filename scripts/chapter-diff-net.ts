@@ -5,6 +5,9 @@
 // - his own: the last commit between the two sides that changed the thing an item is about was not
 //   a session's (`isSessionCommit`, the audit's own test). An edit of his is his answer, as the
 //   panel's "Changed since" has it; an edit of his that a session changed again is listed.
+//   A move a session's commit brought is his too where `audit.ts moves` and `cost` read it as his (audit/whose.ts,
+//   §5.310): copied from a chapter where he made it (audit.json's `copied`), in his original file, a decision of his. A part
+//   is his only when every move of it is; one that is partly his stays listed, and what of it is his is said.
 // - answered: his latest answer to an item of the same chapter, kind and path, in any list of the
 //   study that is or was in the repo (a removed list read from the commit before its removal), is
 //   OK, and what that list said of the chapter as it then stood still holds now (`stillShown`: a
@@ -68,6 +71,20 @@ export interface NetSources {
   lists: PastList[];
   /** The device logs' answer events. */
   events: DeviceEvent[];
+  /** Whose a move of a chapter is on the new side, as `audit.ts moves` reads it (whose.ts): `his` in words, absent for a session's. */
+  whose?(cid: string): ((path: Path) => { his?: string }) | undefined;
+}
+
+/** A part that stays listed though some of its moves are his (§5.310): of our side's moves, how many are his, and the lines of those a session made. */
+export interface PartlyHis {
+  chapter: string;
+  cid?: string;
+  line: string;
+  his: number;
+  ours: number;
+  /** How the first of his reads. */
+  how: string;
+  sessions: string[];
 }
 
 /** An item left out, and why. */
@@ -83,6 +100,8 @@ export interface LeftOut {
   part?: string;
   /** His own: the commit that last changed it. */
   commit?: { hash: string; subject: string };
+  /** His own though a session's commit brought it (§5.310): how `audit.ts moves` reads its first move. */
+  whose?: string;
   /** Answered: the list, where it was read, and when he answered. */
   list?: string;
   where?: string;
@@ -96,6 +115,8 @@ export interface LeftOut {
 export interface NetResult {
   report: Report;
   left: LeftOut[];
+  /** Listed parts with moves of his in them. */
+  partly: PartlyHis[];
   /** What remains, as the review list counts it. */
   kept: { items: number; positions: number };
 }
@@ -236,6 +257,32 @@ function latestAnswers(sid: string, id: string, lists: readonly PastList[], byCa
   return best;
 }
 
+/**
+ * The moves an item brings, on the new side: an added part's, each once, or the move now first at a position. Undefined for any
+ * other item, and for one whose move stood in the chapter before the commit that last changed it (a session that
+ * makes a side line of his the first move brings no move: the change is the session's).
+ */
+function broughtBy(i: Item, h: ChapterHistory, last: ReturnType<typeof lastChange>): Path[] | undefined {
+  const ch = i.change;
+  if ((ch.kind !== 'added' && ch.kind !== 'main') || !last || !h.final) return undefined;
+  const path = ownPath(i)!;
+  const before = last.commit ? last.commit.parents : [h.head];
+  if (before.some((p) => {
+    const was = h.at(p);
+    return was !== undefined && nodeAt(was, path) !== undefined;
+  })) return undefined;
+  if (ch.kind === 'main') return [path];
+  const top = nodeAt(h.final, path);
+  if (!top) return undefined;
+  const out: Path[] = [];
+  const walk = (n: { children: { san: string; children: unknown[] }[] }, at: Path) => {
+    out.push(at);
+    for (const c of n.children) walk(c as Parameters<typeof walk>[0], [...at, c.san]);
+  };
+  walk(top, path);
+  return out;
+}
+
 /** The line to a path, in full from move 1. */
 function lineTo(chapter: Chapter | undefined, path: Path): string {
   if (!path.length) return 'the start';
@@ -259,6 +306,7 @@ export function netFilter(r: Report, old: Version, now: Version, sources: NetSou
   const chapterOf = (v: Version, cid: string | undefined) => v.chapters.find((c) => c.cid === cid)?.chapter;
 
   const left: LeftOut[] = [];
+  const partly: PartlyHis[] = [];
   const keptPositions = new Set<string>();
   let keptItems = 0;
   const chapters: ChapterReport[] = [];
@@ -270,9 +318,22 @@ export function netFilter(r: Report, old: Version, now: Version, sources: NetSou
     }
     const h = sources.history(c.cid);
     // Why an item (or a new or gone chapter) is left out; undefined: it stays.
-    const verdict = (value: (ch: Chapter | undefined) => string, item: ReviewItem | undefined): Pick<LeftOut, 'reason' | 'commit' | 'list' | 'where' | 'answered' | 'note'> | undefined => {
+    let whose: ReturnType<NonNullable<NetSources['whose']>>;
+    const verdict = (value: (ch: Chapter | undefined) => string, item: ReviewItem | undefined, i?: Item): Pick<LeftOut, 'reason' | 'commit' | 'whose' | 'list' | 'where' | 'answered' | 'note'> | undefined => {
       const last = lastChange(h, value);
-      if (last && !last.session) return { reason: 'his', ...(last.commit ? { commit: { hash: last.commit.hash, subject: last.commit.subject } } : {}) };
+      const by = last?.commit ? { commit: { hash: last.commit.hash, subject: last.commit.subject } } : {};
+      if (last && !last.session) return { reason: 'his', ...by };
+      const moves = i && broughtBy(i, h, last);
+      if (moves && (whose ??= sources.whose?.(c.cid!))) {
+        const read = moves.map((path) => ({ path, his: whose!(path).his }));
+        const first = read.find((m) => m.his !== undefined);
+        if (first && read.every((m) => m.his !== undefined)) return { reason: 'his', ...by, whose: first.his! };
+        // Ours: the moves at the plies of the side the chapter trains.
+        const start = h.final && startPosition(h.final);
+        const ours = read.filter((m) => (start?.turn === 'black' ? m.path.length % 2 === 0 : m.path.length % 2 === 1) === ((c.mine ?? 'white') === 'white'));
+        const mine = ours.filter((m) => m.his !== undefined);
+        if (mine.length) partly.push({ chapter: c.name, cid: c.cid!, line: lineTo(h.final, moves[0]!), his: mine.length, ours: ours.length, how: mine[0]!.his!, sessions: ours.filter((m) => m.his === undefined).map((m) => lineTo(h.final, m.path)) });
+      }
       if (!item) return undefined;
       // Every answer of the latest moment an OK, and what each accepted still so.
       const got = latestAnswers(sid, item.id, sources.lists, byCard);
@@ -294,7 +355,7 @@ export function netFilter(r: Report, old: Version, now: Version, sources: NetSou
     const items: Item[] = [];
     for (const i of c.items) {
       const item = asReviewItem(r, c, i, now);
-      const why = verdict(probe(i, options.wraps), item);
+      const why = verdict(probe(i, options.wraps), item, i);
       if (!why) {
         items.push(i);
         if (item) (keptItems++, keptPositions.add(positionKey(item)));
@@ -315,7 +376,7 @@ export function netFilter(r: Report, old: Version, now: Version, sources: NetSou
     }
     chapters.push({ ...c, items, counts: countChanges({ changes: items.map((i) => i.change), start: undefined, mine: c.mine ?? 'white' }) });
   }
-  return { report: { ...r, chapters }, left, kept: { items: keptItems, positions: keptPositions.size } };
+  return { report: { ...r, chapters }, left, partly, kept: { items: keptItems, positions: keptPositions.size } };
 }
 
 /**
@@ -357,7 +418,12 @@ export function leftMarkdown(net: NetResult): string {
   const item = (l: LeftOut) => `- ${esc(l.chapter)}, ${l.kind}: ${esc(l.line)}${l.part ? ` (${l.part})` : ''}`;
   if (his.length) {
     out.push(`### His own: the last change to it was his (${his.length})`, '');
-    for (const l of his) out.push(`${item(l)}${l.commit ? ` · ${l.commit.hash.slice(0, 7)} "${esc(l.commit.subject)}"` : ''}`);
+    for (const l of his) out.push(`${item(l)}${l.commit ? ` · ${l.commit.hash.slice(0, 7)} "${esc(l.commit.subject)}"` : ''}${l.whose ? ` · brought by a session, his all the same: ${esc(l.whose)}` : ''}`);
+    out.push('');
+  }
+  if (net.partly.length) {
+    out.push(`### Listed, with moves of his in it (${net.partly.length})`, '');
+    for (const p of net.partly) out.push(`- ${esc(p.chapter)}: ${esc(p.line)}: ${p.his} of its ${p.ours} moves of ours are his (the first: ${esc(p.how)}); a session's (${p.sessions.length}): ${p.sessions.map(esc).join('; ')}`);
     out.push('');
   }
   if (ok.length) {

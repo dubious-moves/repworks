@@ -351,7 +351,7 @@ test('lines --sf: no FLAG on a move marked as what not to play; an unmarked one 
     const { repo, sid } = studyRepo(dir, 'lichess', [c]);
     const got = spawnSync(process.execPath, [AUDIT, 'lines', repo, '--study', sid, '--sf', '--nodes', '50000'], { encoding: 'utf8', env: ENV, timeout: 120_000 });
     assert.equal(got.status, 0, got.stderr);
-    assert.match(got.stdout, /Nxe5\? is \d+\.\d\d behind \S+ \(marked \?: shown as what not to play, no flag; its mark's strength is lint's MARK\/CLAIM\)/, got.stdout);
+    assert.match(got.stdout, /Nxe5\? is \d+\.\d\d behind \S+ \(\d+\.\d win%; marked \?: shown as what not to play, no flag; its mark's strength is lint's MARK\/CLAIM\)/, got.stdout);
     assert.doesNotMatch(got.stdout, /Nxe5\? is [^|]*FLAG/);
     assert.match(got.stdout, /Nxe5 is \d+\.\d\d behind \S+ FLAG/, 'the same move unmarked, as our answer, is flagged');
   } finally {

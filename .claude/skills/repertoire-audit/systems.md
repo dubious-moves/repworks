@@ -82,6 +82,10 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   `Carried on narrowly` lists them. `NOT TO THE BAR` says the two bars cannot both be met for this pair (a wide tree against a
   narrow one): his or the coordinator's word on which holds, before another run. `DEPTH NOT MET` under Findings says how to go
   on: the same command where the budget stopped it, else a new folder (a grown tree has nothing left for a re-run).
+  **Past a note, and against a single move** (PLAN.md §5.310): a line that ends in a "transposes to" note is followed to where
+  its position goes on, in the existing system and in this tree, so a system that transposes at once is as deep as what it
+  leads to (the head counts the ends past a note). Where the other system is a single-move branch, nothing below its move,
+  the like depth is the move itself: `Deep mode: not applied`, met at once, the tree grown at the judge's bars.
 - **Equal depth** (`--deep-like "<the existing system's line, to and with its move>"`, the owner, 2026-12-16): grown as
   deep as the existing system by one measure of reach (the median reach of its drilled line ends; `--deep-floor N` for 1
   in N), a reply's share Maia's likelihood where the games after our move are under 20 (`--thin`), and drilled whole down
@@ -304,13 +308,17 @@ score, 54.1 Practical d7 at the decisions). Give each, compare each only with th
 never one beside the other.
 
 The first system is the study as it stands. `--ask --dir` runs Practical (depth 5; the decisions at depth 7
-too) on the positions no kept report has; without it they read `-` and the command exits 1. The deep score is
+too) on the positions no kept report has; without it they read `-` and the command exits 1. **One search a position**
+(PLAN.md §5.310): where the systems play different moves at a position, their Practical numbers come from the newest report
+entry that has them all, never each from its own, and the words under the table name that search (its file, its time, its
+source) for each decision and depth. `NO ONE SEARCH has them all` means that nothing is shown there: `--ask --dir` asks one
+question of all the moves. `UNVALUED`: that search has the move and does not read it. The deep score is
 deeprep's `eval` on his PC (`node tools/deeprep.mjs eval <held-out months> <the chapter as each system has
 it> --side white --moves "<the decision's line>"`, qchess_extension), its output given with `--deep`. The
 table is the report's; say under it what each row cannot see.
 
-**Depth** (PLAN.md §5.308): each system's line ends below each decision (`Depth below it`: their count, their reach's
-median and 10th percentile by the games, by Maia where they are thin, their move numbers' median and deepest). Two
+**Depth** (PLAN.md §5.308): each system's line ends below each decision, a line into a "transposes to" note followed to where
+its position goes on and each such place counted once (§5.310) (`Depth below it`: their count, their reach's median and 10th percentile by the games, by Maia where they are thin, their move numbers' median and deepest). Two
 systems whose median reach is more than 2 times apart, or whose median line end is more than one move apart (audit.json's
 `compare.depth`, `reach` and `moves`), are **DEPTH UNEQUAL**: the head says NOT A VERDICT, the theory rows (positions of
 ours, drilled replies, line ends, the backed-up and deep scores, the cost) read NOT COMPARABLE, the words under the table

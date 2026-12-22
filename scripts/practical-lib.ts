@@ -252,6 +252,11 @@ export function limiterFile(dir: string): { read(): LimiterSnapshot | null; writ
 
 export interface CandidateResult {
   san: string;
+  /**
+   * In an entry two runs filled (`mergeReport`): when this row's run was. Rows with different times are different searches,
+   * which are never set side by side (PLAN.md §5.309, §5.310); absent in an entry of one run, or one merged before §5.310.
+   */
+  searched?: string;
   state: RowResult['state'];
   reason?: string;
   /** The Practical value: the side to move's expected score in percent, as the column shows it. */
@@ -650,7 +655,7 @@ export function mergeReport(report: Report, r: PositionResult): Report {
   const merged: PositionResult = {
     ...r,
     autoRows: old.autoRows || r.autoRows,
-    candidates: [...old.candidates.filter((c) => !fresh.has(moveKey(c.san))), ...r.candidates],
+    candidates: [...old.candidates.filter((c) => !fresh.has(moveKey(c.san))).map((c) => ({ ...c, searched: c.searched ?? old.at })), ...r.candidates.map((c) => ({ ...c, searched: r.at }))],
     requests: { explorer: old.requests.explorer + r.requests.explorer, chessdb: old.requests.chessdb + r.requests.chessdb, explorer429: old.requests.explorer429 + r.requests.explorer429, chessdb429: old.requests.chessdb429 + r.requests.chessdb429, ...(old.requests.chessdbLimited || r.requests.chessdbLimited ? { chessdbLimited: (old.requests.chessdbLimited ?? 0) + (r.requests.chessdbLimited ?? 0) } : {}) },
     seconds: old.seconds + r.seconds,
   };

@@ -4,7 +4,7 @@
 // waiting for the owner, the gate is open (gate.ts: his device has not written the files a batch would write for
 // half an hour; since §5.244 by chapter, and blind to his training events), no other session holds the lock, something is there to do (answers to merge, or a subtree left),
 // and ChessDB's exploration of the next subtree is not still running. Pure: what was read in.
-import type { AnsweredList } from '../chapter-diff-lib.ts';
+import { shownUnderWords, type AnsweredList } from '../chapter-diff-lib.ts';
 import { levelWords, type Priority } from '../../src/core/study/reviewList.ts';
 import { explorationWords, type Exploration } from './explore.ts';
 import { gateWords, QUIET_MINUTES, type Gate } from './gate.ts';
@@ -27,12 +27,14 @@ export interface ListStand {
   firstOpen: number;
   /** Positions still waiting by priority (§5.265). Absent in a stand made before it: none counted. */
   openBy?: Record<Priority, number>;
+  /** How many of its positions the app shows under a newer list, in words (§5.310); absent when none. */
+  under?: string;
 }
 
 /** What waits by level, in words: " (1 high, 1 medium, 23 low)"; '' when nothing does. */
 const openWords = (l: ListStand) => (l.openBy && l.open ? ` (${levelWords(l.openBy)})` : '');
 
-export const listStand = (l: AnsweredList): ListStand => ({ name: l.list.name, title: l.list.title, positions: l.positions.length, answered: l.positions.length - l.waiting, open: l.waiting, first: l.first.positions, firstOpen: l.positions.filter((p) => p.first && p.waiting).length, openBy: { high: l.levels.high.open, medium: l.levels.medium.open, low: l.levels.low.open } });
+export const listStand = (l: AnsweredList): ListStand => ({ name: l.list.name, title: l.list.title, positions: l.positions.length, answered: l.positions.length - l.waiting, open: l.waiting, first: l.first.positions, firstOpen: l.positions.filter((p) => p.first && p.waiting).length, openBy: { high: l.levels.high.open, medium: l.levels.medium.open, low: l.levels.low.open }, ...(l.shownUnder?.length ? { under: shownUnderWords(l) } : {}) });
 
 export interface Next {
   /** Pass 1, a chapter's moves; pass 2, a subtree's structure (§5.231). Absent: 2 (a status read before the passes). */
@@ -94,7 +96,7 @@ export function statusOf(i: StatusIn): Status {
 export function statusText(s: Status): string {
   const out = [s.line, ''];
   out.push(`Review lists: ${s.lists.length ? '' : 'none open'}`);
-  for (const l of s.lists) out.push(`  ${l.name} (${l.title}): ${l.positions} position(s), ${l.answered} answered, ${l.open} open${openWords(l)}`);
+  for (const l of s.lists) out.push(`  ${l.name} (${l.title}): ${l.positions} position(s), ${l.answered} answered, ${l.open} open${openWords(l)}${l.under ? `; ${l.under}` : ''}`);
   out.push(`The gate: ${gateWords(s.gate)}`);
   out.push(`The lock: ${lockWords(s.lock)}${s.lockMine ? ' (this checkout’s own)' : ''}`);
   if (s.behind) out.push(`The checkout: ${s.behind} commit(s) behind the remote`);

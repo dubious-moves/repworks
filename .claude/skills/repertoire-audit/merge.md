@@ -15,6 +15,9 @@ node scripts/chapter-diff.ts $D@<base> $D --study $S --max-lines 0
   No with a note does what the note says (unclear: ask, in the next list, high priority); a note alone is an
   instruction or a question; his own edit of an item wins. His edits in the app are already in the
   chapter: read them, learn from them, never undo one.
+- **Counts** (PLAN.md §5.310): `review-answers.ts`, `tally`, `status` and the ledger count a list by its own items,
+  whatever other lists are open. A position the app shows under a newer list, because that one has an item there
+  too, is counted in each, and the words say how many are.
 - **Levels** (PLAN.md §5.265): `review-answers.ts` names each position's level and marks an OK given by
   "OK all low" or "OK all open" (`(by "OK all low")`). Such an OK is his OK; but a position he waved through
   that he later corrects in the app, or a No on a medium or low one, says the level was wrong: note it in

@@ -261,10 +261,10 @@ test('lint --stands: the commented move\'s line, or the critical line from move 
 });
 
 test('lines --sf: a move of ours that wins too is WON, no flag; a marked one is what not to play; else FLAG', () => {
-  assert.equal(behindText('Bb5', '', 3.82, 'cxb7', 1350), ' | Bb5 is 3.82 behind cxb7 WON (ours wins too, 13.50: no flag)');
-  assert.equal(behindText('Nxe5', '', 2.1, 'O-O', 40), ' | Nxe5 is 2.10 behind O-O FLAG');
-  assert.ok(behindText('Nxe5', '?', 2.1, 'O-O', 40).includes('marked ?: shown as what not to play, no flag'));
-  assert.equal(behindText('Nxe5', '', 0.2, 'O-O', 40), '');
+  assert.equal(behindText('Bb5', '', 3.82, 'cxb7', 1350, 12), ' | Bb5 is 3.82 behind cxb7 WON (ours wins too, 13.50: no flag)');
+  assert.equal(behindText('Nxe5', '', 2.1, 'O-O', 40, 17.2), ' | Nxe5 is 2.10 behind O-O FLAG (17.2 win%: ?? by the bands)');
+  assert.ok(behindText('Nxe5', '?', 2.1, 'O-O', 40, 17.2).includes('marked ?: shown as what not to play, no flag'));
+  assert.equal(behindText('Nxe5', '', 0.2, 'O-O', 40, 1.8), '');
 });
 
 test('what a change costs: a move his device\'s commits brought reads as his', () => {

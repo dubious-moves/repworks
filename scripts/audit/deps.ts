@@ -68,6 +68,20 @@ export function wentNowhere(before: readonly Chapter[], after: readonly Chapter[
   return out;
 }
 
-/** One finding in words, as `apply` and `check` print it. */
-export const wentNowhereText = (w: WentNowhere): string =>
+/** One finding in words. */
+const wentNowhereText = (w: WentNowhere): string =>
   `${w.where === 'comment' ? `the comment at ${w.comment!.at}, its line ${w.comment!.text},` : 'the line'} reaches ${w.line} (${w.chapter}), which went on before at ${w.before} and goes on nowhere in this study now${w.elsewhere ? ` (only in another study: ${w.elsewhere})` : ''}`;
+
+/**
+ * The findings as `apply` and `check` print them: a comment's clickable line once, by the first of its positions that went
+ * nowhere, with how many more follow on it (PLAN.md §5.310; the batch simplify-bb4-2026-12-22, fault 4: a line of 18 moves
+ * was printed 18 times); a line of the tree each.
+ */
+export function wentNowhereTexts(list: readonly WentNowhere[]): string[] {
+  const groups = new Map<string, WentNowhere[]>();
+  list.forEach((w, i) => {
+    const id = w.comment ? JSON.stringify([w.chapter, w.comment.at, w.comment.text]) : String(i);
+    groups.set(id, [...(groups.get(id) ?? []), w]);
+  });
+  return [...groups.values()].map((g) => `${wentNowhereText(g[0]!)}${g.length > 1 ? `; so do ${g.length - 1} more position(s) further on that line` : ''}`);
+}

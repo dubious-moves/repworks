@@ -187,7 +187,7 @@ export function lintComment(text: string): Lint[] {
 /**
  * A review list's high priority (PLAN.md §5.220's "look first", §5.265's high): the owner reads the
  * high positions first and may wave the rest through, so a list with none tells him nothing, one
- * with most of them high tells him as little, and a question he is not pointed to may never be
+ * with most of them high tells him as little, and a question with no level may never be
  * answered. `items` are the list's; a position is the items of one chapter at one move, its level
  * the highest of its items' (`itemPriority`: an item with no priority is high where marked first,
  * else medium).
@@ -201,15 +201,17 @@ export function lintMarks(items: readonly { cid: string; at: readonly string[]; 
   }
   const marked = [...positions.values()].filter(Boolean).length;
   if (positions.size && !marked) out.push({ kind: 'look first', text: `no position of ${positions.size} is of high priority ("priority": "high" on a note): give it to what he should read before the rest (the skill's levels)` });
-  // The skill says which are high (§5.265; pass-1-moves.md section 4): every question, always; and among the changes a move of
+  // The skill says which are high (§5.265; pass-1-moves.md section 4): a question, unless it is ranked lower; and among the changes a move of
   // his not discussed, a close call, a recommendation against one of the measures, a draft of an idea or a rule, his lines removed.
-  // So the third counts the changes alone: a list of questions (pass 2's) is all high, and rightly. More than a third of the
+  // So the third counts the changes alone: a list of questions (pass 2's) may be all high, and rightly. More than a third of the
   // changes, strictly (12 of 35 passed while it was "a third rounded up", the comparison of 2026-11-29), is said.
   const asks = new Set(items.filter((i) => i.kind === 'question').map((i) => `${i.cid}|${i.at.join(',')}`));
   const changes = [...positions].filter(([k]) => !asks.has(k));
   const markedChanges = changes.filter(([, m]) => m).length;
   if (changes.length >= 4 && markedChanges * 3 > changes.length) out.push({ kind: 'look first', text: `${markedChanges} of ${changes.length} positions with a change (no question) are of high priority, more than about a third: high is only what the skill names (pass-1-moves.md section 4), or a list of most of them high points to none` });
-  for (const i of items) if (i.kind === 'question' && itemPriority(i) !== 'high') out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} is not of high priority: every question is (pass-1-moves.md section 4)` });
+  // A question may be ranked (§5.310; the brief of simplify-bb4-2026-12-22 ranked them, and each one medium or low was a finding):
+  // one that carries its level stands, whatever it is; one with none would be read as medium unseen.
+  for (const i of items) if (i.kind === 'question' && i.priority === undefined && !i.first) out.push({ kind: 'look first', text: `the question at ${i.lead} ${i.part} carries no priority: give it one ("priority": "high", or "medium" or "low" where it can wait; pass-1-moves.md section 4)` });
   return out;
 }
 

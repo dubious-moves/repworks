@@ -248,3 +248,59 @@ test('what he accepted: an OK holds while the chapter says what the list said of
     rmSync(s.dir, { recursive: true, force: true });
   }
 });
+
+// His moves a session copied (PLAN.md §5.310; §5.309 left it out): the swap's commit is a session's, and the moves read by
+// audit.json's `copied` as `moves` and `cost` read them. Controls run (2026-12-22): `whose` not given → every copied part
+// listed; the check of the parents left out of broughtBy → his side line made main by a session read as his.
+test('a part a session copied from his trial chapter is his; one partly his stays, its session moves named; his side line made main by a session stays (swap-ne2-2026-12-21)', () => {
+  const s = scratch();
+  const TRIAL = 'Trials01';
+  const TCID = 'chTrial1';
+  const trial = (movetext: string) => {
+    mkdirSync(join(s.repo, 'studies', TRIAL), { recursive: true });
+    writeFileSync(join(s.repo, 'studies', TRIAL, 'study.json'), `${JSON.stringify({ format: 1, id: TRIAL, name: 'Trials', kind: 'repertoire', chapters: [TCID] })}\n`);
+    writeFileSync(join(s.repo, 'studies', TRIAL, `${TCID}.pgn`), pgn(movetext));
+  };
+  try {
+    s.chapter('1. Nc3 d5 2. d4 Nf6 3. Bf4');
+    trial('1. Nc3 e5 2. Nf3');
+    git(s.repo, OWNER, 'init', '-q');
+    s.commit(CLAUDE, 'session: the study and a trial');
+    // His device: 2... Nc6 3. d4 and 1... c5 2. d4 in the trial, and 2. e4 beside 2. d4 in the chapter.
+    s.chapter('1. Nc3 d5 2. d4 (2. e4 d4) 2... Nf6 3. Bf4');
+    trial('1. Nc3 e5 (1... c5 2. d4 cxd4 3. Qxd4) 2. Nf3 Nc6 3. d4');
+    s.commit(OWNER, 'desktop: 2 study files');
+    const left = git(s.repo, OWNER, 'rev-parse', 'HEAD');
+    const before = left.slice(0, 7);
+    // The swap: both of the trial's lines into the chapter, and 2. e4 made the main move.
+    s.chapter('1. Nc3 d5 (1... c5 2. d4 cxd4 3. Qxd4) (1... e5 2. Nf3 Nc6 3. d4) 2. e4 (2. d4 Nf6 3. Bf4) 2... d4');
+    mkdirSync(join(s.repo, 'notes', SID), { recursive: true });
+    const audit = (copied: unknown[]) => writeFileSync(join(s.repo, 'notes', SID, 'audit.json'), `${JSON.stringify({ v: 1, study: SID, chapters: { [CID]: { depth: 2 } }, subtrees: {}, targets: {}, exceptions: [], flags: [], ...(copied.length ? { copied } : {}) })}\n`);
+    audit([]);
+    s.commit(CLAUDE, 'session: the swap');
+    const net = () => {
+      const got = run(`${s.repo}@${before}`, s.repo, '--study', SID, '--net', '--json');
+      assert.equal(got.status, 0, got.stderr);
+      const r = JSON.parse(got.stdout) as Net & { left: (Left & { whose?: string })[]; partly: { line: string; his: number; ours: number; sessions: string[] }[] };
+      return { ...r, listed: r.chapters[0]!.items.map((i) => `${i.kind} ${i.line}`) };
+    };
+    // Unstated, the commit is all there is: the session's.
+    const plain = net();
+    assert.equal(plain.left.length, 0);
+    assert.equal(plain.partly.length, 0);
+    assert.equal(plain.listed.length, 3, plain.listed.join('\n'));
+    audit([{ into: CID, from: `${TRIAL}/${TCID}@${left}` }]);
+    const said = net();
+    assert.deepEqual(said.left.map((l) => [l.reason, l.kind, l.line, l.commit?.subject]), [['his', 'added', '1. Nc3 c5', 'session: the swap']]);
+    assert.match(said.left[0]!.whose!, /^his own move \(came in his device's commit [0-9a-f]{7}\); copied here from Trials, "Jobava" \(Trials01\/chTrial1@[0-9a-f]{7}\) by a session's commit/);
+    assert.deepEqual(said.partly.map((p) => [p.line, p.his, p.ours, p.sessions]), [['1. Nc3 e5', 1, 2, ['1. Nc3 e5 2. Nf3']]]);
+    // His 2. e4 stood in the chapter: making it the main move is the session's change.
+    assert.ok(said.listed.some((l) => l.startsWith('main ') && l.includes('2. e4')), said.listed.join('\n'));
+    assert.equal(said.listed.length, 2, said.listed.join('\n'));
+    const md = run(`${s.repo}@${before}`, s.repo, '--study', SID, '--net').stdout;
+    assert.match(md, /### Listed, with moves of his in it \(1\)\n\n- Jobava: 1\. Nc3 e5: 1 of its 2 moves of ours are his/);
+    assert.match(md, /brought by a session, his all the same/);
+  } finally {
+    rmSync(s.dir, { recursive: true, force: true });
+  }
+});

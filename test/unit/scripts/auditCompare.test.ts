@@ -66,7 +66,7 @@ test("the judge file's counts, deeprep's score line, and the table", () => {
   const table = compareTable(['1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5'], systems);
   assert.ok(table.includes('| Positions of ours in the chapter | 1,065 | 1,028 (-37) |'), table);
   assert.ok(table.includes('| **At 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5** | e3 | f3 |'));
-  assert.ok(table.includes('| Practical d5 / d7 | 53.3 / 54.3 | 51.1 / 52.1 |'));
+  assert.ok(/\| Practical d5 \/ d7 \([^|]*\) \| 53\.3 \/ 54\.3 \| 51\.1 \/ 52\.1 \|/.test(table));
   assert.ok(table.includes('| First 10: prepared | 60.5 (9 of 10) | 60.5 (9 of 10) |'));
   assert.ok(table.includes('| Drilled replies, hard / mid (the judge) | 310: 84 / 75 | not given (--judged) |'));
   assert.ok(table.includes('| Your positions that go | none | 86 (68 yours) |'));
