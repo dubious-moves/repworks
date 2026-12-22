@@ -5,6 +5,7 @@
 // both, then the newest. Reading the files is the only impure part.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { fenKey, practicalValued } from '../../src/core/explorer/search.ts';
 
 /** One candidate as a report keeps it: `value` is Practical (0 to 100), `prepScore` the prepared score (0 to 1, the side to move's). */
@@ -17,15 +18,23 @@ export interface ReadCandidate {
   state?: string;
   /** Reach of the likely replies with no value (§5.245): from `UNVALUED_MAX` the value is not read. */
   unvalued?: number;
+  /** Why the row has no value, as the report says it. */
+  reason?: string;
+  /** ChessDB's eval of the move, centipawns from White's side. */
+  cdb?: number;
+  /** When this row's own search ran, in an entry two runs filled: rows of different times are different searches (§5.309, §5.310). */
+  searched?: string;
 }
 
-interface ReadPosition {
+export interface ReadPosition {
   fen: string;
   key?: string;
   at?: string;
   source?: string;
   /** The report's file, as it was read. */
   file?: string;
+  /** The panel's own rows were among the moves asked. */
+  autoRows?: boolean;
   candidates: ReadCandidate[];
 }
 
@@ -46,6 +55,16 @@ const depthOf = (p: ReadPosition): number => {
   }
 };
 
+/** A file's text, unzipped when it is gzipped; empty (so: no report) when it cannot be read. */
+function textOf(file: string): string {
+  try {
+    const raw = readFileSync(file);
+    return (file.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
 /** A report's positions, or none when the file is not one (any JSON with a `positions` list of entries with a FEN and candidates). */
 function positionsIn(text: string): ReadPosition[] {
   let j: unknown;
@@ -59,8 +78,12 @@ function positionsIn(text: string): ReadPosition[] {
   return ps.filter((p): p is ReadPosition => typeof p === 'object' && p !== null && typeof (p as ReadPosition).fen === 'string' && Array.isArray((p as ReadPosition).candidates));
 }
 
-/** Every .json under the folders and the files given, read once; a folder is walked whole. */
-export function readReports(paths: readonly string[]): { positions: ReadPosition[]; files: number } {
+/**
+ * Every .json under the folders and the files given, read once; a folder is walked whole. `gz`: the reports a batch
+ * gzipped too (most of the kept d3 and d5 runs). The end card reads them (PLAN.md §5.314); `ends --prepared` and `siblings`
+ * read the plain files, as they did.
+ */
+export function readReports(paths: readonly string[], o: { gz?: boolean } = {}): { positions: ReadPosition[]; files: number } {
   const files: string[] = [];
   const walk = (p: string) => {
     let s;
@@ -70,13 +93,13 @@ export function readReports(paths: readonly string[]): { positions: ReadPosition
       return;
     }
     if (s.isDirectory()) for (const f of readdirSync(p)) walk(join(p, f));
-    else if (p.endsWith('.json')) files.push(p);
+    else if (p.endsWith('.json') || (o.gz && p.endsWith('.json.gz'))) files.push(p);
   };
   for (const p of paths) walk(p);
   const positions: ReadPosition[] = [];
   let used = 0;
   for (const f of files) {
-    const found = positionsIn(readFileSync(f, 'utf8'));
+    const found = positionsIn(textOf(f));
     if (found.length) used++;
     for (const p of found) positions.push({ ...p, file: f });
   }
@@ -108,4 +131,38 @@ export function practicalBook(positions: readonly ReadPosition[], files = 0): Pr
       return { depth: depthOf(best.p), source: best.p.source ?? 'lichess', at: best.p.at ?? '', candidates: best.c as ReadCandidate[] };
     },
   };
+}
+
+/** One search at a position: rows that may be set side by side (one entry's, of one run). */
+export interface PracticalSearch {
+  depth: number;
+  source: string;
+  at: string;
+  file?: string;
+  /** The panel's own rows were asked, not only named moves: only then is its best row the best of what the app shows. */
+  panel: boolean;
+  rows: ReadCandidate[];
+}
+
+/** Whether a row's value may be read (`practicalValued`): a value, and not UNVALUED. */
+export const readable = (c: ReadCandidate): boolean => practicalValued(c);
+
+/**
+ * Every search the reports hold at a position (PLAN.md §5.314), each with all its rows, the unread ones too, so that a value
+ * Practical marks as not to be read can be said to be that. The first is the one to read: with two rows or more to read (one row
+ * alone has no best), then the deepest, then the newest; with `san`, only the searches that asked that move.
+ */
+export function searchesAt(positions: readonly ReadPosition[], fen: string, san?: string): PracticalSearch[] {
+  const out: PracticalSearch[] = [];
+  for (const p of positions) {
+    if (fenKey(p.fen) !== fenKey(fen)) continue;
+    const by = new Map<string, ReadCandidate[]>();
+    for (const c of p.candidates) by.set(c.searched ?? '', [...(by.get(c.searched ?? '') ?? []), c]);
+    for (const [when, rows] of by) {
+      if (san !== undefined && !rows.some((c) => bare(c.san) === bare(san))) continue;
+      out.push({ depth: depthOf(p), source: p.source ?? 'lichess', at: when || (p.at ?? ''), ...(p.file ? { file: p.file } : {}), panel: p.autoRows === true, rows });
+    }
+  }
+  const enough = (s: PracticalSearch) => (s.rows.filter(readable).length >= 2 ? 1 : 0);
+  return out.sort((a, b) => enough(b) - enough(a) || b.depth - a.depth || b.at.localeCompare(a.at));
 }

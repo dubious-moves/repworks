@@ -87,7 +87,8 @@ never, tokens never.
    Except with an easy answer (the owner, 2026-12-01): `clickable: unclear, easy answer`, a line;
    Practical 5+ above every other move stays drilled. Where that move of ours is met more rarely than 1 in 5,000
    the number decides nothing (the owner, 2026-12-22; PLAN.md §5.313): the reply stands as it is, and where the line
-   ends is judged, with the reason in one sentence. The hard bar is 1 in 5,000 (PLAN.md §5.240).
+   ends is judged, with the reason in one sentence, from its end card (`$A endcard`, PLAN.md §5.314; facts, no
+   verdict; how to read it is in pass-2-structure.md, "Where a line ends"). The hard bar is 1 in 5,000 (PLAN.md §5.240).
 10. **Alternatives are drilled** (the owner, 2026-12-13; PLAN.md §5.283, §5.284; `rules.md`, "Alternative lines").
     Two moves of ours at one node are one choice in the app: the first variation the main move, the others its
     alternatives, any branch satisfying the review. Every tool reads each branch as drilled and judges its replies by

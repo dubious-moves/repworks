@@ -137,6 +137,26 @@ one verdict:
   option."). A reply named only in words ("if the knight leaves f6") is shown, not counted: name the move.
   `siblings --line` may name a position inside a comment's clickable line. `--sf` asks Stockfish only on
   `TRANSPOSES`, `SAME MOVE POSSIBLE` and `BETTER BY`, says how many first and prints a line a minute.
+- **Where a line ends: read its end card first** (his word of 2026-12-22, `rules.md` section 3, "Where a line ends is
+  judged, not counted"; PLAN.md §5.314). For every end you set, move or keep against the judge:
+  `$A endcard $D --study $S --chapter <cid> --line "<the line to and with our last move>" --cache ~/cache/a --sf-cache ~/sf
+  --ask --dir $W/endcard > $W/endcard.txt` (`--line` several times for the places a line could end; it may be a move the
+  line goes on from, one in a comment, or one not in the study yet). It shows what the rule weighs, in its order: rarity; the
+  score and the evaluation over our last moves and where the study's lines go after it; sharpness and difficulty; Black's
+  likely replies with our best answer to each and **how many of them one move answers**; his misses; the same reply met
+  elsewhere; captures, threats and a storm left open; the cost of stopping and of going on; how good the evidence is.
+  `$A oneplan` is the replies' part alone, for a quick look at many ends (`--all`).
+  - **It decides nothing**: no verdict and no rank; you read the position and write one sentence with the reason in the
+    report ("Ends at 8. h4, because 9. g5 answers six of Black's seven likely replies; only 8... Qb6 needs 9. O-O-O.").
+    What `judge` and `grow` cut or keep is unchanged by it.
+  - **`UNVALUED N%, not to be read` is not a number.** Never quote what Practical or a `.txt` table says beside that mark (two
+    reports of 2026-12-22 did). `no report has the position` is not "nothing answers it": ask it (`--ask`).
+  - "One move" is counted by its name. Two moves that carry one plan in another order count as two, so read the smallest
+    set of moves too, and look at the board.
+  - Practical and Stockfish are counted apart; where they differ, say which one the reason rests on.
+  - **Keep what it asked**: `$W/endcard/endcard.json` and `endcard_out.json` go into `$B/practical/` (gzipped when large). The
+    card reads every `.json` and `.json.gz` report in the batch folders; a `.txt` table it cannot read, and both batches of
+    2026-12-22 kept only those.
 - **A line's end** (his rule of 2026-12-01): before a line of his or a session's is cut, shortened or left as it
   ends, `$A ends $D --study $S --chapter <cid> --line "$L" --cache ~/cache/a --prepared --dir $W`: a `BAD` end
   (under `audit.json`'s `ends.bad`, 50, on `ends.minGames`, 100, games) gets an earlier deviation above the

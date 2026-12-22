@@ -3621,3 +3621,17 @@ The technical calls, each with its reason:
 - **A sacrifice or a hard decision keeps a rare drilled line drilled**, his rule of the same day, now apart from the limit.
 - **How a session decides where a line ends, and whether the hard, mid and width bars become information too, is with him** as a
   draft. Those bars are unchanged until he answers.
+
+## Revision of 2026-12-22 (the end card: facts for the ending, no verdict: PLAN.md §5.314)
+- **What a session weighs at a line's end comes in one view, and the view decides nothing.** Was: each fact gathered by hand from
+  `ends`, `judge`, `siblings`, `storms`, `misses` and Practical's tables. Now `audit.ts endcard` shows them together and `oneplan`
+  says how many of the opponent's likely replies one move of ours answers. Neither prints a verdict, a score or a rank, and
+  `judge` and `grow` never read them. Why: the owner, 2026-12-22: "where to end" a line "needs to consider many factors that
+  can't be put in a script as hard coded rules", and "It can also be a good idea to end a variation when the opponent has many
+  plausible moves but we can respond to most with a similar plan."
+- **When a move "answers" a reply** (my call, a description with its number beside it): within 3 Practical points of the best row
+  read in one search, the "close" of the audit's rules, or giving up 5 win% or less at Stockfish, where a move carries no mark.
+  The two are counted apart, since they disagree where it matters.
+- **A plan is counted by the move's name** (my call): two moves that carry one plan in another order count as two, and the head
+  says so. Reading a plan from piece placement would be a judgement made by a script.
+- **A value Practical marks as not to be read is never printed as a number.** Why: two reports of that day quoted such values.

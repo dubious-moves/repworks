@@ -237,6 +237,21 @@
 //                  ends, read from Practical's reports (--practical, the study's batch folders) or asked at depth 7 with the
 //                  study's flags into --dir: THE PLAYERS (prepared decent, ends.prepared 52: extend or say the plan), THE POSITION
 //                  (both bad: an earlier deviation); a SUMMARY line with the count at 48, 50, 52 and 54; audit.json's untouched apart
+//   endcard      --chapter C --line "<line to and with a move of ours>" [--line …] | --line "<subtree>" --all  --cache DIR
+//                  [--sf-cache DIR] [--last 4] [--nodes N] [--no-sf] [--no-measure] [--no-maia] [--offline] [--explorer ADDRESS]
+//                  [--practical X.json|folder] [--no-batches] [--ask --dir W [--depth 5] [--ort-node DIR]] [--json] [--out c.json]
+//                  (PLAN.md §5.314; rules.md section 3, a line's end is judged): writes nothing to the study. One card a line end
+//                  (a drilled end, a move a line goes on from, one in a comment's clickable line, or one not in the study yet:
+//                  "what if it ended here"; --all: every drilled end below --line): rarity; the score, equal Elo, Practical,
+//                  ChessDB and Stockfish after our last moves; sharpness, difficulty; the replies and one plan or many (oneplan);
+//                  his misses; the same reply met elsewhere; captures, threats and a storm left open; what ending here takes out
+//                  and what going on adds; how good the evidence is. Facts for a session: no verdict, no rank, and judge and grow
+//                  do not read it. UNVALUED in place of a value Practical says is not to be read. Practical is read from the kept
+//                  reports (.json and .json.gz); --ask asks what none has, one search a position with the app's rows, into --dir
+//                  as endcard_out.json (keep it in the batch's folder: the next card reads it)
+//   oneplan      the same flags: the replies' part of the card alone: each likely reply (5% or more, as the explorer panel weighs
+//                  them, and those the chapter shows) with its likelihood, the chapter's answer, the best answers; how many of
+//                  them one move of ours answers, by Practical and by Stockfish apart; the likely replies with no answer
 //   storms       --chapter C [--line "<moves>"] [--all] [--json] [--out storms.json] [--sf [--sf-cache DIR] [--nodes N]]
 //                  (PLAN.md §5.258; his rule of 2026-12-06): every end of a drilled line where an opponent's pawn is in contact
 //                  on our castled wing (against our pawn on the wing's files, either can take; or a pawn attacking a piece of ours
@@ -437,21 +452,22 @@ import { freshId } from '../../src/core/study/ids.ts';
 import { header, type Chapter, type MoveNode, type RootNode, type StudyMeta } from '../../src/core/study/model.ts';
 import { answerOf, newestFirst, parseReviewList, positionKey, reviewCard, type ReviewList } from '../../src/core/study/reviewList.ts';
 import { writeStudyMeta } from '../../src/core/study/studyMeta.ts';
+import { lineText as lineTextFrom } from '../../src/core/study/search.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
-import { givenUpAt } from './sacrifice.ts';
+import { givenUpAt, pointsGivenUp } from './sacrifice.ts';
 import { answeredEach, shownUnderWords, type AnsweredList } from '../chapter-diff-lib.ts';
 import { gitSources, movedBy, type ChapterHistory } from '../chapter-diff-net.ts';
 import { commit as treeAt, git, openSide, readStudy, revParse, worktree, type Side, type StudyAt, tryGit } from '../data-repo.ts';
 import { maia as askMaia, releaseMaia, useModel } from '../ideas/maia.ts';
 import { readTree } from '../read-tree.ts';
 import { readProgress } from '../../src/core/progress/files.ts';
-import { deckPositions, listed, missesOf, missesText } from './misses.ts';
+import { deckPositions, listed, missesOf, missesText, moveCard } from './misses.ts';
 import { lostBranches, studyChoices, twoMovesNotChoice } from './studychoices.ts';
 import { ALT_DEFAULTS, altScanNotes, altScanText, scanAlternatives, type AltPorts } from './altscan.ts';
 import { engineCallsUnder, engineCallsOf, engineMovesIn, engineReading, lostRowsIn } from './engineonly.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { COMPACT_BYTES, compactedText, compactStore, filterLines } from '../cachefile.ts';
-import { checkComment, checkText, count, countsText, mistakeMark, moveFacts, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
+import { checkComment, checkText, count, countsText, mistakeMark, moveFacts, replyWeights, NODES as CLICK_NODES, noCounts, RULE_KINDS, settingsText, standsAsIs, sweepReport, wonAgain, writerWords, type CommentCheck, type Deps, type SweepComment, type Whose } from './clickables.ts';
 import { closeCallPositions, closeCalls } from './closecalls.ts';
 
 const bareSan = (s: string) => s.replace(/[+#!?]/g, '');
@@ -464,7 +480,7 @@ import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH
 import { discussedOf } from './discussed.ts';
 import type { DeviceEvent } from '../../src/core/progress/replay.ts';
 import { contactText, stormEnds, verdictOf, type StormVerdict } from './storms.ts';
-import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, reusablePool, WON_CP, type EngineKind } from './engine.ts';
+import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, reusablePool, winPct, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, checkCuts, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, linesPgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleFilter, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
@@ -487,7 +503,9 @@ import { closeFetch, endOwnRuns, exitWhenWritten, guardEarlyEnd, inOrder, runOwn
 import { shownInSentence } from './sentence.ts';
 import { homeFlag, pathFrom, scrubPaths, shownPath } from './paths.ts';
 import { ENDS_DEFAULT, endRows, endRowText, endsSummary, lineEnds, preparedReading, scoreOf, summaryText, type EndRow, type EndsRule } from './ends.ts';
-import { practicalBook, readReports, type PracticalBook } from './practicalread.ts';
+import { practicalBook, readReports, readable, searchesAt, type PracticalBook } from './practicalread.ts';
+import { choiceOf, likelyReplies, LIKELY, movesToTry, moveThere, numbered as moveNumbered, onePlan, onePlanText, ONE_PLAN_WORDS, practicalBest, engineBest, replyText, type EngineRow, type PlanReply, type Stands } from './oneplan.ts';
+import { cardJson, drilledAnswers, END_CARD_HEAD, endCardText, evidenceOf, familiarAt, settledAt, type EndCard, type EndStep } from './endcard.ts';
 import { untouchedAt, untouchedPaths } from './untouched.ts';
 import { alternativesText, dropAlternatives, type AlternativeLine, type Alternatives } from './alternatives.ts';
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
@@ -517,7 +535,7 @@ import { wentNowhere, wentNowhereTexts } from './deps.ts';
 import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, isTransposeNote, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below', 'regrow', 'below', 'off']);
+const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below', 'regrow', 'below', 'off', 'no-sf', 'no-measure', 'no-maia']);
 const [command, ...args] = process.argv.slice(2);
 /** The usage lines of a command that name a flag: what to give it, for a flag given with no value. */
 function usageOf(cmd: string | undefined, flag: string): string {
@@ -561,8 +579,8 @@ for (let i = 0; i < args.length; i++) {
     const name = a.slice(2);
     // A `~` the shell left (a quoted value) is the home folder here too (paths.ts `homeFlag`).
     const value = homeFlag(args[++i]!);
-    // `cost` takes several lines (§5.310); every other command one, the last given.
-    const many = MANY.has(name) || (command === 'cost' && name === 'line');
+    // `cost` takes several lines (§5.310), and so do `endcard` and `oneplan` (§5.314); every other command one, the last given.
+    const many = MANY.has(name) || ((command === 'cost' || command === 'endcard' || command === 'oneplan') && name === 'line');
     flags.set(name, many && flags.has(name) ? `${flags.get(name)}\n${value}` : LISTS.has(name) && flags.has(name) ? `${flags.get(name)},${value}` : value);
   }
 }
@@ -4931,6 +4949,403 @@ async function endsCommand(): Promise<number> {
   return 0;
 }
 
+/* ------------------------------------------------------------------ the end card (PLAN.md §5.314) */
+
+/** The checked line of `--line`: its SANs as the board writes them, ending on our move. */
+function ourLine(chapter: Chapter, text: string): string[] {
+  const pos = startPosition(chapter);
+  const side = sideOf(chapter);
+  const out: string[] = [];
+  if (!pos) fail(`${chapterName(chapter)} has no start position`);
+  let mover = pos.turn;
+  for (const san of sansOf(text)) {
+    const m = parseSan(pos, san);
+    if (!m) fail(`not a legal move after ${lineOf(chapter, out) || 'the start'}: ${san}`);
+    mover = pos.turn;
+    out.push(makeSan(pos, m));
+    pos.play(m);
+  }
+  if (!out.length) fail('--line: a line to and with a move of ours (or a subtree with --all)');
+  if (mover !== side) fail(`${lineOf(chapter, out)} ends on the opponent's move: a line ends on ours (the rule; give the line to and with our move)`);
+  return out;
+}
+
+/** Stockfish's first five moves for the side to move, best first, and `extra` moves scored in one search beside the best. */
+async function engineRows(E: ReturnType<typeof engines>, pos: Position, nodes: number, extra: readonly string[] = [], had?: readonly EngineRow[]): Promise<EngineRow[]> {
+  const fen = makeFen(pos.toSetup());
+  const mover = pos.turn;
+  const sign = mover === 'white' ? 1 : -1;
+  // A search stopped between two depths can name one move on two of its lines: its first is the one that counts.
+  const rowsOf = (found: Awaited<ReturnType<typeof E.search>>): EngineRow[] => found.filter((l, i) => found.findIndex((x) => x.pv[0] === l.pv[0]) === i).flatMap((l) => {
+    const m = l.pv[0] ? parseUciMove(pos, l.pv[0]) : undefined;
+    return m ? [{ san: makeSan(pos, m), cp: sign * cpOf(l.score), loss: Math.max(0, winPct(found[0]!.score, mover) - winPct(l.score, mover)) }] : [];
+  });
+  const rows = had ? [...had] : rowsOf(await E.search({ fen, nodes, lines: 5 }));
+  const best = rows[0];
+  if (!best) return rows;
+  const uciOf = (san: string): string | undefined => {
+    const m = parseSan(pos, san);
+    return m && isNormal(m) ? standardUci(pos, m) : undefined;
+  };
+  const missing = extra.flatMap((san) => (rows.some((r) => bareSan(r.san) === bareSan(san)) ? [] : (uciOf(san) ?? [])));
+  if (missing.length) {
+    // Beside the best in one search, so that what each gives up is read off one search (clickables.ts moveFacts).
+    const pair = rowsOf(await E.search({ fen, nodes, lines: missing.length + 1, moves: [uciOf(best.san)!, ...missing] }));
+    rows.push(...pair.filter((r) => !rows.some((x) => bareSan(x.san) === bareSan(r.san))));
+  }
+  return rows;
+}
+
+/**
+ * The facts a session weighs at a line's end (PLAN.md §5.314; the owner, 2026-12-22: where to end a line "needs to consider
+ * many factors that can't be put in a script as hard coded rules"), for each line given or every drilled end below one.
+ * `oneplan`: the replies' part alone. It reads what the other commands keep (the explorer's and Stockfish's caches, the
+ * batches' Practical reports), and asks Practical only with --ask. It writes nothing to the study and decides nothing.
+ */
+async function endCardCommand(): Promise<number> {
+  const planOnly = command === 'oneplan';
+  const o0 = open();
+  const chapter0 = chapterOf(o0);
+  const given = manyOf('line');
+  const all = flags.has('all');
+  if (all && given.length > 1) fail('--all takes one --line (a subtree), or none (the whole chapter)');
+  const asked = all ? [] : given.map((l) => ourLine(chapter0, l));
+  if (!all && !asked.length) need('line');
+  // His alternatives are not drilled (§5.255), but the one a line lies in, read as drilled.
+  const keep = all ? prefixOf(chapter0) : (() => {
+    let path = asked[0]!;
+    while (path.length && !nodeAtSans(chapter0, path)) path = path.slice(0, -1);
+    return path;
+  })();
+  const { o, chapter, words: altWords } = drilledOnly(o0, chapter0, keep);
+  const state = maybeState(o);
+  const side = sideOf(chapter);
+  const sign = side === 'white' ? 1 : -1;
+  // An archive is a record, not drilled (§5.310): no familiar idea, order or cost is read from one.
+  const chapters = o.study.chapters.filter((c) => c === chapter || !(state && isArchive(state, c.id)));
+  const lines = all ? lineEnds(chapter, keep) : asked;
+  if (!lines.length) fail(`no drilled line ends at or below ${lineOf(chapter, keep) || chapterName(chapter)}`);
+  if (all) note(`${command}: ${lines.length} line end(s)`);
+
+  // The chapter with its comments' lines as moves, and the lines asked that it has nowhere.
+  const g = graftComments(chapter, []);
+  const work = g.chapter;
+  for (const sans of lines) {
+    let at = nodeAtSans(work, [])!;
+    for (const san of sans) {
+      const next = nodeAtSans(work, [...at.path, san]);
+      if (next) at = next;
+      else {
+        at.node.children.push({ san, children: [], comments: [], shapes: [], nags: [], startingComments: [] });
+        at = nodeAtSans(work, [...at.path, san])!;
+      }
+    }
+  }
+  const places = placesOf(chapters);
+  const ends = lineEndsOf(chapters);
+  const placeAt = (pos: Position) => places.get(positionKeyOf(pos)) ?? ends.get(positionKeyOf(pos));
+
+  const look = await lookups();
+  const inStudy = (path: readonly string[]) => nodeAtSans(chapter, path) !== undefined;
+  const needed = new Set<string>();
+  const plainEnds = lines.filter(inStudy);
+  if (all) for (const f of positionsNeeded(chapters, chapter, keep, plainEnds)) needed.add(f);
+  else for (const path of lines) for (const f of inStudy(path) ? positionsNeeded(chapters, chapter, path, [path]) : positionsNeeded(withChapter(chapters, work), work, path, [path])) needed.add(f);
+  const games = await fetchGames(look, [...needed], command);
+  const gamesAt = async (pos: Position): Promise<CompactExplorer | undefined> => {
+    const fen = makeFen(pos.toSetup());
+    if (!games.has(fen)) {
+      const got = await look.explorer(fen);
+      if (got) games.set(fen, got);
+    }
+    return games.get(fen);
+  };
+  const via = reachVia(chapters, (f) => games.get(f));
+  const countOf = (x: { white?: number; draws?: number; black?: number } | undefined) => (x ? (x.white ?? 0) + (x.draws ?? 0) + (x.black ?? 0) : 0);
+
+  // Practical from the kept reports, whole searches (the unread rows too), those a batch gzipped as well.
+  const dir = flags.get('dir');
+  const practicalPaths = [...listOf('practical'), ...(flags.has('no-batches') ? [] : [join(o.side.dir, 'notes', o.sid, 'batches')]), ...(dir ? [join(dir, 'endcard_out.json')] : [])];
+  let reports = readReports(practicalPaths, { gz: true });
+  let byFen = new Map<string, typeof reports.positions>();
+  const index = () => {
+    byFen = new Map();
+    for (const p of reports.positions) byFen.set(fenKey(p.fen), [...(byFen.get(fenKey(p.fen)) ?? []), p]);
+  };
+  index();
+  const searchAt = (pos: Position, san?: string) => {
+    const fen = makeFen(pos.toSetup());
+    return searchesAt(byFen.get(fenKey(fen)) ?? [], fen, san)[0];
+  };
+
+  const E = flags.has('no-sf') ? undefined : engines();
+  const nodes = num('nodes', 1_000_000);
+  const hard = flags.has('no-measure') ? undefined : createEngines({ engine: ENGINE, ...(flags.has('sf-cache') ? { cacheDir: flags.get('sf-cache')! } : {}), ...(flags.has('engines') ? { size: num('engines', 4) } : {}) });
+  const M = hard ? createMeasure(hard) : undefined;
+  const Mai = flags.has('no-maia') ? undefined : maiaLikely();
+  const measured = async (pos: Position, trail: readonly string[], san: string) => {
+    if (!M) return undefined;
+    const r = await M.rate(pos, trail, san);
+    return { san, pFind: r.pFind, expLoss: r.expLoss, cls: r.cls };
+  };
+
+  /** Everything at one line but Practical's say, which --ask may still add. */
+  interface Built { path: string[]; reach: number; replies: PlanReply[]; trailAfter: string[]; weights: ReturnType<typeof replyWeights>; rest: { moves: number; share: number } }
+  const walkOf = (path: readonly string[]) => {
+    const pos = startPosition(work)!;
+    const at: { pos: Position; trail: string[]; san: string }[] = [];
+    const trail: string[] = [];
+    for (const san of path) {
+      at.push({ pos: pos.clone(), trail: [...trail], san });
+      trail.push(makeFen(pos.toSetup()));
+      pos.play(parseSan(pos, san)!);
+    }
+    return { at, end: pos, trail };
+  };
+  const standsAt = (path: readonly string[], endPos: Position, comment: string, san: string, after: Position): Stands => {
+    const child = nodeAtSans(work, [...path, san]);
+    const ours = child?.node.children.map((c) => c.san) ?? [];
+    if (child && ours.length) return { kind: g.origin.has(child.path.join(' ')) || !inStudy(child.path) ? 'comment' : 'drilled', ours };
+    const place = places.get(positionKeyOf(after));
+    if (place) return { kind: 'another order', ours: (nodeAtSans(place.chapter, place.path)?.node.children ?? []).map((c) => c.san), where: placeText(place, chapter) };
+    const said = shownInSentence(comment, endPos, san);
+    if (said) return { kind: 'sentence', ours: [said.ours] };
+    return { kind: 'none', ours: [] };
+  };
+
+  const build = async (path: string[]): Promise<Built> => {
+    const { end, trail } = walkOf(path);
+    const node = nodeAtSans(work, path)!.node;
+    const here = await gamesAt(end);
+    const maia = Mai ? await Mai.port(makeFen(end.toSetup()), path) : undefined;
+    const weights = end.isEnd() ? undefined : replyWeights({ total: here?.total ?? 0, moves: (here?.moves ?? []).map((m) => ({ san: m.san, games: m.games })) }, maia ?? null);
+    const { list, rest } = likelyReplies(weights, node.children.map((c) => c.san));
+    const comment = node.comments.join(' ');
+    const trailAfter = [...trail, makeFen(end.toSetup())];
+    const replies = (await Promise.all(list.map(async (w): Promise<PlanReply | undefined> => {
+      const m = parseSan(end, w.san);
+      if (!m) return undefined;
+      const pos = end.clone();
+      pos.play(m);
+      const g1 = await gamesAt(pos);
+      const own = (g1?.moves ?? []).flatMap((x) => {
+        const s = scoreOf(x, side);
+        return s === undefined ? [] : [{ san: x.san, score: s, games: countOf(x) }];
+      }).sort((a, b) => b.games - a.games).slice(0, 3);
+      const engine = E && !pos.isEnd() ? await engineRows(E, pos, nodes) : undefined;
+      const choice = engine ? choiceOf(engine) : undefined;
+      const practical = searchAt(pos);
+      return { san: w.san, line: lineOf(work, [...path, w.san]), pos, weight: w, stands: standsAt(path, end, comment, w.san, pos), ...(practical ? { practical } : {}), ...(engine ? { engine } : {}), ...(choice ? { choice } : {}), ...(own.length ? { games: own } : {}) };
+    }))).filter((r): r is PlanReply => r !== undefined);
+    return { path, reach: via(work, path), replies, trailAfter, weights, rest };
+  };
+  let done = 0;
+  const tick = ticking(() => `${command}: ${done} of ${lines.length} line(s); Stockfish ${(E?.counts().cached ?? 0) + (hard?.counts().cached ?? 0)} from --sf-cache, ${(E?.counts().searched ?? 0) + (hard?.counts().searched ?? 0)} searched`, note);
+  try {
+    const built: Built[] = [];
+    for (const path of lines) built.push(await build(path));
+
+    // --ask: one Practical run over every position no report can be read at, the app's rows with the moves that matter here.
+    if (flags.has('ask')) {
+      const work2 = need('dir');
+      if (!state) fail(`${auditStatePath(o.sid)} is missing: Practical is asked with the study's flags (its "practical")`);
+      const asks = new Map<string, { moves: string; candidates: string[]; rows: true }>();
+      const ask = (pos: Position, moves: string, candidates: readonly (string | undefined)[]) => {
+        const k = fenKey(makeFen(pos.toSetup()));
+        const had = asks.get(k)?.candidates ?? [];
+        asks.set(k, { moves, candidates: [...new Set([...had, ...candidates.filter((x): x is string => x !== undefined)])], rows: true });
+      };
+      for (const b of built) {
+        const last = walkOf(b.path).at.at(-1)!;
+        const s = searchAt(last.pos, last.san);
+        if (!planOnly && (!s || s.rows.filter(readable).length < 2)) ask(last.pos, lineOf(work, b.path.slice(0, -1)), [last.san]);
+        for (const r of b.replies) if (!practicalBest(r.practical) && !r.pos.isEnd()) ask(r.pos, r.line, [...r.stands.ours, engineBest(r)?.san]);
+      }
+      if (asks.size) {
+        mkdirSync(work2, { recursive: true });
+        const positions = join(work2, 'endcard.json');
+        const out = join(work2, 'endcard_out.json');
+        writeFileSync(positions, `${JSON.stringify([...asks.values()], null, 1)}\n`);
+        const args = practicalArgs(state, { positions, cache: need('cache'), out, depth: num('depth', 5), explorer: await practicalExplorer(), ...(flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {}) });
+        if (!args) fail(`${auditStatePath(o.sid)} has no "practical": the flags every Practical run for this study carries`);
+        dropStale(o, need('cache'));
+        note(`${command} --ask: Practical at depth ${num('depth', 5)} on ${asks.size} position(s) no report can be read at: node scripts/practical.ts ${args.map((a) => (existsSync(a) ? shownPath(a) : a)).join(' ')}`);
+        const status = await runPracticalScript(args, ['ignore', 'inherit', 'inherit']);
+        if (status !== 0) fail(`Practical ended with status ${status}: run the same command again (it resumes from its report)`);
+        reports = readReports(practicalPaths, { gz: true });
+        index();
+        for (const b of built) for (const r of b.replies) {
+          const s = searchAt(r.pos);
+          if (s) r.practical = s;
+        }
+      } else note(`${command} --ask: nothing asked: every position has a report to read`);
+    }
+
+    // The moves tried against every reply at Stockfish, and our answer there by the measure of difficulty.
+    for (const b of built) {
+      const tried = movesToTry(b.replies);
+      await Promise.all(b.replies.map(async (r) => {
+        if (E && r.engine) r.engine = await engineRows(E, r.pos, nodes, tried.flatMap((san) => moveThere(r.pos, san) ?? []), r.engine);
+      }));
+      for (const r of b.replies) {
+        const answer = r.stands.ours[0] ?? practicalBest(r.practical)?.san ?? engineBest(r)?.san;
+        if (answer && parseSan(r.pos, answer)) {
+          const t = await measured(r.pos, b.trailAfter, answer);
+          if (t) r.toPlay = t;
+        }
+      }
+    }
+    const engineWords = [E ? `${await E.name()} at ${nodes.toLocaleString('en')} nodes, one thread` : 'not asked (--no-sf)', hard ? `difficulty by Maia 23M at 2000 and 2200 with ${ENGINE} at ${NODES.toLocaleString('en')} nodes a move` : 'difficulty not measured (--no-measure)'].join('; ');
+    const planOf = (b: Built) => onePlan({ line: lineOf(work, b.path), replies: b.replies, rest: b.rest, ...(b.weights ? { weights: b.weights } : {}), measures: E ? ['Practical', 'Stockfish'] : ['Practical'] });
+    const sources = `Games: ${look.sourceText}. Practical: ${reports.files} kept report file(s), ${reports.positions.length} positions. The engine: ${engineWords}.`;
+    const finish = (texts: readonly string[], json: unknown, head: string) => {
+      const whole = `${JSON.stringify({ chapter: chapter.id, source: look.sourceText, engine: engineWords, lines: cardJson(json) }, null, 1)}\n`;
+      if (flags.has('out')) writeFileSync(flags.get('out')!, whole);
+      if (flags.has('json')) process.stdout.write(whole);
+      else say([...(altWords ? [altWords] : []), head, sources, ...texts.flatMap((t) => ['', t])].join('\n'));
+      return 0;
+    };
+    if (planOnly) {
+      const plans = built.map(planOf);
+      return finish(plans.map((p, i) => `== ${p.line}  [${Number.isNaN(built[i]!.reach) ? 'reach not known' : built[i]!.reach > 0 ? oneIn(built[i]!.reach) : 'no game reaches it'}]\n${onePlanText(p)}`), plans, `${ONE_PLAN_WORDS} Facts for a session to weigh (PLAN.md §5.314): nothing here says where a line should end.`);
+    }
+
+    // What the whole card adds: his training, the drilled answers elsewhere, whose moves they are, the cost.
+    const files = repoFiles(o, true);
+    const { events, problems } = readProgress(new Map([...files].filter(([f]) => f.startsWith('progress/'))));
+    if (problems.length) note(`endcard: ${problems.length} progress line(s) could not be read, skipped`);
+    const training = new Map(missesOf(chapters, events).map((r) => [r.card, r]));
+    const deckStudy = state?.deck ? readStudy(o.side.tree, o.side.where, state.deck.study) : undefined;
+    const deck = deckStudy ? deckPositions(deckStudy.chapters) : undefined;
+    const deckAt = (pos: Position) => {
+      const k = positionKeyOf(pos);
+      return deck?.card.has(k) ? `card ${deck.card.get(k)}` : deck?.line.has(k) ? `a line of card ${deck.line.get(k)}` : undefined;
+    };
+    const drilled = drilledAnswers(chapters);
+    const who = whoseMoveOf(o, state, chapter);
+    const discussed = discussedIn(o, state, chapter);
+    const paused = pausedPlaces(o, chapters);
+    const untouched = untouchedPaths(chapter, state?.untouched ?? []);
+    const owners = state ? ownerFiles(o, state).filter((f) => f.cid === chapter.id).map((f) => f.chapter) : [];
+    const mine = ownerMoves(owners, side);
+    const costs = costIndex(chapters);
+    const R = await ratingsLookups(look);
+    const last = num('last', 4);
+    const cards: EndCard[] = [];
+    for (const b of built) {
+      const { at, end } = walkOf(b.path);
+      const own = at.map((x, i) => ({ ...x, i })).filter((x) => x.pos.turn === side).slice(-last);
+      const steps: EndStep[] = [];
+      for (const x of own) {
+        const after = x.pos.clone();
+        after.play(parseSan(x.pos, x.san)!);
+        const ex = await gamesAt(after);
+        const score = ex ? scoreOf(ex, side) : undefined;
+        const practicalRow = searchAt(x.pos, x.san);
+        const rows = E ? await engineRows(E, x.pos, nodes, [x.san]) : [];
+        const row = rows.find((r) => bareSan(r.san) === bareSan(x.san));
+        const choice = choiceOf(rows.slice(0, 5));
+        const isLast = x.i === b.path.length - 1;
+        const equal = isLast ? await equalAt(R.look, b.path.slice(0, x.i), x.san) : undefined;
+        const toPlay = await measured(x.pos, x.trail, x.san);
+        const move = parseSan(x.pos, x.san)!;
+        const record = isNormal(move) ? training.get(moveCard(x.pos, move)) : undefined;
+        const card = deckAt(x.pos);
+        steps.push({
+          move: moveNumbered(x.pos, x.san), san: x.san, gaveUp: pointsGivenUp(x.pos, x.san),
+          ...(score !== undefined ? { score, games: countOf(ex) } : {}), ...(equal ? { equal } : {}), ...(practicalRow ? { practical: practicalRow } : {}),
+          ...(row ? { cp: row.cp, loss: row.loss, best: rows[0]!.san, bestCp: rows[0]!.cp } : {}), ...(choice ? { choice } : {}), ...(toPlay ? { toPlay } : {}), ...(record ? { training: record } : {}), ...(card ? { deck: card } : {}),
+        });
+      }
+      const real = nodeAtSans(chapter, b.path);
+      const inWork = nodeAtSans(work, b.path)!;
+      const notes: string[] = [];
+      if (real) {
+        const w = who.of(b.path);
+        notes.push(`its last move: ${w.his ?? w.writer ?? 'of no known writer'}`);
+        const why = discussed.of(b.path);
+        notes.push(why ? `discussed: ${why}` : 'not discussed');
+        if (paused?.(chapter, b.path)) notes.push('PAUSED in training');
+        const un = untouchedAt(untouched, b.path);
+        if (un) notes.push(`his work in progress (audit.json's untouched: ${un})`);
+        if (real.node.comments.some(isTransposeNote)) notes.push('its comment says it transposes: the line goes on elsewhere');
+        for (const x of at) if (x.pos.turn === side) {
+          const up = nodeAtSans(chapter, b.path.slice(0, x.trail.length))!;
+          if (up.node.children.length > 1) notes.push(`${bareSan(up.node.children[0]!.san) === bareSan(x.san) ? 'the main move of' : 'an alternative in'} a choice at ${moveNumbered(x.pos, up.node.children[0]!.san)} (${up.node.children.map((c) => c.san).join(', ')})${bareSan(up.node.children[0]!.san) === bareSan(x.san) ? '' : ', so not scheduled in training'}`);
+        }
+      }
+      const reply = at.at(-2);
+      const parentGames = reply ? await gamesAt(reply.pos) : undefined;
+      const repliedGames = reply ? parentGames?.moves.find((m) => bareSan(m.san) === bareSan(reply.san))?.games : undefined;
+      const beside = reply ? nodeAtSans(work, b.path.slice(0, -2))!.node.children.filter((c) => c.san !== b.path.at(-2) && c.children.length).map((c) => ({ reply: moveNumbered(reply.pos, c.san), ours: c.children[0]!.san })) : [];
+      const leaves: EndCard['after'] = [];
+      for (const path of leavesBelow(inWork.node, b.path)) {
+        const p = nodeAtSans(work, path)!.pos;
+        const ex = await gamesAt(p);
+        const s = ex ? scoreOf(ex, side) : undefined;
+        const found = E && !p.isEnd() && leaves.length < 8 ? await E.search({ fen: makeFen(p.toSetup()), nodes }) : [];
+        leaves.push({ line: lineOf(work, path), from: g.origin.has(path.join(' ')) || !inStudy(path) ? 'comment' : 'drilled', ...(found[0] ? { cp: sign * cpOf(found[0].score) } : {}), ...(s !== undefined ? { score: s, games: countOf(ex) } : {}) });
+      }
+      const top = E && !end.isEnd() ? (await E.search({ fen: makeFen(end.toSetup()), nodes }))[0] : undefined;
+      const pv: string[] = [];
+      if (top) {
+        const p = end.clone();
+        for (const uci of top.pv.slice(0, 6)) {
+          const m = parseUciMove(p, uci);
+          if (!m) break;
+          pv.push(makeSan(p, m));
+          p.play(m);
+        }
+      }
+      const plan = planOf(b);
+      const elsewhere = drilled.filter((d) => !(d.chapter === chapter && b.path.every((s, i) => d.path[i] === s)));
+      const answerOfReply = (r: PlanReply) => r.stands.ours[0] ?? practicalBest(r.practical)?.san ?? engineBest(r)?.san;
+      const familiar = [
+        ...(reply ? [familiarAt(elsewhere, moveNumbered(reply.pos, reply.san), reply.san, b.path.at(-1)!, at.at(-1)!.pos, chapter)] : []),
+        ...b.replies.flatMap((r) => {
+          const a = answerOfReply(r);
+          return a ? [familiarAt(elsewhere, replyText(r), r.san, a, r.pos, chapter)] : [];
+        }),
+      ];
+      const going = b.replies.filter((r) => r.weight.share >= LIKELY && r.stands.kind !== 'drilled' && r.stands.kind !== 'another order').map((r) => {
+        const a = answerOfReply(r);
+        const m = a ? parseSan(r.pos, a) : undefined;
+        const p = r.pos.clone();
+        if (m) p.play(m);
+        const place = m ? placeAt(p) : undefined;
+        return { reply: replyText(r), share: r.weight.share, reach: b.reach * r.weight.share, ...(a ? { ours: a } : {}), ...(place ? { joins: placeText(place, chapter) } : {}) };
+      });
+      const partial = { steps, plan };
+      cards.push({
+        line: lineOf(work, b.path), side,
+        stands: real ? (real.node.children.length ? 'drilled, and goes on' : 'a drilled line ends here') : g.origin.has(b.path.join(' ')) ? "in a comment's clickable line" : 'NOT IN THE STUDY',
+        notes, reach: b.reach,
+        ...(reply && parentGames && countOf(parentGames) ? { lastReply: { san: moveNumbered(reply.pos, reply.san), share: (repliedGames ?? 0) / (parentGames.total || countOf(parentGames)), games: countOf(parentGames) } } : {}),
+        steps, ...(top ? { engine: { cp: sign * cpOf(top.score), line: lineTextFrom(end, pv) } } : {}), after: leaves, plan, familiar, beside,
+        deckAfter: b.replies.flatMap((r) => {
+          const d = deckAt(r.pos);
+          return d ? [{ reply: replyText(r), card: d }] : [];
+        }),
+        settled: settledAt(at.at(-1)!.pos, b.path.at(-1)!, end, side),
+        cost: real ? costOf(chapters, chapter, b.path, mine, (path) => who.of(path).his, costs) : undefined,
+        going, evidence: evidenceOf(partial, engineWords),
+      });
+      done++;
+    }
+    return finish(cards.map(endCardText), cards, END_CARD_HEAD);
+  } finally {
+    tick.stop();
+    E?.quit();
+    hard?.quit();
+    look.close();
+  }
+}
+
+/** The ends of what stands below a node, as paths. */
+function leavesBelow(node: TreeNode, path: readonly string[]): string[][] {
+  return node.children.flatMap((c) => (c.children.length ? leavesBelow(c, [...path, c.san]) : [[...path, c.san]]));
+}
+
 /* ------------------------------------------------------------------ storms (PLAN.md §5.258) */
 
 /**
@@ -6839,7 +7254,7 @@ async function compareCommand(): Promise<number> {
   return pairs.length ? 4 : missing.length ? 1 : 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand, grow: growCommand, compare: compareCommand, copied: copiedCommand, archive: archiveCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, endcard: endCardCommand, oneplan: endCardCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand, grow: growCommand, compare: compareCommand, copied: copiedCommand, archive: archiveCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.

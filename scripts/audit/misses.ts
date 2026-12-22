@@ -6,7 +6,7 @@
 import { Chess, type Position } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
-import { isNormal } from 'chessops/types';
+import { isNormal, type NormalMove } from 'chessops/types';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { parseUciMove, standardUci } from '../../src/core/chess/uci.ts';
 import type { DeviceEvent } from '../../src/core/progress/replay.ts';
@@ -96,6 +96,9 @@ export function deckPositions(deck: readonly Chapter[]): { card: Map<string, str
   return { card, line };
 }
 
+/** A repertoire move's card: castling as the cards spell it (e1c1), not as chessops does (e1a1). */
+export const moveCard = (before: Position, move: NormalMove): string => `r|${positionKeyOf(before)}|${standardUci(before, move)}`;
+
 /** The rows of the chapters' moves of ours that have a review or a miss, most missed first. */
 export function missesOf(chapters: readonly Chapter[], events: readonly DeviceEvent[], deck?: ReturnType<typeof deckPositions>, since?: number): MissRow[] {
   const ours = new Map<string, { line: string; plies: number; before: Position }>();
@@ -104,8 +107,7 @@ export function missesOf(chapters: readonly Chapter[], events: readonly DeviceEv
       if (!v.ours) continue;
       const move = parseSan(v.before, v.node.san);
       if (!move || !isNormal(move)) continue;
-      // Castling as the cards spell it (e1c1), not as chessops does (e1a1).
-      const card = `r|${positionKeyOf(v.before)}|${standardUci(v.before, move)}`;
+      const card = moveCard(v.before, move);
       const had = ours.get(card);
       if (!had || v.path.length < had.plies) ours.set(card, { line: lineOf(chapter, v.path), plies: v.path.length, before: v.before });
     }

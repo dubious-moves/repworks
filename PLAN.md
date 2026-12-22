@@ -19275,3 +19275,63 @@ that one plan answers. How a session weighs them is a draft with him, not yet a 
 
 Checked on the ten chapters of 1. Nc3 against the judge without the limit: no drilled reply is cut that was not, 41 fewer are,
 the same at both values of the entry; 149 drilled replies are named as calls.
+
+#### 5.314 The end card, and one plan or many: what a session weighs at a line's end, in one view (the owner, 2026-12-22, built)
+
+Where a line ends is a session's judgement since §5.313, by the owner's words of 2026-12-22, and the audit's rules now name what
+it weighs (`rules.md` section 3, "Where a line ends is judged, not counted"). The first batch that judged endings so gathered each
+fact by hand from five commands, and two reports of that day quoted Practical values that Practical itself marks as not to be read.
+
+- **`audit.ts endcard`** (`endcard.ts`, `endCardCommand`): one card for one line end. `--line` is a line to and with a move of
+  ours: a drilled end, a move the line goes on from ("what if it ended here"), one in a comment's clickable line, or one the
+  study does not have; several times for several, `--all` for every drilled end below a line. The sections follow the rule:
+  - rarity: the reach over every move order, and the share of the opponent's last move;
+  - score and evaluation after our last moves (`--last 4`): the games (THIN under 20), equal Elo at the end, Practical with its
+    prepared score, ChessDB, Stockfish; Stockfish's line from the end; each line the study shows after it, with its last eval;
+  - sharpness and difficulty of those moves: how many of the engine's first five are within 5 win% of the best, what the second
+    gives up, the difficulty measure (`difficulty.ts`), the points left to be taken on the board;
+  - the replies (below); his training record at those moves; the same reply met by the same move elsewhere in the drilled study,
+    the most alike first, and what else meets it; the idea deck's cards;
+  - whether it is settled: a check, captures that lose nothing, what we threaten to take, a pawn storm (`storms.ts`);
+  - the cost: what ending here takes out (`cost.ts`), and what one move against each likely reply not drilled yet adds, those that
+    join a drilled position named;
+  - how good the evidence is: the games, what the replies are weighed by, the searches read and the rows not to be read.
+- **`audit.ts oneplan`** (`oneplan.ts`), the replies' part alone: each reply of 5% or more, weighed as the explorer panel weighs it
+  (`replyWeights`), and each one the chapter shows; the chapter's answer (drilled, in a clickable line, in a sentence, by another
+  move order, or none); the best answers by Practical and by Stockfish; and for each move of ours how many of the replies it
+  answers, with their share of play, where it falls short and what is better there; the fewest moves that answer all; the likely
+  replies with no answer. A move answers a reply within 3 Practical points of the best row read in one search, or giving up 5
+  win% or less at Stockfish. The two are counted apart and never added up.
+- **A value not to be read is never a number.** A row under `practicalValued` prints as `UNVALUED N%, not to be read`, is never
+  the best, never counted, and stands apart in the JSON (`notToBeRead`, `said`). One row alone has no best: there is nothing to
+  compare it with. `searchesAt` (`practicalread.ts`) gives whole searches, so rows of two searches are never compared.
+- **Nothing measured twice.** Practical comes from the kept reports, now the gzipped ones too (`readReports`' `gz`, for the card
+  alone: `ends --prepared` and `siblings` read what they read before); the games, Stockfish and the measure from their caches.
+  `--ask --dir W` asks Practical what no report has, in one run, and keeps it where the next card reads it.
+- **It decides nothing.** No verdict, score or rank; `judge` and `grow` do not import it, which a test holds. What "one move"
+  misses is said in its head: one plan played in two orders counts as two moves.
+
+**Checked against the endings judged by hand** (`line-ends-2026-12-22`, seven of the 31; here, on the
+kept reports and the local index's kept answers):
+
+- 1. Nc3 d5 2. d4 Nf6 3. Bf4 c6 4. e3 Nbd7 5. Bd3 e6 6. g4 h6 7. Qf3 Be7 8. h4: by hand "9. g5 answers nearly everything"; the
+  card: 9. g5 answers six of seven likely replies at Stockfish, and only 8... Qb6 needs 9. O-O-O.
+- 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 O-O 7. h4 Nc6 8. h5 h6 9. g4 Nh7 10. Nf3 f6 11. O-O-O: by hand "one
+  plan, Nh4 and Ng6, meets most"; the card: 12. Nh4 answers five of six, and 11... e5 (18%) needs 12. dxe5.
+- 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 c5 6. a3 Ba5 7. dxc5: by hand "8. b4 answers three replies"; the card: four of the
+  four Practical can be read for, and at Stockfish 7... O-O asks for 8. Bd6.
+- 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 O-O 6. g4 c5 7. a3 cxd4 8. axb4 dxc3 9. Nxc3: by hand 10. b5 77.1 and 10. g5 68.2
+  after 9... Qb6; the card 76.8 and 68.2 (another run), and 9... e5, which the chapter does not answer.
+- 1. Nc3 d5 2. d4 Nf6 3. Bf4 a6 4. e3 c5 5. dxc5 Nc6 6. a3 e5 7. Bg5 Be6 8. b4 Be7 9. Nf3 O-O 10. Be2 h6 11. Bh4 d4 12. Bxf6 Bxf6
+  13. Ne4 Be7 14. exd4 exd4 15. O-O: by hand "14. exd4 is the one move, and the score rises from 61.6 to 71.1"; the card has both.
+- 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 O-O 6. h4 c5 7. h5 cxd4 8. exd4 Nc6 9. Nge2 e5 10. dxe5 Nxe5 11. Qg3 Re8 12. O-O-O:
+  by hand castling is the one good move (81.0 against 56.1); the card 79.4 against 60.1 from an older run at depth 7, and three
+  likely replies (12... Bf5, 12... Nc4, 12... Be6) the chapter does not answer.
+- 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Bxf4 6. Qxf4 a6 7. Nf3 O-O 8. h4 Nh5 9. Qg5: by hand "worth knowing (74.8
+  against 65.5), missed once in two"; the card 70.3 against 63.5 from a run at depth 3, missed 1 of 2, and stopping there takes
+  three drilled positions out.
+
+A card takes about a minute and a half in a cloud container with little in the Stockfish cache, 25 seconds with everything there.
+`--ask` was run here once, against Lichess's explorer and ChessDB. **Not tested:** a live local index, `--ask` on his PC, Windows.
+**Seen:** the two batches of 2026-12-22 kept Practical's tables as `.txt` only, which no tool can read; the skill now asks for the
+`_out.json`.

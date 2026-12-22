@@ -164,6 +164,8 @@ Before a change:
   the line or says the plan. A change at an end where an opponent's pawn storm has reached our king's pawns
   gets `$A storms $D --study $S --chapter <cid> --line "<the subtree>"` too (his rule of 2026-12-06; pass 2's file,
   "A pawn storm that has reached us", says what each verdict asks for).
+  Where the line then ends is judged from its end card (`$A endcard`, PLAN.md §5.314; pass 2's file, "Where a line
+  ends"), with the reason in one sentence in the report.
 - **His work in progress** (`audit.json`'s `untouched`, his branch at 6... O-O): `moves` flags nothing there;
   nothing there is changed or asked.
 - **Two kinds of flag want a check first** (the screen's row says which): the evaluation beyond 1.5
