@@ -72,9 +72,9 @@
 //                  the bars (PLAN.md §5.240): hard from 1 in 5,000 (audit.json's "bars": { "hard": N }, or [--hard-bar N] for one
 //                  run, any command), mid from 1 in 5,000; the head names them; UNCLEAR, EASY ANSWER: a clickable line, not
 //                  drilled, unless Practical has our move 5+ above every other; UNDER THE HARD BAR where the bar before drilled
-//                  Practical 5+ keeps a reply drilled only where our move is met 1 in 5,000 or more (PLAN.md §5.312; audit.json's
-//                  "bars": { "practical": N }, or [--practical-bar N] for one run), or one of our next three moves is a sacrifice (2+
-//                  points on the board) or hard by the measure; else UNDER PRACTICAL'S LIMIT, a clickable line, listed apart by --check
+//                  Practical 5+ on a move of ours met more rarely than 1 in 5,000 (audit.json's "bars": { "practical": N }, or
+//                  [--practical-bar N] for one run) decides nothing (PLAN.md §5.313): a drilled reply stays, one in a comment stays,
+//                  A SESSION'S CALL gives the numbers and whether a sacrifice (2+ points on the board) or a hard move is near; listed apart by --check, never a cut
 //                  (§5.242) --check lists apart: the replies that ride (one round cuts them with their line), those kept (a note,
 //                  THE END OF HIS DEEPER LINE), OUR MOVE FROM THE WALK (settle it at Practical first); the likely replies at a
 //                  line's last move from 1 in 20,000 (audit.json's "likely": { "oneIn": N }); paths relative, never the machine's
@@ -624,8 +624,8 @@ function open(): Opened {
 const barsFrom = { hard: 'the default', practical: 'the default' };
 
 /**
- * The bars for this run: the hard bar (§5.240, `--hard-bar N`, audit.json's `bars.hard`) and the reach limit of Practical's
- * 5+ (§5.312, `--practical-bar N`, `bars.practical`): the flag (1 in N games, to try another for one run), else audit.json,
+ * The bars for this run: the hard bar (§5.240, `--hard-bar N`, audit.json's `bars.hard`) and the reach under which Practical's
+ * 5+ decides nothing (§5.313, `--practical-bar N`, `bars.practical`): the flag (1 in N games, to try another for one run), else audit.json,
  * else the default (1 in 5,000 each). An audit.json that can't be read is left to the command that reads it.
  */
 function applyBars(o: Opened): void {
@@ -650,7 +650,7 @@ function applyBars(o: Opened): void {
 }
 
 /** The bars as the judge's head says them. */
-const barsText = () => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom.hard}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, both strict, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under the guide's reach or 2 points under its share, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class where our move is met ${oneIn(PRACTICAL_REACH)} or more, from ${barsFrom.practical}, or among our next three moves is a sacrifice or a hard one; PLAN.md §5.312); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
+const barsText = () => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom.hard}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, both strict, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under the guide's reach or 2 points under its share, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class where our move is met ${oneIn(PRACTICAL_REACH)} or more, from ${barsFrom.practical}; met more rarely it decides nothing, A SESSION'S CALL; PLAN.md §5.313); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
 
 /**
  * The idea deck's own study (PLAN.md §5.245): `--deck` on gate, status, lock and unlock opens the study `--study` names
@@ -2560,7 +2560,7 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: 
       const text = at?.node.comments.join(' ') ?? '';
       return at && text ? shownInSentence(text, at.pos, path.at(-1)!, walk) : undefined;
     },
-    // The points a move of ours gives up (§5.312): a sacrifice stays drilled under Practical's reach limit.
+    // The points a move of ours gives up (§5.312): a sacrifice is a fact for where a rare line ends.
     ...(start ? { givesUp: (path: readonly string[]) => givenUpAt(start, path) } : {}),
     ...(flags.has('screen') ? { screen: screens } : {}),
     ...(flags.has('practical') || practicalFiles ? { practical: reports } : {}),

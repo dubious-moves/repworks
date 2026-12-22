@@ -227,16 +227,17 @@ export function setHardBar(reach: number = HARD_REACH_DEFAULT): void {
 }
 
 /**
- * The reach limit of Practical's word (PLAN.md §5.312; the owner, 2026-12-22: "Limit at 1 in 5,000 games"): our move 5 or
- * more above every other one keeps a reply drilled only where that move is met this often or more. A setting: audit.json's
- * `bars.practical` (1 in that many games) or `--practical-bar N` for one run (`setPracticalBar`). It moves no other bar.
+ * The reach under which Practical's word decides nothing (PLAN.md §5.313): our move 5 or more above every other one drills
+ * a reply only where that move is met this often or more; met more rarely the reply stands as it is and the judge says the
+ * numbers (the owner, 2026-12-22, on his own limit of that day, §5.312). A setting: audit.json's `bars.practical` (1 in that
+ * many games) or `--practical-bar N` for one run (`setPracticalBar`). It moves no other bar.
  */
 export const PRACTICAL_REACH_DEFAULT = 1 / 5000;
 export let PRACTICAL_REACH = PRACTICAL_REACH_DEFAULT;
 
-/** Sets the reach limit of Practical's word for this run (a reach, 1 / N); no argument puts the default back. */
+/** Sets that reach for this run (a reach, 1 / N); no argument puts the default back. */
 export function setPracticalBar(reach: number = PRACTICAL_REACH_DEFAULT): void {
-  if (!(reach > 0 && reach <= 1)) throw new Error(`the reach limit of Practical 5+ must be a reach above 0 and at most 1, not ${reach}`);
+  if (!(reach > 0 && reach <= 1)) throw new Error(`the reach for Practical 5+ must be a reach above 0 and at most 1, not ${reach}`);
   PRACTICAL_REACH = reach;
 }
 

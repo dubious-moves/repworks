@@ -59,8 +59,8 @@ one verdict:
   under the guide's 1 in 2,000, or a share within 2 points under 10%. **The mid and hard bars (1 in
   5,000, `audit.json`'s `bars.hard`, named in `judge`'s head) are strict** (the owner, 2026-12-01:
   "Yes, strict 1 in 5,000"; §5.241): a move met under its bar makes nothing unclear; Practical (when
-  given, `--practical`) 5 or more above every other move where the measure says easy or mid, within its
-  reach limit (below). **No
+  given, `--practical`) 5 or more above every other move where the measure says easy or mid (met
+  more rarely than 1 in 5,000: below). **No
   second opinion runs** (`difficulty --engine sf19` is not pass 2's), and nothing is argued.
 - **Top down** (his rule of 2026-11-30, the tool since PLAN.md §5.242): a reply the guide alone would
   drill (common, or near the guide) under a reply that is a clickable line `RIDES IN THE LINE AT` it:
@@ -81,13 +81,14 @@ one verdict:
 - **`clickable: unclear, easy answer`** (`UNCLEAR, EASY ANSWER: A CLICKABLE LINE`; the owner, 2026-12-01):
   unclear where the reply's class (the hardest of our next three moves) is easy: a clickable line, not
   drilled. With a mid, hard or no class it stays drilled, and Practical 5 or more above every other
-  move keeps it drilled whatever the class, where our move is met 1 in 5,000 games or more.
-  **`UNDER PRACTICAL'S LIMIT`** (the owner, 2026-12-22: "Limit at 1 in 5,000 games"; `audit.json`'s
-  `bars.practical`, `--practical-bar N` for one run, named in `judge`'s head; PLAN.md §5.312): met more
-  rarely it is a clickable line, unless one of our next three moves is a sacrifice (two points or more given
-  up on the board) or hard by the measure: such a reply, drilled, stays drilled and the row says which. The
-  tool counts material only: a pawn sacrifice is said on the row (`leaves a pawn to take`), and one the
-  board does not show you read yourself; keep it drilled and put its line in `width.keep`.
+  move keeps it drilled whatever the class.
+  **`A SESSION'S CALL`** (the owner, 2026-12-22: "where to end" a line "is a decision that needs to consider many
+  factors that can't be put in a script as hard coded rules"; PLAN.md §5.313): that move of ours is met more rarely
+  than 1 in 5,000 (`audit.json`'s `bars.practical`, `--practical-bar N` for one run), so the number decides nothing. A
+  drilled reply stays, one in a comment stays there; `judge --check` lists the drilled ones apart, never as cuts. The row
+  says whether one of our next three moves is a sacrifice (two points or more on the board) or hard: his rule keeps such
+  a line drilled. Changing where another of them ends is a judgement, written with its reason in one sentence, and
+  goes to him in a review list.
   **`UNDER THE HARD BAR`**: a hard reply reached under 1 in
   5,000 that the bar before drilled: a clickable line that shows our move. `judge --check` lists the
   drilled replies of a session's that these make lines apart (`SAY`), as for the width rule; his

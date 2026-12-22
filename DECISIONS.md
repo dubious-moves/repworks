@@ -3594,7 +3594,7 @@ The technical calls, each with its reason:
   of their ids, numbers read as numbers: the deck's order is the course's.
 
 
-## Revision of 2026-12-22 (a reach limit on "Practical 5+ stays drilled": PLAN.md §5.312)
+## Revision of 2026-12-22 (a reach limit on "Practical 5+ stays drilled": PLAN.md §5.312; withdrawn the same day, below)
 - **Practical 5 or more above every other move keeps a reply drilled only where our move is met 1 in 5,000 games or more.**
   Was: whatever its reach (his rule of 2026-11-28, kept over "unclear with an easy answer is a line" on 2026-12-01). Now a
   rarer reply is a clickable line, as for hard moves. Why: the owner, 2026-12-22, on the question "Limit how rare a reply may
@@ -3609,3 +3609,15 @@ The technical calls, each with its reason:
   pawn given up is not counted, only said on the row, since most gambits of a pawn there are ordinary moves.
 - **The limit is read at our move, not at the reply above it** (my call, the count the hard and mid bars have used since
   2026-11-30): a gap two moves down behind a rare reply does not drill the common reply above it.
+
+## Revision of 2026-12-22 (the reach limit decides nothing by itself: PLAN.md §5.313)
+- **"Limit at 1 in 5,000 games" is withdrawn as a rule; the number is information.** Was: a reply kept for Practical 5+ became a
+  clickable line where our move is met more rarely (the revision above, some hours old). Now such a reply stands as it is,
+  drilled or in a comment, and the judge names it as a session's call with the numbers. Why: the owner, 2026-12-22, on the 31
+  lines it would have cut: "I'm not sure we should have a such "black and white" approach to this. I think that "where to end" a
+  line is a decision that needs to consider many factors that can't be put in a script as hard coded rules."
+- **It decides nothing in either direction** (my call): the rule before the limit drilled such a reply however rare, also one in
+  a comment; that is a fixed rule too, so a rare one in a comment now stays there until a session judges it.
+- **A sacrifice or a hard decision keeps a rare drilled line drilled**, his rule of the same day, now apart from the limit.
+- **How a session decides where a line ends, and whether the hard, mid and width bars become information too, is with him** as a
+  draft. Those bars are unchanged until he answers.

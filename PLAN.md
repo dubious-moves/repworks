@@ -19208,7 +19208,9 @@ over, the card's back with the summary and the text folded, back to the lesson, 
 "Lesson first" on a new card, back to the same card from the lesson's end, a miss naming the lesson, a lesson only anchored
 named beside, a card with no lesson as before).
 
-#### 5.312 A reach limit on "Practical 5+ stays drilled" (the owner, 2026-12-22, built)
+#### 5.312 A reach limit on "Practical 5+ stays drilled" (the owner, 2026-12-22, built; withdrawn the same day)
+
+**Not a rule any more:** §5.313 replaces what the limit decided with a session's judgement. What follows is the record of it.
 
 The owner, 2026-12-22, on the question "Limit how rare a reply may be when Practical 5+ keeps it drilled?": "Limit at 1 in
 5,000 games". A rarer reply is a clickable line, as for hard moves; a sacrifice or a hard decision stays drilled, by his rule
@@ -19245,3 +19247,28 @@ recorded it, since a cloud container cannot ask the index; the batch that applie
 **Seen, not changed:** `judge` on the whole of "Jobava simplified" did not end in five minutes, because the chapter has more
 versions in the history (604) than `whose.ts` keeps parsed (120), so each question reads them all again; with all of them kept it
 took 97 s in 2 GB. A batch judges a subtree and meets it less.
+
+#### 5.313 A rare move of ours decides nothing by its number: the judge gives the facts, a session says where the line ends (the owner, 2026-12-22, built)
+
+The owner, 2026-12-22, shown what the limit of §5.312 would cut: "I'm not sure we should have a such "black and white" approach
+to this. I think that "where to end" a line is a decision that needs to consider many factors that can't be put in a script as
+hard coded rules." He named rarity, the evaluation at the end, sharpness, how hard our moves are, and whether the
+continuation uses ideas drilled in other branches; and that a line may well end where the opponent has many plausible moves
+that one plan answers. How a session weighs them is a draft with him, not yet a rule.
+
+- **Practical 5+ on a move of ours met more rarely than 1 in 5,000 games decides nothing** (`practicalKeeps`, `judge.ts`): a
+  drilled reply stays drilled, one in a comment stays there and is no miss. Before §5.312 it drilled the reply however rare,
+  in a comment too; §5.312 cut it. Met more often, it drills as it has since 2026-11-28.
+- **The row gives the facts**: `A SESSION'S CALL`, the gap, the reach, and the sacrifice or the hard move among our next three,
+  or that there is none (`JudgeRow.rarePractical`, `decision`). `judge --check` lists the drilled ones in a part of their own,
+  "drilled replies only Practical's word on a rare move of ours speaks for" (`JudgeCheck.calls`), never a cut; `grow` cuts none.
+- **A sacrifice or a hard decision is kept without the limit** (his rule of 2026-12-22 stands): a drilled reply with
+  Practical 5+ and a sacrifice or a hard move among our next three is no cut under the hard bar, whatever `bars.practical` is.
+- **`bars.practical`** is now only the reach under which the word decides nothing. 5,000 is right, and so is no entry; at
+  1,000,000,000 (its value while the limit was withdrawn) no row is a session's call, and a rare reply in a comment is asked
+  for as before §5.312.
+- **The other bars are unchanged** (hard and mid at 1 in 5,000, the guide, the width rule): whether they become facts too is a
+  question to him.
+
+Checked on the ten chapters of 1. Nc3 against the judge without the limit: no drilled reply is cut that was not, 41 fewer are,
+the same at both values of the entry; 149 drilled replies are named as calls.

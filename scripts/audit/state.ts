@@ -164,9 +164,9 @@ export interface AuditState {
   /**
    * The measure's bars (rules.md section 3, PLAN.md §5.240): `hard`, a reply whose hardest of our next
    * three moves is hard is drilled for that from 1 in `hard` games (the owner, 2026-12-01: 5000). Absent,
-   * 5000. `audit.ts --hard-bar N` tries another for one run. `practical` (PLAN.md §5.312): Practical rating our move 5 or
-   * more above every other one keeps a reply drilled only where that move is met 1 in `practical` games or more (the
-   * owner, 2026-12-22: 5000); a sacrifice or a hard decision stays drilled below it. Absent, 5000; `--practical-bar N`.
+   * 5000. `audit.ts --hard-bar N` tries another for one run. `practical` (PLAN.md §5.313): Practical rating our move 5 or
+   * more above every other one drills a reply only where that move is met 1 in `practical` games or more; met more rarely
+   * it decides nothing, and the row is a session's call. Absent, 5000; `--practical-bar N`.
    */
   bars?: { hard?: number; practical?: number };
   /**
