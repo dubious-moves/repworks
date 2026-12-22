@@ -2,13 +2,17 @@
 // (a step from a FEN, from the start, moves played on from the step before and from a "your move"
 // step's answer), the board's pieces taken off and drawn faded, the "your move" grade, the path, the
 // study's deletion, validate-data, the `lesson` events, the progress ladder, where lessons show, the
-// player's state, and the words spoken.
+// player's state, and the words spoken. Idea lessons (§5.311): the cards a lesson names, no ladder, the
+// cards a lesson teaches and the lessons that teach a card.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { classifyPath, lessonPath } from '../../../../src/core/data/layout.ts';
 import { validateDataRepo } from '../../../../src/core/data/validate.ts';
-import { boardUci, fenWithout, gradeAsk, lessonPositions, numberedSan, parseLesson, piecesOn, sanTokens, type Lesson } from '../../../../src/core/lessons/lesson.ts';
+import { boardUci, fenWithout, gradeAsk, isIdeaLesson, lessonPositions, numberedSan, parseLesson, piecesOn, sanTokens, type Lesson } from '../../../../src/core/lessons/lesson.ts';
+import { cardRef, cardsNotIn, cardsOfLesson, ideaLessonOrder, ideaLessonsFirst, lessonsForCard, namesCard, teachesCard } from '../../../../src/core/lessons/ideas.ts';
+import { poolOf, readIdea } from '../../../../src/core/ideas/cards.ts';
+import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { answer, back, boardAt, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs } from '../../../../src/core/lessons/player.ts';
 import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, markWords, parseLessonCard } from '../../../../src/core/lessons/progress.ts';
 import { positionKey } from '../../../../src/core/chess/positionKey.ts';
@@ -17,7 +21,7 @@ import { formatEvent, parseLog, type KnownEvent } from '../../../../src/core/pro
 import { toDeviceEvents } from '../../../../src/core/progress/replay.ts';
 import { deleteStudy } from '../../../../src/core/study/manage.ts';
 import { readTree } from '../../../../scripts/read-tree.ts';
-import { AFTER_E6, lessonJson, lessonText } from '../../../support/lessonFixture.ts';
+import { AFTER_E6, CARD_D4, CARD_D4_TEXT, CARD_E3, CARD_E3_TEXT, DECK_SID, deckFiles, lessonJson, lessonText } from '../../../support/lessonFixture.ts';
 
 const WHERE = { sid: 'Rep1Jobv', id: 'bishop-out-first' };
 const read = (over: Record<string, unknown> = {}) => parseLesson(lessonText(over), WHERE);
@@ -348,4 +352,93 @@ test('where he trains: a lesson that teaches a move he missed since a time, by t
   // Graded Good, or missed before the time: not named.
   assert.deepEqual(lessonsForMisses([l], of(review(1, T0, 3)), T0 - DAY, positionKey), []);
   assert.deepEqual(lessonsForMisses([l], of(review(1, T0 - 2 * DAY, 1)), T0 - DAY, positionKey), []);
+});
+
+// ---- Idea lessons (PLAN.md §5.311)
+
+const deckChapter = (cid: string, text: string) => {
+  const r = parseChapterFile(text, cid);
+  if (!r.ok) throw new Error(r.reason);
+  return r.chapter;
+};
+const ideaE3 = readIdea(DECK_SID, deckChapter(CARD_E3, CARD_E3_TEXT))!;
+const ideaD4 = readIdea(DECK_SID, deckChapter(CARD_D4, CARD_D4_TEXT))!;
+const ideaLesson = (over: Record<string, unknown> = {}): Lesson => {
+  const r = parseLesson(lessonText({ cards: [`${DECK_SID}/${CARD_E3}`], ...over }));
+  if (!r.ok) throw new Error(r.errors.join('; '));
+  return r.value;
+};
+
+test('an idea lesson: the cards it names, read and refused; no ladder; its new ones counted apart by study', () => {
+  assert.deepEqual(lesson().cards, []);
+  assert.equal(isIdeaLesson(lesson()), false);
+  const l = ideaLesson({ cards: [`${DECK_SID}/${CARD_E3}`, `${DECK_SID}/${CARD_D4}`] });
+  assert.deepEqual(l.cards, [{ sid: DECK_SID, cid: CARD_E3 }, { sid: DECK_SID, cid: CARD_D4 }]);
+  assert.equal(isIdeaLesson(l), true);
+  assert.deepEqual(errorsOf(read({ cards: [] })), ['cards must be a list of 1 to 12 idea cards, each "<deck study id>/<chapter id>"']);
+  assert.deepEqual(errorsOf(read({ cards: 'Deck1Ide/Card1Ide' })), ['cards must be a list of 1 to 12 idea cards, each "<deck study id>/<chapter id>"']);
+  assert.deepEqual(errorsOf(read({ cards: Array.from({ length: 13 }, (_, i) => `${DECK_SID}/Card${String(i).padStart(4, '0')}`) })), ['cards must be a list of 1 to 12 idea cards, each "<deck study id>/<chapter id>"']);
+  assert.deepEqual(errorsOf(read({ cards: [DECK_SID, `${DECK_SID}/${CARD_E3}/x`, `${DECK_SID}/${CARD_E3}`, `${DECK_SID}/${CARD_E3}`] })), [
+    `cards: "${DECK_SID}" is not "<deck study id>/<chapter id>"`,
+    `cards: "${DECK_SID}/${CARD_E3}/x" is not "<deck study id>/<chapter id>"`,
+    `cards: ${DECK_SID}/${CARD_E3} twice`,
+  ]);
+
+  // No ladder: once finished it is done, never due again; its cards are its spaced review.
+  const once = eventsAt([[T0, { a: 'start' }], [T0, { a: 'done', m: 1 }]]);
+  const p = lessonProgress(once, T0 + 400 * DAY, false);
+  assert.deepEqual([p.mark, p.dueAt, p.finished, p.lastMisses], ['done', undefined, 1, 1]);
+  assert.equal(markWords(p, T0 + 400 * DAY), 'done');
+  assert.equal(lessonProgress(eventsAt([[T0, { a: 'start' }]]), T0, false).mark, 'started');
+  assert.equal(lessonProgress(once, T0 + 400 * DAY).mark, 'due');
+
+  // The home: a new idea lesson is counted by its study, not named among the new ones.
+  const other: Lesson = { ...l, id: 'idea-2', study: 'Rep2Othr' };
+  const w = lessonsWaiting([lesson(), l, { ...l, id: 'idea-1b' }, other], () => ({ mark: 'new', finished: 0, answers: new Map() }));
+  assert.deepEqual(w.fresh.map((x) => x.id), ['bishop-out-first']);
+  assert.deepEqual([...w.ideas], [['Rep1Jobv', 2], ['Rep2Othr', 1]]);
+});
+
+test('the idea cards a lesson teaches: by name, or by an anchor at the card’s position; the course’s order', () => {
+  const miss = lesson(); // anchored at the first card's position, naming none
+  const named = ideaLesson({ id: 'idea-2-e3', anchors: ['8/8/8/8/8/8/8/K6k w - -'] });
+  const both = ideaLesson({ id: 'idea-14b-all', cards: [`${DECK_SID}/${CARD_D4}`, `${DECK_SID}/${CARD_E3}`] });
+  const e3 = cardRef(ideaE3);
+  const d4 = cardRef(ideaD4);
+  assert.deepEqual(e3, { sid: DECK_SID, cid: CARD_E3, keys: [AFTER_E6] });
+  assert.deepEqual([namesCard(miss, e3), teachesCard(miss, e3), teachesCard(miss, d4)], [false, true, false]);
+  assert.deepEqual([namesCard(named, e3), teachesCard(named, e3), teachesCard(named, d4)], [true, true, false]);
+  // Those naming the card first, in the course's order (numbers read as numbers), then those at its position.
+  assert.deepEqual(lessonsForCard([miss, both, named], e3).map((l) => l.id), ['idea-2-e3', 'idea-14b-all', 'bishop-out-first']);
+  assert.deepEqual(lessonsForCard([miss, both, named], d4).map((l) => l.id), ['idea-14b-all']);
+  assert.deepEqual(ideaLessonOrder([both, { ...named, id: 'idea-14c-x' }, named, { ...named, id: 'idea-10-x' }]).map((l) => l.id), ['idea-2-e3', 'idea-10-x', 'idea-14b-all', 'idea-14c-x']);
+  assert.deepEqual(ideaLessonsFirst([miss, both, named]).map((l) => l.id), ['idea-2-e3', 'idea-14b-all', 'bishop-out-first']);
+  // A lesson's cards among a deck (its order), and the ones it names that the deck lacks (not enrolled).
+  assert.deepEqual(cardsOfLesson(both, [ideaE3, ideaD4]).map((i) => i.cid), [CARD_E3, CARD_D4]);
+  assert.deepEqual(cardsOfLesson(miss, [ideaD4, ideaE3]).map((i) => i.cid), [CARD_E3]);
+  assert.deepEqual(cardsNotIn(both, [ideaE3]), [{ sid: DECK_SID, cid: CARD_D4 }]);
+  assert.deepEqual(cardsNotIn(both, [ideaE3, ideaD4]), []);
+  // A rule's pool: the card scheduled is the rule's, found by any of its positions.
+  const pool = poolOf(ideaD4, [{ ...ideaE3, cid: 'PoolChap' }]);
+  assert.deepEqual(cardRef(pool.pool![1]!), { sid: DECK_SID, cid: CARD_D4, keys: [positionKey(ideaD4.fen), AFTER_E6] });
+  assert.equal(teachesCard(miss, cardRef(pool)), true);
+});
+
+test('validate-data: an idea lesson’s card the repo lacks is a warning', () => {
+  const files = readTree(join(import.meta.dirname, '../../../fixtures/data-repo'));
+  const sid = (([...files.keys()].map((p) => classifyPath(p)).find((w) => w.kind === 'study') as { sid: string }).sid);
+  const cid = ([...files.keys()].map((p) => classifyPath(p)).find((w) => w.kind === 'chapter' && w.sid === sid) as { cid: string }).cid;
+  for (const [p, t] of deckFiles()) files.set(p, t);
+  const path = lessonPath(sid, 'bishop-out-first');
+  const ofLesson = () => {
+    const r = validateDataRepo(files);
+    return { errors: r.errors, warnings: r.warnings.filter((w) => w.path === path).map((w) => w.message) };
+  };
+  files.set(path, lessonText({ study: sid, chapter: cid, cards: [`${DECK_SID}/${CARD_E3}`] }));
+  assert.deepEqual(ofLesson(), { errors: [], warnings: [] });
+  files.set(path, lessonText({ study: sid, chapter: cid, cards: [`${DECK_SID}/Card9Non`, 'Deck9Non/Card1Ide'] }));
+  assert.deepEqual(ofLesson().warnings, [
+    `idea card ${DECK_SID}/Card9Non isn't in the repo: the lesson is offered on no card for it`,
+    "idea card Deck9Non/Card1Ide isn't in the repo: the lesson is offered on no card for it",
+  ]);
 });

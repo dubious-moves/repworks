@@ -2869,3 +2869,24 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - Mistake lines (§5.306, 2026-12-21): in "h5 is in: h6, or g4?", the steps showing 12. h6 should read at once as a
   mistake, not a line to learn: the red banner "✗ Mistake: 12. h6?" over the text, the board framed red, the move's
   squares red, the step dots red. Say whether it is obvious enough on the phone, where the banner sits under the board.
+
+### Idea lessons (PLAN.md §5.311, 2026-12-22)
+
+- After a sync, the home's Lessons card should say "N new idea lessons · 1. Nc3" in one line (not a row a lesson); the
+  study page's Lessons list should show them first, each "· N idea cards", and so should the page of the deck "1. Nc3
+  Jobava Ideas".
+- On the checklist, the lines holding a lesson's positions should list it under "Lessons", before the idea cards and the
+  lines. Open one on the phone: is it easier to follow than the card's text? Say where a step is still too long, says two
+  things at once, or shows too much on the board.
+- At its end: "Now its N idea cards" should open just those cards; a card you had not made an idea card yet is offered as
+  "Make its N idea cards". Each card should be quick after the lesson. Its back should show the lesson's one sentence and
+  "▶ Lesson: …", the old long text under "The card's full text" (one tap). Say if you miss the long text being open.
+- Train the deck's cards from the home (Ideas): a card you have never reviewed, with a lesson you have not done, should
+  offer "Lesson first" above "play your move, or Show"; after the lesson, "Back to the idea cards" (or ←) should bring you
+  back to that same card. Say whether you would rather have the lesson start by itself there.
+- Miss a card a lesson teaches: the feedback should name the lesson.
+- An idea lesson, once done, should read "done" on the lists (no "again in N days") and never come back as due; the
+  lessons made from your misses should still come back after 3 days.
+- A mistake line in an idea lesson shows a move that tempts (a card's own side line, or what players of your strength
+  play 15% of the time or more): say if one of them is a move you would never consider.
+

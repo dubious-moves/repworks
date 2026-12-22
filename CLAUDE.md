@@ -98,6 +98,15 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   validate-data and `audit.ts scan`. A wrong move of ours is shown only as a mistake line (`"mistake": true`, a red banner in the app) and only
   when he played it twice or more (§5.306); the check refuses the rest.
 
+- Idea lessons (PLAN.md §5.311, the skill `.claude/skills/idea-lessons`): a lesson that names idea cards (`"cards":
+  ["<deck study id>/<chapter id>", …]`, the file `lessons/<repertoire study id>/idea-<the idea's number>-<words>.json`)
+  teaches a deck's idea step by step; the cards stay as its spaced review. The app offers it before a new card is asked,
+  shows its summary on the card's back (the card's own text folded), and hands over to its cards at its end; it has no
+  ladder. `node scripts/lessons/check.ts <data repo> --cover <deck study id>` lists each card's lessons and the cards with
+  none; the check reads an idea lesson's cards (each a "your move" step with the card's answer) and its mistake lines by
+  what tempts (a card's side line, a move he played twice, or Maia 15%+ with `--maia`). When a card's answer or a
+  repertoire move changes, check the lessons naming it again and correct them under their ids.
+
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
   `REPWORKS_TESTING_PAT` (never in this repo). The Claude GitHub App has access to it (since

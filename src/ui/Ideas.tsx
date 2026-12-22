@@ -8,6 +8,9 @@
 // and Next; 1–4 for a grade; ← → through the line. A rule's card asks one position of its pool
 // a review (§5.248), its way in from move 1 shown when it comes from one of the rule's lines; All
 // positions, on its back, asks every position of the pool in turn, then goes back to the cards.
+// A card a lesson teaches (§5.311): new, it offers the lesson before it is answered; its back shows the
+// lesson's one-line summary and the link, the card's long explanation folded under it; a missed card
+// names the lesson. A lesson's own cards are a session of their own (`lesson`), opened from its end.
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { chessgroundDests } from 'chessops/compat';
@@ -15,8 +18,14 @@ import { normalizeMove } from 'chessops/chess';
 import { isNormal, type Role } from 'chessops/types';
 import { parseSquare } from 'chessops/util';
 import type { Key } from '@lichess-org/chessground/types';
-import { allPositionsNow, askIdeaNow, backToCards, beginBranchIdeas, beginIdeas, branchIdeas, branchScope, practiseBranchIdeas, type IdeaBranch, gradeIdeaNow, ideaMode, ideaSession, ideasDeck, ideasReady, nextIdeaNow, playIdeaMove, practiseAllIdeas, removeIdeaCard, setIdeaModeNow, showIdeaNow, startIdeaCards } from '../app/ideas.ts';
-import { analyseFrom } from '../app/mode.ts';
+import { allPositionsNow, askIdeaNow, backToCards, beginBranchIdeas, beginIdeas, beginLessonIdeas, branchIdeas, branchScope, lessonIdeas, lessonScope, practiseBranchIdeas, practiseLessonIdeas, type IdeaBranch, gradeIdeaNow, ideaMode, ideaSession, ideasDeck, ideasReady, nextIdeaNow, playIdeaMove, practiseAllIdeas, removeIdeaCard, setIdeaModeNow, showIdeaNow, startIdeaCards } from '../app/ideas.ts';
+import { lessonById, lessonsForIdea, progressOf } from '../app/lessons.ts';
+import { decidingNow } from '../app/time.ts';
+import { trainData } from '../app/train.ts';
+import { cardRef, namesCard } from '../core/lessons/ideas.ts';
+import type { Lesson } from '../core/lessons/lesson.ts';
+import { markWords } from '../core/lessons/progress.ts';
+import { analyseFrom, goBack } from '../app/mode.ts';
 import { modeHash } from '../core/app/fsm.ts';
 import { commentId, endPreview } from '../app/preview.ts';
 import { studies } from '../app/state.ts';
@@ -35,12 +44,14 @@ import { useWakeLock } from './wakeLock.ts';
 
 const GRADE_WORD = { 1: 'Again', 2: 'Hard', 3: 'Good', 4: 'Easy' } as const;
 
-export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch; all?: boolean }) {
+export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch; lesson?: { sid: string; id: string }; all?: boolean }) {
   const { branch } = props;
+  // A lesson's idea cards (§5.311): a session of their own, opened from the lesson's end.
+  const lesson = props.lesson ? lessonById(props.lesson.sid, props.lesson.id) : undefined;
   const sid = branch ? branch.sid : props.sid;
   // A checklist line's idea cards (§5.271) are a session of their own, its end back on the checklist.
   // "Review all" (§5.275) is the same practice as Train again, from the start; its session is its own.
-  const scope = branch ? branchScope(branch, props.all) : sid;
+  const scope = props.lesson ? lessonScope(props.lesson, props.all) : branch ? branchScope(branch, props.all) : sid;
   const ready = ideasReady.value;
   const s = ideaSession.value;
   useEffect(() => startIdeaCards(), []);
@@ -49,27 +60,34 @@ export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch; all?: bo
   // cards made just before (their events land a moment after the menu says so), or a sync.
   const [begun, setBegun] = useState(false);
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || (props.lesson && !lesson)) return;
     const now = ideaSession.peek();
     if (begun && !(now && !now.run && !now.steps.length)) return;
     setBegun(true);
-    if (!now?.run || now.scope !== scope) (branch ? (props.all ? practiseBranchIdeas(branch, scope) : beginBranchIdeas(branch)) : beginIdeas(sid));
-  }, [ready, scope]);
+    if (now?.run && now.scope === scope) return;
+    if (lesson) (props.all ? practiseLessonIdeas(lesson, scope) : beginLessonIdeas(lesson));
+    else if (branch) (props.all ? practiseBranchIdeas(branch, scope) : beginBranchIdeas(branch));
+    else beginIdeas(sid);
+  }, [ready, scope, !!lesson]);
   useWakeLock(!!s?.run);
   const name = sid ? studies.value.find((x) => x.id === sid)?.name : undefined;
+  const from: From | undefined = props.lesson ? { lesson: props.lesson, found: lesson } : branch ? { branch } : undefined;
   return (
     <div class="train ideas">
       <div class="chapter-head">
-        <Back parent={branch ? { name: 'checklists', sid: branch.sid, side: branch.side } : sid ? { name: 'chapter', sid } : { name: 'list' }} />
+        <Back parent={props.lesson ? { name: 'lesson', ...props.lesson } : branch ? { name: 'checklists', sid: branch.sid, side: branch.side } : sid ? { name: 'chapter', sid } : { name: 'list' }} />
         <div class="titles">
-          <span class="study-title">{branch ? 'Checklist idea cards' : 'Ideas'}{name ? ` · ${name}` : ''}</span>
+          <span class="study-title">{props.lesson ? `Lesson idea cards${lesson ? ` · ${lesson.title}` : ''}` : `${branch ? 'Checklist idea cards' : 'Ideas'}${name ? ` · ${name}` : ''}`}</span>
         </div>
         <ReadOrTrain />
       </div>
-      {!begun || !s ? <p class="muted">Opening…</p> : s.run ? <Card key={`${s.index}`} s={s} run={s.run} /> : <Done s={s} sid={sid} {...(branch ? { branch } : {})} />}
+      {props.lesson && trainData.value && !lesson ? <p class="warn">This lesson isn’t here: it may have been removed.</p> : !begun || !s ? <p class="muted">Opening…</p> : s.run ? <Card key={`${s.index}`} s={s} run={s.run} /> : <Done s={s} sid={sid} {...(from ? { from } : {})} />}
     </div>
   );
 }
+
+/** Where a session of its own was opened from: a checklist line, or a lesson (found, or gone). */
+type From = { branch: IdeaBranch } | { lesson: { sid: string; id: string }; found: Lesson | undefined };
 
 /** Guess first: every card asked at once, the default. Show first: a new card's answer shown, then asked. */
 function ReadOrTrain() {
@@ -114,24 +132,27 @@ function PositionsDone(props: { s: IdeaSession }) {
   );
 }
 
-function Done(props: { s: IdeaSession; sid?: string | undefined; branch?: IdeaBranch }) {
+function Done(props: { s: IdeaSession; sid?: string | undefined; from?: From }) {
   if (props.s.positionsOf !== undefined) return <PositionsDone s={props.s} />;
   const counts = { 1: 0, 2: 0, 3: 0, 4: 0 };
   for (const g of props.s.results.values()) counts[g]++;
   const n = props.s.results.size;
   const sid = props.sid;
-  const branch = props.branch;
-  const all = branch ? branchIdeas(branch).ideas.length : ideasDeck.value.filter((i) => !sid || i.sid === sid).length;
+  const from = props.from;
+  const branch = from && 'branch' in from ? from.branch : undefined;
+  const lesson = from && 'lesson' in from ? from : undefined;
+  const all = lesson ? (lesson.found ? lessonIdeas(lesson.found).length : 0) : branch ? branchIdeas(branch).ideas.length : ideasDeck.value.filter((i) => !sid || i.sid === sid).length;
   const practised = props.s.steps.some((st) => st.practice);
   return (
     <section class="card" data-testid="ideas-done">
-      <h2>{props.s.steps.length ? 'Done for now' : branch ? 'Nothing to learn or review' : 'No idea cards for today'}</h2>
+      <h2>{props.s.steps.length ? 'Done for now' : from ? 'Nothing to learn or review' : 'No idea cards for today'}</h2>
       <p>
         {n} card{n === 1 ? '' : 's'} answered{n ? `: ${counts[4]} easy, ${counts[3]} good, ${counts[2]} hard, ${counts[1]} again` : ''}.
         {practised && ' The ones not due were practice: they keep their schedule.'}
       </p>
       {!all && branch && <p class="muted">No enrolled idea card has a position on this checklist line’s lines.</p>}
-      {!all && !branch && <p class="muted">Idea cards are made from an idea deck’s ☰ menu: Make idea cards. New ones come up within the day’s limit (Training settings).</p>}
+      {!all && lesson && <p class="muted">None of this lesson’s idea cards is made yet: the lesson’s end makes them.</p>}
+      {!all && !from && <p class="muted">Idea cards are made from an idea deck’s ☰ menu: Make idea cards. New ones come up within the day’s limit (Training settings).</p>}
       {all > 0 && !props.s.steps.length && (
         <p class="muted">
           None of the {all} is due. Train again goes through them all; the ones not due are practice, nothing recorded.
@@ -142,13 +163,22 @@ function Done(props: { s: IdeaSession; sid?: string | undefined; branch?: IdeaBr
           <a class="button" data-testid="back-to-checklist" href={modeHash({ name: 'checklists', sid: branch.sid, side: branch.side })}>
             Back to the checklist
           </a>
+        ) : lesson ? (
+          <button type="button" data-testid="back-to-lesson" title="Back to the lesson, and from there to where you opened it" onClick={() => goBack({ name: 'lesson', ...lesson.lesson })}>
+            Back
+          </button>
         ) : (
           <a class="button" href="#/">
             Home
           </a>
         )}
         {all > 0 && (
-          <button type="button" class="secondary" title="Every card, due or not: the ones not due are practice, nothing recorded" onClick={() => (branch ? practiseBranchIdeas(branch, ideaSession.peek()?.scope) : practiseAllIdeas(sid))}>
+          <button
+            type="button"
+            class="secondary"
+            title="Every card, due or not: the ones not due are practice, nothing recorded"
+            onClick={() => (lesson?.found ? practiseLessonIdeas(lesson.found, ideaSession.peek()?.scope) : branch ? practiseBranchIdeas(branch, ideaSession.peek()?.scope) : practiseAllIdeas(sid))}
+          >
             Train again
           </button>
         )}
@@ -156,6 +186,14 @@ function Done(props: { s: IdeaSession; sid?: string | undefined; branch?: IdeaBr
     </section>
   );
 }
+
+/** The lessons that teach a card (§5.311): those naming it (their summary stands on its back), and any other at its position. */
+function lessonsOf(idea: Idea): { named: Lesson[]; also: Lesson[] } {
+  const all = lessonsForIdea(idea);
+  const ref = cardRef(idea);
+  return { named: all.filter((l) => namesCard(l, ref)), also: all.filter((l) => !namesCard(l, ref)) };
+}
+const lessonHash = (l: Lesson) => modeHash({ name: 'lesson', sid: l.study, id: l.id });
 
 function Card(props: { s: IdeaSession; run: IdeaRun }) {
   const { s, run } = props;
@@ -183,6 +221,7 @@ function Card(props: { s: IdeaSession; run: IdeaRun }) {
   }, []);
   const pool = idea.pool && idea.pool.length > 1 ? idea.pool : undefined;
   const pass = s.positionsOf !== undefined;
+  const lessons = lessonsOf(idea);
   const counter = (
     <p class="train-counters">
       {pass && 'All positions · '}
@@ -225,15 +264,21 @@ function Card(props: { s: IdeaSession; run: IdeaRun }) {
   );
   return (
     <div class="idea-card" data-testid="idea-card" data-phase={run.phase} data-card={idea.card} data-chapter={idea.chapter.id}>
-      {run.phase === 'asking' ? <Asking s={s} run={run} counter={counter} actions={actions} /> : <Answer run={run} grading={grading} counter={counter} actions={actions} />}
+      {run.phase === 'asking' ? <Asking s={s} run={run} counter={counter} actions={actions} lessons={lessons} /> : <Answer run={run} grading={grading} counter={counter} actions={actions} lessons={lessons} />}
     </div>
   );
 }
 
 /** The question at the card's position: a move or Show. */
-function Asking(props: { s: IdeaSession; run: IdeaRun; counter: ComponentChildren; actions: ComponentChildren }) {
+function Asking(props: { s: IdeaSession; run: IdeaRun; counter: ComponentChildren; actions: ComponentChildren; lessons: { named: Lesson[]; also: Lesson[] } }) {
   const { run } = props;
   const idea = run.step.idea;
+  const taught = [...props.lessons.named, ...props.lessons.also];
+  // A new card, nothing tried yet: the lesson that teaches it and isn't done, offered before the guess. Its
+  // title would give the answer away, so only the offer; ← on the lesson comes back to this card.
+  // The lessons that name the card; only where none does, one anchored at its position.
+  const offered = props.lessons.named.length ? props.lessons.named : props.lessons.also;
+  const offer = run.step.isNew && !run.step.retry && !run.wrong.length && props.s.positionsOf === undefined ? offered.find((l) => progressOf(l).finished === 0) : undefined;
   const pos = useMemo(() => positionOf(idea.fen)!, [idea.fen]);
   const [promotion, setPromotion] = useState<{ orig: Key; dest: Key } | undefined>(undefined);
   const shown = previewBoard('ideas');
@@ -274,7 +319,17 @@ function Asking(props: { s: IdeaSession; run: IdeaRun; counter: ComponentChildre
           {idea.question}
         </p>
         <Way idea={idea} />
-        <p class="muted">{idea.selfGraded ? `${pos.turn === 'white' ? 'White' : 'Black'} is to move. Think it through, then Show.` : `Play your move, or Show.`}</p>
+        {offer && (
+          <div class="idea-lesson-offer" data-testid="idea-lesson-offer">
+            <p>
+              <strong>New card.</strong> A lesson teaches it step by step ({offer.steps.length} steps), then you come back here.
+            </p>
+            <a class="button" data-testid="idea-lesson-first" href={lessonHash(offer)}>
+              Lesson first
+            </a>
+          </div>
+        )}
+        <p class="muted">{idea.selfGraded ? `${pos.turn === 'white' ? 'White' : 'Black'} is to move. Think it through, then Show.` : offer ? 'Or guess first: play your move, or Show.' : `Play your move, or Show.`}</p>
         {answer && answer.kind !== 'right' && (
           <div class="feedback idea-wrong" role="status" data-testid="idea-feedback">
             <p>
@@ -283,6 +338,11 @@ function Asking(props: { s: IdeaSession; run: IdeaRun; counter: ComponentChildre
             {answer.kind === 'side' && (
               <p>
                 <CommentText text={sideLineText(pos, answer.node)} owner="ideas" id={commentId('idea-side', answer.san)} positions={() => ({ after: pos, before: undefined })} />
+              </p>
+            )}
+            {taught[0] && (
+              <p data-testid="idea-missed-lesson">
+                A lesson teaches this card: <a href={lessonHash(taught[0])}>open it</a>, then come back.
               </p>
             )}
           </div>
@@ -316,8 +376,9 @@ function Way(props: { idea: Idea }) {
  * explanation stays above the move's comments at every move, and the start's arrows are drawn with
  * the move's own at the first move (§5.246: after a right move it was off screen until ←).
  */
-function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChildren; actions: ComponentChildren }) {
+function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChildren; actions: ComponentChildren; lessons: { named: Lesson[]; also: Lesson[] } }) {
   const { run, grading } = props;
+  const { named, also } = props.lessons;
   const idea: Idea = run.step.idea;
   const answer = run.answer;
   const played = run.phase === 'back' && answer?.kind === 'right' ? answer.san : undefined;
@@ -348,6 +409,33 @@ function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChild
           {idea.answers.length > 0 && answer?.kind !== 'right' && ` The answer: ${idea.answers.join(' or ')}.`}
         </p>
       )}
+      {/* The lesson that teaches the card (§5.311): its one-line summary in the long explanation's place, and the way into it. */}
+      {named.length > 0 && (
+        <div class="idea-lesson" data-testid="idea-lesson">
+          <p class="idea-lesson-summary" data-testid="idea-lesson-summary">
+            {named[0]!.summary}
+          </p>
+          {named.map((l) => (
+            <p key={`${l.study}/${l.id}`} class="idea-lesson-link">
+              <a class="button secondary" data-testid="idea-lesson-open" href={lessonHash(l)}>
+                ▶ Lesson: {l.title}
+              </a>{' '}
+              <span class={`lesson-mark mark-${progressOf(l).mark}`}>{markWords(progressOf(l), decidingNow())}</span>
+            </p>
+          ))}
+        </div>
+      )}
+      {also.length > 0 && (
+        <p class="idea-lesson-also muted" data-testid="idea-lesson-also">
+          {also.length === 1 ? 'A lesson on this position: ' : 'Lessons on this position: '}
+          {also.map((l, i) => (
+            <span key={`${l.study}/${l.id}`}>
+              {i > 0 && ', '}
+              <a href={lessonHash(l)}>{l.title}</a>
+            </span>
+          ))}
+        </p>
+      )}
     </>
   );
   return (
@@ -362,7 +450,7 @@ function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChild
       playMs={moveMs(paceSettings.value) * 2}
       orientation={idea.side}
       carryShapes
-      explanation
+      explanation={named.length ? 'folded' : true}
       primary={
         run.phase === 'learn' ? (
           <button type="button" onClick={askIdeaNow}>

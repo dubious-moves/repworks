@@ -3320,6 +3320,50 @@ a.button.primary {
   margin: 6px 0;
 }
 
+/* A card a lesson teaches (§5.311): the lesson's summary on its back, the card's own long text folded under it. */
+.idea-lesson {
+  background: var(--surface);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius-card);
+  padding: 6px 12px;
+  margin: 8px 0;
+}
+
+.idea-lesson-summary {
+  font-size: 1.15rem;
+  line-height: 1.5;
+  margin: 4px 0;
+}
+
+.idea-lesson-link {
+  margin: 6px 0;
+}
+
+.idea-lesson-also {
+  margin: 6px 0;
+}
+
+.read-explanation-fold {
+  margin: 8px 0;
+}
+
+.read-explanation-fold > summary {
+  cursor: pointer;
+  color: rgb(var(--ink) / 70%);
+}
+
+/* A new card's lesson, offered before the guess. */
+.idea-lesson-offer {
+  border: 1px solid rgb(var(--ink) / 20%);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  margin: 8px 0;
+}
+
+.idea-lesson-offer p {
+  margin: 0 0 8px;
+}
+
 /* The rule of thumb on a card's back: a rule card's own, or the one the card applies or breaks. */
 .idea-rule {
   margin: 6px 0;
@@ -8170,4 +8214,21 @@ button.course-group.on {
 
 .lesson-note {
   font-size: 0.85rem;
+}
+
+/* A lesson's idea cards (§5.311): the hand-over at its end, and the line that names them before. */
+.lesson-cards p {
+  margin: 6px 0;
+}
+
+.lesson-cards-line {
+  margin: 6px 0 0;
+}
+
+.lesson-kind {
+  font-size: 0.8rem;
+}
+
+.home-idea-lessons {
+  margin: 6px 0;
 }

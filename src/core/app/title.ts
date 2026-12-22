@@ -91,6 +91,8 @@ export function screenTitle(mode: Mode, names: TitleNames): string {
       return 'Search';
     case 'lesson':
       return join('Lesson', names.lesson?.(mode.sid, mode.id));
+    case 'lessonIdeas':
+      return join('Lesson idea cards', names.lesson?.(mode.sid, mode.id));
   }
 }
 

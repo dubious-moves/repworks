@@ -40,6 +40,7 @@ test('every screen is named in its head’s words', () => {
     ['#/conflicts', 'Conflicts'],
     ['#/archive', 'Archive'],
     ['#/lesson/Rep0Najd/bishop-out-first', 'Lesson · The bishop goes out first'],
+    ['#/lesson/Rep0Najd/bishop-out-first/cards', 'Lesson idea cards · The bishop goes out first'],
     ['#/analysis', 'Analysis board'],
     ['#/train', 'Training'],
     ['#/train/Rep0Najd', 'Training · Najdorf'],

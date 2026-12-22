@@ -20,13 +20,24 @@
 // mistake line's position unmarked and without a fen, and a mistake line whose wrong move he played in fewer
 // than 2 reviews (ONCE, NEVER: read from every device's progress log) are errors; a move of ours at a position
 // the study lacks, unmarked, a warning (OFF THE STUDY).
+//
+// Idea lessons (PLAN.md §5.311: a lesson that names idea cards in `cards`): a card that is not an idea card of
+// a deck in the checkout, a card whose position is no "your move" step, and a step that answers a card's
+// position with another move than the card's are errors; a move the lesson takes and the card does not, and a
+// card's position that is no anchor, warnings. Its mistake lines are read by another rule (he has not trained
+// the line yet): a wrong move he played twice, one a card shows as a side line, or one Maia plays 15% or more
+// (UNCOMMON below that, an error; NOT MEASURED without --maia, a warning).
+//
+//   node scripts/lessons/check.ts <data repo> --cover <deck study id>     which lessons teach each card of a deck
+//                                                                          (reads only; exit 0)
 import { existsSync } from 'node:fs';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { readStudy, worktree } from '../data-repo.ts';
 import { readTree } from '../read-tree.ts';
 import { createEngines, quitAll } from '../audit/engine.ts';
-import { checkFile, engineFindings, findingLine, lessonFiles, mistakeFrequencyFindings, mistakeLineFindings, repertoireMoves, wrongMovesPlayed, type Finding } from './check-lib.ts';
+import { chapterKeys, checkFile, deckCoverage, engineFindings, findingLine, ideaCardFindings, ideaMistakeFindings, lessonFiles, mistakeFrequencyFindings, mistakeLineFindings, mistakesByIdeaRule, repertoireMoves, wrongMovesPlayed, type Finding } from './check-lib.ts';
+import { parseLesson, type Lesson } from '../../src/core/lessons/lesson.ts';
 import { readProgress } from '../../src/core/progress/files.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
 
@@ -41,13 +52,39 @@ const die = (message: string): never => {
   console.error(message);
   process.exit(2);
 };
-if (!dir || dir.startsWith('--')) die('usage: check.ts <data repo> [--study <id>] [--lesson <id>] [--nodes N] [--no-engine] [--maia] [--sf-cache DIR] [--json]  (see the file head)');
+if (!dir || dir.startsWith('--')) die('usage: check.ts <data repo> [--study <id>] [--lesson <id>] [--nodes N] [--no-engine] [--maia] [--sf-cache DIR] [--json] | --cover <deck study id>  (see the file head)');
 if (!existsSync(dir!)) die(`no such folder: ${dir}`);
 const nodes = Number(flags.get('nodes') ?? 1_000_000);
 if (!Number.isInteger(nodes) || nodes < 1000) die('--nodes is a whole number, 1000 or more');
 
 const files = readTree(dir!);
 const tree = worktree(dir!);
+// --cover: a deck's cards and the lessons that teach each (every lesson of the checkout read; one that does not read is named).
+if (flags.has('cover')) {
+  const sid = flags.get('cover')!;
+  let deck: Chapter[];
+  try {
+    deck = readStudy(tree, dir!, sid).chapters;
+  } catch {
+    deck = die(`no study ${sid} in ${dir}`);
+  }
+  const lessons: Lesson[] = [];
+  for (const f of lessonFiles(files.keys(), (p) => files.get(p))) {
+    const read = parseLesson(f.text, { sid: f.sid, id: f.id });
+    if (read.ok) lessons.push(read.value);
+    else console.error(`${f.path} does not read (${read.errors[0]}): left out`);
+  }
+  const rows = deckCoverage(sid, deck, lessons);
+  if (flags.has('json')) console.log(JSON.stringify({ deck: sid, cards: rows }, null, 2));
+  else {
+    for (const r of rows) console.log(`${r.cid}  ${r.named.length ? r.named.join(', ') : r.anchored.length ? `(at its position: ${r.anchored.join(', ')})` : 'NO LESSON'}  | ${r.kind} | ${r.name}`);
+    const named = rows.filter((r) => r.named.length).length;
+    const anchored = rows.filter((r) => !r.named.length && r.anchored.length).length;
+    console.log(`${rows.length} card(s) in ${sid}: ${named} named by a lesson, ${anchored} more with a lesson at their position, ${rows.length - named - anchored} with none`);
+  }
+  process.exit(0);
+}
+
 const found = lessonFiles(files.keys(), (p) => files.get(p), { ...(flags.get('study') ? { study: flags.get('study')! } : {}), ...(flags.get('lesson') ? { lesson: flags.get('lesson')! } : {}) });
 if (!found.length) die(`no lesson files${flags.has('study') ? ` of study ${flags.get('study')}` : ''}${flags.has('lesson') ? ` named ${flags.get('lesson')}` : ''} in ${dir} (lessons/<study id>/<lesson id>.json)`);
 
@@ -81,7 +118,26 @@ for (const file of found) {
   if (checked.lesson) {
     entry.title = checked.lesson.title;
     entry.steps = checked.lesson.steps.length;
-    entry.findings.push(...mistakeLineFindings(checked.lesson, repertoireMoves(chapters(file.sid) ?? [])), ...mistakeFrequencyFindings(checked.lesson, wrongPlayed));
+    entry.findings.push(...mistakeLineFindings(checked.lesson, repertoireMoves(chapters(file.sid) ?? [])));
+    if (mistakesByIdeaRule(checked.lesson)) {
+      // An idea lesson (§5.311): its cards against the decks, and its mistake lines by what tempts.
+      const cardChapter = (sid: string, cid: string) => chapters(sid)?.find((c) => c.id === cid);
+      const studyKeys = new Set((chapters(file.sid) ?? []).flatMap((c) => [...chapterKeys(c)]));
+      entry.findings.push(...ideaCardFindings(checked.lesson, cardChapter, studyKeys));
+      let shares: Map<string, number> | undefined;
+      if (maiaOf) {
+        shares = new Map();
+        const each = [maiaOf.maiaPolicy([2000]), maiaOf.maiaPolicy([2200])];
+        for (const step of checked.lesson.steps) {
+          if (!step.mistake?.first) continue;
+          const pos = Chess.fromSetup(parseFen(step.mistake.from).unwrap()).unwrap();
+          let most = 0;
+          for (const p of each) most = Math.max(most, (await p(pos)).find((m) => m.uci === step.mistake!.uci)?.prob ?? 0);
+          shares.set(`${step.mistake.from}|${step.mistake.uci}`, most);
+        }
+      }
+      entry.findings.push(...ideaMistakeFindings(checked.lesson, wrongPlayed, cardChapter, shares ? (fen, uci) => shares!.get(`${fen}|${uci}`) : undefined));
+    } else entry.findings.push(...mistakeFrequencyFindings(checked.lesson, wrongPlayed));
     if (search) {
       const e = await engineFindings(checked.lesson, search, repertoireMoves(chapters(file.sid) ?? []));
       entry.findings.push(...e.findings);

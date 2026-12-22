@@ -32,3 +32,42 @@ export function lessonJson(over: Record<string, unknown> = {}): Record<string, u
 }
 
 export const lessonText = (over: Record<string, unknown> = {}) => JSON.stringify(lessonJson(over), null, 2) + '\n';
+
+// An idea deck for the idea lessons' tests (PLAN.md §5.311): two cards. The first stands at the lesson's "your
+// move" position (after 3...e6; its answer 4. e3, its side line 4. g4?), the second at a position the lesson
+// neither asks nor anchors (after 1. Nc3 d5: 2. d4).
+export const DECK_SID = 'Deck1Ide';
+export const CARD_E3 = 'Card1Ide';
+export const CARD_D4 = 'Card2Ide';
+export const CARD_E3_TEXT = `[Event "Ideas: Jobava"]
+[StudyName "Jobava ideas"]
+[ChapterName "1. e3 after the bishop is out"]
+[Orientation "white"]
+[FEN "${AFTER_E6} 0 4"]
+[SetUp "1"]
+[IdeaKind "placement"]
+[IdeaQuestion "Black has just played 3...e6. What do we play, and why?"]
+[IdeaSource "a test deck"]
+
+{ The dark-squared bishop is out, so e3 no longer shuts it in: e3 frees the other bishop. Not g4, which drops a pawn. Then Bd3 and Nf3, and the pieces are out. } { [%cal Ge2e3] }
+4. e3 (4. g4? Nxg4 { The pawn is gone. }) 4... Bd6 *
+`;
+export const CARD_D4_TEXT = `[Event "Ideas: Jobava"]
+[StudyName "Jobava ideas"]
+[ChapterName "2. d4 against ...d5"]
+[Orientation "white"]
+[FEN "rnbqkbnr/ppp1pppp/8/3p4/8/2N5/PPPPPPPP/R1BQKBNR w KQkq - 0 2"]
+[SetUp "1"]
+[IdeaKind "structure"]
+[IdeaQuestion "Black has just played 1...d5. What do we play, and why?"]
+[IdeaSource "a test deck"]
+
+{ d4 holds the centre before the bishop comes out. } { [%cal Gd2d4] }
+2. d4 Nf6 *
+`;
+/** The deck's files, for a data repo. */
+export const deckFiles = (): [string, string][] => [
+  [`studies/${DECK_SID}/study.json`, JSON.stringify({ format: 1, id: DECK_SID, name: 'Jobava ideas', kind: 'reference', chapters: [CARD_E3, CARD_D4] }, null, 2) + '\n'],
+  [`studies/${DECK_SID}/${CARD_E3}.pgn`, CARD_E3_TEXT],
+  [`studies/${DECK_SID}/${CARD_D4}.pgn`, CARD_D4_TEXT],
+];

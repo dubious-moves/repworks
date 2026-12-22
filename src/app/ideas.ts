@@ -11,6 +11,8 @@ import { standardUci } from '../core/chess/uci.ts';
 import { drawOn, ideaProgress, ideasOnLine, type IdeaProgress, type OnLine } from '../core/ideas/branch.ts';
 import { drawIdea, enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
 import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
+import { cardsOfLesson } from '../core/lessons/ideas.ts';
+import type { Lesson } from '../core/lessons/lesson.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../core/progress/cards.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { studiesFromFiles, type StudyChapters } from '../core/repertoire/files.ts';
@@ -237,6 +239,33 @@ export function practiseBranchIdeas(of: IdeaBranch, scope = branchScope(of)): vo
   const q = ideaQueue(ideas, states, dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
   const on = (list: readonly Idea[]) => list.map((i) => drawOn(i, reviewsOf(i.card), positions));
   ideaSession.value = { ...practiseIdeas(on(ideas), { due: on(q.due), fresh: on(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope };
+}
+
+/* ------------------------------------------------------------------ a lesson's idea cards (§5.311) */
+
+/** The session's scope for a lesson's idea cards. */
+export const lessonScope = (lesson: { sid: string; id: string }, all = false) => `lesson:${lesson.sid}:${lesson.id}${all ? ':all' : ''}`;
+
+/** The enrolled idea cards a lesson teaches, in the deck's order. */
+export const lessonIdeas = (lesson: Lesson): Idea[] => cardsOfLesson(lesson, ideasDeck.value);
+
+/** How a lesson's idea cards are: how many, never reviewed, due today. */
+export function lessonIdeaProgress(lesson: Lesson): IdeaProgress {
+  return ideaProgress(lessonIdeas(lesson), trainData.value?.states ?? new Map(), dayOf(decidingNow()));
+}
+
+/** A lesson's idea cards: the due ones, then every new one past the daily limit (he just learned them in the lesson). */
+export function beginLessonIdeas(lesson: Lesson): void {
+  const q = ideaQueue(lessonIdeas(lesson), trainData.value?.states ?? new Map(), dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
+  ideaSession.value = { ...startIdeas({ due: drawn(q.due), fresh: drawn(q.fresh) }, Date.now(), ideaMode.peek()), scope: lessonScope({ sid: lesson.study, id: lesson.id }) };
+}
+
+/** Train again on a lesson's idea cards: every one, due or not; the ones not due are practice. */
+export function practiseLessonIdeas(lesson: Lesson, scope = lessonScope({ sid: lesson.study, id: lesson.id })): void {
+  const ideas = lessonIdeas(lesson);
+  const states = trainData.value?.states ?? new Map();
+  const q = ideaQueue(ideas, states, dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
+  ideaSession.value = { ...practiseIdeas(drawn(ideas), { due: drawn(q.due), fresh: drawn(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope };
 }
 
 export function endIdeas(): void {

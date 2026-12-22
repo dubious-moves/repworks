@@ -2,7 +2,9 @@
 // refreshed by every sync), their progress from the `lesson` events on `n|<sid>|<id>`, the events the
 // player records, the speech port and the player's settings (per device, in localStorage).
 import { computed, signal } from '@preact/signals';
-import type { Lesson } from '../core/lessons/lesson.ts';
+import { isIdeaLesson, type Lesson } from '../core/lessons/lesson.ts';
+import { cardRef, cardsNotIn, cardsOfLesson, ideaLessonsFirst, lessonsForCard, namesCard } from '../core/lessons/ideas.ts';
+import type { Idea } from '../core/ideas/cards.ts';
 import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, type LessonProgress } from '../core/lessons/progress.ts';
 import { keyFen } from '../core/chess/positionKey.ts';
 import { SILENT, type Speaker } from '../core/lessons/speaker.ts';
@@ -98,12 +100,37 @@ export function lessonNotesOf(sid: string): string[] {
 
 /** A lesson's progress now (time travel's now, as the queue's). */
 export function progressOf(l: Lesson): LessonProgress {
-  return lessonProgress(trainData.value?.eventsOf(lessonCard(l.study, l.id)) ?? [], decidingNow());
+  return lessonProgress(trainData.value?.eventsOf(lessonCard(l.study, l.id)) ?? [], decidingNow(), !isIdeaLesson(l));
 }
 
-/** The lessons with an anchor among some positions (a checklist line's), newest first. */
-export function lessonsOnPositions(sid: string, positions: ReadonlySet<string>): Lesson[] {
-  return lessonsAt(lessonsOf(sid), positions);
+/**
+ * A study page's lessons: its own, and, on an idea deck's page, those of any study that name its cards
+ * (§5.311). The idea lessons first, as a course.
+ */
+export function lessonsShownOn(sid: string): Lesson[] {
+  const own = lessonsOf(sid);
+  const ofDeck = allLessons.value.filter((l) => l.study !== sid && l.cards.some((c) => c.sid === sid));
+  return ideaLessonsFirst([...own, ...ofDeck]);
+}
+
+/**
+ * A checklist line's lessons: those with an anchor among its positions, and those that name one of its
+ * idea cards (a card a session linked to the line has no position on it, §5.276). The idea lessons first.
+ */
+export function lessonsOnPositions(sid: string, positions: ReadonlySet<string>, ideas: readonly Idea[] = []): Lesson[] {
+  const at = lessonsAt(lessonsOf(sid), positions);
+  const named = allLessons.value.filter((l) => !at.includes(l) && ideas.some((i) => namesCard(l, cardRef(i))));
+  return ideaLessonsFirst([...at, ...named]);
+}
+
+/** The lessons that teach an idea card (§5.311): those naming it first, then those anchored at its position. */
+export function lessonsForIdea(idea: Idea): Lesson[] {
+  return lessonsForCard(allLessons.value, cardRef(idea));
+}
+
+/** A lesson's idea cards among the enrolled ones (the deck's order), and the cards it names that are not enrolled. */
+export function ideasOfLesson(l: Lesson, deck: readonly Idea[]): { ideas: Idea[]; missing: { sid: string; cid: string }[] } {
+  return { ideas: cardsOfLesson(l, deck), missing: cardsNotIn(l, deck) };
 }
 
 /** The lessons that teach a move missed in the last 12 hours: a training session's end names them. */

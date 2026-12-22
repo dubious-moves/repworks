@@ -3568,3 +3568,28 @@ The technical calls, each with its reason:
   every move of ours below it as forced, so a regrow under changed rules changed nothing (47 moves in ne2-regrow). Now, with
   `--regrow`, only his discussed moves are kept (the judge's meaning of 2026-12-06); the rest are chosen again and his are
   named for his review. My call, on the coordinator's brief.
+
+## Revision of 2026-12-22 (idea lessons: PLAN.md §5.311)
+- **A lesson may name the idea cards it teaches: `"cards": ["<deck study id>/<chapter id>", …]`** (1 to 12; an idea
+  lesson). Why: the owner, 2026-12-22: "Let's improve the idea decks - I want the learning process to be easier and more
+  enjoyable. My first idea is to use the new "lesson" format with step-by-step highlights and simplified texts. If you
+  come up with other solutions, feel free to suggest or try it out." The format stays `version: 1` (an added, optional
+  field); a version of the app before this one refuses a lesson that has it, so the code is deployed before any lesson
+  uses it. Decided without asking first, on his "try it out": it is one optional field that only a session writes, and
+  taking it out again is a script over the lesson files.
+- **The lesson teaches, the cards review.** An idea lesson is offered before a new card it names is asked, its summary
+  stands on that card's back with the card's own text folded under it, and its end hands over to its cards. Nothing of a
+  deck is given up: every card, its explanation and its schedule stay. My call over the two other shapes (steps on each
+  card; lessons in place of cards): the ideas are hard where look-alike positions want different moves, which a lesson
+  over a rule's cards shows and a card cannot; and a card is still the cheapest way to ask one position again.
+- **An idea lesson has no ladder**: once finished it is done; its cards are its spaced review. The lessons made from his
+  misses keep theirs (3, 10, 30, 90 days). My call: a deck's worth of lessons on a ladder would be a second schedule for
+  positions the cards already schedule.
+- **A mistake line in an idea lesson shows a move that tempts**, not one he made twice (the rule of 2026-12-21 stands for
+  the lessons made from his misses): he played it twice all the same, a card the lesson names shows it as a side line, or
+  Maia at 2000 or 2200 plays it 15% or more there. Why: he has not trained the line yet, so he cannot have made the
+  mistake; his reason of 2026-12-21 ("we shouldn't show a mistake unless it's somewhat common") is kept by asking what
+  players of his strength play. The bar is 15% (`TEMPTING`), my number, cheap to change.
+- **An idea lesson's id is `idea-<the idea's number in the deck>-<words>`**, and the lists show idea lessons in the order
+  of their ids, numbers read as numbers: the deck's order is the course's.
+

@@ -93,6 +93,17 @@ export const open = (to: Mode) => dispatch({ type: 'open', mode: to });
  * other chapters, the lines trained), as the browser's back goes; up to `parent` when the page was
  * opened from outside the app (a link, a bookmark) and there is none.
  */
+/**
+ * The page this one was opened from, past its own entries, as `pageOf` names it ("ideas", "lesson <sid>/<id>");
+ * undefined when it was opened from outside the app. What ← goes back to.
+ */
+export function openedFrom(): string | undefined {
+  const page = trail[here.rw] ?? pageOf(mode.peek());
+  let n = 1;
+  while (n <= here.rw && trail[here.rw - n] === page) n++;
+  return n <= here.rw ? trail[here.rw - n] : undefined;
+}
+
 export function goBack(parent: Mode): void {
   const page = trail[here.rw] ?? pageOf(mode.peek());
   let n = 1;

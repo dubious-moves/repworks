@@ -1,13 +1,14 @@
 // The lessons' check (PLAN.md §5.304, scripts/lessons/check-lib.ts): which files, the parser's refusals as
 // errors, the anchors against the study, the sizes, and each "your move" graded by an engine (a fake one
-// here): NOT BEST, CLOSE and NOT WORSE.
+// here): NOT BEST, CLOSE and NOT WORSE. Idea lessons (§5.311): the cards against the deck, the mistake lines by
+// what tempts, and a deck's cards with the lessons that teach each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import { parseLesson, type Lesson } from '../../../src/core/lessons/lesson.ts';
 import type { Score } from '../../../src/core/engine/uci.ts';
-import { checkFile, engineFindings, findingLine, lessonFiles, mistakeFrequencyFindings, mistakeLineFindings, repertoireMoves, staticFindings, wrongMovesPlayed, type Search } from '../../../scripts/lessons/check-lib.ts';
-import { AFTER_E6, LESSON_LINE, lessonText } from '../../support/lessonFixture.ts';
+import { chapterKeys, checkFile, deckCoverage, engineFindings, findingLine, ideaCardFindings, ideaMistakeFindings, lessonFiles, mistakeFrequencyFindings, mistakeLineFindings, mistakesByIdeaRule, repertoireMoves, staticFindings, wrongMovesPlayed, type Search } from '../../../scripts/lessons/check-lib.ts';
+import { AFTER_E6, CARD_D4, CARD_D4_TEXT, CARD_E3, CARD_E3_TEXT, DECK_SID, LESSON_LINE, lessonText } from '../../support/lessonFixture.ts';
 
 const chapter = (cid: string, moves: string) => {
   const r = parseChapterFile(`[Event "x"]\n[ChapterName "${cid}"]\n[Orientation "white"]\n\n${moves} *\n`, cid);
@@ -107,4 +108,63 @@ test('mistake lines (§5.306): a move of ours off the repertoire marked, a fresh
   assert.deepEqual(mistakeFrequencyFindings(g4, played).map((f) => [f.level, f.step, f.text]), [['note', 1, 'mistake line 4. g4: he played it in 2 reviews']]);
   assert.deepEqual(mistakeFrequencyFindings(g4, wrongMovesPlayed([review(['g2g4'])])).map((f) => [f.level, f.text.split(':')[0]]), [['error', 'ONCE']]);
   assert.deepEqual(mistakeFrequencyFindings(g4, new Map()).map((f) => [f.level, f.text.split(':')[0]]), [['error', 'NEVER']]);
+});
+
+// ---- Idea lessons (PLAN.md §5.311)
+
+const deckChapter = (cid: string, text: string) => {
+  const r = parseChapterFile(text, cid);
+  if (!r.ok) throw new Error(r.reason);
+  return r.chapter;
+};
+const deck = [deckChapter(CARD_E3, CARD_E3_TEXT), deckChapter(CARD_D4, CARD_D4_TEXT), chapter('Over1Ide', '1. Nc3')];
+const cardChapter = (sid: string, cid: string) => (sid === DECK_SID ? deck.find((c) => c.id === cid) : undefined);
+const E3 = `${DECK_SID}/${CARD_E3}`;
+const D4 = `${DECK_SID}/${CARD_D4}`;
+
+test('an idea lesson’s cards: in the checkout, a card each, its position asked with the card’s answer, anchored', () => {
+  const keys = chapterKeys(own);
+  const texts = (l: Lesson) => ideaCardFindings(l, cardChapter, keys).map((f) => `${f.level}${f.step === undefined ? '' : ` ${f.step + 1}`}: ${f.text}`);
+  assert.equal(mistakesByIdeaRule(lesson()), false);
+  assert.equal(mistakesByIdeaRule(lesson({ cards: [E3] })), true);
+  // The fixture asks the first card's position with its answer, and anchors it: nothing to say.
+  assert.deepEqual(texts(lesson({ cards: [E3] })), []);
+  // A card the checkout lacks, a chapter that makes no card, a card whose position is never asked.
+  assert.deepEqual(texts(lesson({ cards: [`${DECK_SID}/Card9Non`, `${DECK_SID}/Over1Ide`, D4] })), [
+    `error: idea card ${DECK_SID}/Card9Non is not in the checkout`,
+    `error: ${DECK_SID}/Over1Ide ("Over1Ide") makes no idea card (no IdeaKind header)`,
+    `error: card ${D4} ("2. d4 against ...d5"): its position is no "your move" step of the lesson (rnbqkbnr/ppp1pppp/8/3p4/8/2N5/PPPPPPPP/R1BQKBNR w KQkq - 0 2); ask it, or take the card out of cards`,
+  ]);
+  // Another answer than the card's: an error; the card's and one more: a warning; the position no anchor: a warning.
+  const asks = (moves: string[], anchors = [AFTER_E6]) => lesson({ cards: [E3], anchors, steps: [{ moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'x' }, { text: 'Your move.', ask: { moves } }] });
+  assert.deepEqual(texts(asks(['Nf3'])), [`error 2: card ${E3} ("1. e3 after the bishop is out"): the lesson's answer here is Nf3, the card's e3`]);
+  assert.deepEqual(texts(asks(['e3', 'Nf3'])), [`warning 2: card ${E3} ("1. e3 after the bishop is out"): the lesson also takes Nf3, which the card does not (he would be marked wrong on the card)`]);
+  assert.deepEqual(texts(asks(['e3'], ['rnbqkbnr/ppp1pppp/8/3p4/8/2N5/PPPPPPPP/R1BQKBNR w KQkq -'])), [`warning: card ${E3} ("1. e3 after the bishop is out"): its position is a position of study Rep1Jobv but no anchor: the lesson would not show on the card's checklist line`]);
+});
+
+test('an idea lesson’s mistake lines: a move he played twice, a card’s side line, or one Maia plays; else UNCOMMON', () => {
+  const start = { moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'x' };
+  const fresh = { fen: `${AFTER_E6} 0 4`, text: 'Your move.', ask: { moves: ['e3'] } };
+  const withMistake = (move: string, cards = [E3]) => lesson({ cards, steps: [start, { move, text: 'x', mistake: true }, fresh] });
+  const texts = (l: Lesson, played = new Map<string, Map<string, number>>(), maia?: (fen: string, uci: string) => number | undefined) => ideaMistakeFindings(l, played, cardChapter, maia).map((f) => `${f.level} ${(f.step ?? -1) + 1}: ${f.text}`);
+  // 4. g4: the card shows it as a side line.
+  assert.deepEqual(texts(withMistake('g4')), ['note 2: mistake line 4. g4: the card shows it as a side line']);
+  // 4. Nb5: no card shows it. He played it twice: fine. Else Maia decides, at 15%.
+  assert.deepEqual(texts(withMistake('Nb5'), new Map([[AFTER_E6, new Map([['c3b5', 2]])]])), ['note 2: mistake line 4. Nb5: he played it in 2 reviews']);
+  assert.deepEqual(texts(withMistake('Nb5')), ['warning 2: NOT MEASURED: mistake line 4. Nb5 is neither a move he played 2 times nor a card\'s side line; run with --maia to see whether it tempts (15% or more)']);
+  const share = (p: number) => (fen: string, uci: string) => (fen === `${AFTER_E6} 0 4` && uci === 'c3b5' ? p : undefined);
+  assert.deepEqual(texts(withMistake('Nb5'), new Map(), share(0.15)), ['note 2: mistake line 4. Nb5: Maia plays it 15% of the time']);
+  assert.deepEqual(texts(withMistake('Nb5'), new Map([[AFTER_E6, new Map([['c3b5', 1]])]]), share(0.04)), ['error 2: UNCOMMON: mistake line 4. Nb5: he played it once, no card shows it, and Maia plays it 4% of the time (under 15%); leave it to a "your move" step\'s wrong answer']);
+  // The side line counts only at its card's own position, and only for a card the lesson names.
+  assert.deepEqual(texts(withMistake('g4', [D4]), new Map(), share(0)).map((t) => t.split(':')[1]), [' NOT MEASURED']);
+});
+
+test('a deck’s cards and the lessons that teach each: by name, or at its position', () => {
+  const miss = lesson();
+  const idea = { ...lesson({ cards: [D4] }), id: 'idea-1-d4', anchors: ['8/8/8/8/8/8/8/K6k w - -' as never] };
+  assert.deepEqual(deckCoverage(DECK_SID, deck, [miss, idea]), [
+    { cid: CARD_E3, name: '1. e3 after the bishop is out', kind: 'placement', named: [], anchored: ['Rep1Jobv/bishop-out-first'] },
+    { cid: CARD_D4, name: '2. d4 against ...d5', kind: 'structure', named: ['Rep1Jobv/idea-1-d4'], anchored: [] },
+  ]);
+  assert.deepEqual(deckCoverage(DECK_SID, deck, []).map((r) => [r.named.length, r.anchored.length]), [[0, 0], [0, 0]]);
 });

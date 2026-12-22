@@ -23,7 +23,7 @@ import { openingNameOf } from '../app/games.ts';
 import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
-import { ideaProgressOf, startIdeaCards } from '../app/ideas.ts';
+import { branchIdeas, ideaProgressOf, ideasReady, startIdeaCards } from '../app/ideas.ts';
 import { BranchLessons } from './Lessons.tsx';
 import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, leaveOutAt, trainData, type BranchNote } from '../app/train.ts';
 import { leaveOutKeys, leftOut, normalLeaveOut } from '../core/games/leaveOut.ts';
@@ -671,14 +671,18 @@ function BranchNotes(props: { notes: BranchNote[] }) {
   );
 }
 
-/** A checklist line's lessons (§5.304), first: those whose anchor is a position of its lines (as its idea cards find theirs). */
+/**
+ * A checklist line's lessons (§5.304), first: those whose anchor is a position of its lines (as its idea cards
+ * find theirs), and those that name one of its idea cards (§5.311: a card a session linked to the line too).
+ */
 function ItemLessons(props: { view: ChecklistView; line: ShownLine }) {
   const view = props.view;
   const lineUci = props.line.v.lineUci;
   const data = trainData.value;
-  const has = !!data?.lessons.get(view.sid)?.length;
+  const has = !!data && [...data.lessons.values()].some((l) => l.length > 0);
   const positions = useMemo(() => (data && has ? branchPositionsOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, has, view.sid, view.color, lineUci.join(' ')]);
-  return <BranchLessons sid={view.sid} positions={positions as ReadonlySet<string> | undefined} />;
+  const ideas = positions && ideasReady.value ? branchIdeas({ sid: view.sid, side: view.color, line: lineUci }, positions).ideas : [];
+  return <BranchLessons sid={view.sid} positions={positions as ReadonlySet<string> | undefined} ideas={ideas} />;
 }
 
 /**

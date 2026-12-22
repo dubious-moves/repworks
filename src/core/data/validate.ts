@@ -74,7 +74,7 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
 
   const studies = new Map<string, { listed: string[] | null; chapters: Set<string> }>();
   const minedChapters: { path: string; sid: string; cids: Set<string> }[] = [];
-  const lessonChapters: { path: string; sid: string; cid: string }[] = [];
+  const lessonChapters: { path: string; sid: string; cid: string; cards: { sid: string; cid: string }[] }[] = [];
   const study = (sid: string) => {
     let s = studies.get(sid);
     if (!s) studies.set(sid, (s = { listed: null, chapters: new Set() }));
@@ -187,7 +187,7 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
         // the app leaves it out with a note on the study's Lessons list and never rewrites it.
         const read = parseLesson(text, { sid: where.sid, id: where.id });
         if (!read.ok) for (const e of read.errors) error(path, `this version can't read it as a lesson (${e}): the app doesn't show it, and never rewrites the file`);
-        else lessonChapters.push({ path, sid: where.sid, cid: read.value.chapter });
+        else lessonChapters.push({ path, sid: where.sid, cid: read.value.chapter, cards: read.value.cards });
         break;
       }
       case 'other':
@@ -218,6 +218,8 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
     const s = studies.get(l.sid);
     if (!s) warn(l.path, `study ${l.sid} isn't in the repo: the lesson is never shown`);
     else if (!s.chapters.has(l.cid)) warn(l.path, `chapter ${l.cid} isn't in study ${l.sid}: the lesson shows on the study's list, not by its chapter`);
+    // An idea lesson's cards (§5.311): a chapter of a deck the repo holds; one that is gone links the lesson to nothing.
+    for (const c of l.cards) if (!studies.get(c.sid)?.chapters.has(c.cid)) warn(l.path, `idea card ${c.sid}/${c.cid} isn't in the repo: the lesson is offered on no card for it`);
   }
 
   for (const [dev, list] of progressByDevice) {

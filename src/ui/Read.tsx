@@ -127,7 +127,7 @@ export function ReadView(props: { sid: string; cid: string; at: string[]; from?:
  * every move, so the back opened at the move played still says why; its lines may start from the
  * game's first move (`explanationOrigin`). `children` are the actions.
  */
-export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; explanation?: boolean; primary?: ComponentChildren; children?: ComponentChildren }) {
+export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; explanation?: boolean | 'folded'; primary?: ComponentChildren; children?: ComponentChildren }) {
   const { chapter, line } = props;
   const last = line.length;
   const shown = Math.max(0, Math.min(props.ply, last));
@@ -215,6 +215,12 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
   const sides = props.sideLines && node && board ? node.children.filter((c) => c.san !== line[shown]).map((c) => sideLineText(board.pos, c)) : [];
   const sidePositions = () => ({ after: positionAt(chapter, path)!, before: undefined });
 
+  const pinnedText = pinned.map((c, i) => (
+    <p key={i}>
+      <CommentText text={c} owner="read" id={commentId(pathKey([]), c)} positions={() => positionsAt([])} />
+    </p>
+  ));
+
   return (
     <div class="train-grid">
       <div class="train-board" onPointerDown={shownLine ? endPreviewOnBoard : undefined}>
@@ -257,15 +263,20 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
       </div>
       <div class="train-panel">
         {props.head}
-        {pinned.length > 0 && (
-          <div class="read-explanation" data-testid="idea-explanation" aria-label="The idea">
-            {pinned.map((c, i) => (
-              <p key={i}>
-                <CommentText text={c} owner="read" id={commentId(pathKey([]), c)} positions={() => positionsAt([])} />
-              </p>
-            ))}
-          </div>
-        )}
+        {pinned.length > 0 &&
+          (props.explanation === 'folded' ? (
+            // A lesson's summary stands in its place (an idea card's back, §5.311): the card's own text a tap away.
+            <details class="read-explanation-fold" data-testid="idea-explanation-fold">
+              <summary>The card’s full text</summary>
+              <div class="read-explanation" data-testid="idea-explanation" aria-label="The idea">
+                {pinnedText}
+              </div>
+            </details>
+          ) : (
+            <div class="read-explanation" data-testid="idea-explanation" aria-label="The idea">
+              {pinnedText}
+            </div>
+          ))}
         <p class="read-move" aria-live="polite">
           {shown === 0 ? 'Start' : names[shown - 1]}
           {glyphs && <span class="glyphs">{glyphs}</span>}

@@ -1,12 +1,16 @@
 // Where lessons show (PLAN.md §5.304): the study page's Lessons list (folded, its new ones counted), a
 // checklist line's lessons (those whose anchor is on its lines, before its idea cards: his order is
 // ideas, then lines, then storm and practice, and a lesson teaches the ideas he missed), and the home's
-// card of the lessons new or due again, until opened. Each row opens the lesson.
+// card of the lessons new or due again, until opened. Each row opens the lesson. Idea lessons (§5.311,
+// made from an idea deck's cards) come first on a list, as a course in their order; an idea deck's own page
+// lists the lessons that teach its cards; the home counts the new ones by study and doesn't name each.
 import { modeHash } from '../core/app/fsm.ts';
-import type { Lesson } from '../core/lessons/lesson.ts';
+import { isIdeaLesson, type Lesson } from '../core/lessons/lesson.ts';
 import { markWords } from '../core/lessons/progress.ts';
-import { lessonNotesOf, lessonsForMissesNow, lessonsOf, lessonsOnPositions, lessonsWaitingNow, progressOf } from '../app/lessons.ts';
+import { lessonNotesOf, lessonsForMissesNow, lessonsOnPositions, lessonsShownOn, lessonsWaitingNow, progressOf } from '../app/lessons.ts';
+import type { Idea } from '../core/ideas/cards.ts';
 import { decidingNow } from '../app/time.ts';
+import { trainData } from '../app/train.ts';
 
 /** A lesson as a row: its title (the link), its mark, and its summary. */
 function LessonRow(props: { lesson: Lesson }) {
@@ -18,6 +22,12 @@ function LessonRow(props: { lesson: Lesson }) {
       <span class={`lesson-mark mark-${p.mark}`} data-testid="lesson-mark">
         {markWords(p, decidingNow())}
       </span>
+      {isIdeaLesson(l) && (
+        <span class="lesson-kind muted" data-testid="lesson-kind">
+          {' '}
+          · {l.cards.length} idea card{l.cards.length === 1 ? '' : 's'}
+        </span>
+      )}
       <br />
       <span class="muted">{l.summary}</span>
     </li>
@@ -28,7 +38,7 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
 /** The study page's Lessons (§5.304): folded, opened by its head; nothing when the study has none. */
 export function LessonsPanel(props: { sid: string }) {
-  const lessons = lessonsOf(props.sid);
+  const lessons = lessonsShownOn(props.sid);
   const notes = lessonNotesOf(props.sid);
   if (!lessons.length && !notes.length) return null;
   const fresh = lessons.filter((l) => progressOf(l).mark === 'new').length;
@@ -45,7 +55,7 @@ export function LessonsPanel(props: { sid: string }) {
       </summary>
       <ul class="lesson-list">
         {lessons.map((l) => (
-          <LessonRow key={l.id} lesson={l} />
+          <LessonRow key={`${l.study}/${l.id}`} lesson={l} />
         ))}
       </ul>
       {notes.map((n) => (
@@ -58,9 +68,9 @@ export function LessonsPanel(props: { sid: string }) {
 }
 
 /** A checklist line's lessons (§5.304): those with an anchor on its lines; nothing when there are none. */
-export function BranchLessons(props: { sid: string; positions: ReadonlySet<string> | undefined }) {
+export function BranchLessons(props: { sid: string; positions: ReadonlySet<string> | undefined; ideas?: readonly Idea[] }) {
   if (!props.positions) return null;
-  const lessons = lessonsOnPositions(props.sid, props.positions);
+  const lessons = lessonsOnPositions(props.sid, props.positions, props.ideas);
   if (!lessons.length) return null;
   const fresh = lessons.filter((l) => progressOf(l).mark === 'new').length;
   const due = lessons.filter((l) => progressOf(l).mark === 'due').length;
@@ -75,10 +85,10 @@ export function BranchLessons(props: { sid: string; positions: ReadonlySet<strin
           </span>
         )}
       </summary>
-      <p class="muted">Lessons made from your misses at positions of this line’s lines: watch them before its idea cards and lines.</p>
+      <p class="muted">{lessons.some(isIdeaLesson) ? 'Lessons on this line’s ideas, and on your misses in it: watch them before its idea cards and lines.' : 'Lessons made from your misses at positions of this line’s lines: watch them before its idea cards and lines.'}</p>
       <ul class="lesson-list">
         {lessons.map((l) => (
-          <LessonRow key={l.id} lesson={l} />
+          <LessonRow key={`${l.study}/${l.id}`} lesson={l} />
         ))}
       </ul>
     </details>
@@ -87,21 +97,36 @@ export function BranchLessons(props: { sid: string; positions: ReadonlySet<strin
 
 /** The home's lessons (§5.304): the new ones and those due again, until opened; nothing otherwise. */
 export function HomeLessons() {
-  const { fresh, due } = lessonsWaitingNow.value;
-  if (!fresh.length && !due.length) return null;
+  const { fresh, due, ideas } = lessonsWaitingNow.value;
+  if (!fresh.length && !due.length && !ideas.size) return null;
+  const ideaCount = [...ideas.values()].reduce((a, n) => a + n, 0);
+  const names = trainData.value?.studyNames;
   return (
     <section class="card home-lessons" data-testid="home-lessons" aria-label="Lessons">
       <div class="card-head">
         <h2>
-          Lessons <span class="lesson-new">{[fresh.length ? `${fresh.length} new` : '', due.length ? `${due.length} due again` : ''].filter(Boolean).join(' · ')}</span>
+          Lessons <span class="lesson-new">{[fresh.length + ideaCount ? `${fresh.length + ideaCount} new` : '', due.length ? `${due.length} due again` : ''].filter(Boolean).join(' · ')}</span>
         </h2>
       </div>
-      <p class="muted">Made from your training misses: {count(fresh.length + due.length, 'lesson')} to watch.</p>
-      <ul class="lesson-list">
-        {[...fresh, ...due].map((l) => (
-          <LessonRow key={`${l.study}/${l.id}`} lesson={l} />
-        ))}
-      </ul>
+      {fresh.length + due.length > 0 && (
+        <>
+          <p class="muted">Made from your training misses: {count(fresh.length + due.length, 'lesson')} to watch.</p>
+          <ul class="lesson-list">
+            {[...fresh, ...due].map((l) => (
+              <LessonRow key={`${l.study}/${l.id}`} lesson={l} />
+            ))}
+          </ul>
+        </>
+      )}
+      {/* The new idea lessons, by study: they are learned from the checklist lines and the study's list. */}
+      {[...ideas].map(([sid, n]) => (
+        <p key={sid} class="home-idea-lessons" data-testid="home-idea-lessons">
+          <a href={modeHash({ name: 'chapter', sid })}>
+            {count(n, 'new idea lesson')} · {names?.get(sid) ?? sid}
+          </a>{' '}
+          <span class="muted">on its checklist lines and its Lessons list, before the idea cards they teach.</span>
+        </p>
+      ))}
     </section>
   );
 }

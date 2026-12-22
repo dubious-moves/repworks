@@ -8,6 +8,7 @@
 //   { "version": 1, "id": "<lesson id>", "study": "<sid>", "chapter": "<cid>",
 //     "title": "…", "summary": "one line", "side": "white" | "black",
 //     "anchors": ["<position key>", …], "source": "your misses at …", "created": "YYYY-MM-DD",
+//     "cards": ["<deck study id>/<chapter id>", …]?,   an idea lesson (PLAN.md §5.311): the idea cards it teaches
 //     "steps": [ {
 //        "fen": "<FEN>"?,            the position set afresh; else the previous step's end (the start for the first)
 //        "moves": "5. Bf4 Nh5"?,     SAN played on from there without animation (move numbers may be written)
@@ -29,6 +30,11 @@
 // A mistake line is a run of steps marked `mistake`, a step with a `fen` starting a new one. Each run
 // plays a move of the lesson's side, its first such move the mistake it shows ("9. g5"), named on the
 // player's banner over every step of the run; a "your move" step is never part of one.
+//
+// An idea lesson (PLAN.md §5.311, DECISIONS.md 2026-12-22) is made from an idea deck's cards, not from his
+// misses: it names them in `cards`, each card's position one of its "your move" steps. The app offers it
+// before a new card is asked and on the card's back, and hands over to the cards at its end; the cards are
+// its spaced review, so it has no ladder of its own (`progress.ts`).
 //
 // Any problem refuses the whole lesson (only a session writes it, so a lesson shown in part would be
 // a lesson the session never checked); every problem is named. Pure.
@@ -111,6 +117,12 @@ export interface LessonStep {
   mistake?: LessonMistake;
 }
 
+/** An idea card a lesson teaches: its deck's study and its chapter. */
+export interface LessonCard {
+  sid: string;
+  cid: string;
+}
+
 export interface Lesson {
   version: 1;
   id: string;
@@ -122,10 +134,17 @@ export interface Lesson {
   anchors: PositionKey[];
   source: string;
   created: string;
+  /** The idea cards it teaches (§5.311): none for a lesson made from his misses. */
+  cards: LessonCard[];
   steps: LessonStep[];
 }
 
-const KEYS = new Set(['version', 'id', 'study', 'chapter', 'title', 'summary', 'side', 'anchors', 'source', 'created', 'steps']);
+/** An idea lesson (§5.311): one that names the idea cards it teaches. */
+export const isIdeaLesson = (lesson: Lesson): boolean => lesson.cards.length > 0;
+/** The most cards a lesson names. */
+export const MAX_CARDS = 12;
+
+const KEYS = new Set(['version', 'id', 'study', 'chapter', 'title', 'summary', 'side', 'anchors', 'source', 'created', 'cards', 'steps']);
 const STEP_KEYS = new Set(['fen', 'moves', 'move', 'arrows', 'circles', 'highlight', 'dim', 'focus', 'hide', 'text', 'speech', 'ask', 'mistake']);
 const ASK_KEYS = new Set(['moves', 'hint', 'wrong']);
 const BRUSH: Record<string, Brush> = { G: 'green', R: 'red', B: 'blue', Y: 'yellow' };
@@ -382,6 +401,19 @@ export function parseLesson(text: string, where?: { sid: string; id: string }): 
   if (!Array.isArray(o['anchors']) || !o['anchors'].length || !o['anchors'].every((a) => typeof a === 'string' && KEY.test(a) && positionOf(`${a} 0 1`))) errors.push('anchors must be a list of position keys (a FEN\'s first four fields), at least one');
   if (!isText(o['source'], 300)) errors.push('source must be a text of 1 to 300 characters');
   if (typeof o['created'] !== 'string' || !DAY.test(o['created'])) errors.push('created must be a day, YYYY-MM-DD');
+  const cards: LessonCard[] = [];
+  if (o['cards'] !== undefined) {
+    const list = o['cards'];
+    if (!Array.isArray(list) || !list.length || list.length > MAX_CARDS || !list.every((c) => typeof c === 'string')) errors.push(`cards must be a list of 1 to ${MAX_CARDS} idea cards, each "<deck study id>/<chapter id>"`);
+    else {
+      for (const c of list as string[]) {
+        const [sid, cid, ...more] = c.split('/');
+        if (more.length || !isId(sid) || !isId(cid)) errors.push(`cards: ${JSON.stringify(c)} is not "<deck study id>/<chapter id>"`);
+        else if (cards.some((x) => x.sid === sid && x.cid === cid)) errors.push(`cards: ${c} twice`);
+        else cards.push({ sid, cid });
+      }
+    }
+  }
   const steps: LessonStep[] = [];
   if (!Array.isArray(o['steps']) || !o['steps'].length || o['steps'].length > MAX_STEPS) errors.push(`steps must be a list of 1 to ${MAX_STEPS} steps`);
   else {
@@ -412,6 +444,7 @@ export function parseLesson(text: string, where?: { sid: string; id: string }): 
       anchors: [...new Set(o['anchors'] as PositionKey[])],
       source: o['source'] as string,
       created: o['created'] as string,
+      cards,
       steps,
     },
   };

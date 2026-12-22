@@ -7,19 +7,24 @@
 // text, the board framed in red with the move marked red, its dots red, and its first words say so.
 // ◀ ▶, the arrow keys or a swipe step through; Play steps on by itself at the pace chosen (after the
 // words are said, with Speak on), and waits at a "your move" step. Opening it, finishing it and each
-// "your move" answered are `lesson` events, synced as the rest.
+// "your move" answered are `lesson` events, synced as the rest. An idea lesson (PLAN.md §5.311) ends by
+// handing over to the idea cards it teaches: back to the cards it was opened from, or a session of its own
+// cards (made first, when they are not idea cards yet).
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { chessgroundDests } from 'chessops/compat';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import type { Role } from 'chessops/types';
 import type { Key } from '@lichess-org/chessground/types';
-import { boardUci, fenWithout, piecesOn, type Lesson } from '../core/lessons/lesson.ts';
+import { boardUci, fenWithout, isIdeaLesson, piecesOn, type Lesson } from '../core/lessons/lesson.ts';
 import { answer, back, boardAt, canBack, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs, type Pace, type PlayerState } from '../core/lessons/player.ts';
 import { daysUntil, markWords } from '../core/lessons/progress.ts';
 import { stepWords } from '../core/lessons/speaker.ts';
 import type { AskVerdict } from '../core/lessons/lesson.ts';
-import { lessonById, lessonPrefs, lessonSpeaker, progressOf, recordLessonDone, recordLessonMove, recordLessonStart, saveLessonPrefs, sayStep, stopSaying } from '../app/lessons.ts';
+import { ideasOfLesson, lessonById, lessonPrefs, lessonSpeaker, progressOf, recordLessonDone, recordLessonMove, recordLessonStart, saveLessonPrefs, sayStep, stopSaying } from '../app/lessons.ts';
+import { ideaChaptersOf, ideasDeck, ideasReady, lessonIdeaProgress, setIdeaCards, startIdeaCards } from '../app/ideas.ts';
+import { goBack, openedFrom } from '../app/mode.ts';
+import { modeHash } from '../core/app/fsm.ts';
 import { decidingNow } from '../app/time.ts';
 import { trainData } from '../app/train.ts';
 import { Back, Stuck } from './Back.tsx';
@@ -312,8 +317,9 @@ function Player(props: { lesson: Lesson }) {
                 {misses(s) ? `${misses(s)} of your moves missed the first time. ` : lesson.steps.some((x) => x.ask) ? 'Every move right the first time. ' : ''}
                 {progress.dueAt !== undefined && `Again in ${daysUntil(progress.dueAt, decidingNow())} days (or any time).`}
               </p>
+              <LessonCards lesson={lesson} done />
               <div class="actions">
-                <button type="button" onClick={again}>
+                <button type="button" class={isIdeaLesson(lesson) ? 'secondary' : ''} onClick={again}>
                   Again from the start
                 </button>
                 <button type="button" class="secondary" onClick={() => setDoneShown(true)}>
@@ -338,10 +344,97 @@ function Player(props: { lesson: Lesson }) {
             <SpeakToggle />
           </div>
           <LessonSettings />
+          {!(isDone && !doneShown) && <LessonCards lesson={lesson} />}
           <p class="muted lesson-source">
             {lesson.summary} <span class="lesson-source-from">From {lesson.source} · made {lesson.created} · {markWords(progressOf(lesson), decidingNow())}</span>
           </p>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** The pages an idea-card session is shown on (`pageOf`): a lesson opened from one goes back to it. */
+const fromIdeaCards = (page: string | undefined) => page === 'ideas' || page === 'checklistIdeas' || !!page?.startsWith('lessonIdeas ');
+
+/**
+ * A lesson's idea cards (§5.311): the hand-over. At the lesson's end (`done`): back to the idea cards it was
+ * opened from, or a session of its own cards (those due and new; all of them as practice when none is), and
+ * the cards it names that are not idea cards yet, made at a tap. Before the end, one line that names them.
+ * Nothing for a lesson that teaches no card.
+ */
+function LessonCards(props: { lesson: Lesson; done?: boolean }) {
+  const { lesson } = props;
+  useEffect(() => startIdeaCards(), []);
+  const ready = ideasReady.value;
+  const { ideas, missing } = ideasOfLesson(lesson, ideasDeck.value);
+  // The cards it names that are not enrolled: those whose chapters still make a card.
+  const [makeable, setMakeable] = useState<{ sid: string; cid: string }[]>([]);
+  const missingKey = missing.map((c) => `${c.sid}/${c.cid}`).join(' ');
+  useEffect(() => {
+    let gone = false;
+    if (!ready || !missing.length) return setMakeable([]);
+    void (async () => {
+      const out: { sid: string; cid: string }[] = [];
+      for (const sid of new Set(missing.map((c) => c.sid))) {
+        const cids = new Set(await ideaChaptersOf(sid));
+        out.push(...missing.filter((c) => c.sid === sid && cids.has(c.cid)));
+      }
+      if (!gone) setMakeable(out);
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [ready, missingKey]);
+  if (!ready || (!ideas.length && !makeable.length)) return null;
+  const p = lessonIdeaProgress(lesson);
+  const waiting = p.toLearn + p.due;
+  const cards = (n: number) => `${n} idea card${n === 1 ? '' : 's'}`;
+  const hash = modeHash({ name: 'lessonIdeas', sid: lesson.study, id: lesson.id, ...(waiting ? {} : { all: true as const }) });
+  const make = () => {
+    for (const sid of new Set(makeable.map((c) => c.sid))) void setIdeaCards(sid, makeable.filter((c) => c.sid === sid).map((c) => c.cid), true);
+  };
+  if (!props.done) {
+    return (
+      <p class="muted lesson-cards-line" data-testid="lesson-cards-line">
+        Teaches {cards(ideas.length + makeable.length)}
+        {ideas.length > 0 && (
+          <>
+            : <a href={hash}>{waiting ? `${waiting} to learn or review` : 'practise them'}</a>
+          </>
+        )}
+        .
+      </p>
+    );
+  }
+  const back = fromIdeaCards(openedFrom());
+  return (
+    <div class="lesson-cards" data-testid="lesson-cards">
+      {ideas.length > 0 && (
+        <p>
+          {isIdeaLesson(lesson) ? 'Its ' : 'It teaches '}
+          {cards(ideas.length)}
+          {isIdeaLesson(lesson) ? ' keep it fresh: they come back on their own schedule' : ''}
+          {waiting ? ` (${[p.toLearn ? `${p.toLearn} new` : '', p.due ? `${p.due} due` : ''].filter(Boolean).join(', ')})` : ''}.
+        </p>
+      )}
+      <div class="actions">
+        {back ? (
+          <button type="button" data-testid="lesson-back-to-cards" onClick={() => goBack({ name: 'lesson', sid: lesson.study, id: lesson.id })}>
+            Back to the idea cards
+          </button>
+        ) : (
+          ideas.length > 0 && (
+            <a class={`button${waiting ? '' : ' secondary'}`} data-testid="lesson-to-cards" href={hash}>
+              {waiting ? `Now its ${cards(waiting)}` : `Practise its ${cards(ideas.length)}`}
+            </a>
+          )
+        )}
+        {makeable.length > 0 && (
+          <button type="button" class={ideas.length || back ? 'secondary' : ''} data-testid="lesson-make-cards" title="Makes idea cards of the deck chapters this lesson teaches: they are asked like the rest, and come back on their own schedule" onClick={make}>
+            Make its {cards(makeable.length)}
+          </button>
+        )}
       </div>
     </div>
   );

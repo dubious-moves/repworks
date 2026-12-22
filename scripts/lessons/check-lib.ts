@@ -4,7 +4,10 @@
 // given as a function (Stockfish at fixed nodes in `check.ts`, a fake in the tests). Since §5.306: a move of
 // ours shown as a line to learn must be the repertoire's (else it is a mistake line, marked so), a step after
 // a mistake line starts afresh from a FEN, and a mistake line shows a wrong move he played twice or more in
-// training (once could be a slip of the mouse).
+// training (once could be a slip of the mouse). Since §5.311, an idea lesson (one that names idea cards): each
+// card is a card of a deck in the checkout, its position one of the lesson's "your move" steps with the card's
+// answer; and its mistake lines show a move that is tempting (he played it twice, the card shows it as a side
+// line, or Maia plays it 15% or more), since he cannot have made a mistake in a line he has not learned yet.
 import { Chess, type Position } from 'chessops/chess';
 import type { NormalMove } from 'chessops/types';
 import { makeUci } from 'chessops/util';
@@ -12,7 +15,10 @@ import { parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { classifyPath } from '../../src/core/data/layout.ts';
-import { numberedSan, parseLesson, type Lesson } from '../../src/core/lessons/lesson.ts';
+import { isIdeaLesson, numberedSan, parseLesson, type Lesson } from '../../src/core/lessons/lesson.ts';
+import { teachesCard } from '../../src/core/lessons/ideas.ts';
+import { isDeckChapter, makesIdeaCard, readIdea } from '../../src/core/ideas/cards.ts';
+import { header } from '../../src/core/study/model.ts';
 import { whiteShare } from '../../src/core/engine/winning.ts';
 import type { Score } from '../../src/core/engine/uci.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
@@ -273,6 +279,118 @@ export function mistakeFrequencyFindings(lesson: Lesson, played: ReadonlyMap<str
   });
   return out;
 }
+
+/** An idea card as the check reads it: its deck's chapter, when the checkout has it. */
+export type CardChapter = (sid: string, cid: string) => Chapter | undefined;
+
+/**
+ * An idea lesson's cards (PLAN.md §5.311): each is a chapter of a deck in the checkout that makes a card; its
+ * position is one of the lesson's "your move" steps, whose right moves hold the card's answer (else the app
+ * would offer the lesson on a card it does not teach); a right move the card does not accept is a warning (he
+ * would be marked wrong on the card for a move the lesson took); a card's position that is a position of the
+ * lesson's study is one of its anchors (a warning: the lesson would not show on the card's checklist line). A
+ * card answered by his own grade (its side not to move) is only shown: a note.
+ */
+export function ideaCardFindings(lesson: Lesson, cardChapter: CardChapter, studyKeys: ReadonlySet<string> = new Set()): Finding[] {
+  const out: Finding[] = [];
+  for (const c of lesson.cards) {
+    const name = `${c.sid}/${c.cid}`;
+    const chapter = cardChapter(c.sid, c.cid);
+    if (!chapter) {
+      out.push({ level: 'error', text: `idea card ${name} is not in the checkout` });
+      continue;
+    }
+    const idea = makesIdeaCard(chapter) ? readIdea(c.sid, chapter) : undefined;
+    if (!idea) {
+      out.push({ level: 'error', text: `${name} ("${chapterName(chapter)}") makes no idea card (${isDeckChapter(chapter) ? `its kind is ${header(chapter, 'IdeaKind')}` : 'no IdeaKind header'})` });
+      continue;
+    }
+    const label = `card ${name} ("${idea.name}")`;
+    const key = keyOf(idea.fen);
+    const asked = lesson.steps.map((s, i) => ({ s, i })).filter(({ s }) => s.ask && keyOf(s.shown) === key);
+    if (idea.selfGraded) {
+      if (!lesson.steps.some((s) => keyOf(s.shown) === key || keyOf(s.before) === key)) out.push({ level: 'warning', text: `${label} is answered by his own grade, and its position is shown in no step` });
+      else out.push({ level: 'note', text: `${label} is answered by his own grade: shown, not asked` });
+      continue;
+    }
+    if (!asked.length) {
+      out.push({ level: 'error', text: `${label}: its position is no "your move" step of the lesson (${idea.fen}); ask it, or take the card out of cards` });
+      continue;
+    }
+    for (const { s, i } of asked) {
+      const right = s.ask!.moves.map((m) => m.san);
+      if (!idea.answers.some((a) => right.includes(a))) out.push({ level: 'error', step: i, text: `${label}: the lesson's answer here is ${right.join(' or ')}, the card's ${idea.answers.join(' or ')}` });
+      else {
+        const extra = right.filter((m) => !idea.answers.includes(m));
+        if (extra.length) out.push({ level: 'warning', step: i, text: `${label}: the lesson also takes ${extra.join(', ')}, which the card does not (he would be marked wrong on the card)` });
+      }
+    }
+    if (studyKeys.has(key) && !lesson.anchors.includes(key as never)) out.push({ level: 'warning', text: `${label}: its position is a position of study ${lesson.study} but no anchor: the lesson would not show on the card's checklist line` });
+  }
+  return out;
+}
+
+/** How often Maia must play a wrong move (its larger share at 2000 and 2200) for an idea lesson to show it as a mistake line. */
+export const TEMPTING = 0.15;
+
+/**
+ * An idea lesson's mistake lines (PLAN.md §5.311): he has not trained the line yet, so the wrong move shown is
+ * one that tempts: he played it `MISTAKE_MIN` times or more all the same, a card the lesson names has it as a
+ * side line at that position, or Maia at 2000 or 2200 plays it `TEMPTING` or more (`maia`: the larger share by
+ * position key and UCI; not given, the line is NOT MEASURED, a warning). Anything else is UNCOMMON, an error.
+ */
+export function ideaMistakeFindings(lesson: Lesson, played: ReadonlyMap<string, ReadonlyMap<string, number>>, cardChapter: CardChapter, maia?: (fen: string, uci: string) => number | undefined): Finding[] {
+  const out: Finding[] = [];
+  const sideLines = new Map<string, Set<string>>();
+  for (const c of lesson.cards) {
+    const chapter = cardChapter(c.sid, c.cid);
+    const idea = chapter && makesIdeaCard(chapter) ? readIdea(c.sid, chapter) : undefined;
+    if (!idea) continue;
+    const key = keyOf(idea.fen);
+    for (const n of idea.chapter.root.children) if (!idea.answers.includes(n.san)) sideLines.set(key, (sideLines.get(key) ?? new Set()).add(n.san));
+  }
+  lesson.steps.forEach((s, i) => {
+    if (!s.mistake?.first) return;
+    const key = keyOf(s.mistake.from);
+    const n = played.get(key)?.get(s.mistake.uci) ?? 0;
+    const label = s.mistake.label;
+    if (n >= MISTAKE_MIN) return void out.push({ level: 'note', step: i, text: `mistake line ${label}: he played it in ${n} reviews` });
+    if (sideLines.get(key)?.has(s.mistake.san)) return void out.push({ level: 'note', step: i, text: `mistake line ${label}: the card shows it as a side line` });
+    const share = maia?.(s.mistake.from, s.mistake.uci);
+    if (share === undefined) return void out.push({ level: 'warning', step: i, text: `NOT MEASURED: mistake line ${label} is neither a move he played ${MISTAKE_MIN} times nor a card's side line; run with --maia to see whether it tempts (${Math.round(TEMPTING * 100)}% or more)` });
+    const pct = Math.round(share * 100);
+    if (share >= TEMPTING) out.push({ level: 'note', step: i, text: `mistake line ${label}: Maia plays it ${pct}% of the time` });
+    else out.push({ level: 'error', step: i, text: `UNCOMMON: mistake line ${label}: he ${n ? 'played it once' : 'never played it'}, no card shows it, and Maia plays it ${pct}% of the time (under ${Math.round(TEMPTING * 100)}%); leave it to a "your move" step's wrong answer` });
+  });
+  return out;
+}
+
+/** A deck's cards and the lessons that teach each (PLAN.md §5.311): by name (`cards`), or by an anchor at its position. */
+export interface CardCover {
+  cid: string;
+  name: string;
+  kind: string;
+  /** The lessons naming it, as `<study>/<id>`. */
+  named: string[];
+  /** Other lessons anchored at its position. */
+  anchored: string[];
+}
+
+export function deckCoverage(sid: string, chapters: readonly Chapter[], lessons: readonly Lesson[]): CardCover[] {
+  const out: CardCover[] = [];
+  for (const chapter of chapters) {
+    const idea = makesIdeaCard(chapter) ? readIdea(sid, chapter) : undefined;
+    if (!idea) continue;
+    const ref = { sid, cid: chapter.id, keys: [keyOf(idea.fen)] };
+    const named = lessons.filter((l) => l.cards.some((c) => c.sid === sid && c.cid === chapter.id));
+    const anchored = lessons.filter((l) => !named.includes(l) && teachesCard(l, ref));
+    out.push({ cid: chapter.id, name: idea.name, kind: idea.kind, named: named.map((l) => `${l.study}/${l.id}`), anchored: anchored.map((l) => `${l.study}/${l.id}`) });
+  }
+  return out;
+}
+
+/** Whether a lesson's mistake lines are read by the idea lessons' rule. */
+export const mistakesByIdeaRule = (lesson: Lesson): boolean => isIdeaLesson(lesson);
 
 /** A finding as a report's line. */
 export const findingLine = (f: Finding): string => `  ${f.level.toUpperCase()}${f.step === undefined ? '' : ` (step ${f.step + 1})`}: ${f.text}`;

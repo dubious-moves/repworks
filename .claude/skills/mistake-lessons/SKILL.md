@@ -17,6 +17,9 @@ more clear than the idea deck format and/or TTS."
 
 One batch makes one to three lessons for one study. Only a session writes a lesson; the app never does.
 
+A lesson made from an idea deck's cards, not from his misses, is an idea lesson: the skill `idea-lessons` (a `cards`
+field, no ladder, another rule for mistake lines; PLAN.md §5.311). A lesson made here never has `cards`.
+
 ## The format (DECISIONS.md, 2026-12-20; `src/core/lessons/lesson.ts` is the reference)
 
 `lessons/<study id>/<lesson id>.json`, the id lower-case letters, digits and dashes (the file's name):

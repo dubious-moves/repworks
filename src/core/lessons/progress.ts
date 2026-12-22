@@ -3,9 +3,11 @@
 // lesson's "your move" steps sit at positions whose repertoire moves are cards already, so a lesson is
 // a teaching pass, not a recall item. It comes back on a short ladder (3, 10, 30, then 90 days after
 // each finish with every "your move" right the first try; 3 days after a finish with a miss), shown as
-// "again in N days" and as due on the lists. Done again any time. Pure.
+// "again in N days" and as due on the lists. Done again any time. An idea lesson (§5.311) has no ladder:
+// the idea cards it teaches are its spaced review, so once finished it is done, and a card missed later
+// offers it again. Pure.
 import type { DeviceEvent } from '../progress/replay.ts';
-import type { Lesson } from './lesson.ts';
+import { isIdeaLesson, type Lesson } from './lesson.ts';
 
 /** A lesson's card. */
 export const lessonCard = (sid: string, id: string) => `n|${sid}|${id}`;
@@ -35,8 +37,8 @@ export interface LessonProgress {
   answers: Map<number, boolean>;
 }
 
-/** A lesson's progress from its events (in replay order) at `now`. */
-export function lessonProgress(events: readonly DeviceEvent[], now: number): LessonProgress {
+/** A lesson's progress from its events (in replay order) at `now`; without the `ladder` (an idea lesson) it is never due again. */
+export function lessonProgress(events: readonly DeviceEvent[], now: number, ladder = true): LessonProgress {
   let started = false;
   let finished = 0;
   let streak = 0;
@@ -62,6 +64,10 @@ export function lessonProgress(events: readonly DeviceEvent[], now: number): Les
   const days = streak === 0 ? LESSON_LADDER[0] : LESSON_LADDER[Math.min(streak, LESSON_LADDER.length) - 1]!;
   out.lastDone = lastDone;
   out.lastMisses = lastMisses ?? 0;
+  if (!ladder) {
+    out.mark = 'done';
+    return out;
+  }
   out.dueAt = lastDone + days * DAY_MS;
   out.mark = now >= out.dueAt ? 'due' : 'done';
   return out;
@@ -95,7 +101,8 @@ export function markWords(p: LessonProgress, now: number): string {
     case 'due':
       return 'due again';
     case 'done': {
-      const d = daysUntil(p.dueAt!, now);
+      if (p.dueAt === undefined) return 'done';
+      const d = daysUntil(p.dueAt, now);
       return `done · again in ${d} day${d === 1 ? '' : 's'}`;
     }
   }
@@ -111,14 +118,20 @@ export function lessonOrder(lessons: readonly Lesson[]): Lesson[] {
   return [...lessons].sort((a, b) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0) || a.title.localeCompare(b.title) || (a.id < b.id ? -1 : 1));
 }
 
-/** The lessons that want him now, across studies: new ones, then those due again. */
-export function lessonsWaiting(lessons: readonly Lesson[], progressOf: (l: Lesson) => LessonProgress): { fresh: Lesson[]; due: Lesson[] } {
+/**
+ * The lessons that want him now, across studies: new ones, then those due again. The new idea lessons
+ * (§5.311) are counted apart, by study: a deck's worth of them is learned from the checklist lines and the
+ * study's list, not named one by one on the home.
+ */
+export function lessonsWaiting(lessons: readonly Lesson[], progressOf: (l: Lesson) => LessonProgress): { fresh: Lesson[]; due: Lesson[]; ideas: Map<string, number> } {
   const fresh: Lesson[] = [];
   const due: Lesson[] = [];
+  const ideas = new Map<string, number>();
   for (const l of lessonOrder(lessons)) {
     const mark = progressOf(l).mark;
-    if (mark === 'new') fresh.push(l);
+    if (mark === 'new' && isIdeaLesson(l)) ideas.set(l.study, (ideas.get(l.study) ?? 0) + 1);
+    else if (mark === 'new') fresh.push(l);
     else if (mark === 'due') due.push(l);
   }
-  return { fresh, due };
+  return { fresh, due, ideas };
 }

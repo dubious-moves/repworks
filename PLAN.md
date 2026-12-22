@@ -19088,3 +19088,122 @@ The faults of two batches (`notes/JX3v8kXM/batches/simplify-bb4-2026-12-22/repor
 
 Tests: `test/unit/scripts/auditToolsBb4.test.ts` (1 to 6, 10, 11), `audit.test.ts` (7), `chapterDiff.test.ts` (8),
 `chapterDiffNet.test.ts` (9).
+
+#### 5.311 Idea lessons: a deck's ideas taught step by step, the cards kept as the review (the owner, 2026-12-22, built)
+
+The owner, 2026-12-22: "Let's improve the idea decks - I want the learning process to be easier and more enjoyable. My first
+idea is to use the new "lesson" format with step-by-step highlights and simplified texts. If you come up with other
+solutions, feel free to suggest or try it out."
+
+**What was read first** (the data repo, 2026-12-22):
+- **The backs are dense.** The Jobava deck (PjxBtS11, 51 chapters) has two overview chapters of 3,100 and 3,500 characters
+  that make no card, and cards whose one comment holds a rule with every condition and exception: the H2 cards run 550 to
+  1,000 characters ("14b. The go-to" 1,017, "7b. The first pawn" 966, "14f" 915), with lines in brackets and references such
+  as "rules 14c to 14e".
+- **They are not being learned.** Of the deck's 43 enrolled cards he has reviewed 17, in 22 reviews over 7 days of use since
+  2026-12-10. Every deck is the same shape: one or two reviews a card, then nothing (the Scandi deck: 33 cards, 54 reviews,
+  4 days).
+- **The lessons are.** The four lessons of §5.304 (made 2026-12-20 and 21) were each finished with every "your move" right,
+  three of them two or three times, within a day.
+- **Guess first on a card he was never taught is a guess**: 5 of the 13 "Bxd6 or keep" cards were missed on their first
+  showing.
+
+**Decided: a lesson teaches the idea; the cards stay as its spaced review.** A session makes one lesson an idea (a rule and
+the cards under its number) from the deck's cards: the same content, a few plain words a step, shown on the board, the
+look-alike position where the move differs, then each card's position as a "your move". The card is kept for what it is good
+at: one position asked again on its own schedule (FSRS), in seconds. Nothing of the decks is given up: every card, its
+explanation and its schedule stay.
+
+- **The format** (DECISIONS.md, 2026-12-22): a lesson file may name the idea cards it teaches, `"cards": ["<deck study
+  id>/<chapter id>", …]` (1 to 12, `Lesson.cards`, `isIdeaLesson`). It lives with the repertoire study
+  (`lessons/<repertoire study id>/`), so its anchors place it on the checklist lines as any lesson's. `version` stays 1.
+- **A lesson teaches a card** (`src/core/lessons/ideas.ts`) when it names it, or when one of its anchors is the card's
+  position (a rule's pool: any of its positions): so a lesson made from his misses at a card's position is found from the
+  card too ("h5 is in: h6, or g4?" from cards 14d and 14d2), with no change to its file.
+- **In the idea cards** (`src/ui/Ideas.tsx`):
+  - **A new card** (never reviewed, nothing tried yet) whose lesson is not finished offers it before the guess: "New card. A
+    lesson teaches it step by step (12 steps), then you come back here. [Lesson first]". No title: it would give the answer
+    away. The card can still be guessed first. The lesson's ← and its end ("Back to the idea cards") come back to the same
+    card, still to answer (`openedFrom` in `src/app/mode.ts`: the page a page was opened from).
+  - **The back** of a card a lesson names: the lesson's `summary` (one sentence, written to stand on each of its cards) and
+    "▶ Lesson: <title>" with its mark, and the card's own explanation folded under "The card's full text" (`LineReader`'s
+    `explanation: 'folded'`), one tap away with its lines as before. A lesson only anchored at the position is named in one
+    line under it ("A lesson on this position: …") and folds nothing: its summary was not written for the card.
+  - **A miss** names the lesson in the feedback ("A lesson teaches this card: open it, then come back").
+- **At a lesson's end** (`LessonCards` in `src/ui/Lesson.tsx`): opened from the idea cards, "Back to the idea cards";
+  otherwise "Now its 3 idea cards" (those new and due), a session of the lesson's own cards (`#/lesson/<sid>/<id>/cards`,
+  the mode `lessonIdeas`; `?all=1` every card as practice, offered as "Practise its N idea cards" when none waits), its end
+  back to the lesson. A card it names that is not an idea card yet is made there ("Make its N idea cards": the `idea`
+  events of the deck's ☰ menu, for those chapters only). Before the end, one line: "Teaches 3 idea cards: 2 to learn or
+  review".
+- **No ladder for an idea lesson** (`lessonProgress(…, ladder)`): the cards are its spaced review, so once finished it is
+  "done" and never "due again"; a missed card leads back to it. A deck's worth of lessons each coming back after 3, 10, 30
+  and 90 days would be a second schedule for the same positions. The lessons made from his misses keep their ladder.
+- **Where idea lessons show** (`src/ui/Lessons.tsx`): first on a list, in the order of their ids with numbers read as
+  numbers (`ideaLessonOrder`: a session names them `idea-<the idea's number>-<words>`, so the lists read as a course), then
+  the lessons from his misses, newest first as before; a row says "· 3 idea cards".
+  - a checklist line: the lessons with an anchor on its lines, and those naming one of its idea cards (a card a session
+    linked to the line, §5.276, has no position on it);
+  - the repertoire study's Lessons list, and the deck's own page (the lessons of any study that name its cards);
+  - the home: counted by study in one line ("3 new idea lessons · 1. Nc3", to the study), not named one by one: a deck's
+    lessons would fill the page.
+- **The check** (`scripts/lessons/check-lib.ts`, `check.ts`): for a lesson with `cards`,
+  - errors: a card that is not an idea card of a deck in the checkout; a card whose position is no "your move" step; a
+    step that answers a card's position with another move than the card's;
+  - warnings: a move the lesson takes that the card does not (he would be marked wrong on the card); a card's position
+    that is a position of the lesson's study and no anchor; a card answered by his own grade shown in no step;
+  - **its mistake lines by what tempts** (`ideaMistakeFindings`), in place of §5.306's count of his own plays: he cannot
+    have made a mistake in a line he has not trained. A wrong move is shown as a mistake line when he played it twice or
+    more all the same, when a card the lesson names has it as a side line at that position, or when Maia at 2000 or 2200
+    plays it 15% or more there (`TEMPTING`; my number for his "somewhat common"); below that UNCOMMON, an error; without
+    `--maia` NOT MEASURED, a warning. A lesson from his misses is read by §5.306 as before.
+  - `check.ts <data repo> --cover <deck study id>`: every card of a deck with the lessons that name it, those only anchored
+    at its position, or NO LESSON.
+  - validate-data: a `cards` entry the repo lacks is a warning.
+- **The skill** `.claude/skills/idea-lessons/SKILL.md`: which cards lack a lesson (`--cover`), one idea a lesson, what may be
+  said (the card's claims, checked when the deck was made, in plainer words; anything new checked with `cv.ts`), how a
+  lesson is built (the question, the idea shown, the reason as something seen, the look-alike, the "your move" steps), the
+  summary that stands on the cards' backs, the mistake lines' rule, the check. A lesson follows its cards: when a card's
+  answer or a repertoire move changes, the lessons naming it are checked again and corrected under their ids.
+
+**The pilot** (2026-12-22, the data repo's `lessons/JX3v8kXM/`): three idea lessons on the Jobava deck, drafted by a
+subagent from the cards with `cv.ts`, then read step by step and trimmed here.
+- `idea-01-early-bf5`, "An early ...Bf5: f3, then e4" (cards 1, 1b, 2, 2b; 14 steps, four "your move"): none of the four
+  cards had been reviewed, so it is his first meeting with the idea. The reason it teaches is a count he can see: Black's
+  guards of e4 (the d5-pawn and the bishop; a knight on f6 is the third).
+- `idea-14b-go-to`, "Black has castled: h5, Nf3, castle long" (card 14b, 1,017 characters; 10 steps, three "your move").
+- `idea-14c-castle-first`, "Castle first when ...e5 is coming" (card 14c; 14 steps, four "your move", one of them card
+  14b's position as the look-alike; a mistake line 7. g4? at 6... Nbd7, which Maia plays 33% of the time).
+- The check: 0 errors on each; the warnings are NOT WORSE on `wrong` answers whose texts say the move is playable and the
+  repertoire plays another first. Where his study holds a second move as an alternative (7. h5 and 7. Bxd6 at 6... Nbd7, 7.
+  h5 at 6... Re8, 8. g4 at 7... h6), the lesson takes the card's move and the `wrong` text says the other is his study's
+  alternative.
+- Left out: card 14b2 (after ...e5 dxe5 Nxg4: Nf3). Its position is in the study only as a comment's line, and the card
+  takes 12. Nf3 alone where it says itself that 12. O-O-O is "also good" (Maia plays O-O-O 72% of the time there): a lesson
+  would have to mark his most natural, equally good move wrong to agree with its card. For him to decide what the card
+  should take.
+- What it cost: about 15 minutes and 250,000 tokens of an Opus subagent for the three, plus the reading here. The deck's 39
+  other cards are about 14 more lessons.
+- Seen in headless Chromium (the built app, desktop and an emulated Pixel 7) on the data repo's own files served through
+  the tests' fake GitHub: the home's count, the checklist line's Lessons with the two H2 lessons first, the steps with
+  arrows, faded pieces and the mistake banner, "Lesson first" on card 1, its back with the summary and the folded text, the
+  deck page's list. Not on his devices: TESTING.md.
+
+**Other ways looked at, and left**:
+- *Steps on the card itself* (each card's back as its own three or four steps): it shortens a text but teaches each position
+  alone; what makes these ideas hard is the contrast between look-alike positions, which a lesson over a rule's cards shows
+  and a card cannot.
+- *The lesson's "your move" recorded as the card's first review*: it would save asking the card right after the lesson, but
+  that first recall minutes later is the one that makes the lesson stick, takes seconds, and keeps the two logs apart.
+- *The lessons in place of the cards*: he would give up a schedule a position.
+- *One rule, many positions* (§5.248, §5.249: a pool a rule) is what a lesson's "your move" steps are, written by a session
+  as he asked then; the pool chapters stay as they are.
+
+Tests: `test/unit/core/lessons/lesson.test.ts` (the cards read and refused; no ladder; the home's count by study; a lesson
+teaching a card by name and by anchor, a rule's pool, the course's order; validate-data's warning),
+`test/unit/scripts/lessonsCheck.test.ts` (the cards against the deck, the mistake lines by what tempts, a deck's coverage),
+the route and title in `fsm.test.ts` and `title.test.ts`, and `test/e2e/ideaLessons.spec.ts` (desktop and phone: the lesson
+first, counted on the home, on the study's list and the deck's, on the checklist line, its end making its card and handing
+over, the card's back with the summary and the text folded, back to the lesson, done with no ladder; and the cards first,
+"Lesson first" on a new card, back to the same card from the lesson's end, a miss naming the lesson, a lesson only anchored
+named beside, a card with no lesson as before).
