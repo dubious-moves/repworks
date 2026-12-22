@@ -108,7 +108,8 @@ repertoire's, its `chapter` the chapter holding most of its positions, its `side
      --study <id>`, then commit the lesson files, `git pull --rebase`, push `main`.
    - Read the lesson once more as he will, step by step (the app with the data, or the check's output beside
      `cv.ts look` at each position a sentence describes), and cut every sentence he does not need.
-   - Say in `notes/<study id>/coordination.md` which lessons were made, for which cards, the day.
+   - `notes/<study id>/coordination.md` is kept by the study's record thread alone (since 2026-12-22): do not
+     write it. What was made, for which cards and the day goes in the report, for the coordinator to record.
 9. **Report** to the owner: each lesson's title and summary, the cards it teaches, what the check said, what
    in a card seemed unclear or wrong, and where he sees it (the checklist line's Lessons, the study's Lessons
    list, or the idea cards themselves: "Lesson first").

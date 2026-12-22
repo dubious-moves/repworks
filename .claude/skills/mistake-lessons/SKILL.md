@@ -69,8 +69,7 @@ Anything the app can't read refuses the whole lesson (it is not shown), so run t
 
 1. **Clone and read.** The data repo on `main`, pulled (`git pull --rebase`; another batch may be pushing:
    never force). Read `notes/<study id>/` first: `rules.md` (the repertoire's rules), `corrections.md`,
-   `coordination.md`. Lessons are files of their own and take no lock, but say in `coordination.md` what
-   was made. Never edit the study here.
+   `coordination.md`. Lessons are files of their own and take no lock. Never edit the study here.
 2. **His misses.** `node scripts/audit/audit.ts misses ../repworks-data --study <id> --chapter <cid>
    [--since YYYY-MM-DD] [--all]` lists the moves of ours he gets wrong in training: missed/reviews,
    lapses (missed after once known), the last five grades, the last miss, what he played instead (the
@@ -126,7 +125,8 @@ Anything the app can't read refuses the whole lesson (it is not shown), so run t
    - `node scripts/validate-data.ts ../repworks-data` (a lesson that doesn't read is an error there).
    - `node scripts/audit/audit.ts scan ../repworks-data --study <id>` before the push.
    - Commit the lesson files (a message naming the misses they come from), `git pull --rebase`, push `main`.
-   - Record in `notes/<study id>/coordination.md`: the lessons made, from which misses, the day.
+   - `notes/<study id>/coordination.md` is kept by the study's record thread alone (since 2026-12-22): do not write
+     it. The lessons made, from which misses and the day go in the report, for the coordinator to record.
 7. **Report** to the owner: each lesson's title and what it teaches, the misses it comes from, what the
    engine and Maia said where it mattered, and how to see it ("the home page's Lessons card, or the study
    page's Lessons list, or the checklist line N's Lessons").
