@@ -6,8 +6,9 @@
 import { Chess, type Position } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
-import { makeUci, parseUci } from 'chessops/util';
+import { isNormal } from 'chessops/types';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
+import { parseUciMove, standardUci } from '../../src/core/chess/uci.ts';
 import type { DeviceEvent } from '../../src/core/progress/replay.ts';
 import { header, type Chapter } from '../../src/core/study/model.ts';
 import { lineOf, sansOf, visits, type TreeNode } from './study.ts';
@@ -102,8 +103,9 @@ export function missesOf(chapters: readonly Chapter[], events: readonly DeviceEv
     for (const v of visits(chapter)) {
       if (!v.ours) continue;
       const move = parseSan(v.before, v.node.san);
-      if (!move) continue;
-      const card = `r|${positionKeyOf(v.before)}|${makeUci(move)}`;
+      if (!move || !isNormal(move)) continue;
+      // Castling as the cards spell it (e1c1), not as chessops does (e1a1).
+      const card = `r|${positionKeyOf(v.before)}|${standardUci(v.before, move)}`;
       const had = ours.get(card);
       if (!had || v.path.length < had.plies) ours.set(card, { line: lineOf(chapter, v.path), plies: v.path.length, before: v.before });
     }
@@ -134,8 +136,8 @@ export function missesOf(chapters: readonly Chapter[], events: readonly DeviceEv
       }
       if (r.g >= 3) known = true;
       for (const uci of r.w ?? []) {
-        const m = parseUci(uci);
-        const san = m && at.before.isLegal(m) ? makeSan(at.before, m) : uci;
+        const m = parseUciMove(at.before, uci);
+        const san = m ? makeSan(at.before, m) : uci;
         instead.set(san, (instead.get(san) ?? 0) + 1);
       }
     }

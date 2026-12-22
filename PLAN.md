@@ -15709,6 +15709,9 @@ most often? These should be candidates for cards." The coordinator's one-off sca
   `deck.questions` ("his misses: N of M"). First run on a study of his, 2026-12-03: 493 moves of ours, 284 reviewed,
   2,070 reviews, 103 with a miss, 37 listed; what he played instead named the very choice he had asked a card for.
 - Tested by `test/unit/scripts/auditMisses.test.ts` (synthetic lines and events).
+- **Corrected 2026-12-22** (batch `lessons-misses-2026-12-22`): a castling move of ours was never counted, as the command
+  looked for `e1a1` where the cards have `e1c1`. On Jobava simplified that hid 25 reviewed moves, 8 of them with a miss,
+  and three of the 18 listed. Lists made before this day lack them.
 
 #### 5.251 Prioritized review: the day's reviews in the order of Prioritize's ranking (the owner's request, 2026-12-04, built)
 

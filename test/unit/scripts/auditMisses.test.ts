@@ -66,6 +66,29 @@ test('misses: misses, lapses, the last grades and what was played instead, per m
   assert.doesNotMatch(text, /\n {2}1\. e4 d5 2\. exd5 c6\n/);
 });
 
+// The cards write castling as the king's two squares (e8c8), chessops as the king taking its rook (e8a8).
+test('misses: a castling move of ours is counted, and castling played instead is named', () => {
+  const both = chapter('[ChapterName "Castling"]\n[Orientation "white"]\n\n1. d4 d5 2. Nc3 Nf6 3. Bf4 e6 4. Qd2 Be7 5. O-O-O O-O 6. e3 *\n', 'castling');
+  const pos = Chess.default();
+  for (const san of ['d4', 'd5', 'Nc3', 'Nf6', 'Bf4', 'e6']) pos.play(parseSan(pos, san)!);
+  const qd2 = `r|${positionKeyOf(pos)}|d1d2`;
+  for (const san of ['Qd2', 'Be7']) pos.play(parseSan(pos, san)!);
+  const castle = `r|${positionKeyOf(pos)}|e1c1`;
+  const { events } = readProgress(log([
+    { t: '2026-11-01T10:00:00Z', k: 'review', card: castle, g: 1, w: ['e2e3'] },
+    { t: '2026-11-02T10:00:00Z', k: 'review', card: castle, g: 3 },
+    { t: '2026-11-02T10:00:00Z', k: 'review', card: qd2, g: 3 },
+  ]));
+  assert.deepEqual(missesOf([both], events).map((r) => [r.line, r.missed, r.reviews, r.instead]), [
+    ['1. d4 d5 2. Nc3 Nf6 3. Bf4 e6 4. Qd2 Be7 5. O-O-O', 1, 2, [{ san: 'e3', n: 1 }]],
+    ['1. d4 d5 2. Nc3 Nf6 3. Bf4 e6 4. Qd2', 0, 1, []],
+  ]);
+  // Castling as a wrong move at another move's card.
+  const other = chapter('[ChapterName "Not yet"]\n[Orientation "white"]\n\n1. d4 d5 2. Nc3 Nf6 3. Bf4 e6 4. Qd2 Be7 5. e3 *\n', 'other');
+  const wrong = readProgress(log([{ t: '2026-11-01T10:00:00Z', k: 'review', card: castle.replace('e1c1', 'e2e3'), g: 1, w: ['e1c1'] }])).events;
+  assert.deepEqual(missesOf([other], wrong)[0]!.instead, [{ san: 'O-O-O', n: 1 }]);
+});
+
 test("misses: the idea deck's positions, a card's own, on its lines and in its comments' lines from move 1", () => {
   const card = chapter(
     '[ChapterName "4. The knight takes back"]\n[Orientation "black"]\n[FEN "rnbqkbnr/pp2pppp/2P5/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3"]\n[SetUp "1"]\n\n{ The same in (1. e4 d5 2. exd5 c6) } 3... Nxc6 *\n',
