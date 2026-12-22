@@ -5,7 +5,7 @@
 // number in them is never typed by hand. Pure: the state, the counts and the file's text in.
 import type { Chapter } from '../../src/core/study/model.ts';
 import type { AnsweredList, AnsweredPosition } from '../chapter-diff-lib.ts';
-import type { AuditState, BatchTally, MovesState, SubtreeState } from './state.ts';
+import { isArchive, type AuditState, type BatchTally, type MovesState, type SubtreeState } from './state.ts';
 import { chapterName, subtreeCounts, type SubtreeCount } from './study.ts';
 
 const WHOLE = '(the whole chapter)';
@@ -17,7 +17,7 @@ export interface LedgerRow extends SubtreeCount {
   state: SubtreeState;
 }
 
-/** Every subtree of every chapter the state names, with its counts now and its state (todo when the state has none). */
+/** Every subtree of every chapter the state names, with its counts now and its state (todo when the state has none). An archive has none: a record, not audited (§5.310). */
 export function ledgerRows(state: AuditState, chapters: readonly Chapter[]): { rows: LedgerRow[]; problems: string[] } {
   const rows: LedgerRow[] = [];
   const problems: string[] = [];
@@ -27,6 +27,7 @@ export function ledgerRows(state: AuditState, chapters: readonly Chapter[]): { r
       problems.push(`chapter ${chapterName(chapter)} (${chapter.id}) is not in audit.json's chapters`);
       continue;
     }
+    if (isArchive(state, chapter.id)) continue;
     const known = state.subtrees[chapter.id] ?? {};
     const seen = new Set<string>();
     for (const c of subtreeCounts(chapter, settings.depth)) {
@@ -38,6 +39,12 @@ export function ledgerRows(state: AuditState, chapters: readonly Chapter[]): { r
   }
   for (const cid of Object.keys(state.chapters)) if (!chapters.some((c) => c.id === cid)) problems.push(`audit.json names chapter ${cid}, which the study doesn't have`);
   return { rows, problems };
+}
+
+/** An archive's part of the ledger (§5.310): what it is and how big, never a state of the audit. */
+export function archiveText(chapter: Chapter): string {
+  const c = subtreeCounts(chapter, 0);
+  return `**An archive: a record, not audited.** ${c.reduce((n, x) => n + x.positions, 0)} position(s) with drilled replies, ${c.reduce((n, x) => n + x.replies, 0)} repl(y/ies). \`audit.ts archive --chapter ${chapter.id} --off\` brings it back into the audit.`;
 }
 
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim();
@@ -249,7 +256,7 @@ const tableRows = (text: string): string[][] => text.split('\n').filter((l) => l
  * Two texts with the same skeleton differ only in those.
  */
 export function regionSkeleton(name: string, text: string): string {
-  if (name.startsWith('subtrees ')) return [...text.split('\n').filter((l) => l.startsWith('**Pass 1')), ...tableRows(text).map((c) => `${c[0]} | ${c[2]}`), ...text.split('\n').filter((l) => l.startsWith('- '))].join('\n');
+  if (name.startsWith('subtrees ')) return [...text.split('\n').filter((l) => l.startsWith('**Pass 1') || l.startsWith('**An archive')).map((l) => l.replace(/ \d+ position\(s\).*$/, '')), ...tableRows(text).map((c) => `${c[0]} | ${c[2]}`), ...text.split('\n').filter((l) => l.startsWith('- '))].join('\n');
   if (name === 'order') return text.split('\n').map((l) => l.replace(/^\d+\.\s*/, '').replace(/\s*\(\d+\)(\s*\[[^\]]*\])?\s*$/, '')).sort().join('\n');
   if (name === 'lists') return tableRows(text).map((c) => c[0]).join('\n') || text;
   if (name === 'explored') return tableRows(text).map((c) => c.slice(0, 3).join(' | ')).join('\n') || text;

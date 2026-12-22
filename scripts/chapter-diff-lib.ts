@@ -763,8 +763,8 @@ const STATE_WORDS: Record<ItemState, string> = { open: 'not answered', ok: 'OK',
 /** An OK given by a list's button (§5.265), said after the position's line. */
 const byWords = (p: AnsweredPosition) => (p.state === 'ok' && p.by ? ` (by "${p.by === 'all-low' ? 'OK all low' : 'OK all open'}")` : '');
 
-/** The answers by position (§5.218): what needs the session first, a position's items under it when it has several; each with its level (§5.265). */
-export function answersMarkdown(lists: readonly AnsweredList[]): string {
+/** The answers by position (§5.218): what needs the session first, a position's items under it when it has several; each with its level (§5.265); `now`: a line under each, where it stands now (audit/holders.ts, §5.310). */
+export function answersMarkdown(lists: readonly AnsweredList[], now?: (l: AnsweredList, p: AnsweredPosition) => string): string {
   const out: string[] = ['# Review answers', ''];
   if (!lists.length) out.push('No review list for this study.', '');
   const plurals = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -791,6 +791,7 @@ export function answersMarkdown(lists: readonly AnsweredList[]): string {
         if (one) {
           out.push(`- [${p.level}] ${chapter}, ${one.item.kind}: ${one.line}${byWords(p)}`);
           if (one.answer?.note) out.push(...quote('note', [one.answer.note]));
+          if (now) out.push(`  - ${esc(now(l, p))}`);
           continue;
         }
         out.push(`- [${p.level}] ${chapter}: ${p.line}${byWords(p)}`);
@@ -802,6 +803,7 @@ export function answersMarkdown(lists: readonly AnsweredList[]): string {
           if (i.answer?.note && i.answer.note !== p.note) out.push(...quote('note', [i.answer.note], '    '));
         }
         if (p.note) out.push(...quote('note', [p.note]));
+        if (now) out.push(`  - ${esc(now(l, p))}`);
       }
       out.push('');
     }

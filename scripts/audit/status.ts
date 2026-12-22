@@ -60,6 +60,8 @@ export interface StatusIn {
   lockMine: boolean;
   /** What is left to audit, in the ledger's order; the first is the next batch's. */
   next: Next[];
+  /** The study's archives, by name: records, not audited (audit.json's `archive`, §5.310). */
+  archives?: string[];
   /** Commits on the remote that this checkout lacks. */
   behind: number;
   now: number;
@@ -100,6 +102,7 @@ export function statusText(s: Status): string {
   out.push(`The gate: ${gateWords(s.gate)}`);
   out.push(`The lock: ${lockWords(s.lock)}${s.lockMine ? ' (this checkout’s own)' : ''}`);
   if (s.behind) out.push(`The checkout: ${s.behind} commit(s) behind the remote`);
+  if (s.archives?.length) out.push(`Archives, each a record, not audited: ${s.archives.map((n) => `"${n}"`).join(', ')}`);
   out.push(`Next: ${s.next.length ? '' : 'nothing is left to audit'}`);
   s.next.slice(0, 3).forEach((n, k) => out.push(`  ${k + 1}. ${what(n)} (${n.single} single-move${n.pass === 1 ? ' in the chapter' : ''}): ChessDB ${n.exploration ? `${n.exploration.name}${(n.exploration.line ?? '') !== n.line ? ` (of ${n.exploration.line ? n.exploration.line : 'the whole chapter'}, which covers it)` : ''}, ${explorationWords(n.exploration)}` : 'not explored in the last 7 days'}`));
   return `${out.join('\n')}\n`;

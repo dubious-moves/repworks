@@ -2,13 +2,16 @@
 // compare's depth past a "transposes to" note and its one search a position, lines --sf and lint by one set of bands, WENT
 // NOWHERE once a comment line, no deep mode against a single move, and cost's one reading of the history. Two are beside
 // what they change: a list counted by its own items (chapterDiff.test.ts) and chapter-diff --net's whose (chapterDiffNet.test.ts);
-// lint's ranked questions in audit.test.ts.
+// lint's ranked questions in audit.test.ts. And two the batch trials-merge-2026-12-22 asked for: archives, and where a list's
+// positions stand now.
 //
 // Controls run on this file (2026-12-22), each undone after it failed the test named:
 // - lineEnds without its `places` (the depth as it was) → "the line ends past a note" and "compare: a system that transposes";
 // - practicalAt reading each system's move by itself → "compare: a system that transposes" (the two rows of two reports shown);
 // - likeSingle never set → "grow against a system of one move";
 // - runsOf stopping at the first version → "the newest run of versions".
+// - nextItems and the ledger reading an archive as any chapter → "archive";
+// - holdersIn without the comments' lines → "review-answers: under each position".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -29,6 +32,8 @@ import { positionAt } from '../../../scripts/audit/grow.ts';
 import { lineEnds, narrowStep, notedFens } from '../../../scripts/audit/growrun.ts';
 import { behindText } from '../../../scripts/audit/judge.ts';
 import { placesOf } from '../../../scripts/audit/notes.ts';
+import { holdersIn, holdersText } from '../../../scripts/audit/holders.ts';
+import { parseAuditState } from '../../../scripts/audit/state.ts';
 import { nodeAtSans, sansOf, visits } from '../../../scripts/audit/study.ts';
 import { runsOf } from '../../../scripts/audit/whose.ts';
 import { gitBlobs } from '../../../scripts/data-repo.ts';
@@ -291,3 +296,117 @@ test('many files of the history in one git process: each in its place, one that 
   }
 });
 
+
+/* ------------------------------------------------------------------ 10 and 11. archives, and where a list's positions stand */
+
+test('archive: a chapter marked by the command is a record: status and the ledger leave it out, never "Audited", check reads it for whole files only; --off brings it back (trials-merge-2026-12-22)', { timeout: 120_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-bb4-archive-'));
+  const fx = await growFixture(dir, { movetext: '1. d4 d5 2. c4 e6 3. Nc3' });
+  try {
+    const at = (p: string) => join(fx.repo, ...p.split('/'));
+    // The record plays another move at 1... d5, and one of its lines ends on Black's move.
+    writeFileSync(at(`studies/${fx.sid}/chArch01.pgn`), chapterFileText(chapter('1. d4 d5 2. Nf3 e6 3. Bf4 Bd6', 'chArch01', 'Main as it was')));
+    writeFileSync(at(`studies/${fx.sid}/study.json`), `${JSON.stringify({ format: 1, id: fx.sid, name: 'Test', kind: 'repertoire', chapters: ['chMain01', 'chArch01'] })}\n`);
+    const audit = JSON.parse(readFileSync(at(`notes/${fx.sid}/audit.json`), 'utf8')) as { chapters: Record<string, { depth: number; moves?: { state: string }; archive?: true }>; subtrees: Record<string, unknown> };
+    audit.chapters['chMain01'] = { depth: 0, moves: { state: 'done' } };
+    audit.chapters['chArch01'] = { depth: 0, moves: { state: 'done' } };
+    audit.subtrees = { chMain01: { '(the whole chapter)': { state: 'closed', batch: 'b1' } }, chArch01: { '(the whole chapter)': { state: 'todo' } } };
+    writeFileSync(at(`notes/${fx.sid}/audit.json`), `${JSON.stringify(audit, null, 2)}\n`);
+    writeFileSync(at(`notes/${fx.sid}/ledger.md`), ['subtrees chMain01', 'subtrees chArch01', 'order', 'flags', 'lists', 'batches', 'explored', 'base'].map((r) => `<!-- audit:${r} -->\n<!-- /audit:${r} -->`).join('\n\n') + '\n');
+    spawnSync('git', ['-C', fx.repo, 'add', '-A'], { env: fx.env });
+    spawnSync('git', ['-C', fx.repo, 'commit', '-qm', 'session: a record'], { env: fx.env });
+    const run = (cmd: string, ...more: string[]) => runAsync([AUDIT, cmd, fx.repo, '--study', fx.sid, ...more], fx.env);
+    const ledger = () => readFileSync(at(`notes/${fx.sid}/ledger.md`), 'utf8');
+    const region = (name: string) => new RegExp(`<!-- audit:${name} -->\\n([\\s\\S]*?)\\n<!-- /audit:${name} -->`).exec(ledger())![1]!;
+    const saved = readFileSync(at(`notes/${fx.sid}/audit.json`), 'utf8');
+
+    // As it was: named for pass 2, and its other move a miss.
+    assert.match((await run('status', '--no-fetch')).stdout, /1\. pass 2 \(the structure\) of the chapter "Main as it was"/);
+    const before = await run('check');
+    assert.match(before.stdout, /MISS {2}one move a position[^\n]*1 with two that are no choice/);
+    assert.match(before.stdout, /MISS {2}lines end on our move: 1 line/);
+
+    const dry = await run('archive', '--chapter', 'chArch01', '--dry-run');
+    assert.match(dry.stdout, /Dry run: would write/);
+    assert.equal(readFileSync(at(`notes/${fx.sid}/audit.json`), 'utf8'), saved);
+    const made = await run('archive', '--chapter', 'Main as it was');
+    assert.equal(made.status, 0, made.stderr);
+    assert.match(made.stdout, /Main as it was \(chArch01\) is an archive: a record, not audited/);
+    assert.equal((JSON.parse(readFileSync(at(`notes/${fx.sid}/audit.json`), 'utf8')) as typeof audit).chapters['chArch01']!.archive, true);
+    assert.match((await run('archive')).stdout, /^Archives of Test, each a record, not audited: Main as it was \(chArch01\)/);
+
+    const status = (await run('status', '--no-fetch')).stdout;
+    assert.match(status, /Archives, each a record, not audited: "Main as it was"/);
+    assert.match(status, /Next: nothing is left to audit/);
+    const check = await run('check');
+    assert.match(check.stdout, /archives: 1 chapter\(s\), each a record, not audited: Main as it was \(chArch01\)/);
+    assert.match(check.stdout, /ok {4}one move a position/);
+    assert.match(check.stdout, /ok {4}lines end on our move/);
+    assert.equal((await run('ledger')).status, 0);
+    assert.match(region('subtrees chArch01'), /^\*\*An archive: a record, not audited\.\*\* \d+ position\(s\)/);
+    assert.doesNotMatch(region('subtrees chArch01'), /Audited|Pass 1/);
+    assert.match(region('subtrees chMain01'), /\*\*Audited, b1\.\*\*/);
+    assert.equal(region('order'), 'Nothing is left to audit.');
+    assert.equal((await run('ledger', '--check')).status, 0);
+    // Its file is still read: a note of its own that leads nowhere is a miss.
+    const whole = readFileSync(at(`studies/${fx.sid}/chArch01.pgn`), 'utf8');
+    writeFileSync(at(`studies/${fx.sid}/chArch01.pgn`), chapterFileText(chapter('1. d4 d5 2. Nf3 e6 3. Bf4 Bd6 {transposes to 1. d4 e6 2. c4}', 'chArch01', 'Main as it was')));
+    assert.match((await run('check')).stdout, /MISS {2}transposition notes/);
+    writeFileSync(at(`studies/${fx.sid}/chArch01.pgn`), whole);
+
+    // Off: audit.json byte for byte as it was, and the ledger says it is stale.
+    assert.equal((await run('archive', '--chapter', 'chArch01', '--off')).status, 0);
+    assert.equal(readFileSync(at(`notes/${fx.sid}/audit.json`), 'utf8'), saved);
+    assert.match((await run('ledger', '--check')).stdout, /STALE in "subtrees chArch01"/);
+    assert.match((await run('status', '--no-fetch')).stdout, /pass 2 \(the structure\) of the chapter "Main as it was"/);
+    assert.equal((await run('archive', '--off')).status, 2);
+    const wrong = parseAuditState(JSON.stringify({ ...audit, chapters: { chMain01: { depth: 0, archive: false } } }));
+    assert.ok(!wrong.ok && wrong.errors.some((e) => /chapters\.chMain01\.archive must be true/.test(e)));
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('review-answers: under each position, the chapters that hold it now, by position over every study of the side (trials-merge-2026-12-22)', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-bb4-where-'));
+  // The list was made when Main played 2. Nf3; a swap took it to 2. c4, and 2. Nf3 stands in a trial by another order.
+  const fx = await growFixture(dir, { movetext: '1. d4 d5 2. c4 {(2... e6 3. Nc3)} 2... c6 3. Nf3', studies: [{ sid: 'Study002', name: 'Trials', movetext: '1. Nf3 d5 2. d4 Nf6 3. Bf4' }] });
+  try {
+    const item = (kind: string, at: string, more: object = {}) => {
+      const sans = sansOf(at);
+      return { id: `chMain01.${kind}.${sans.join(',')}`, cid: 'chMain01', kind, at: sans, lead: at.split(' ').slice(0, -1).join(' '), part: at.split(' ').at(-1)!, ...more };
+    };
+    const list = { v: 1, sid: fx.sid, name: 'old', title: 'Old', created: '2026-12-20T10:00:00.000Z', chapters: { chMain01: 'Main' }, items: [
+      item('comment', '1. d4 d5 2. Nf3'),
+      item('comment', '1. d4 d5 2. c4'),
+      item('comment', '1. d4 d5 2. c4 e6'),
+      item('comment', '1. d4 f5'),
+    ] };
+    mkdirSync(join(fx.repo, 'review', fx.sid), { recursive: true });
+    writeFileSync(join(fx.repo, 'review', fx.sid, 'old.json'), JSON.stringify(list));
+    // A chapter of the other side with the same position is not one of its holders.
+    mkdirSync(join(fx.repo, 'studies', 'Study003'));
+    writeFileSync(join(fx.repo, 'studies', 'Study003', 'study.json'), `${JSON.stringify({ format: 1, id: 'Study003', name: 'Black', kind: 'repertoire', chapters: ['chBlack1'] })}\n`);
+    writeFileSync(join(fx.repo, 'studies', 'Study003', 'chBlack1.pgn'), chapterFileText(chapter('1. d4 d5 2. Nf3 Nf6', 'chBlack1', 'Slav')).replace('[Orientation "white"]', '[Orientation "black"]'));
+    mkdirSync(join(fx.repo, 'notes', 'Study002'), { recursive: true });
+    writeFileSync(join(fx.repo, 'notes', 'Study002', 'audit.json'), JSON.stringify({ v: 1, study: 'Study002', chapters: { chStudy0: { depth: 0, archive: true } }, subtrees: {}, targets: {}, exceptions: [], flags: [] }));
+    const script = join(AUDIT, '..', '..', 'review-answers.ts');
+    const md = (await runAsync([script, fx.repo, '--study', fx.sid], fx.env)).stdout;
+    const under = (line: string) => md.split('\n')[md.split('\n').findIndex((l) => l.startsWith('- [') && l.endsWith(line)) + 1];
+    assert.equal(under('1. d4 d5 2. Nf3'), '  - Now: NOT IN ITS CHAPTER; in "Main" (Trials; an archive; as 1. Nf3 d5 2. d4)', md);
+    assert.equal(under('1. d4 d5 2. c4'), '  - Now: in "Main"');
+    assert.equal(under('1. d4 d5 2. c4 e6'), '  - Now: in "Main" (in a comment)');
+    assert.equal(under('1. d4 f5'), '  - Now: NOWHERE, in no chapter of its side in any study');
+    const json = JSON.parse((await runAsync([script, fx.repo, '--study', fx.sid, '--json'], fx.env)).stdout) as { positions: { line: string; now: { cid: string; where: string; record?: string }[] }[] }[];
+    assert.deepEqual(json[0]!.positions.map((p) => p.now.map((h) => [h.cid, h.where, h.record])), [[['chStudy0', 'tree', 'archive']], [['chMain01', 'tree', undefined]], [['chMain01', 'comment', undefined]], []]);
+    // The chapter gone: read from move 1.
+    const gone = holdersIn([{ meta: { id: 's', name: 'S', kind: 'repertoire' }, chapters: [chapter('1. d4 d5 2. c4')] }]);
+    assert.equal(gone.of('s', 'chGone01', sansOf('1. d4 d5'))!.length, 1);
+    assert.equal(gone.of('s', 'chGone01', ['Qh5']), undefined);
+    assert.match(holdersText(undefined, { sid: 's', cid: 'c', line: '' }), /not known/);
+  } finally {
+    await fx.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

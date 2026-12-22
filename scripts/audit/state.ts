@@ -29,7 +29,15 @@ export interface ChapterState {
   owner?: OwnerFile[];
   /** Pass 1, the moves; absent: not done. */
   moves?: MovesState;
+  /**
+   * An archive (PLAN.md §5.310): a record of what a chapter was, not audited. `status` and the ledger leave it out of what is
+   * left to do, `check` out of the audit's targets. Set and taken off by `audit.ts archive`, never by hand.
+   */
+  archive?: true;
 }
+
+/** Whether a chapter is an archive: a record, not audited. */
+export const isArchive = (state: Pick<AuditState, 'chapters'>, cid: string): boolean => state.chapters[cid]?.archive === true;
 
 export interface SubtreeState {
   /**
@@ -261,6 +269,7 @@ export function parseAuditState(text: string): ReadState {
     for (const [cid, c] of Object.entries(o.chapters)) {
       if (!isMap(c) || !Number.isInteger(c['depth']) || (c['depth'] as number) < 0) errors.push(`chapters.${cid}.depth must be a whole number of plies`);
       if (isMap(c) && c['moves'] !== undefined && (!isMap(c['moves']) || !['todo', 'open', 'done'].includes(c['moves']['state'] as string))) errors.push(`chapters.${cid}.moves.state must be todo, open or done`);
+      if (isMap(c) && c['archive'] !== undefined && c['archive'] !== true) errors.push(`chapters.${cid}.archive must be true, or not there (audit.ts archive sets it)`);
       for (const f of (isMap(c) && Array.isArray(c['owner']) ? c['owner'] : []) as Partial<OwnerFile>[]) {
         if (typeof f.file !== 'string' || !Number.isInteger(f.missingMoves) || !Number.isInteger(f.missingComments)) errors.push(`chapters.${cid}.owner: each needs file, missingMoves and missingComments`);
       }

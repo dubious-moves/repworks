@@ -19019,10 +19019,11 @@ ends and `--explore-out` on the fixture; 11. g4 and 10. Qh5 as recorded; a Liche
 steps; compare's command; the notes, the lint and the links of a deck), `ideaLinks.test.ts` (`changed since` over a history),
 `auditTools1202.test.ts` (the lock's words), `auditDepthTools.test.ts` (the command's folders).
 
-#### 5.310 Depth past a note, one search in compare's table, one set of bands, lists counted by their own items, and the other faults of simplify-bb4 and merge-bb4 (2026-12-22, built)
+#### 5.310 Depth past a note, one search in compare's table, one set of bands, lists counted by their own items, archives, and the other faults of simplify-bb4, merge-bb4 and trials-merge (2026-12-22, built)
 
 The faults of two batches (`notes/JX3v8kXM/batches/simplify-bb4-2026-12-22/report.md` section 10 and
-`notes/JX3v8kXM/batches/merge-bb4-2026-12-22/report.md` section 7).
+`notes/JX3v8kXM/batches/merge-bb4-2026-12-22/report.md` section 7), and two things a third asked for
+(`notes/09So0H0F/batches/trials-merge-2026-12-22/report.md`, "Tool faults": 10 and 11).
 
 1. **The depth of a line that ends in a note** (`growrun.ts` `lineEnds`, `pastNotes`; compare's and grow's). 9. Qd2 at 1. Nc3 d5
    2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 c5 6. a3 Bxc3+ 7. Nxc3 cxd4 8. exd4 O-O is met by 9... Nc6 with a "transposes to" note
@@ -19072,5 +19073,18 @@ The faults of two batches (`notes/JX3v8kXM/batches/simplify-bb4-2026-12-22/repor
    session's. A move of his that already stood there and that a session made the main one is the session's change. On the swap
    (3f4a634c): 5. Ne2 stays, 113 of its 167 moves of ours his. Comments are read by their commit, as before.
 
-Tests: `test/unit/scripts/auditToolsBb4.test.ts` (1 to 6), `audit.test.ts` (7), `chapterDiff.test.ts` (8),
+10. **An archive** (`audit.ts archive --chapter C [--off] [--dry-run]`, audit.json's `chapters.<id>.archive`): a chapter kept as
+    a record of what was (the g4 system, 5. Bd3 as Jobava simplified had it) was named for pass 2 by `status` whatever its pause
+    marks said, and a subtree state `closed` would have printed it as audited. Marked, it is "a record, not audited": `status`
+    names it apart and never as what is next, its part of the ledger says so with its size and no state, and `check` leaves it
+    out of the audit's targets (one move a position, alternatives, prose in parentheses, lines that end on our move, single-move
+    branches, engine-only moves, lost rows, one place a position). Its file is still read for being whole: legal moves, the
+    app's own form, clickable lines, notes. The flag is set by the command, and which chapters are archives is the owner's to
+    say: none is marked yet.
+11. **Where a list's positions stand now** (`scripts/audit/holders.ts`, in `review-answers`): under each position, the chapters
+    that hold it, by position whatever the move order, over every study's chapters of the side, in their moves or a comment's
+    line, with an archive, an archived study or a reference named as one; `NOT IN ITS CHAPTER` or `NOWHERE` where a swap or a cut
+    since took it away. `--json`: `now` on each position.
+
+Tests: `test/unit/scripts/auditToolsBb4.test.ts` (1 to 6, 10, 11), `audit.test.ts` (7), `chapterDiff.test.ts` (8),
 `chapterDiffNet.test.ts` (9).

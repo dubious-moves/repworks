@@ -134,6 +134,10 @@
 //                  --from "<study id>/<chapter id>@<commit>" [--at "<the line to and with the first move copied>"] [--to
 //                  "<its line here, where another order>"] [--below] [--by NAME] [--dry-run] records one made before (§5.309):
 //                  a move a session's commit copied reads as its author's there, in every command that reads whose a move is
+//   archive      [--chapter C [--off] [--dry-run]]: the chapter marked in audit.json as an archive, a record that is not audited
+//                  (PLAN.md §5.310; which ones is the owner's to say): status and the ledger leave it out, check reads it for
+//                  whole files (legal moves, the app's form, lines that play, notes) and not for the audit's targets; --off
+//                  takes the mark off; without --chapter the study's archives
 //   lines        [--chapter C] [--line "<moves>"] [--since REV] [--sf [--nodes N] [--sf-cache DIR]] [--out lines.txt]
 //                  --out: the file says NOT COMPLETE until the last comment is in (a cut-off run can't pass for whole)
 //                  --since REV: the comments new or changed since REV, and of them only the lines no comment of the study had
@@ -460,7 +464,7 @@ import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, reusablePool
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
 import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, linesPgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleFilter, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
-import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
+import { archiveText, batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, REUSE_DAYS, reuseWords, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type PracticalSummary, type SiblingMove } from './moves.ts';
 import { alternativesTakenText, changedMovesAll, coverage, moveId, screenedText, type ChangedMoves, type OurMove, type ScreenedMove } from './since.ts';
 import { parseSteps, stepsReport } from './steps.ts';
@@ -501,7 +505,7 @@ import { combineIndex, indexChapter } from '../../src/core/repertoire/index.ts';
 import { Replay } from '../../src/core/progress/replay.ts';
 import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
 import { copyRef, copyText, sourcePath, withCopy, type CopyRecord, type CopySpec } from './copied.ts';
-import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
+import { auditStatePath, auditStateText, isArchive, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { notesOf, whoseReader, type CopySource, type Opened } from './whose.ts';
 import { gateOf, gatePaths, gateWords, hisWordNote, withHisWord, type Gate, type GateCommit, type HisWord } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
@@ -509,7 +513,7 @@ import { wentNowhere, wentNowhereTexts } from './deps.ts';
 import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, isTransposeNote, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below', 'regrow', 'below']);
+const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below', 'regrow', 'below', 'off']);
 const [command, ...args] = process.argv.slice(2);
 /** The usage lines of a command that name a flag: what to give it, for a flag given with no value. */
 function usageOf(cmd: string | undefined, flag: string): string {
@@ -1005,13 +1009,18 @@ function alternativeWhere(a: AlternativeLine, chapters: readonly Chapter[]): str
 function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapter[]): Result[] {
   const results: Result[] = [];
   const add = (name: string, ok: boolean, text: string, details: string[] = []) => results.push({ name, ok, text, ...(ok || !details.length ? {} : { details }) });
+  // An archive is a record (§5.310): its file must be whole (legal, the app's own form, lines that play, notes that lead
+  // somewhere), and none of the audit's targets reads it.
+  const audited = chapters.filter((c) => !isArchive(state, c.id));
+  const records = chapters.filter((c) => isArchive(state, c.id));
+  if (records.length) results.push({ name: 'archives', ok: true, text: `${records.length} chapter(s), each a record, not audited: ${records.map((c) => `${chapterName(c)} (${c.id})`).join(', ')}; read for whole files (legal moves, the app's own form, clickable lines, transposition notes), left out of every other check` });
   for (const c of chapters) if (!state.chapters[c.id]) add('chapters', false, `${chapterName(c)} (${c.id}) is not in audit.json's chapters`);
 
   // His marked alternatives (§5.255) are other moves at a position by definition: left out of the count, as moves and judge
   // read the study, and named one a line so they are not forgotten (§5.269). Since §5.284 a second move of ours at one node is
   // a choice (§5.283), never a fault: each is listed under "alternatives", and only two moves of ours at one position that no
   // one choice holds (two chapters or two move orders, each with its own move) count against targets.twoMoves.
-  const alts = dropAlternatives(chapters);
+  const alts = dropAlternatives(audited);
   const two = twoMovesNotChoice(alts.chapters);
   const choices = studyChoices(alts.chapters);
   const twoTarget = state.targets.twoMoves ?? 0;
@@ -1027,13 +1036,14 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const lines = clickableLines(chapters);
   add('clickable lines', lines.partial + lines.dead === 0, `${lines.full} of ${lines.lines} play in full (${lines.partial} partly, ${lines.dead} not at all)`, lines.bad.map((b) => `${b.line} (${b.chapter}): ${b.text} plays ${b.played} of ${b.of}`));
   const proseTarget = state.targets.parenProse ?? 0;
-  add('prose in parentheses', lines.prose.length <= proseTarget, `${lines.prose.length} group(s) in parentheses that are no line (target at most ${proseTarget})`, lines.prose.map((p) => `${p.line} (${p.chapter}): ${p.text}`));
+  const prose = records.length ? clickableLines(audited).prose : lines.prose;
+  add('prose in parentheses', prose.length <= proseTarget, `${prose.length} group(s) in parentheses that are no line (target at most ${proseTarget})`, prose.map((p) => `${p.line} (${p.chapter}): ${p.text}`));
 
-  const leaves = theirLeaves(chapters);
+  const leaves = theirLeaves(audited);
   add("lines end on our move", leaves.length === 0, `${leaves.length} line(s) end on the opponent's move without a "transposes to" note`, leaves.map((l) => `${l.line} (${l.chapter})`));
 
   // Single-move branches (rules.md section 3, PLAN.md §5.228): a position with three or more is always a finding; a batch leaves none in its subtree (judge --check) and adds none elsewhere.
-  const many = chapters.flatMap((c) => singleBranches(c).filter((s) => s.kind === 'FINDING').map((s) => ({ c, s })));
+  const many = audited.flatMap((c) => singleBranches(c).filter((s) => s.kind === 'FINDING').map((s) => ({ c, s })));
   const manyTarget = state.targets.singlesMany ?? 0;
   add('single-move branches', many.length <= manyTarget, `${many.length} position(s) with ${SINGLES_FINDING} or more single-move branches (target at most ${manyTarget}: a batch leaves none in its subtree, judge --check, and lowers the target in audit.json by those it took out)`, many.map(({ c, s }) => `${singlesText(s, c)} (${chapterName(c)})`));
 
@@ -1043,7 +1053,7 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   {
     // A later batch's SETTLED record with its evidence cancels a call (§5.305): named here with the record and its numbers;
     // one without the evidence cancels nothing, and is named too.
-    const read = engineReading(chapters, engineCallsUnder([join(o.side.dir, 'notes', o.sid, 'batches')]), state.screen?.practicalGap ?? PRACTICAL_GAP);
+    const read = engineReading(audited, engineCallsUnder([join(o.side.dir, 'notes', o.sid, 'batches')]), state.screen?.practicalGap ?? PRACTICAL_GAP);
     const engine = read.found.filter((c) => c.flag === 'ENGINE ONLY');
     const cancelled = read.cancelled.filter((c) => c.flag === 'ENGINE ONLY');
     const target = state.targets.engineOnly ?? (o.study.meta.kind === 'repertoire' ? 0 : Infinity);
@@ -1056,13 +1066,13 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   // LOST ROW (the owner, 2026-12-21): a move grow chose while a row it never said why it did not take was the top on what
   // Practical said, or ahead at both engines within 5 at Practical; a repertoire study holds none (targets.lostRows).
   {
-    const lost = lostRowsIn(chapters, [join(o.side.dir, 'notes', o.sid, 'batches')]);
+    const lost = lostRowsIn(audited, [join(o.side.dir, 'notes', o.sid, 'batches')]);
     const target = state.targets.lostRows ?? (o.study.meta.kind === 'repertoire' ? 0 : Infinity);
     add('lost rows', lost.length <= target, `${lost.length} move(s) of the study that grow marked LOST ROW (a row it never said why it did not take; his word of 2026-12-21, PLAN.md §5.307: grow the position again, or --force it with his reason; target ${Number.isFinite(target) ? `at most ${target}` : 'none: not a repertoire study'})`, lost.map((c) => `${c.at} (${c.chapter}): ${c.move}, from ${relative(o.side.dir, c.file)}: ${c.why.slice(0, 300)}`));
   }
   add('transposition notes', notes.stale.length + notes.dead.length + notes.below.length === 0, `${notes.notes} notes (${notes.elsewhere} into another repertoire study of the side, read there), ${notes.stale.length} pointing to the wrong place, ${notes.dead.length} to nowhere, ${notes.below.length} with moves below them`, [...notes.stale.map((n) => (n.away ? `${n.line} (${n.chapter}): "${n.was}" names a line this study no longer has, and its position goes on only in another study: give it back its line here, or "${n.now}"` : `${n.line} (${n.chapter}): should be "${n.now}"`)), ...notes.dead.map((n) => `${n.line} (${n.chapter}): its position continues nowhere`), ...notes.below.map((n) => `${n.line} (${n.chapter}): "${n.was}", but the line goes on below it: the note is stale (remove it, or the moves below if the note is right)`)]);
 
-  const twice = continuedTwice(chapters);
+  const twice = continuedTwice(audited);
   const twiceTarget = state.targets.continuedTwice ?? 0;
   add('one place a position', twice.length <= twiceTarget, `${twice.length} position(s) continue in two places by different move orders (target at most ${twiceTarget})`, twice.map((t) => t.lines.join('  AND  ')));
 
@@ -1387,7 +1397,7 @@ function dropStale(o: Opened, cacheDir: string): { dropped: number; fens: Set<st
 function ledgerParts(o: Opened, state: AuditState): { parts: Map<string, string>; problems: string[] } {
   const { rows, problems } = ledgerRows(state, o.study.chapters);
   const parts = new Map<string, string>();
-  for (const c of o.study.chapters) parts.set(`subtrees ${c.id}`, subtreeTable(rows.filter((r) => r.cid === c.id), state.chapters[c.id]?.moves ?? null));
+  for (const c of o.study.chapters) parts.set(`subtrees ${c.id}`, isArchive(state, c.id) ? archiveText(c) : subtreeTable(rows.filter((r) => r.cid === c.id), state.chapters[c.id]?.moves ?? null));
   parts.set('order', suggestedOrder(rows, state.order, state.chapters));
   parts.set('flags', flagsText(state));
   const read = listsOf(o);
@@ -3798,6 +3808,33 @@ function copiedCommand(): number {
   return 0;
 }
 
+/**
+ * A chapter marked as an archive in audit.json, or taken off it (PLAN.md §5.310; the batch trials-merge-2026-12-22: `status`
+ * named two records for pass 2, and a subtree state "closed" would have printed them as audited). Without --chapter, the
+ * study's archives. Which chapters are records is the owner's to say.
+ */
+function archiveCommand(): number {
+  const o = open();
+  if (o.side.rev) fail('archive writes audit.json in the checkout: give the folder');
+  const state = stateOf(o);
+  if (flags.has('chapter')) {
+    const c = chapterOf(o);
+    const off = flags.has('off');
+    const name = `${chapterName(c)} (${c.id})`;
+    if (isArchive(state, c.id) !== off) say(`${name} is ${off ? 'no archive' : 'an archive already'}: nothing changed.`);
+    else {
+      const { archive: _, ...rest } = state.chapters[c.id] ?? { depth: 0 };
+      const made: AuditState = { ...state, chapters: { ...state.chapters, [c.id]: off ? rest : { ...rest, archive: true } } };
+      if (!flags.has('dry-run')) writeFileSync(join(o.side.dir, auditStatePath(o.sid)), auditStateText(made));
+      say(`${flags.has('dry-run') ? 'Dry run: would write' : 'Wrote'} ${auditStatePath(o.sid)}: ${name} ${off ? 'is audited again: status and the ledger name what is left of it' : 'is an archive: a record, not audited; status and the ledger leave it out, check reads it for whole files only'}.${flags.has('dry-run') ? '' : ' Commit it, and run audit.ts ledger where the study has one.'}`);
+      return 0;
+    }
+  } else if (flags.has('off')) fail('archive --off: name the chapter, --chapter C');
+  const list = o.study.chapters.filter((c) => isArchive(state, c.id));
+  say(list.length ? `Archives of ${o.study.meta.name}, each a record, not audited: ${list.map((c) => `${chapterName(c)} (${c.id})`).join(', ')}` : `${o.study.meta.name} has no archive.`);
+  return 0;
+}
+
 function apply(): number {
   const o = open();
   if (o.side.rev) fail('apply writes into the checkout: give the folder, and the commit the ops were written against as --base');
@@ -4323,6 +4360,7 @@ function statusCommand(): number {
     lists: listsOf(o).lists.map(listStand),
     gate: gateHere(o),
     lock,
+    archives: o.study.chapters.filter((c) => isArchive(state, c.id)).map(chapterName),
     lockMine: lock.state !== 'none' && lock.state !== 'unreadable' && mine !== undefined && mine.session === lock.lock.session && mine.at === lock.lock.at,
     next,
     behind: flags.has('no-fetch') ? 0 : behindRemote(dir),
@@ -6790,7 +6828,7 @@ async function compareCommand(): Promise<number> {
   return pairs.length ? 4 : missing.length ? 1 : 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand, grow: growCommand, compare: compareCommand, copied: copiedCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand, grow: growCommand, compare: compareCommand, copied: copiedCommand, archive: archiveCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.
