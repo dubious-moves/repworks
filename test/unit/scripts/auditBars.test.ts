@@ -87,7 +87,7 @@ test('unclear with an easy answer is a clickable line; mid, hard or no class sta
   // No move of ours measured ("?"): drilled.
   const none = near(undefined);
   assert.deepEqual([none.verdict, none.drill], [undefined, false], 'no measure, no verdict: nothing to be unclear about');
-  assert.equal(easyUnclear({ practical: [] }, ['a reason']), undefined, 'no class ("?"): stays drilled');
+  assert.equal(easyUnclear({ practical: [], reachAll: 1 / 1000 }, ['a reason']), undefined, 'no class ("?"): stays drilled');
   // Practical 5 or more above every other move: drilled whatever the class (the measure does not see a sacrifice).
   const sac = near(1, [{ line: `${AT} e6`, candidates: [{ san: 'Nc3', value: 70 }, { san: 'Nf3', value: 63 }] }]);
   assert.equal(sac.drill, true);
@@ -120,6 +120,10 @@ test("audit.json's bars: read and checked", () => {
   const base = { v: 1, study: 'JX3v8kXM', chapters: {}, subtrees: {}, targets: {}, exceptions: [], flags: [] };
   const ok = parseAuditState(JSON.stringify({ ...base, bars: { hard: 5000 } }));
   assert.ok(ok.ok && ok.state.bars?.hard === 5000);
+  const both = parseAuditState(JSON.stringify({ ...base, bars: { hard: 5000, practical: 5000 } }));
+  assert.ok(both.ok && both.state.bars?.practical === 5000);
+  const none = parseAuditState(JSON.stringify({ ...base, bars: { practical: 'often' } }));
+  assert.ok(!none.ok && none.errors.some((e) => e.startsWith('bars must be')));
   const bad = parseAuditState(JSON.stringify({ ...base, bars: { hard: 0 } }));
   assert.ok(!bad.ok && bad.errors.some((e) => e.startsWith('bars must be')));
 });
@@ -164,6 +168,10 @@ test('judge reads a walk made at 1 in 20,000 as a superset: no HANGS ON IT for a
     const repo = scratch(join(dir, 'a'), { hard: 5000 });
     const got = judge(repo, f.diff);
     assert.ok(got.stdout.includes("The bars (PLAN.md §5.240, §5.241; hard from audit.json's bars): hard from 1 in 5,000, mid from 1 in 5,000, both strict"), got.stdout + got.stderr);
+    assert.ok(got.stdout.includes('(Practical 5+ above every other move drilled whatever the class where our move is met 1 in 5,000 or more, from the default,'), got.stdout);
+    assert.ok(judge(repo, f.diff, '--practical-bar', '20000').stdout.includes('where our move is met 1 in 20,000 or more, from --practical-bar,'));
+    assert.ok(judge(scratch(join(dir, 'b'), { practical: 4000 }), f.diff).stdout.includes("where our move is met 1 in 4,000 or more, from audit.json's bars,"));
+    assert.equal(judge(repo, f.diff, '--practical-bar', '0').status, 2);
     assert.ok(got.stdout.includes('(The walk went down to 1 in 20,000, the bar before PLAN.md §5.240: a superset; its replies under 1 in 5,000 are left out here'), got.stdout);
     assert.ok(got.stdout.includes('PAST THE INDEX: 1 position(s) at ply 41 or deeper; no decision hangs on them.'), got.stdout);
     assert.ok(!got.stdout.includes('\nHANGS ON IT:'), got.stdout);

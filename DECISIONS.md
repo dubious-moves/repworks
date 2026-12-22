@@ -3593,3 +3593,19 @@ The technical calls, each with its reason:
 - **An idea lesson's id is `idea-<the idea's number in the deck>-<words>`**, and the lists show idea lessons in the order
   of their ids, numbers read as numbers: the deck's order is the course's.
 
+
+## Revision of 2026-12-22 (a reach limit on "Practical 5+ stays drilled": PLAN.md §5.312)
+- **Practical 5 or more above every other move keeps a reply drilled only where our move is met 1 in 5,000 games or more.**
+  Was: whatever its reach (his rule of 2026-11-28, kept over "unclear with an easy answer is a line" on 2026-12-01). Now a
+  rarer reply is a clickable line, as for hard moves. Why: the owner, 2026-12-22, on the question "Limit how rare a reply may
+  be when Practical 5+ keeps it drilled?": "Limit at 1 in 5,000 games". The case: 8... Qe7 at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6
+  4. e3 Bb4 5. Ne2 O-O 6. g4 Nxg4 7. Rg1 Qh4 8. Bg3, reached 1 in 19,628 and drilled for 9. a3 alone (68.5 against 61.2). The
+  number is `audit.json`'s `bars.practical`, his to change; 5,000 without the entry.
+- **A sacrifice or a hard decision stays drilled below the limit**, by his rule of the same day ("Should be drilled because
+  we're expected to sacrifice the bishop - not an easy decision to make on the fly"). How the tool reads it is my call: a
+  sacrifice is one of our next three moves that gives up two points or more on the board; a hard decision is one of them the
+  measure calls hard. It keeps what is drilled, so a hard reply under the hard bar with Practical 5+ is no longer listed as a
+  cut; it drills no hard reply that stands in a comment. The hard bar itself is unchanged where Practical has no such gap. A
+  pawn given up is not counted, only said on the row, since most gambits of a pawn there are ordinary moves.
+- **The limit is read at our move, not at the reply above it** (my call, the count the hard and mid bars have used since
+  2026-11-30): a gap two moves down behind a rare reply does not drill the common reply above it.

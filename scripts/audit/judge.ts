@@ -11,7 +11,7 @@
 // drills under a clickable line rides in it; one the measure drills (hard or mid at its bar, or unclear
 // on the measure) stays drilled, and so does every reply above it on its line. Until §5.242 the two
 // readings differing made both replies unclear, so drilled.
-import { GUIDE_REACH, GUIDE_SHARE, HARD, HARD_REACH, HARD_REACH_BEFORE, lowestBar, MID, MID_REACH, verdict, type Class, type MoveRow } from './difficulty.ts';
+import { GUIDE_REACH, GUIDE_SHARE, HARD, HARD_REACH, HARD_REACH_BEFORE, lowestBar, MID, MID_REACH, PRACTICAL_REACH, verdict, type Class, type MoveRow } from './difficulty.ts';
 import type { BeyondReply, Met } from './beyond.ts';
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -24,6 +24,7 @@ import type { Chapter } from '../../src/core/study/model.ts';
 import { WON_CP } from './engine.ts';
 import { markFor, UNLIKELY } from './clickables.ts';
 import { notesUnder } from './notes.ts';
+import { SACRIFICE_POINTS } from './sacrifice.ts';
 import { practicalValued } from '../../src/core/explorer/search.ts';
 
 /** The screen's marks (audit.ts screen): ours 0.50 or more behind the engine's best is a FLAG, 0.25 to 0.50 NEAR. */
@@ -31,7 +32,10 @@ export const FLAG_CP = 50;
 export const NEAR_CP = 25;
 /** Beyond this for either move (pawns, either way) a flag wants a deeper search before Practical: a million nodes misjudge won positions. */
 export const DECIDED_CP = 150;
-/** Practical's value this far above every other candidate makes a move a judgement whatever its class. */
+/**
+ * Practical's value this far above every other candidate makes a move a judgement whatever its class, where the move is met
+ * 1 in 5,000 games or more (`PRACTICAL_REACH`, the owner's limit of 2026-12-22; §5.312) or is a sacrifice or a hard decision.
+ */
 export const PRACTICAL_JUDGEMENT = 5;
 /**
  * What makes a drill-or-clickable decision unclear, so that it is drilled with no round spent on it
@@ -39,7 +43,7 @@ export const PRACTICAL_JUDGEMENT = 5;
  * that class would drill the reply; a reach within a quarter under the guide's 1 in 2,000, or a share
  * within 2 points under the guide's 10% (the mid and hard bars are strict since 2026-12-01, §5.241:
  * a move of ours met more rarely than its bar makes no reply unclear); Practical rating our move 5 or
- * more above every other asked where the measure calls it easy or mid. The two readings of the guide
+ * more above every other asked where the measure calls it easy or mid (within its reach limit, `practicalKeeps`). The two readings of the guide
  * differing was a cause from §5.231 to §5.242: top down holds since (`topDown`).
  */
 export const UNCLEAR_LOSS = 1;
@@ -205,7 +209,16 @@ export interface PracticalGap {
   otherValue: number;
   /** Ours minus the best other, in points. */
   gap: number;
+  /** The reach our move is met at: the reply's own, or for a move deeper down that of the reply just before it (§5.312). */
+  met?: number;
 }
+
+/**
+ * Whether Practical's word on our move keeps a reply drilled (§5.312): PRACTICAL_JUDGEMENT or more above every other move
+ * asked, and the move met at the reach limit or more (1 in 5,000, the owner, 2026-12-22), as a hard move is counted; or, met
+ * more rarely, a sacrifice or a hard decision among our next three moves (`decision`, his rule of the same day).
+ */
+export const practicalKeeps = (g: Pick<PracticalGap, 'gap' | 'met'>, r: Pick<JudgeRow, 'reachAll' | 'decision'>): boolean => g.gap >= PRACTICAL_JUDGEMENT && ((g.met ?? r.reachAll) >= PRACTICAL_REACH || r.decision !== undefined);
 
 export interface JudgeRow {
   /** The line up to the reply. */
@@ -290,6 +303,10 @@ export interface JudgeRow {
   easyUnclear?: string[];
   /** A hard move of ours met under the hard bar and at the bar before (1 in 20,000), on a reply not drilled (§5.240): in words. */
   belowBar?: string;
+  /** Practical has our move 5 or more above every other one, but it is met under the reach limit (§5.312), and nothing else drills the reply: a clickable line, in words. */
+  belowPractical?: string;
+  /** The same, but one of our next three moves is a sacrifice or a hard decision (the owner, 2026-12-22): which, in words; Practical's word stands. */
+  decision?: string;
   /** The topmost reply above it that the judge makes a clickable line (once the lines up to the drilled replies are drilled): this one is part of that line. */
   under?: string;
   /**
@@ -396,6 +413,8 @@ export interface JudgeIn {
    * (§5.256, sentence.ts `shownInSentence`); `walk` is the walk's move there, when it found one.
    */
   sentence?: (path: readonly string[], walk?: string) => { sentence: string; ours: string } | undefined;
+  /** The points a move of ours gives up, by the line to and with it (sacrifice.ts `givenUpAt`; §5.312). Absent: no sacrifice is known. */
+  givesUp?: (path: readonly string[]) => number;
 }
 
 /** The guide alone, for a reply the measure has no line for. */
@@ -487,11 +506,11 @@ export function unclearClass(r: Pick<JudgeRow, 'hardest' | 'next'>): Class | und
  * Unclear with an easy answer is a clickable line, not drilled (the owner, 2026-12-01: "Yes, take both
  * changes"; §5.240): the reasons, where the reply's class (`unclearClass`) is easy and Practical does
  * not have our move PRACTICAL_JUDGEMENT (5) or more above every other move asked (the measure does not
- * see a sacrifice: his rule of 2026-11-28, kept whatever the class). Undefined where it stays drilled.
+ * see a sacrifice: his rule of 2026-11-28, kept whatever the class, within its reach limit since §5.312). Undefined where it stays drilled.
  */
-export function easyUnclear(r: Pick<JudgeRow, 'hardest' | 'next' | 'practical'>, why: readonly string[]): string[] | undefined {
+export function easyUnclear(r: Pick<JudgeRow, 'hardest' | 'next' | 'practical' | 'reachAll' | 'decision'>, why: readonly string[]): string[] | undefined {
   if (!why.length || unclearClass(r) !== 'easy') return undefined;
-  if (r.practical.some((g) => g.gap >= PRACTICAL_JUDGEMENT)) return undefined;
+  if (r.practical.some((g) => practicalKeeps(g, r))) return undefined;
   return [...why];
 }
 
@@ -500,7 +519,7 @@ export function easyUnclear(r: Pick<JudgeRow, 'hardest' | 'next' | 'practical'>,
  * with the numbers; empty when it is clear. `reachOf` gives the reach a deeper move of ours is met
  * at (the reply just before it), as `countedHardest` counts it. Not for a reply still to measure.
  */
-export function unclearReasons(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'rare' | 'reachAll' | 'share' | 'practical' | 'path' | 'next'>, reachOf: (path: readonly string[]) => number | undefined = () => undefined): string[] {
+export function unclearReasons(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest' | 'rare' | 'reachAll' | 'share' | 'practical' | 'path' | 'next' | 'decision'> & Partial<Pick<JudgeRow, 'stand'>>, reachOf: (path: readonly string[]) => number | undefined = () => undefined): string[] {
   if (r.drill || r.verdict === undefined || r.verdict.startsWith('to measure')) return [];
   const out: string[] = [];
   const h = r.hardest;
@@ -524,8 +543,11 @@ export function unclearReasons(r: Pick<JudgeRow, 'drill' | 'verdict' | 'hardest'
   if (r.reachAll >= GUIDE_REACH && r.share < GUIDE_SHARE && r.share >= UNCLEAR_SHARE) out.push(`played ${(100 * r.share).toFixed(1)}%, within ${Math.round(100 * (GUIDE_SHARE - UNCLEAR_SHARE))} points of the guide's ${100 * GUIDE_SHARE}%, reached ${oneIn(r.reachAll)}`);
   // A mid or hard move met within a quarter under its bar made a reply unclear until 2026-12-01; the bars are strict since
   // (the owner: "Yes, strict 1 in 5,000"; §5.241): such a move makes no reply drilled or unclear.
-  const big = r.practical.find((g) => g.gap >= PRACTICAL_JUDGEMENT);
-  if (big && h && h.cls !== 'hard') out.push(`Practical has ${big.ours} ${big.gap.toFixed(1)} above every other move asked (${big.value.toFixed(1)} against ${big.other} ${big.otherValue.toFixed(1)}) where the measure calls it ${h.cls}`);
+  const big = r.practical.find((g) => practicalKeeps(g, r));
+  // No move counted (each met under its own class's bar) but one of them a sacrifice or hard (`decision`): what is drilled there
+  // stays (§5.312: "stays drilled"); a reply in a comment stays there, as the bars leave it.
+  const word = h ? (h.cls !== 'hard' ? h.cls : undefined) : r.stand === 'drilled' && r.decision !== undefined ? 'too rare to count' : undefined;
+  if (big && word) out.push(`Practical has ${big.ours} ${big.gap.toFixed(1)} above every other move asked (${big.value.toFixed(1)} against ${big.other} ${big.otherValue.toFixed(1)}) where the measure calls it ${word}${(big.met ?? r.reachAll) < PRACTICAL_REACH ? `; met ${oneIn(big.met ?? r.reachAll)}, under Practical's limit of ${oneIn(PRACTICAL_REACH)}, but ${r.decision}` : ''}`);
   return out;
 }
 
@@ -678,8 +700,15 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
       if (!first && !hardest) continue;
       const ours = o.next(sans);
       const gap = ours === undefined ? undefined : practicalGap(p, ours, o.lineOf(sans));
-      if (gap) r.practical.push(gap);
+      if (gap) r.practical.push({ ...gap, met: sans.length === r.path.length ? r.reachAll : (reachOf(sans) ?? r.reachAll) });
     }
+  }
+  // Under Practical's reach limit (§5.312) its word drills no reply, unless one of our next three moves is a sacrifice or a hard decision.
+  for (const r of rows) {
+    const rare = r.practical.filter((g) => g.gap >= PRACTICAL_JUDGEMENT && !practicalKeeps(g, r));
+    if (!rare.length) continue;
+    const decision = decisionIn(r, rare, o);
+    if (decision) r.decision = decision;
   }
   // Unclear, and so drilled (§5.231): near a class limit or a reach bar, or Practical against the measure.
   for (const r of rows) {
@@ -689,8 +718,9 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     else if (why.length) Object.assign(r, { unclear: why, drill: true });
   }
   // The ends of his deeper lines (§5.242): a single-move branch of his below a deeper line of his that the judge reads as a
-  // clickable line (by the measure, or narrow by the width rule) is the end of that kept line, kept with it.
-  const readsAsLine = (a: JudgeRow) => (a.verdict === 'clickable' && !a.drill) || (o.width !== undefined && !a.common && a.verdict !== 'drill: common' && widthReason(a.share, a.reachAll, o.width) !== undefined);
+  // clickable line (by the measure, or narrow by the width rule) is the end of that kept line, kept with it; so too below one
+  // that only a sacrifice or a hard decision keeps drilled (§5.312).
+  const readsAsLine = (a: JudgeRow) => (a.verdict === 'clickable' && (!a.drill || a.decision !== undefined)) || (o.width !== undefined && !a.common && a.verdict !== 'drill: common' && widthReason(a.share, a.reachAll, o.width) !== undefined);
   const deepRows = rows.filter((a) => a.his === 'deep' && !a.undiscussed && readsAsLine(a));
   for (const r of rows) if (r.his === 'single' && deepRows.some((a) => a.path.length < r.path.length && starts(r.path, a.path))) r.his = 'end';
   // The class from a move of ours the walk chose (§5.242): the verdict hangs on a move the study does not have.
@@ -705,6 +735,12 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     if (r.drill || r.verdict !== 'clickable' || HARD_REACH <= HARD_REACH_BEFORE) continue;
     const m = (r.next ?? (r.hardest ? [{ path: r.hardest.path, expLoss: r.hardest.expLoss, cls: r.hardest.cls, met: r.reachAll }] : [])).find((x) => x.cls === 'hard' && x.met >= HARD_REACH_BEFORE && x.met < HARD_REACH);
     if (m) r.belowBar = `hard ${m.expLoss.toFixed(1)} on ${m.path.at(-1)}, met ${oneIn(m.met)}, under the hard bar of ${oneIn(HARD_REACH)}`;
+  }
+  // What Practical's reach limit (§5.312) made a line, said the same way.
+  for (const r of rows) {
+    if (r.drill || r.verdict !== 'clickable') continue;
+    const g = r.hardest && r.hardest.cls !== 'hard' ? r.practical.find((x) => x.gap >= PRACTICAL_JUDGEMENT && !practicalKeeps(x, r)) : undefined;
+    if (g) r.belowPractical = `Practical has ${g.ours} ${g.gap.toFixed(1)} above every other move asked (${g.value.toFixed(1)} against ${g.other} ${g.otherValue.toFixed(1)}), met ${oneIn(g.met ?? r.reachAll)}, under its limit of ${oneIn(PRACTICAL_REACH)}; none of our next three moves is a sacrifice or hard by the measure${(o.givesUp?.([...sansOf(g.line), g.ours]) ?? 0) > 0 ? ` (${g.ours} leaves a pawn to take: read it, his to keep drilled where it is a sacrifice)` : ''}`;
   }
   topDown(rows, o.width, o.above);
   for (const r of rows) {
@@ -737,6 +773,23 @@ export function judgeRows(o: JudgeIn): JudgeRow[] {
     if (!asked) r.noPractical = r.beyond.ours;
   }
   return rows;
+}
+
+/**
+ * The sacrifice or the hard decision among our next three moves after a reply (§5.312), in words, or undefined: a move of
+ * ours that gives up SACRIFICE_POINTS or more on the board, or one the measure calls hard, whatever reach it is met at (the
+ * owner, 2026-12-22, of a line reached 1 in 35,661: "Should be drilled because we're expected to sacrifice the bishop -
+ * not an easy decision to make on the fly"). `rare`: Practical's gaps under the limit, whose moves are read too.
+ */
+function decisionIn(r: JudgeRow, rare: readonly PracticalGap[], o: Pick<JudgeIn, 'givesUp' | 'lineOf'>): string | undefined {
+  const paths = new Map<string, readonly string[]>();
+  for (const p of [...rare.map((g) => [...sansOf(g.line), g.ours]), ...(r.next ?? (r.hardest ? [r.hardest] : [])).map((m) => m.path)]) paths.set(p.map(bare).join(' '), p);
+  for (const p of [...paths.values()].sort((a, b) => a.length - b.length)) {
+    const points = o.givesUp?.(p) ?? 0;
+    if (points >= SACRIFICE_POINTS) return `a sacrifice: ${o.lineOf(p)} gives up ${points} points`;
+  }
+  const hard = (r.next ?? (r.hardest ? [r.hardest] : [])).filter((m) => m.cls === 'hard').sort((a, b) => b.expLoss - a.expLoss)[0];
+  return hard ? `a hard decision: ${o.lineOf(hard.path)}, expected loss ${hard.expLoss.toFixed(1)}` : undefined;
 }
 
 /** Whether an unclear cause is the measure's (a class limit, Practical against it) rather than the guide's (its reach or share): §5.242. */
@@ -949,16 +1002,18 @@ export const isSentence = (r: Pick<JudgeRow, 'width' | 'share' | 'next' | 'harde
 /** Under clickables' 5% likely at its position and no move of ours in its next three hard: the comment rules make it a sentence. */
 export const rareEasy = (r: Pick<JudgeRow, 'share' | 'next' | 'hardest'>): boolean => r.share >= 0 && r.share < UNLIKELY && !(r.next ?? (r.hardest ? [r.hardest] : [])).some((m) => m.cls === 'hard');
 
+const UNDER_PRACTICAL = "clickable: under Practical's limit";
+
 /**
  * A clickable line by the judge's letter (the measure, the hard bar, unclear with an easy answer) that the comment rules
  * make a sentence (§5.244): the batches wrote a sentence against the judge's "clickable" (pass2-rare-replies, decision
  * 2), since the floor lifts such replies out of the width rule's "narrow" and its A SENTENCE no longer came. Not a reply
  * that rides in a line above or stands below a narrow one: it is in that line already.
  */
-const asSentence = (r: Pick<JudgeRow, 'share' | 'next' | 'hardest'>, v: string): string => ((v === 'clickable' || v === 'clickable: unclear, easy answer') && rareEasy(r) ? `A SENTENCE: ${v === 'clickable' ? 'a clickable line by the measure' : 'unclear, easy answer'}, under ${100 * UNLIKELY}% at its position and no move of ours in its next three hard (the comment rules)` : v);
+const asSentence = (r: Pick<JudgeRow, 'share' | 'next' | 'hardest'>, v: string): string => ((v === 'clickable' || v === 'clickable: unclear, easy answer' || v === UNDER_PRACTICAL) && rareEasy(r) ? `A SENTENCE: ${v === 'clickable' ? 'a clickable line by the measure' : v.slice('clickable: '.length)}, under ${100 * UNLIKELY}% at its position and no move of ours in its next three hard (the comment rules)` : v);
 
 /** The verdict as the judge shows it: the width rule's where it applies and changed something, else the letter's. */
-export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | 'next' | 'hardest'> & Partial<Pick<JudgeRow, 'easyUnclear' | 'drill' | 'rides' | 'holds' | 'kept' | 'his' | 'unclear'>>): string {
+export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | 'next' | 'hardest'> & Partial<Pick<JudgeRow, 'easyUnclear' | 'belowPractical' | 'drill' | 'rides' | 'holds' | 'kept' | 'his' | 'unclear'>>): string {
   const w = r.width;
   if (w?.was && w.kind === 'clickable') return `${isSentence(r) ? 'A SENTENCE' : 'clickable'}: ${w.text} (the width rule)`;
   if (w?.was && w.kind === 'under') return 'clickable: below a narrow reply (the width rule)';
@@ -968,6 +1023,7 @@ export function shownVerdict(r: Pick<JudgeRow, 'verdict' | 'width' | 'share' | '
   if (r.kept && r.verdict === 'clickable') return 'drilled: kept for a note';
   if (r.his === 'end' && r.verdict === 'clickable') return 'drilled: the end of his deeper line';
   if (r.easyUnclear && !r.drill) return asSentence(r, 'clickable: unclear, easy answer');
+  if (r.belowPractical && !r.drill) return asSentence(r, UNDER_PRACTICAL);
   // One reply, one reading (§5.245, recut-small-chapters fault 1): a reply the measure calls a line that is drilled as
   // unclear read `clickable` in its column while the line above said it CARRIES it and --check listed no cut.
   if (r.drill && r.unclear?.length && (r.verdict === 'clickable' || r.verdict === undefined)) return 'drill: unclear (UNCLEAR, SO DRILLED)';
@@ -1051,13 +1107,14 @@ export function judgeRowText(r: JudgeRow): string {
   if (r.unclear?.length) out.push(`        UNCLEAR, SO DRILLED (the owner, 2026-11-29): ${r.unclear.join('; ')}`);
   if (r.easyUnclear && !r.drill && !r.width?.was) out.push(`        UNCLEAR, EASY ANSWER: A CLICKABLE LINE (the owner, 2026-12-01; drilled before): ${r.easyUnclear.join('; ')}`);
   if (r.belowBar && !r.drill && !r.width?.was) out.push(`        UNDER THE HARD BAR: ${r.belowBar}: a clickable line that shows our move (the owner, 2026-12-01; drilled at the bar of 1 in 20,000 before)`);
+  if (r.belowPractical && !r.drill && !r.width?.was) out.push(`        UNDER PRACTICAL'S LIMIT: ${r.belowPractical}: a clickable line that shows our move (the owner, 2026-12-22; drilled whatever its reach before)`);
   if (r.comment) out.push(`        IN A COMMENT on ${r.comment.line}: ${r.comment.text.replace(/\s*\n\s*/g, ' ')}${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
   if (r.stand === 'not in the chapter' && r.beyond) out.push(`        ${beyondText(r)}${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
   else if (r.stand === 'not in the chapter') out.push(`        NOT IN THE CHAPTER (${(100 * r.share).toFixed(1)}% at its position)${r.end ? ", at the line's last move and in no comment line" : ''}: before it is added anywhere, audit.ts difficulty --moves "${r.line} <our move>" and judge it like any other reply${r.clickables ? ` (clickables: ${r.clickables})` : ''}`);
   if (r.rare) out.push(`        COUNTED AT ITS OWN REACH: ${r.rare.row.line} (${r.rare.row.cls} ${r.rare.row.expLoss.toFixed(1)}) is met ${oneIn(r.rare.reach)} games, after ${r.rare.after}: too rare for its class (hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}), so it does not make this reply ${r.rare.row.cls}`);
   if (r.test) out.push(`        TEST FIRST: ${r.test.ours} is ${r.test.behind.toFixed(2)} behind ${r.test.against[0]} at the screen: to Practical against ${r.test.against.join(' and ')} before this branch becomes a clickable line`);
   for (const g of r.practical) {
-    const judgement = g.gap >= PRACTICAL_JUDGEMENT && h !== undefined && h.cls !== 'hard';
+    const judgement = practicalKeeps(g, r) && h !== undefined && h.cls !== 'hard';
     out.push(`        Practical: ${g.ours} ${g.value.toFixed(1)} against ${g.other} ${g.otherValue.toFixed(1)} (${g.gap >= 0 ? '+' : ''}${g.gap.toFixed(1)}) at ${g.line}${judgement ? ` | A JUDGEMENT whatever the class: ${PRACTICAL_JUDGEMENT} or more above every other move asked` : ''}`);
   }
   return out.join('\n');
@@ -1117,6 +1174,8 @@ export interface JudgeCheck {
   cuts: JudgeRow[];
   /** Drilled replies, not his, that the rules of 2026-12-01 make clickable lines (§5.240): the hard bar of 1 in 5,000, or unclear with an easy answer. Out of `cuts`. */
   bars: JudgeRow[];
+  /** Drilled replies that Practical's reach limit makes clickable lines (§5.312; the owner, 2026-12-22). Out of `cuts` and `bars`. */
+  underPractical: JudgeRow[];
   /** Replies drilled in the chapter that the width rule makes clickable lines (§5.238): each cut with everything below it, into the comment's line. */
   narrow: JudgeRow[];
   /** His deeper lines (§5.241) that the measure or the width rule reads as a clickable line: kept, never cut; a batch may name one that looks unwarranted as a question to him. */
@@ -1165,15 +1224,19 @@ export function judgeCheck(rows: readonly JudgeRow[], singles: readonly SinglesA
   const kept = rows.filter((r) => (reads(r) || r.width?.kind === 'kept') && r.his !== 'deep' && (r.kept !== undefined || r.his === 'end'));
   const cut = rows.filter((r) => reads(r) && !keptAsHis(r) && r.kept === undefined);
   const bars = cut.filter((r) => r.easyUnclear || r.belowBar);
-  const cuts = cut.filter((r) => !bars.includes(r));
+  const underPractical = cut.filter((r) => r.belowPractical && !bars.includes(r));
+  const cuts = cut.filter((r) => !bars.includes(r) && !underPractical.includes(r));
   const narrow = rows.filter((r) => r.stand === 'drilled' && r.width?.kind === 'clickable' && r.width.was && !r.under);
   const pairs = singles.filter((s) => s.kind === 'JUDGEMENT');
   const hisDeep = rows.filter((r) => r.stand === 'drilled' && r.his === 'deep' && !r.undiscussed && ((r.verdict === 'clickable' && !r.drill) || r.width?.kind === 'kept'));
   const rides = rows.filter((r) => r.stand === 'drilled' && r.rides !== undefined);
   const walkMoves = rows.filter((r) => r.walkMove !== undefined);
   const hisNotDiscussed = rows.filter((r) => r.undiscussed && hisChanged(r));
-  return { inComment, notInChapter, findings, toMeasure, likely, sentences, cuts, bars, narrow, hisDeep, rides, hisNotDiscussed, kept, walkMoves, likelyFloor: { oneIn: likelyOneIn, under: likelyAll.length - likelyReached.length }, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
+  return { inComment, notInChapter, findings, toMeasure, likely, sentences, cuts, bars, underPractical, narrow, hisDeep, rides, hisNotDiscussed, kept, walkMoves, likelyFloor: { oneIn: likelyOneIn, under: likelyAll.length - likelyReached.length }, pairs, ...(notRun ? { notRun } : {}), ok: inComment.length + notInChapter.length + findings.length === 0 && !notRun };
 }
+
+/** Every drilled reply the check reads as a clickable line, whichever rule makes it one: the cuts `grow` makes on its own tree (§5.307). */
+export const checkCuts = (c: Pick<JudgeCheck, 'cuts' | 'bars' | 'underPractical' | 'narrow'>): JudgeRow[] => [...c.cuts, ...c.bars, ...c.underPractical, ...c.narrow];
 
 export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   const out: string[] = [];
@@ -1192,6 +1255,7 @@ export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
   if (c.sentences?.length) part(false, 'likely replies a sentence of the comment shows', ': the reply and our answer named in one sentence of the comment on our move before it (PLAN.md §5.256), as a clickable line would show them; nothing to do', c.sentences.map((r) => `${row(r)}; with ${r.sentence!.ours}: "${r.sentence!.text}"`));
   part(false, 'drilled replies the measure makes a clickable line', ': a cut it asks for, made or the reason said in the report (his deeper lines left out; his single-move branches counted)', c.cuts.map(row));
   part(false, 'drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer)', `: each cut with everything below it into the comment on our move before it, as a clickable line that shows our move (a sentence where the comment rules make it one); his deeper lines are kept and not listed, his single-move branches are; a reply you find sharp is named in the report's head as his to keep drilled, not drilled by you`, c.bars.map((r) => `${row(r)}; ${r.easyUnclear ? `unclear, easy answer (${r.easyUnclear.join('; ')})` : `under the hard bar (${r.belowBar})`}`));
+  part(false, "drilled replies Practical's reach limit makes a clickable line", `: our move 5 or more above every other, but met under ${oneIn(PRACTICAL_REACH)} (the owner, 2026-12-22; PLAN.md §5.312): each cut as the rules of 2026-12-01 cut; a sacrifice or a hard decision is kept drilled where the tool sees it (two points given up on the board, or hard by the measure, among our next three moves): one it cannot see (a pawn, a piece given over several moves) goes into audit.json's width.keep, named in the report's head`, c.underPractical.map((r) => `${row(r)}; ${r.belowPractical}`));
   part(false, 'drilled replies the width rule makes a clickable line', ': each cut with everything below it, into the comment on our move before it as a clickable line that shows our move (a natural move that loses marked); a narrow reply you find sharp is named in the report\'s head as his to keep drilled, not drilled by you', c.narrow.map((r) => `${row(r)}${r.width?.rides ? `; ${r.width.rides} drilled below it go with it` : ''}`));
   part(false, "his deeper lines the measure or the width rule reads as a clickable line", ': kept drilled, never cut (the owner, 2026-12-01: "if I\'ve made somewhat deep continuations, it\'s probably because I think that the position deserves it"); one that looks unwarranted is a question to him in the report\'s head, with audit.ts cost\'s numbers', c.hisDeep.map((r) => `${row(r)}${r.width?.kind === 'kept' ? ' (the width rule)' : ' (the measure)'}`));
   if (c.hisNotDiscussed?.length) part(false, 'his moves, not discussed, that the judge changes', ': his moves are not absolute unless discussed (the owner, 2026-12-06; PLAN.md §5.258): each change made like a session\'s and put in his review list, of high priority, never applied silently (also listed in the part above that changes it)', c.hisNotDiscussed.map(row));

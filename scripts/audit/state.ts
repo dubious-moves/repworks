@@ -164,9 +164,11 @@ export interface AuditState {
   /**
    * The measure's bars (rules.md section 3, PLAN.md §5.240): `hard`, a reply whose hardest of our next
    * three moves is hard is drilled for that from 1 in `hard` games (the owner, 2026-12-01: 5000). Absent,
-   * 5000. `audit.ts --hard-bar N` tries another for one run.
+   * 5000. `audit.ts --hard-bar N` tries another for one run. `practical` (PLAN.md §5.312): Practical rating our move 5 or
+   * more above every other one keeps a reply drilled only where that move is met 1 in `practical` games or more (the
+   * owner, 2026-12-22: 5000); a sacrifice or a hard decision stays drilled below it. Absent, 5000; `--practical-bar N`.
    */
-  bars?: { hard?: number };
+  bars?: { hard?: number; practical?: number };
   /**
    * How his moves are read (PLAN.md §5.258): `absolute: true` keeps his deeper lines for being his (§5.241, §5.242), as
    * before 2026-12-06; absent or false (the owner, 2026-12-06: "Don't treat any of "my moves" as absolute unless we've
@@ -302,7 +304,11 @@ export function parseAuditState(text: string): ReadState {
     if (isMap(o.width) && w['keep'] !== undefined && (!Array.isArray(w['keep']) || !(w['keep'] as unknown[]).every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('width.keep must be a list of lines from move 1');
   }
   if (o.his !== undefined && (!isMap(o.his) || !((o.his as Record<string, unknown>)['absolute'] === undefined || typeof (o.his as Record<string, unknown>)['absolute'] === 'boolean'))) errors.push('his must be { absolute (true or false) }');
-  if (o.bars !== undefined && (!isMap(o.bars) || !((o.bars as Record<string, unknown>)['hard'] === undefined || (typeof (o.bars as Record<string, unknown>)['hard'] === 'number' && ((o.bars as Record<string, unknown>)['hard'] as number) >= 1)))) errors.push('bars must be { hard (1 in this many games, 1 or more) }');
+  if (o.bars !== undefined) {
+    const b = o.bars as Record<string, unknown>;
+    const oneIn = (k: string) => b[k] === undefined || (typeof b[k] === 'number' && (b[k] as number) >= 1);
+    if (!isMap(o.bars) || !oneIn('hard') || !oneIn('practical')) errors.push('bars must be { hard, practical (each 1 in this many games, 1 or more) }, each optional');
+  }
   if (o.likely !== undefined && (!isMap(o.likely) || !((o.likely as Record<string, unknown>)['oneIn'] === undefined || (typeof (o.likely as Record<string, unknown>)['oneIn'] === 'number' && ((o.likely as Record<string, unknown>)['oneIn'] as number) >= 1)))) errors.push('likely must be { oneIn (1 in this many games, 1 or more) }');
   if (o.screen !== undefined) {
     const sc = o.screen as Record<string, unknown>;

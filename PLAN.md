@@ -19207,3 +19207,41 @@ first, counted on the home, on the study's list and the deck's, on the checklist
 over, the card's back with the summary and the text folded, back to the lesson, done with no ladder; and the cards first,
 "Lesson first" on a new card, back to the same card from the lesson's end, a miss naming the lesson, a lesson only anchored
 named beside, a card with no lesson as before).
+
+#### 5.312 A reach limit on "Practical 5+ stays drilled" (the owner, 2026-12-22, built)
+
+The owner, 2026-12-22, on the question "Limit how rare a reply may be when Practical 5+ keeps it drilled?": "Limit at 1 in
+5,000 games". A rarer reply is a clickable line, as for hard moves; a sacrifice or a hard decision stays drilled, by his rule
+of the same day ("Should be drilled because we're expected to sacrifice the bishop - not an easy decision to make on the
+fly", of a line reached 1 in 35,661).
+
+**The case.** 8... Qe7 at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 O-O 6. g4 Nxg4 7. Rg1 Qh4 8. Bg3: 7... Qh4 is reached
+1 in 2,804 and 8... Qe7 is 4 of its 28 games, so 1 in 19,628 (from the tree the batch simplify-bb4-2026-12-22 grew on the
+local index). The measure calls 9. a3 easy; Practical has it 68.5 against 61.2 for 9. Nf4, and that alone drilled it.
+
+- **The number** is `audit.json`'s `"bars": { "practical": 5000 }` (1 in that many games; `state.ts`), `--practical-bar N` for
+  one run of `judge` or `round`, 5,000 where neither says (`PRACTICAL_REACH`, `difficulty.ts`). `judge`'s head names it and
+  where it comes from. Strict, as the hard and mid bars are: at the bar counts, under it does not.
+- **Read at our move** (`practicalKeeps`, `judge.ts`): the gap counts at the reach where our move is met, as a hard move does
+  (§5.230), so a gap two moves down behind a rare reply no longer drills the common reply above it.
+- **A sacrifice or a hard decision** (`decisionIn`): one of our next three moves gives up two points or more on the board
+  (`scripts/audit/sacrifice.ts`: the best capture after it, the exchange on that square played out, less what the move took),
+  or is hard by the measure whatever its reach. The row says which (`..., but a sacrifice: <line> gives up 2 points`). It keeps
+  what is drilled: a hard reply under the hard bar with Practical 5+ is no longer a cut, and one in a comment is not drilled
+  for it. The hard bar is unchanged without Practical's gap. Not seen: a sacrifice of a pawn (said on the row, `leaves a pawn to
+  take`), and one that takes more than one capture to accept; those are read by the session and go into `width.keep`.
+- **What it prints**: `UNDER PRACTICAL'S LIMIT` on the row, its verdict `clickable: under Practical's limit`, and in `judge
+  --check` a part of its own, "drilled replies Practical's reach limit makes a clickable line". Kept as before: `width.keep`,
+  his exceptions, his discussed deeper lines, a reply a note leads into. `grow` reads the same judge and makes the same cuts
+  (`checkCuts`).
+
+**Counted on the study 1. Nc3** (2026-12-22, nothing written to it): `judge` on all ten chapters with the limit and without it
+(without it every row is as the judge before gave it: 5,405 rows of five chapters compared). 52 drilled replies become
+clickable lines, in 31 lines: 29 in "Jobava simplified", one each in the chapters on 1... Nf6 and 1... e5; 11 of the 31 are his
+own, 7 of them never discussed. 41 drilled replies in 23 lines stay drilled that the judge asked to cut before, 21 of the lines
+for a sacrifice or a hard decision. 8... Qe7 above already stands in a comment. The reach is the local index's as the batches
+recorded it, since a cloud container cannot ask the index; the batch that applies it gets its list from `judge --check` on his PC.
+
+**Seen, not changed:** `judge` on the whole of "Jobava simplified" did not end in five minutes, because the chapter has more
+versions in the history (604) than `whose.ts` keeps parsed (120), so each question reads them all again; with all of them kept it
+took 97 s in 2 GB. A batch judges a subtree and meets it less.

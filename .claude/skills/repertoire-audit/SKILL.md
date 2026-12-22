@@ -85,7 +85,9 @@ never, tokens never.
 9. **Drilled whenever unclear** (pass 2, and wherever a drill-or-clickable question comes up):
    `judge` marks it `UNCLEAR, SO DRILLED` with the reason. No second opinion, no essay on a reply.
    Except with an easy answer (the owner, 2026-12-01): `clickable: unclear, easy answer`, a line;
-   Practical 5+ above every other move stays drilled. The hard bar is 1 in 5,000 (PLAN.md §5.240).
+   Practical 5+ above every other move stays drilled where our move is met 1 in 5,000 games or more
+   (the owner, 2026-12-22; `audit.json`'s `bars.practical`; PLAN.md §5.312), and more rarely where one of our
+   next three moves is a sacrifice or a hard decision. The hard bar is 1 in 5,000 (PLAN.md §5.240).
 10. **Alternatives are drilled** (the owner, 2026-12-13; PLAN.md §5.283, §5.284; `rules.md`, "Alternative lines").
     Two moves of ours at one node are one choice in the app: the first variation the main move, the others its
     alternatives, any branch satisfying the review. Every tool reads each branch as drilled and judges its replies by

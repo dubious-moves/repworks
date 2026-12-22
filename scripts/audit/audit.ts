@@ -72,6 +72,9 @@
 //                  the bars (PLAN.md §5.240): hard from 1 in 5,000 (audit.json's "bars": { "hard": N }, or [--hard-bar N] for one
 //                  run, any command), mid from 1 in 5,000; the head names them; UNCLEAR, EASY ANSWER: a clickable line, not
 //                  drilled, unless Practical has our move 5+ above every other; UNDER THE HARD BAR where the bar before drilled
+//                  Practical 5+ keeps a reply drilled only where our move is met 1 in 5,000 or more (PLAN.md §5.312; audit.json's
+//                  "bars": { "practical": N }, or [--practical-bar N] for one run), or one of our next three moves is a sacrifice (2+
+//                  points on the board) or hard by the measure; else UNDER PRACTICAL'S LIMIT, a clickable line, listed apart by --check
 //                  (§5.242) --check lists apart: the replies that ride (one round cuts them with their line), those kept (a note,
 //                  THE END OF HIS DEEPER LINE), OUR MOVE FROM THE WALK (settle it at Practical first); the likely replies at a
 //                  line's last move from 1 in 20,000 (audit.json's "likely": { "oneIn": N }); paths relative, never the machine's
@@ -435,6 +438,7 @@ import { header, type Chapter, type MoveNode, type RootNode, type StudyMeta } fr
 import { answerOf, newestFirst, parseReviewList, positionKey, reviewCard, type ReviewList } from '../../src/core/study/reviewList.ts';
 import { writeStudyMeta } from '../../src/core/study/studyMeta.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
+import { givenUpAt } from './sacrifice.ts';
 import { answeredEach, shownUnderWords, type AnsweredList } from '../chapter-diff-lib.ts';
 import { gitSources, movedBy, type ChapterHistory } from '../chapter-diff-net.ts';
 import { commit as treeAt, git, openSide, readStudy, revParse, worktree, type Side, type StudyAt, tryGit } from '../data-repo.ts';
@@ -456,13 +460,13 @@ import { commentInventory, commentPositions, graftComments, measureWithComments,
 import { frontiersOf, NEXT_PLIES, walkBeyond, type Beyond } from './beyond.ts';
 import { measureOn, noteEnds, noteTargets, lineEndsOf, placesOf, placeText, WINDOW, type NoteRecord, type Place } from './notes.ts';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
-import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, lowestBar, MID_REACH, NODES, ratedText, rateLine, rateSubtree, setHardBar, type MoveRow, type ReplyRow } from './difficulty.ts';
+import { createMeasure, ENGINE, GUIDE_REACH, GUIDE_SHARE, HARD_REACH, HARD_REACH_BEFORE, hardestAfter, lowestBar, MID_REACH, NODES, PRACTICAL_REACH, ratedText, rateLine, rateSubtree, setHardBar, setPracticalBar, type MoveRow, type ReplyRow } from './difficulty.ts';
 import { discussedOf } from './discussed.ts';
 import type { DeviceEvent } from '../../src/core/progress/replay.ts';
 import { contactText, stormEnds, verdictOf, type StormVerdict } from './storms.ts';
 import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, reusablePool, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
-import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
+import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, checkCuts, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, linesPgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleFilter, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
 import { archiveText, batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, REUSE_DAYS, reuseWords, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type PracticalSummary, type SiblingMove } from './moves.ts';
@@ -616,33 +620,37 @@ function open(): Opened {
   }
 }
 
-/** Where the hard bar of this run came from (PLAN.md §5.240), for the judge's head. */
-let barsFrom = 'the default';
+/** Where each bar of this run came from (PLAN.md §5.240, §5.312), for the judge's head. */
+const barsFrom = { hard: 'the default', practical: 'the default' };
 
 /**
- * The hard bar for this run (§5.240): `--hard-bar N` (1 in N games, to try another for one run), else
- * audit.json's `bars.hard`, else the default (1 in 5,000). An audit.json that can't be read is left to
- * the command that reads it.
+ * The bars for this run: the hard bar (§5.240, `--hard-bar N`, audit.json's `bars.hard`) and the reach limit of Practical's
+ * 5+ (§5.312, `--practical-bar N`, `bars.practical`): the flag (1 in N games, to try another for one run), else audit.json,
+ * else the default (1 in 5,000 each). An audit.json that can't be read is left to the command that reads it.
  */
 function applyBars(o: Opened): void {
-  let n: number | undefined;
-  if (flags.has('hard-bar')) {
-    n = Number(flags.get('hard-bar'));
-    if (!(Number.isFinite(n) && n >= 1)) fail('--hard-bar takes one number N: a hard reply is drilled from 1 in N games (5000)');
-    barsFrom = '--hard-bar';
-  } else {
-    const text = notesOf(o).read(auditStatePath(o.sid));
-    const parsed = text === undefined ? undefined : parseAuditState(text);
-    if (parsed?.ok && parsed.state.bars?.hard !== undefined) {
-      n = parsed.state.bars.hard;
-      barsFrom = "audit.json's bars";
+  const text = notesOf(o).read(auditStatePath(o.sid));
+  const parsed = text === undefined ? undefined : parseAuditState(text);
+  const own = parsed?.ok ? parsed.state.bars : undefined;
+  const bar = (which: 'hard' | 'practical', what: string): number | undefined => {
+    const flag = `${which}-bar`;
+    if (flags.has(flag)) {
+      const n = Number(flags.get(flag));
+      if (!(Number.isFinite(n) && n >= 1)) fail(`--${flag} takes one number N: ${what} from 1 in N games (5000)`);
+      barsFrom[which] = `--${flag}`;
+      return 1 / n;
     }
-  }
-  setHardBar(n === undefined ? undefined : 1 / n);
+    const n = own?.[which];
+    if (n === undefined) return undefined;
+    barsFrom[which] = "audit.json's bars";
+    return 1 / n;
+  };
+  setHardBar(bar('hard', 'a hard reply is drilled'));
+  setPracticalBar(bar('practical', 'a reply where Practical has our move 5 or more above every other is drilled'));
 }
 
 /** The bars as the judge's head says them. */
-const barsText = () => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, both strict, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under the guide's reach or 2 points under its share, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
+const barsText = () => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom.hard}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, both strict, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under the guide's reach or 2 points under its share, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class where our move is met ${oneIn(PRACTICAL_REACH)} or more, from ${barsFrom.practical}, or among our next three moves is a sacrifice or a hard one; PLAN.md §5.312); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
 
 /**
  * The idea deck's own study (PLAN.md §5.245): `--deck` on gate, status, lock and unlock opens the study `--study` names
@@ -2524,6 +2532,7 @@ function discussedIn(o: Opened, state: AuditState | undefined, chapter: Chapter,
 function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined, chapters: readonly Chapter[] = [chapter], discussed?: (path: readonly string[]) => string | undefined, noNotes = false): JudgeRow[] {
   const screens = jsonFiles<{ rows: ScreenRow[] }>('screen').flatMap((x) => x.rows ?? []);
   const reports = (practicalFiles ? readJsonFiles<{ positions: PracticalPosition[] }>('practical', practicalFiles) : jsonFiles<{ positions: PracticalPosition[] }>('practical')).flatMap((x) => x.positions ?? []);
+  const start = startPosition(chapter);
   return judgeRows({
     ...(width ? { width } : {}),
     ...(above.length ? { above } : {}),
@@ -2551,6 +2560,8 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: 
       const text = at?.node.comments.join(' ') ?? '';
       return at && text ? shownInSentence(text, at.pos, path.at(-1)!, walk) : undefined;
     },
+    // The points a move of ours gives up (§5.312): a sacrifice stays drilled under Practical's reach limit.
+    ...(start ? { givesUp: (path: readonly string[]) => givenUpAt(start, path) } : {}),
     ...(flags.has('screen') ? { screen: screens } : {}),
     ...(flags.has('practical') || practicalFiles ? { practical: reports } : {}),
   });
@@ -4449,7 +4460,7 @@ async function roundCommand(): Promise<number> {
   const steps: { name: string; args: string[]; out: string; show?: true }[] = [
     { name: 'inventory', args: ['inventory', checkout, ...base, '--cache', need('cache'), '--out', `${at('inv')}.json`, ...shared(['explorer', 'offline'])], out: `${at('inv')}.txt` },
     { name: 'the walk (difficulty --inventory)', args: ['difficulty', checkout, ...base, '--inventory', `${at('inv')}.json`, '--cache', need('cache'), '--out', `${at('diff')}.json`, ...shared(['sf-cache', 'explorer', 'offline', 'width', 'hard-bar', 'ort-node'])], out: `${at('diff')}.txt` },
-    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width', 'hard-bar', 'base'])], out: `${at('judge-check')}.txt`, show: true },
+    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width', 'hard-bar', 'practical-bar', 'base'])], out: `${at('judge-check')}.txt`, show: true },
   ];
   let code = 0;
   for (const step of steps) {
@@ -6052,7 +6063,7 @@ async function growCommand(): Promise<number> {
     const j = judgeRowsFor(oR, chapterR, owned, owned, diff, keep.length ? { ...width.rule, keep: [...(width.rule.keep ?? []), ...keep] } : width.rule, practicalFiles, all);
     const singles = singleBranches(chapterR, prefix).filter((x) => !untouchedAt(j.untouched, x.path));
     const check = judgeCheck(j.rows.filter((r) => !r.untouched), singles, undefined, state.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {});
-    return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR), singles, cuts: [...check.cuts, ...check.bars, ...check.narrow] };
+    return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR), singles, cuts: checkCuts(check) };
   };
   const endsRule = endsRuleOf(state).rule;
   // --keep-below: a reply the study drills below the branch by the tree's own order is a move there, never a comment's line.
