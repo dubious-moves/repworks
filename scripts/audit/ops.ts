@@ -6,6 +6,7 @@ import { makeSan, parseSan } from 'chessops/san';
 import { parseGames } from '../../src/core/pgn/parse.ts';
 import { header, type Chapter, type MoveNode, type NodeData, type RootNode } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
+import type { CopySpec } from './copied.ts';
 import { lineOf, nodeAtSans, sansOf } from './study.ts';
 
 type TreeNode = RootNode | MoveNode;
@@ -30,6 +31,11 @@ export interface Ops {
   glyphs?: { at: string; nags: number[] }[];
   /** The move becomes the first of its position's moves (the main line there). */
   first?: string[];
+  /**
+   * Which of the `lines` were copied from another chapter, and from where (PLAN.md §5.309): changes no move; `apply` keeps
+   * each in audit.json's `copied`, so his moves among them still read as his.
+   */
+  copied?: CopySpec[];
 }
 
 export interface Applied {

@@ -45,7 +45,7 @@ checklist shows the card there with "linked: <why>".
    <data repo> --study <id> --file links.json` (`--dry-run` first). It checks each entry (the card
    exists, `at` plays and is a position of the study's lines, a reason is given) and writes the file in
    one stable form, adding what is not there already. Then `links.ts check` (stale links named, exit 1; redundant ones
-   named and kept, §5.303),
+   named and kept, §5.303; `changed since`: the rules below),
    `node scripts/validate-data.ts ../repworks-data`, commit and push the data repo's `main`.
 5. **Report** to the owner: how many cards were on the lines, how many linked (by part of the
    repertoire), how many left unplaced and why, any stale link. Say what was judged by reading and what
@@ -62,5 +62,9 @@ checklist shows the card there with "linked: <why>".
   them, or remove them by hand only at the owner's word.
 - A re-run after the repertoire or a deck changed: `scan` names the stale links (a card gone, a position
   no longer on the lines); remove those entries from the file by hand, or ask the owner.
+- `links.ts check` names a link **changed since** it was written (PLAN.md §5.309): the position stands, but the repertoire
+  now plays another move of ours on the way to it, at it, or against the first reply below it. Read its reason again: take
+  the entry out by hand, or write it anew, where it no longer holds (cards 13 and 13b's "bxc3 and Bd3, h4" after 5. Bd3
+  became 5. Ne2); a reason that still holds stays. Run it after every batch that changes a main move of the repertoire.
 - Idea cards must be enrolled (the deck study's ☰ menu, Make idea cards) before they show on the
   checklist: say so if the owner has none enrolled.

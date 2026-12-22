@@ -49,6 +49,8 @@ export interface GateOptions {
   pausesMs?: readonly number[];
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** A status read as no answer and tried again after the pauses (a remote server's 5xx); absent: every status is an answer. */
+  again?: (status: number) => boolean;
 }
 
 class GaveUp extends Error {}
@@ -68,7 +70,7 @@ const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
  * (Node's fetch honours it); an answer is read whole inside the slot and its time, so a slow body is
  * timed too, and handed on as an HttpResponse whose json() is ready.
  */
-export function createGate(base: (url: string, init?: { signal?: AbortSignal }) => Promise<HttpResponse>, o: GateOptions = {}): Gate {
+export function createGate(base: (url: string, init?: Parameters<Http>[1] & { signal?: AbortSignal }) => Promise<HttpResponse>, o: GateOptions = {}): Gate {
   const inFlight = Math.max(1, o.inFlight ?? LOCAL_IN_FLIGHT);
   const timeoutMs = o.timeoutMs ?? LOCAL_TIMEOUT_MS;
   const pauses = o.pausesMs ?? LOCAL_PAUSES_MS;
@@ -98,7 +100,7 @@ export function createGate(base: (url: string, init?: { signal?: AbortSignal }) 
   };
 
   /** One try: sent when a slot is free, given up after timeoutMs from then. */
-  async function once(url: string): Promise<HttpResponse> {
+  async function once(url: string, init?: Parameters<Http>[1]): Promise<HttpResponse> {
     await slot();
     const sent = now();
     const controller = new AbortController();
@@ -106,7 +108,8 @@ export function createGate(base: (url: string, init?: { signal?: AbortSignal }) 
     stats.sent++;
     try {
       const answer = (async () => {
-        const res = await base(url, { signal: controller.signal });
+        const res = await base(url, { ...init, signal: controller.signal });
+        if (o.again?.(res.status)) throw new GaveUp(`HTTP ${res.status}`);
         const body = res.ok ? await res.json() : undefined;
         return { status: res.status, ok: res.ok, json: () => Promise.resolve(body), ...(res.headers ? { headers: res.headers } : {}) } satisfies HttpResponse;
       })();
@@ -133,12 +136,12 @@ export function createGate(base: (url: string, init?: { signal?: AbortSignal }) 
     }
   }
 
-  async function ask(url: string): Promise<HttpResponse> {
+  async function ask(url: string, init?: Parameters<Http>[1]): Promise<HttpResponse> {
     const started = now();
     const reasons: string[] = [];
     for (let attempt = 0; ; attempt++) {
       try {
-        return await once(url);
+        return await once(url, init);
       } catch (e) {
         stats.failedTries++;
         reasons.push((e as Error).message);
@@ -156,7 +159,7 @@ export function createGate(base: (url: string, init?: { signal?: AbortSignal }) 
     }
   }
 
-  const http: Http = (url) => {
+  const http: Http = (url, init) => {
     const hit = kept.get(url);
     if (hit) {
       stats.kept++;
@@ -167,7 +170,7 @@ export function createGate(base: (url: string, init?: { signal?: AbortSignal }) 
       stats.kept++;
       return on;
     }
-    const p = ask(url).then((res) => {
+    const p = ask(url, init).then((res) => {
       if (res.ok) {
         if (kept.size >= KEPT_MAX) kept.delete(kept.keys().next().value!);
         kept.set(url, res);

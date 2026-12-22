@@ -18,7 +18,7 @@ import { fenKey, type ChessdbAnswer, type ChessdbLine } from '../../src/core/exp
 import { chessdbInFlightFromEnv, createFileCache, limiterFile } from '../practical-lib.ts';
 import type { Compacted } from '../cachefile.ts';
 import { localCacheKey, pastIndex, plyOf, sourceText, type ExplorerSource, type LocalIndex } from '../explorer-source.ts';
-import { createGate, isLocalUrl, localGate, type Gate, type GateOptions } from '../local-gate.ts';
+import { createGate, gateEnv, isLocalUrl, localGate, type Gate, type GateOptions } from '../local-gate.ts';
 
 /** The owner's filter: the app's default (blitz, rapid and classical; ratings 1600 to 2500). */
 export const FILTER: ExplorerFilter = { speeds: [...DEFAULT_PREFS.speeds], ratings: [...DEFAULT_PREFS.ratings] };
@@ -82,6 +82,34 @@ export const nodeHttp = ((url: string, init?: Parameters<Http>[1] & { signal?: A
   return fetch(url, timed ? { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) } : init) as unknown as ReturnType<Http>;
 }) as Http;
 
+/** Lichess's rate-limit refusals in a row (a minute waited after each) after which a command stops: another process, or another tool, is using the token's allowance. */
+export const LICHESS_REFUSALS = 5;
+
+/**
+ * Lichess's explorer asked as the local one is (PLAN.md §5.309; the batch swap-ne2-2026-12-21: `moves --since` sat about 5
+ * minutes with one connection to explorer.lichess.org open and nothing said): each request timed by a timer of its own from
+ * when it is sent (30 s), tried again after 2, 5 and 15 s where no answer comes or the server answers 5xx, then the command
+ * stops, the request named. A 429 is passed on (the client's limiter waits a minute and asks again), but not without end:
+ * after LICHESS_REFUSALS in a row the command stops too. `stopped` on the error: words, not a stack, and exit 2.
+ */
+export function lichessHttp(base: Http, o: GateOptions = {}): Http {
+  const gate = createGate((url, init) => base(url, init as Parameters<Http>[1]), { again: (status) => status >= 500, ...o });
+  let refused = 0;
+  const stop = (words: string) => Object.assign(new Error(`${words} Run the same command again: it resumes from the cache.`), { stopped: true });
+  return async (url, init) => {
+    if (!url.startsWith(EXPLORER_BASE)) return base(url, init);
+    let res: Awaited<ReturnType<Http>>;
+    try {
+      res = await gate.http(url, init);
+    } catch (e) {
+      throw stop(`Lichess's explorer stopped answering: ${String((e as Error)?.message ?? e)}.`);
+    }
+    refused = res.status === 429 ? refused + 1 : 0;
+    if (refused > LICHESS_REFUSALS) throw stop(`Lichess's explorer refused ${refused} requests in a row for its rate limit (HTTP 429), a minute waited after each: something else is using the token's allowance.`);
+    return res;
+  };
+}
+
 const DAY = 24 * 3600 * 1000;
 
 /** Whether a local server's /info answers within a few seconds: said when a request to it fails. */
@@ -113,7 +141,7 @@ export function createLookups(o: { cacheDir: string; token: string; offline?: bo
   // Which positions were asked over the network, by lookup: what the counts call asked; the rest came from the cache folder.
   const fetched = { explorer: new Set<string>(), chessdb: new Set<string>() };
   const seen = { explorer: new Map<string, boolean>(), chessdb: new Map<string, boolean>() };
-  const http0 = o.http ?? nodeHttp;
+  const http0 = lichessHttp(o.http ?? nodeHttp, { ...(o.http ? {} : gateEnv()), ...(o.sleep ? { sleep: o.sleep } : {}), ...o.gate });
   const watched: Http = (url, init) => {
     const board = /[?&](?:fen|board)=([^&]+)/.exec(url)?.[1];
     if (board) {

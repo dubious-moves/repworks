@@ -63,6 +63,14 @@ never, tokens never.
    never changed unasked and never asked twice. His other moves are judged as any built move, and
    every change to one is listed apart (`HIS, NOT DISCUSSED`) and goes into his review list, of
    high priority, never applied silently. A finding on his text is a question to him, not an edit.
+   **Lines copied from another chapter are named** (PLAN.md §5.309): whose a move is, is read from the commit that brought
+   it, and a swap's commit is yours. So an ops entry whose `lines` come from another chapter (a trial put into the
+   repertoire, a chapter split or archived) says so, `"copied": [{ "from": "<study id>/<chapter id>@<commit>", "at": "<the
+   line to and with the first move copied>" }]`, the commit the one you read the source at; `apply` keeps it in audit.json's
+   `copied` (commit audit.json with the chapter) and his moves, comments and answers there stay his. `put-chapter` from a PGN
+   and `add-chapters` take `--copied`, `--copied-at`. `COPIED?` at the end of `apply` names lines that look copied and say
+   nothing: state them (`$A copied $D --study $S --chapter C --from … --at …`), then read `$A copied … --chapter C`: how many
+   of the copied moves read as his.
 5. **Full lines** in everything he reads: from move 1, never cut. In a chapter's comment a
    clickable line in parentheses continues from the commented move; prose stays outside them.
 6. **Short texts**, held by `lint --notes` and `lint --list` (`too long`): a summary is one or two
@@ -198,8 +206,8 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   line, and stop. The session's id: `get_session` with no id, or `CLAUDE_CODE_REMOTE_SESSION_ID`.
   `lock` says `REFUSED` when another session holds it (younger than 6 hours): stop, and say so.
 - **The idea deck has its own lock** (§5.245): a session that writes the deck (`audit.json`'s `deck.study`)
-  runs `status`, `gate`, `lock` and `unlock` with `--study $S --deck` (or `--study <deck id>`), never the audit
-  study's lock; a batch on the study is not held by the deck's lock, nor the deck by the batch's.
+  runs `status`, `gate`, `lock` and `unlock` with `--study $S --deck` (or `--study <deck id>` alone, never the deck's id
+  with `--deck`), never the audit study's lock; a batch on the study is not held by the deck's lock, nor the deck by the batch's.
   `audit.json`'s `deck.chapters` (chapter ids) reads the deck against those chapters alone, the move orders they
   only note as transposing counted by the explorer's shares, in `check --deck` and `rep`.
 - **A shallow checkout**: the gate never reads the commit where the history is cut as his edit; it says

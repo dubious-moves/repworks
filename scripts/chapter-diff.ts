@@ -53,7 +53,10 @@
 //                  the position's summary in your words (PLAN.md §5.222): one sentence, what
 //                  changed and why, every move with its number; the panel shows it first, in
 //                  place of the one it computes. A note on a changed move may hold a summary
-//                  alone ("text": "").
+//                  alone ("text": ""). On a chapter that starts from a FEN (an idea deck's card)
+//                  "moves" are read from the chapter's own start ("6. g4 Nxg4"), or as the whole
+//                  line from move 1 through it; "chapter" names the card (PLAN.md §5.309); no moves
+//                  at all ("") is the chapter's start, where its first comment stands.
 //   --out FILE     write the list there instead of printing it
 //
 // Examples:

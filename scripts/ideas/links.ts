@@ -15,16 +15,21 @@
 // `check` reads the written file against the repo: stale links are named, exit 1. It also names the links
 // that add nothing now that the checklist follows notes (PLAN.md §5.303): every checklist line (the lines
 // picked) whose positions hold the link's position finds the card by a position of its own, past a note or
-// not. Those are listed as "redundant", kept, exit 0 for them alone.
+// not. Those are listed as "redundant", kept, exit 0 for them alone. And it names a link whose way changed since it was
+// written (PLAN.md §5.309): the position still stands, but the repertoire plays another move of ours on the line to it, at
+// it, or against the first reply after it, than in the commit that wrote the link; "changed since", with the reason to read
+// again, exit 0 for those alone. It reads the data repo's history (a shallow checkout or a folder with no git says so).
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ideaLinksPath } from '../../src/core/data/layout.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { readTree } from '../read-tree.ts';
-import { checkNewLinks, mergeLinks, parseIdeaLinks, scan, scanText, type NewLink } from './links-lib.ts';
+import { changedOnWay, checkNewLinks, mergeLinks, parseIdeaLinks, scan, scanText, type NewLink } from './links-lib.ts';
 import { writeIdeaLinks } from '../../src/core/ideas/links.ts';
 import { readChecklist, redundantLinks } from '../checklist-notes-lib.ts';
 import { deckCards } from './links-lib.ts';
+import { commit as treeAt, git } from '../data-repo.ts';
+import type { StudyChapters } from '../../src/core/repertoire/files.ts';
 
 const [command, dir, ...rest] = process.argv.slice(2);
 const flags = new Map<string, string>();
@@ -51,6 +56,57 @@ const existing = files.has(path) ? parseIdeaLinks(files.get(path)!) : undefined;
 if (existing && !existing.ok) die(`${path} can't be read (${existing.errors.join('; ')}): fix or remove it first`);
 const links = existing?.ok ? existing.value.links : [];
 
+/** The links whose way changed since the commit that wrote each (its card, position and reason as they stand), in words. */
+function changedSince(): string[] {
+  let log: { hash: string; day: string }[];
+  try {
+    log = git(dir!, 'log', '--format=%H %cs', '--', path).split('\n').filter(Boolean).map((l) => ({ hash: l.slice(0, 40), day: l.slice(41) }));
+  } catch {
+    return ['changed since: not checked (no git history here)'];
+  }
+  const at = log.map((c) => {
+    try {
+      const was = parseIdeaLinks(git(dir!, 'show', `${c.hash}:${path}`));
+      return { ...c, links: was.ok ? was.value.links : [] };
+    } catch {
+      return { ...c, links: [] };
+    }
+  });
+  const then = new Map<string, StudyChapters | undefined>();
+  const studyAt = (hash: string) => {
+    if (!then.has(hash)) {
+      const tree = treeAt(dir!, hash);
+      const folder = `studies/${sid}/`;
+      const own = new Map(tree.list(`studies/${sid}`).flatMap((f) => {
+        const text = tree.read(`${folder}${f}`);
+        return text === undefined ? [] : [[`${folder}${f}`, text] as const];
+      }));
+      then.set(hash, studiesFromFiles(own).studies.find((s) => s.sid === sid));
+    }
+    return then.get(hash);
+  };
+  const found: string[] = [];
+  let oldest = 0;
+  for (const l of links) {
+    // The commit that wrote it: the oldest of the newest run of the file's versions that hold it as it stands.
+    let wrote: { hash: string; day: string } | undefined;
+    for (const c of at) {
+      if (!c.links.some((x) => x.deck === l.deck && x.cid === l.cid && x.key === l.key && x.why === l.why)) break;
+      wrote = c;
+    }
+    if (!wrote) continue;
+    if (wrote.hash === at.at(-1)?.hash) oldest++;
+    const was = studyAt(wrote.hash);
+    const changes = was ? changedOnWay(was, study!, l.at) : [];
+    if (changes.length) found.push(`  ${l.deck}/${l.cid} at "${l.at}" (written ${wrote.day}, ${wrote.hash.slice(0, 7)}): ${changes.map((c) => `after ${c.line} we played ${c.was.join(', ')}, now ${c.now.join(', ')}`).join('; ')}. Its reason: "${l.why}"`);
+  }
+  const shallow = oldest > 0 && git(dir!, 'rev-parse', '--is-shallow-repository').trim() === 'true';
+  return [
+    ...(found.length ? [`changed since (kept): ${found.length} link(s) with another move of ours on their way than when they were written; read each reason again, and take the link out or write it anew where it no longer holds`, ...found] : [`changed since: none (our moves on each link's way are those of the day it was written)`]),
+    ...(shallow ? [`changed since: ${oldest} link(s) are as old as this shallow checkout's history or older: compared from there only (git fetch --depth=20000 origin main)`] : []),
+  ];
+}
+
 if (command === 'scan') {
   const result = scan(studies, sid, { ...(side ? { side } : {}), ...(flags.get('deck') ? { deck: flags.get('deck')! } : {}), links })!;
   console.log(flags.has('json') ? JSON.stringify(result, null, 2) : scanText(result));
@@ -66,6 +122,7 @@ if (command === 'scan') {
     console.log(`redundant (kept): ${redundant.length} link(s) whose card every checklist line it is on finds by a position of its own`);
     for (const r of redundant) console.log(`  ${r.name} (${r.link.deck}/${r.link.cid}) at ${r.link.at}: checklist line ${r.items.join(', ')}${r.pastNote ? ', past a note' : ''}`);
   }
+  for (const line of changedSince()) console.log(line);
   process.exit(problems.length ? 1 : 0);
 } else {
   const from = flags.get('file');

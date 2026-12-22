@@ -75,13 +75,13 @@
 //                  (§5.242) --check lists apart: the replies that ride (one round cuts them with their line), those kept (a note,
 //                  THE END OF HIS DEEPER LINE), OUR MOVE FROM THE WALK (settle it at Practical first); the likely replies at a
 //                  line's last move from 1 in 20,000 (audit.json's "likely": { "oneIn": N }); paths relative, never the machine's
-//   moves        --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
+//   moves        --since REV --cache DIR --dir DIR [the options below]: every chapter the working tree changed; never with --chapter or --line
+//                or --chapter C [--line "<moves>"] --cache DIR --dir DIR [--offline] [--sf-cache DIR] [--ort-node DIR]
 //                  [--clickables c.json] [--chessdb-offline] [--games-ask] [--no-practical] [--nodes N] [--explorer ADDRESS]
 //                  [--no-practical-screen] [--practical-screen-depth 1|3|5] [--practical-gap N] [--sibling-gap N]
 //                  [--games-disagree P,G,Z] [--reuse-days N] [--no-reuse] [--bands default|"name=spec;…" [--thin 20]]
 //                  --bands: each flagged row's moves in the games by rating band and speed (as compare's: raw ±SE and at
 //                  equal Elo, THIN under --thin games, their order by band and THE ORDER CHANGES), under the table
-//                or --since REV --cache DIR --dir DIR [the same options] (no --chapter: every chapter the working tree changed)
 //                  the screen in two parts (PLAN.md §5.256): Stockfish, then Practical at d3 at every position with a move of
 //                  ours (the panel's own rows and our move, the study's flags; resumed from DIR/practical/p3-screen_out.json):
 //                  PRACTICAL where another candidate is 3+ points above ours (audit.json's "screen": { "practicalGap": N }),
@@ -127,7 +127,13 @@
 //                  the subtree as it stood, judged by today's rules, against the chapter now; it writes nothing to the study;
 //                  a reply it lists that stands in a comment today is marked IN A COMMENT, and the replies in today's comments
 //                  that the judge would drill are listed after them
-//   put-chapter  --chapter C --from REV|file.pgn [--dry-run]: the chapter put back to that version (needs the lock)
+//   put-chapter  --chapter C --from REV|file.pgn [--dry-run]: the chapter put back to that version (needs the lock);
+//                  the version's commit is recorded in audit.json's copied; a PGN file made from another chapter:
+//                  --copied "<study id>/<chapter id>@<commit>" [--copied-at "<line>"] (PLAN.md §5.309)
+//   copied       --chapter C [--all]: the copies recorded into the chapter (audit.json's copied) and whose their moves read;
+//                  --from "<study id>/<chapter id>@<commit>" [--at "<the line to and with the first move copied>"] [--to
+//                  "<its line here, where another order>"] [--below] [--by NAME] [--dry-run] records one made before (§5.309):
+//                  a move a session's commit copied reads as its author's there, in every command that reads whose a move is
 //   lines        [--chapter C] [--line "<moves>"] [--since REV] [--sf [--nodes N] [--sf-cache DIR]] [--out lines.txt]
 //                  --out: the file says NOT COMPLETE until the last comment is in (a cut-off run can't pass for whole)
 //                  --since REV: the comments new or changed since REV, and of them only the lines no comment of the study had
@@ -164,7 +170,10 @@
 //                  refused when they take a branch out of a choice whose position stays (an alternative removed or merged
 //                  into a comment, or the main move; [--drop-alternatives] where his word is behind it, §5.284);
 //                  a base per file, --ops a.json@REV,b.json@REV2 (§5.258): each file's chapters must have no commit since its
-//                  base (refused with the commits named), then all are applied on HEAD in the order given
+//                  base (refused with the commits named), then all are applied on HEAD in the order given;
+//                  an entry's "copied": [{ "from": "<study id>/<chapter id>[@<commit>]", "at": "<line>", "to"?, "below"? }]
+//                  says which lines came from another chapter (the commit: --base): kept in audit.json's copied, so his moves
+//                  among them still read as his (§5.309); COPIED? names lines that look copied and say nothing
 //   lint         --notes notes.json | --list NAME | --since REV [--cache DIR [--offline] [--sf-cache DIR]]
 //                  --notes and --list: every note's and summary's words, one rule for both (a run of moves stands from move 1,
 //                  on the position's line, branching off at its last two moves, or after a line from move 1 in its sentence;
@@ -179,7 +188,7 @@
 //   rep          --out rep.pgn --cache DIR [--offline]: the deck check's repertoire (audit.json's deck.chapters: those chapters
 //                  alone, with the move orders they only note as transposing added as leaves with their shares)
 //   close-calls  --chapter C --cache DIR [--offline] [--out cc.json] [--practical positions.json]
-//   add-chapters --from study.pgn [--names "A,B"]
+//   add-chapters --from study.pgn [--names "A,B"] [--copied "<study id>/<chapter id>@<commit>" [--copied-at "<line>"]] (§5.309)
 //   cache-pull   --store DIR [--cache DIR] [--sf-cache DIR]   (no checkout: the store is a folder of a repo for sessions)
 //   cache-push   --store DIR [--cache DIR[,DIR…]] [--sf-cache DIR[,DIR…]]
 //                  --sf-cache: Stockfish's answers too, by engine build (pulled: this checkout's builds only; §5.227)
@@ -295,8 +304,12 @@
 //                  No row, or a row not read near the top: Practical with Maia's replies (--maia-only) first; a move that still
 //                  rests on the engines alone is ENGINE ONLY, or SHARP where the position passes the test (an only move,
 //                  1.00+ ahead of the second; a check, capture or promotion 0.50+ ahead; in check: audit.json's grow.sharp
-//                  only, tactic); --explore-out writes the SHARP positions written as one PGN for cdbexplore (his rule of
-//                  2026-12-16: "practical eval should have more weight than raw Stockfish").
+//                  only, tactic); --explore-out writes the SHARP and ENGINE ONLY positions, in the tree and in comment lines, as
+//                  one PGN for cdbexplore (his rule of 2026-12-16: "practical eval should have more weight than raw Stockfish").
+//                  With --keep-below, a kept line that ends on the opponent's move is ended on ours by the same rules, or named
+//                  in grow.md's head with why not (engines only, no game, the budget; §5.309). ChessDB's answers an exploration
+//                  made stale are dropped before the run, as moves does; a value of Maia's re-ask is set against another row's
+//                  on Maia's run, never against Practical's own.
 //                  --after: grown on the study with that decision's ops applied first (apply both, in that order): its
 //                  moved orders are seen by this run's cuts, and its root is judged again on the result of both (a reply it
 //                  left in a comment that is now to be drilled is drilled to the answer the comment gives; one with none, a
@@ -304,6 +317,8 @@
 //                  deep mode (the owner, 2026-12-16): grown as deep as the existing system (the median reach of its drilled
 //                  line ends; --deep-floor: 1 in N), a reply's share Maia 3's likelihood where the games after our move are under
 //                  --thin, drilled whole to that depth; grow.md's Depth section sets both trees' line ends side by side.
+//                  Then the move bar (§5.309): line ends carried on by their most played reply alone, as few as bring the
+//                  median line end within compare.depth.moves of the other's; where the reach bar forbids it, said at once.
 //                  a system's subtree grown under the audit's own rules (PLAN.md §5.289), writing nothing to the study: from the
 //                  position where we move, our move by the close-call rules (Practical d5 over the panel's rows; the rows within
 //                  3 at depth 7 and Stockfish, side by side; ChessDB's best where Practical's top is UNVALUED; at depth 7 a plan
@@ -445,7 +460,7 @@ import { batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, REUSE_DAYS, reuseWords, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type PracticalSummary, type SiblingMove } from './moves.ts';
 import { alternativesTakenText, changedMovesAll, coverage, moveId, screenedText, type ChangedMoves, type OurMove, type ScreenedMove } from './since.ts';
 import { parseSteps, stepsReport } from './steps.ts';
-import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintPriorities, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch } from './lint.ts';
+import { blanked, keptPart, linesStand, lintComment, lintLength, lintMarks, lintPriorities, lintSize, lintSummaries, lintSummaryLines, positionWords, standsMatch, startPly } from './lint.ts';
 import { createLookups, FILTER, nodeHttp, planText, type Lookups } from './lookups.ts';
 import { chessdbInFlightFromEnv } from '../practical-lib.ts';
 import { EXPLORER_ENV, explorerSetting, NO_RATINGS, openSource, sourceKey, sourceText, type ExplorerSetting, type ExplorerSource } from '../explorer-source.ts';
@@ -466,14 +481,14 @@ import { alternativesText, dropAlternatives, type AlternativeLine, type Alternat
 import { LOSING_PAWNS, rankSiblings, SAME_GAP, sfKey, siblingAsks, siblingMoves, siblingPositions, siblingCounts, siblingFindings, siblingText, recaptureText, inLine, TWIN_RULE, twins, twinText } from './siblings.ts';
 import { fetchAll as fetchAllOf, partSteps, partsText, sumParts, ticking, type Part } from './parts.ts';
 import { poolsReport, poolsText, type PoolsIn, type PoolsReport } from './pools.ts';
-import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, newOrphans, edgeId, GROW_DEFAULTS, growSettings, lineOfPath, newTree, onBranch, onStanding, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowNode, type GrowReply, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
+import { applied, assignPaths, callsOf, canonical, cutAndReroot, drillFromComment, endLeft, keyAfter, newOrphans, withEnds, GROW_DEFAULTS, growSettings, lineOfPath, newTree, onBranch, onStanding, positionAt, treeLines, treeReplies, withLines, withMore, writtenAt, type GrowNode, type GrowReply, type GrowTree, type ReportCandidate, type TreeLines } from './grow.ts';
 import { CONFLICT_DEFAULTS, conflictOf, enginesGap, prepared, RISK_DEFAULTS, refutedBy, riskOf, worstLine, worstLineText, type PreparedNode, type ReplyValue } from './risk.ts';
 import { beforeOf, eloRead, eloText, type EloRead } from './equalelo.ts';
 import { bandMovesText, bandOrderText, bandText, parseBands, type Band, type BandCell } from './compare.ts';
 import { keptScreens, keptScreensAround } from './kept.ts';
 import { compareTable, deepScore, depthNotice, depthOf, depthPairs, depthText as systemDepthText, depthUnequal, DEPTH_TOLERANCE, firstText, judgeCounts, oursIn, positionsBelow, riskOver, THIN_GAMES, weighted, type DecisionCell, type OurPosition, type SystemColumn } from './compare.ts';
 import { otherSystem, systemAtText, systemsAt, type SystemAt, type SystemSource } from './systemsat.ts';
-import { aimFloor, decide, deepEndReaches, growLoop, lineEnds as systemLineEnds, pastGamesText, reachPastGames, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type LineEnd, type PastGames, type PracticalAsk, type Reading } from './growrun.ts';
+import { aimFloor, carryOn, decide, deepEnds, growLoop, lineEndNodes, lineEnds as systemLineEnds, narrowStep, pastGamesText, reachBelow, reachPastGames, riskAfter, siblingsAfter, spreadOf, spreadText, type Decided, type GrowOpts, type GrowPorts, type LineEnd, type PastGames, type PracticalAsk, type Reading } from './growrun.ts';
 import { studiesFromFiles } from '../../src/core/repertoire/files.ts';
 import { DEFAULT_ROUTE_MOVES } from '../../src/core/train/pools.ts';
 import { parseSettings, SETTINGS_FILE } from '../../src/core/train/settings.ts';
@@ -481,6 +496,7 @@ import { lineMarksOf, markLines } from '../../src/core/train/paused.ts';
 import { combineIndex, indexChapter } from '../../src/core/repertoire/index.ts';
 import { Replay } from '../../src/core/progress/replay.ts';
 import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
+import { copyRef, copyText, sourcePath, withCopy, type CopyRecord, type CopySpec } from './copied.ts';
 import { auditStatePath, auditStateText, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
 import { gateOf, gatePaths, gateWords, hisWordNote, withHisWord, type Gate, type GateCommit, type HisWord } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
@@ -488,7 +504,7 @@ import { wentNowhere, wentNowhereText } from './deps.ts';
 import { chapterName, clickableLines, continuedTwice, continuedTwiceAt, findChapter, isTransposeNote, lineKey, lineOf, lineStamp, lineStamps, nodeAtSans, ownerCheck, readingNotes, sansOf, sideOf, studyStamp, subtreeCounts, theirLeaves, transposeNotes, twoMoves, visits, type NoteHomes, type TreeNode } from './study.ts';
 
 const USAGE = readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//   ')).map((l) => l.slice(3)).join('\n');
-const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below', 'regrow']);
+const BOOLEAN = new Set(['no-reuse', 'prepared', 'no-batches', 'ask', 'deck', 'offline', 'check', 'dry-run', 'sf', 'help', 'json', 'all', 'fresh', 'again', 'push', 'no-push', 'no-fetch', 'no-sweep', 'no-depth', 'findings', 'no-practical', 'no-practical-screen', 'chessdb-ask', 'chessdb-offline', 'games-ask', 'drop-notes', 'drop-alternatives', 'no-judge', 'keep-below', 'regrow', 'below']);
 const [command, ...args] = process.argv.slice(2);
 /** The usage lines of a command that name a flag: what to give it, for a flag given with no value. */
 function usageOf(cmd: string | undefined, flag: string): string {
@@ -632,8 +648,11 @@ const notesOf = (o: Opened) => worktree(o.side.dir);
 function openGated(): Opened & { deckOf?: string } {
   const o = open();
   if (flags.has('deck')) {
-    const d = (stateOrUndefined(o) ?? fail(`--deck: ${auditStatePath(o.sid)} is missing, so no deck is named`)).deck;
-    if (!d) fail(`--deck: ${auditStatePath(o.sid)} names no deck (its "deck")`);
+    // --study named the deck itself (the batch deck-ne2-2026-12-22): --deck wants the study it is the deck of; the form that works is named.
+    const audit = auditOfDeck(o);
+    const works = audit ? `: ${o.sid} is itself the deck of ${audit}. Give ${command} --study ${audit} --deck, or --study ${o.sid} without --deck (the same lock)` : '';
+    const d = (stateOrUndefined(o) ?? fail(`--deck: ${auditStatePath(o.sid)} is missing, so no deck is named${works || '. Give the audited study, --study <its id> --deck, or the deck alone, --study <deck id> without --deck'}`)).deck;
+    if (!d) fail(`--deck: ${auditStatePath(o.sid)} names no deck (its "deck")${works}`);
     try {
       const study = readStudy(o.side.tree, o.side.where, d.study);
       return { side: o.side, study, sid: study.meta.id, deckOf: o.sid };
@@ -828,21 +847,61 @@ async function equalAt(L: Lookups, path: readonly string[], san: string, ratings
 }
 
 /**
+ * A run of equal-Elo reads (`equalAt`, one after another at Lichess's 16 requests a minute) said as it goes (PLAN.md §5.309:
+ * it ran minutes with no word, and a batch took it for stuck): how many positions the cache has and how many are asked
+ * first, then a line a minute. `reads`: each position and move to read, for the count; `work` calls `did` after each.
+ */
+async function equalSaid<T>(L: Lookups, what: string, reads: readonly { path: readonly string[]; san: string }[], work: (did: () => void) => Promise<T>): Promise<T> {
+  const fens = new Set<string>();
+  for (const r of reads) {
+    const pos = positionAt(r.path);
+    const mv = pos ? parseSan(pos, r.san) : undefined;
+    if (!pos || !mv) continue;
+    fens.add(makeFen(pos.toSetup()));
+    pos.play(mv);
+    fens.add(makeFen(pos.toSetup()));
+  }
+  const plan = await L.plan([...fens]);
+  if (plan.ask) note(planText(plan, `${what}: equal Elo from Lichess's explorer`));
+  const c0 = L.counts().explorer;
+  let done = 0;
+  const tick = ticking(() => `  ${what}: equal Elo: ${done} of ${reads.length} move(s) (${L.counts().explorer.cache - c0.cache} position(s) from the cache, ${L.counts().explorer.asked - c0.asked} asked of Lichess's explorer${L.stats().explorer429 ? `, ${L.stats().explorer429} refused for its rate limit and asked again a minute later` : ''})`, note);
+  try {
+    return await work(() => done++);
+  } finally {
+    tick.stop();
+  }
+}
+
+/** The reads asked ahead, said as they go; what follows reads the same answers from the cache (`compare`, `--bands`). */
+const equalAhead = (L: Lookups, what: string, reads: readonly { path: readonly string[]; san: string }[], ratings?: readonly number[]): Promise<void> => equalSaid(L, what, reads, async (did) => {
+  for (const r of reads) {
+    await equalAt(L, r.path, r.san, ratings);
+    did();
+  }
+});
+
+/**
  * The line ends' last moves at equal Elo (the owner, 2026-12-16), where it can decide one: on `minGames` games or more and
  * under `bad` + 10 by the games' own score (a gap moves a score a few points; one over that is no bad end either way).
  */
 async function endsAtEqual(L: Lookups, chapter: Chapter, ends: readonly (readonly string[])[], games: (fen: string) => CompactExplorer | undefined, rule: EndsRule): Promise<(path: readonly string[]) => EloRead | undefined> {
   const side = sideOf(chapter);
   const got = new Map<string, EloRead>();
-  for (const path of ends) {
+  const near = ends.filter((path) => {
     const at = nodeAtSans(chapter, path);
     const ex = at ? games(makeFen(at.pos.toSetup())) : undefined;
     const raw = ex ? scoreOf(ex, side) : undefined;
     const n = ex ? (ex.white ?? 0) + (ex.draws ?? 0) + (ex.black ?? 0) : 0;
-    if (raw === undefined || n < rule.minGames || raw >= rule.bad + 10 || !path.length) continue;
-    const eq = await equalAt(L, path.slice(0, -1), path.at(-1)!);
-    if (eq) got.set(path.join(' '), eq);
-  }
+    return raw !== undefined && n >= rule.minGames && raw < rule.bad + 10 && path.length > 0;
+  });
+  await equalSaid(L, 'the line ends', near.map((path) => ({ path: path.slice(0, -1), san: path.at(-1)! })), async (did) => {
+    for (const path of near) {
+      const eq = await equalAt(L, path.slice(0, -1), path.at(-1)!);
+      did();
+      if (eq) got.set(path.join(' '), eq);
+    }
+  });
   return (p) => got.get(p.join(' '));
 }
 
@@ -888,13 +947,31 @@ function ownerFiles(o: Opened, state: AuditState): { cid: string; file: string; 
  * original file's moves and its comments' lines (by position and move, whatever the order), his
  * decisions (corrections.md, audit.json's exceptions), else the commit that brought it; a move of no
  * known writer reads as his. `owned`: whether audit.ts names an original file of his for the chapter
- * (without one, the commits alone say it, and the command says so).
+ * (without one, the commits alone say it, and the command says so). A move a session's commit copied from another chapter
+ * (audit.json's `copied`, PLAN.md §5.309) reads as it does there: by the source study's files and that chapter's commits.
  */
-function whoseMoveOf(o: Opened, state: AuditState | undefined, chapter: Chapter): { of(path: readonly string[]): Pick<MoveFlag, 'his' | 'writer'>; owned: boolean } {
+function whoseMoveOf(o: Opened, state: AuditState | undefined, chapter: Chapter, depth = 0): { of(path: readonly string[]): Pick<MoveFlag, 'his' | 'writer'>; owned: boolean } {
   const owners = state ? ownerFiles(o, state).filter((f) => f.cid === chapter.id) : [];
   const corrections = notesOf(o).read(`notes/${o.sid}/corrections.md`) ?? '';
   const mine = ownerMoves(owners.map((f) => f.chapter), sideOf(chapter));
   const writerOf = moveWriterOf(o, chapter);
+  const sources = copySourcesOf(o, state, chapter, depth).map((src) => {
+    let who: ReturnType<typeof whoseMoveOf> | undefined;
+    return { ...src, of: (path: readonly string[]) => (who ??= whoseMoveOf(src.o, src.state, src.chapter, depth + 1)).of(path) };
+  });
+  const byCommit = (path: readonly string[]): Pick<MoveFlag, 'his' | 'writer'> => {
+    const w = writerOf(path);
+    if (w.by === 'session') {
+      for (const src of sources) {
+        const there = src.covers(w.commit) ? src.path(path) : undefined;
+        if (!there) continue;
+        const got = src.of(there);
+        const from = `; copied here from ${src.words}${w.commit ? ` by a session's commit ${w.commit.slice(0, 7)}` : ''}`;
+        return { ...(got.his ? { his: `${got.his}${from}` } : {}), ...(got.writer ? { writer: `${got.writer}${from}` } : {}) };
+      }
+    }
+    return moveWho(w);
+  };
   const memo = new Map<string, Pick<MoveFlag, 'his' | 'writer'>>();
   const of = (path: readonly string[]): Pick<MoveFlag, 'his' | 'writer'> => {
     const key = path.join(' ');
@@ -911,11 +988,112 @@ function whoseMoveOf(o: Opened, state: AuditState | undefined, chapter: Chapter)
           ? { his: 'named in corrections.md (a decision or correction of his)' }
           : (state?.exceptions ?? []).some((e) => sansOf(e).length === path.length + 1 && sansOf(e).slice(0, -1).every((x, i) => x.replace(/[+#!?]/g, '') === path[i]!.replace(/[+#!?]/g, '')))
             ? { his: 'his decision (audit.json exceptions: the replies after it)' }
-            : moveWho(writerOf(path));
+            : byCommit(path);
     memo.set(key, who);
     return who;
   };
   return { of, owned: owners.length > 0 };
+}
+
+/** A chapter lines were copied from (audit.json's `copied`), opened at the commit the record names. */
+interface CopySource {
+  o: Opened;
+  chapter: Chapter;
+  state?: AuditState;
+  words: string;
+  /** The path a move here has there; undefined where the record does not cover it or the source has no such move. */
+  path(path: readonly string[]): string[] | undefined;
+  /** Whether a commit here can have made this copy: one the source's commit is an ancestor of (or none yet: the working tree). */
+  covers(commit: string | undefined): boolean;
+}
+
+const copyChapters = new Map<string, { o: Opened; chapter: Chapter } | undefined>();
+/** The chapter a `<study id>/<chapter id>@<commit>` names, read at that commit; undefined (said once) where it cannot be. */
+function copyChapterAt(o: Opened, from: string): { o: Opened; chapter: Chapter } | undefined {
+  const key = `${o.side.dir}|${from}`;
+  if (copyChapters.has(key)) return copyChapters.get(key);
+  const ref = copyRef(from, o.sid);
+  let made: { o: Opened; chapter: Chapter } | undefined;
+  if (ref?.rev && revParse(o.side.dir, ref.rev)) {
+    try {
+      const side = openSide(`${o.side.dir}@${ref.rev}`)!;
+      const study = readStudy(side.tree, side.where, ref.sid);
+      const chapter = study.chapters.find((c) => c.id === ref.cid);
+      if (chapter) made = { o: { side, study, sid: ref.sid }, chapter };
+    } catch {
+      made = undefined;
+    }
+  }
+  if (!made) note(`copied: ${from} cannot be read in this checkout (a shallow history? git fetch --depth=20000 origin main): what was copied from it reads as the session's that copied it`);
+  copyChapters.set(key, made);
+  return made;
+}
+
+/** The chapters `chapter` was copied from, by audit.json's `copied`, the newest record first (PLAN.md §5.309). */
+function copySourcesOf(o: Opened, state: AuditState | undefined, chapter: Chapter, depth = 0): CopySource[] {
+  // A chain of copies back and forth ends: each record's commit is older than the copy it explains; eight is past any real one.
+  if (depth >= 8) return [];
+  return [...(state?.copied ?? [])].reverse().filter((r) => r.into === chapter.id).flatMap((r) => {
+    const src = copyChapterAt(o, r.from);
+    if (!src) return [];
+    const ref = copyRef(r.from, o.sid)!;
+    const from = maybeState(src.o);
+    const older = new Map<string, boolean>();
+    return [{
+      ...src,
+      ...(from ? { state: from } : {}),
+      words: `${src.o.study.meta.name}, "${chapterName(src.chapter)}" (${ref.sid}/${ref.cid}@${ref.rev!.slice(0, 7)})`,
+      path: (path: readonly string[]) => {
+        const p = sourcePath(r, path);
+        return p?.length ? nodeAtSans(src.chapter, p)?.path : undefined;
+      },
+      covers: (commit: string | undefined) => {
+        if (commit === undefined) return true;
+        if (!older.has(commit)) older.set(commit, tryGit(o.side.dir, 'merge-base', '--is-ancestor', ref.rev!, commit).ok);
+        return older.get(commit)!;
+      },
+    }];
+  });
+}
+
+/**
+ * Copies kept in audit.json (PLAN.md §5.309): each spec's chapter read at its commit (`rev` when it names none), its lines
+ * looked for there and in the chapter as written; `write` false says what would be kept. Stops on a source that is not
+ * there: a record that points nowhere would give nobody his moves.
+ */
+function copyRecords(o: Opened, copies: readonly { into: Chapter; spec: CopySpec; by?: string }[], rev: string): CopyRecord[] {
+  return copies.map(({ into, spec, by }) => {
+    const ref = copyRef(spec.from, o.sid) ?? fail(`copied: "${spec.from}" is not <study id>/<chapter id>[@<commit>]`);
+    const hash = revParse(o.side.dir, ref.rev ?? rev) ?? fail(`copied: no commit ${ref.rev ?? rev} in ${o.side.dir} (git pull, or a deeper fetch)`);
+    if (!tryGit(o.side.dir, 'merge-base', '--is-ancestor', hash, 'HEAD').ok) fail(`copied: ${hash.slice(0, 7)} is not an ancestor of HEAD: pull first, or name the commit the lines were read at`);
+    const from = `${ref.sid}/${ref.cid}@${hash}`;
+    const src = copyChapterAt(o, from) ?? fail(`copied: no chapter ${ref.cid} in the study ${ref.sid} at ${hash.slice(0, 7)}`);
+    const line = (c: Chapter, text: string, where: string) => {
+      const at = nodeAtSans(c, sansOf(text));
+      if (!at?.path.length) fail(`copied: no such line in ${where}: ${text}`);
+      return lineOf(c, at.path);
+    };
+    const at = spec.at === undefined ? undefined : line(src.chapter, spec.at, `${ref.sid}/${ref.cid} at ${hash.slice(0, 7)}`);
+    const to = spec.to === undefined ? undefined : line(into, spec.to, chapterName(into));
+    if (at !== undefined && to === undefined) line(into, at, `${chapterName(into)} as it is written (give "to", its line here)`);
+    return { into: into.id, from, ...(at ? { at } : {}), ...(to && to !== at ? { to } : {}), ...(spec.below ? { below: true as const } : {}), ...(by ? { by } : {}) };
+  });
+}
+
+/** Records added to the study's audit.json and said; with no audit.json there is nowhere to keep them, and that is said. */
+function keepCopies(o: Opened, records: readonly CopyRecord[], dryRun: boolean): void {
+  if (!records.length) return;
+  const state = maybeState(o);
+  if (!state) {
+    say(`copied: ${auditStatePath(o.sid)} is missing, so ${records.length} cop(y/ies) are not recorded: the copied moves read as this session's.`);
+    return;
+  }
+  const had = state.copied ?? [];
+  const now = records.reduce<CopyRecord[]>((a, r) => withCopy(a, r), had);
+  for (const r of records) say(`${dryRun ? 'would record' : 'recorded'} in ${auditStatePath(o.sid)}'s copied: ${copyText(r)}, into ${r.into}`);
+  if (dryRun || now.length === had.length) return;
+  writeFileSync(join(o.side.dir, auditStatePath(o.sid)), auditStateText({ ...state, copied: now }));
+  say(`Commit ${auditStatePath(o.sid)} with the chapter: each copied move reads as its author's from there (PLAN.md §5.309).`);
 }
 
 /** How a move reads as his, in a word, for the counts: his file, his decision, his device's commit, no known writer. */
@@ -1562,7 +1740,7 @@ function chapterAtOf(o: Opened, chapter: Chapter): (hash: string) => Chapter | u
   };
 }
 
-function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) => Whose {
+function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) => Whose & { commit?: string } {
   let history: CommitInfo[] = [];
   try {
     history = commitsOf(o.side.dir, o.side.rev ?? 'HEAD', o.sid).filter((h) => h.files.includes(chapterPath(o.sid, chapter.id)));
@@ -1580,7 +1758,9 @@ function moveWriterOf(o: Opened, chapter: Chapter): (path: readonly string[]) =>
       list.push({ commit: h, holds });
       if (!holds) break;
     }
-    return moveWriter(list, shallow, !o.side.rev);
+    // The commit that brought it (a copy's record is read by it, §5.309).
+    const brought = list.filter((x) => x.holds).at(-1)?.commit.hash;
+    return { ...moveWriter(list, shallow, !o.side.rev), ...(brought ? { commit: brought } : {}) };
   };
 }
 
@@ -2029,23 +2209,28 @@ async function movesOn(o0: Opened, chapter0: Chapter, prefix: string[], dir: str
   // whatever explorer the games come from; GAMES DISAGREE reads it where both moves have it.
   const R = await ratingsLookups(look);
   const eqs = new Map<string, EloRead>();
+  const eqAsks = new Map<string, { path: string[]; san: string }>();
   for (const r of moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree })) {
     if (!r.games || r.games.missing) continue;
     const path = canonical(sansOf(r.before));
     if (!path) continue;
-    for (const c of r.games.candidates) {
-      const k = `${r.before}|${bareSan(c.san)}`;
-      if (eqs.has(k)) continue;
-      const eq = await equalAt(R.look, path, c.san);
+    for (const c of r.games.candidates) eqAsks.set(`${r.before}|${bareSan(c.san)}`, { path, san: c.san });
+  }
+  const eq0 = R.look.counts().explorer;
+  if (eqAsks.size) await part('equal Elo (Lichess)', () => equalSaid(R.look, 'moves', [...eqAsks.values()], async (did) => {
+    for (const [k, x] of eqAsks) {
+      const eq = await equalAt(R.look, x.path, x.san);
+      did();
       if (eq) eqs.set(k, eq);
     }
-  }
+  }), () => ({ ...delta('explorer', R.look, eq0), note: `Lichess's games and ratings for ${eqAsks.size} move(s) at the flagged positions, at its 16 requests a minute${R.token ? '' : ' (from the cache alone: no LICHESS_TOKEN)'}` }));
   if (eqs.size) note(`moves: equal Elo for ${eqs.size} candidate(s) from Lichess's explorer${R.token ? '' : ' (the cache folder alone: no LICHESS_TOKEN)'}`);
   // --bands (the coordinator's item, the batch h4-deep-2026-12-16): each flagged row's candidates by rating band and speed.
   const { bands, bandLooks } = await bandLookups('moves');
   const bandLines: string[] = [];
   if (bands.length) {
     const thin = num('thin', THIN_GAMES);
+    for (const { b, L, ratings: rs } of bandLooks) await equalAhead(L, `moves: band ${b.name}`, [...eqAsks.values()], rs);
     for (const r of moveRows(merged, { ...(report5 ? { report5 } : {}), ...(report7 ? { report7 } : {}), chessdb: depth, games: gamesOfFlag, ratings, disagree })) {
       if (!r.games || r.games.missing || r.games.candidates.length < 2) continue;
       const path = canonical(sansOf(r.before));
@@ -2131,7 +2316,7 @@ function sinceMoves(o: Opened, rev: string): { changed: OurMove[]; all: ChangedM
  * chapters' tables together in DIR/moves.txt and moves.md, one moves-steps.log and one practical/ folder.
  */
 async function movesSince(): Promise<number> {
-  if (flags.has('chapter') || flags.has('line')) fail('--since screens every chapter the working tree changed: no --chapter or --line with it');
+  if (flags.has('chapter') || flags.has('line')) fail(`--since screens every chapter the working tree changed: no --chapter or --line with it. Give: moves <checkout> --study ${flags.get('study') ?? '<id>'} --since ${flags.get('since')} --dir ${shownPath(flags.get('dir') ?? 'DIR')} --cache <dir>`);
   const o = open();
   const since = need('since');
   const dir = need('dir');
@@ -2484,7 +2669,8 @@ function difficultyFile(path: string): DifficultyFile {
  * Where his moves of a chapter were discussed (§5.258, discussed.ts): corrections.md, audit.json's exceptions and width.keep,
  * and every item of a review list that is or was in the repo that he answered (any answer), as `chapter-diff --net` reads them.
  */
-function discussedIn(o: Opened, state: AuditState | undefined, chapter: Chapter): { of: (path: readonly string[]) => string | undefined; answered: number } {
+/** Where he discussed a move of the chapter (§5.258), here or in the chapter it was copied from (audit.json's `copied`, §5.309). */
+function discussedIn(o: Opened, state: AuditState | undefined, chapter: Chapter, depth = 0): { of: (path: readonly string[]) => string | undefined; answered: number } {
   const corrections = notesOf(o).read(`notes/${o.sid}/corrections.md`) ?? '';
   let answered: { path: string[]; list: string }[] = [];
   try {
@@ -2496,7 +2682,20 @@ function discussedIn(o: Opened, state: AuditState | undefined, chapter: Chapter)
   } catch (e) {
     note(`judge: the review lists could not be read for what he answered (${e instanceof Error ? e.message.split('\n')[0] : String(e)}): read by corrections.md and audit.json alone`);
   }
-  return { of: discussedOf({ corrections, exceptions: state?.exceptions ?? [], keep: state?.width?.keep ?? [], answered, lineOf: (p) => lineOf(chapter, p) }), answered: answered.length };
+  const here = discussedOf({ corrections, exceptions: state?.exceptions ?? [], keep: state?.width?.keep ?? [], answered, lineOf: (p) => lineOf(chapter, p) });
+  // His answers as they are now, not as they stood at the commit copied: he may have answered since.
+  const sources = copySourcesOf(o, state, chapter, depth).map((src) => ({ src, there: discussedIn({ ...src.o, side: o.side }, src.state, src.chapter, depth + 1) }));
+  const of = (path: readonly string[]) => {
+    const own = here(path);
+    if (own) return own;
+    for (const { src, there } of sources) {
+      const p = src.path(path);
+      const why = p && there.of(p);
+      if (why) return `${why}, in ${src.words}, which it was copied from`;
+    }
+    return undefined;
+  };
+  return { of, answered: answered.length + sources.reduce((a, x) => a + x.there.answered, 0) };
 }
 
 /** The judge's rows for a chapter's subtree from an inventory and a difficulty file, with the screen's and Practical's files when given. */
@@ -2541,12 +2740,12 @@ function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: 
  * after his file counts; else single where his file has it; else the chapter at `--base <rev>` (the batch's base, the rev
  * apply --base takes); else undefined (the chapter as it stands). Counted by source for the judge's line.
  */
-function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[]): 'deep' | 'single' | undefined; counts: { file: number; commits: number; base: number }; base?: string } {
+function madeDepthOf(o: Opened, chapter: Chapter, depth = 0): { of(path: readonly string[]): 'deep' | 'single' | undefined; counts: { file: number; commits: number; base: number }; base?: string } {
   const state = maybeState(o);
   const files = state ? ownerFiles(o, state).filter((f) => f.cid === chapter.id).map((f) => f.chapter) : [];
   let baseChapter: Chapter | undefined;
   let base: string | undefined;
-  if (flags.has('base')) {
+  if (depth === 0 && flags.has('base')) {
     const dir = plain[0]!;
     const rev = revParse(dir, flags.get('base')!) ?? fail(`no commit ${flags.get('base')} in ${dir}`);
     const side = openSide(`${dir}@${rev}`) ?? fail(`cannot read ${dir} at ${rev.slice(0, 7)}`);
@@ -2555,6 +2754,7 @@ function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[])
     base = rev.slice(0, 7);
   }
   const counts = { file: 0, commits: 0, base: 0 };
+  const sources = copySourcesOf(o, state, chapter, depth).map((src) => ({ src, there: madeDepthOf(src.o, src.chapter, depth + 1) }));
   // His own commits to the chapter, each against the version before it (§5.242).
   let history: CommitInfo[] = [];
   try {
@@ -2576,6 +2776,14 @@ function madeDepthOf(o: Opened, chapter: Chapter): { of(path: readonly string[])
       return inFile;
     }
     if (byCommits(path)) {
+      counts.commits++;
+      return 'deep' as const;
+    }
+    // His deeper line in the chapter it was copied from (§5.309).
+    if (sources.some((x) => {
+      const p = x.src.path(path);
+      return p !== undefined && x.there.of(p) === 'deep';
+    })) {
       counts.commits++;
       return 'deep' as const;
     }
@@ -2868,7 +3076,12 @@ function putChapter(): number {
   if (!reread.ok || reread.notes.length || chapterFileText(reread.chapter) !== text) fail(`${chapterName(chapter)}: what would be written does not read back the same; nothing written`);
   const moves = (c: Chapter) => [...visits(c)].length;
   const same = text === o.study.texts.get(chapter.id);
+  // Where the version came from (§5.309): this chapter's own at a commit, or the chapter a PGN file was made from (--copied).
+  const from: CopySpec | undefined = flags.has('copied') ? { from: flags.get('copied')!, ...(flags.has('copied-at') ? { at: flags.get('copied-at')! } : {}) } : existsSync(need('from')) ? undefined : { from: `${o.sid}/${chapter.id}@${need('from')}` };
+  const records = same || !from ? [] : copyRecords(o, [{ into: { ...chapter, root: version.chapter.root }, spec: from, by: 'put-chapter' }], 'HEAD');
   if (!same && !flags.has('dry-run')) writeFileSync(join(o.side.dir, chapterPath(o.sid, chapter.id)), text);
+  keepCopies(o, records, flags.has('dry-run'));
+  if (!same && !from) say('Put from a PGN file: its moves read as this session\'s. Lines of his in it, taken from another chapter: --copied "<study id>/<chapter id>@<commit>" (PLAN.md §5.309).');
   say(same ? `${chapterName(chapter)} (${chapter.id}) is already as in ${version.where}: nothing written.` : `${flags.has('dry-run') ? 'Dry run: would put' : 'Put'} ${chapterName(chapter)} (${chapter.id}) back to ${version.where}: ${moves(chapter)} moves before, ${moves(version.chapter)} now; the file's id and headers kept. Next: audit.ts check (a "transposes to" note of another line may point elsewhere now), then scripts/validate-data.ts.`);
   return 0;
 }
@@ -3259,9 +3472,10 @@ type CommentAt = ReturnType<typeof comments>[number];
  *   first sessions wrote reached the repo with his device's first upload of the chapters;
  * - `unknown` only when nothing tells: held by the oldest commit of a shallow checkout (the history
  *   is cut: the reason says so and how to fetch it), or there since the chapter's first commit and in
- *   neither his file nor any session's ops.
+ *   neither his file nor any session's ops;
+ * - a text a session's commit copied from another chapter (audit.json's `copied`, §5.309) is read there.
  */
-function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; text: string }[]) => { whose: Whose; lines: Record<number, Whose> } {
+function whoseOf(o: Opened, depth = 0): (c: Pick<CommentAt, 'chapter' | 'text'> & { v: { path: readonly string[] } }, lines: readonly { index: number; text: string }[]) => { whose: Whose; lines: Record<number, Whose> } {
   const state = notesOf(o).read(auditStatePath(o.sid)) === undefined ? undefined : stateOf(o);
   const owners = state ? ownerFiles(o, state) : [];
   const flat = (t: string) => t.replace(/\s+/g, ' ').trim();
@@ -3305,6 +3519,18 @@ function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; tex
       const before = commentAt(commits[i + 1]!) ?? '';
       const brought = sentences.find((x) => now.includes(x) && !before.includes(x) && !ops.texts.some((t) => t.includes(x)));
       if (brought) return { commit: h.hash.slice(0, 7), sentence: brought };
+    }
+    return undefined;
+  };
+  const copies = new Map<string, { src: CopySource; whose: ReturnType<typeof whoseOf> }[]>();
+  /** His text in the chapter the comment's move was copied from, in words; undefined where the source does not make it his. */
+  const copiedFrom = (c: Parameters<ReturnType<typeof whoseOf>>[0]): Whose | undefined => {
+    if (!copies.has(c.chapter.id)) copies.set(c.chapter.id, copySourcesOf(o, state, c.chapter, depth).map((src) => ({ src, whose: whoseOf(src.o, depth + 1) })));
+    for (const { src, whose } of copies.get(c.chapter.id)!) {
+      const path = src.path(c.v.path);
+      if (!path || !nodeAtSans(src.chapter, path)?.node.comments.length) continue;
+      const got = whose({ chapter: src.chapter, v: { path }, text: c.text }, []).whose;
+      if (got.by === 'owner') return { by: 'owner', how: `${got.how}; copied here from ${src.words}` };
     }
     return undefined;
   };
@@ -3353,7 +3579,7 @@ function whoseOf(o: Opened): (c: CommentAt, lines: readonly { index: number; tex
         ? { by: 'owner', how: `his sentence from his original file is in it ("${mine[0]!.slice(0, 60)}${mine[0]!.length > 60 ? '…' : ''}"); the rest is ${whole.by === 'unknown' ? 'of no known writer' : whole.by === 'session' ? "a session's" : 'his'} (${whole.how})` }
         : edit
           ? { by: 'owner', how: `his edit in his device's commit ${edit.commit} is in it ("${edit.sentence.slice(0, 60)}${edit.sentence.length > 60 ? '…' : ''}"); the comment as it stands: ${whole.by === 'unknown' ? 'of no known writer' : whole.by === 'session' ? "a session's" : 'his'} (${whole.how})` }
-          : whole;
+          : whole.by === 'session' ? (copiedFrom(c) ?? whole) : whole;
     const byLine: Record<number, Whose> = {};
     for (const l of lines) {
       const t = flat(l.text);
@@ -3583,14 +3809,26 @@ async function lint(): Promise<number> {
     }
   };
   if (flags.has('notes')) {
-    let notes: { moves: string; text: string; first?: boolean; summary?: string; priority?: string }[];
+    let notes: { moves: string; text: string; chapter?: string; first?: boolean; summary?: string; priority?: string }[];
     try {
-      notes = JSON.parse(readFileSync(flags.get('notes')!, 'utf8')) as { moves: string; text: string; first?: boolean; summary?: string; priority?: string }[];
+      notes = JSON.parse(readFileSync(flags.get('notes')!, 'utf8')) as typeof notes;
       if (!Array.isArray(notes) || !notes.every((n) => n && typeof n.moves === 'string' && typeof n.text === 'string' && (n.first === undefined || typeof n.first === 'boolean') && (n.summary === undefined || typeof n.summary === 'string') && (n.priority === undefined || ['high', 'medium', 'low'].includes(n.priority)))) throw new Error('not a list of { "moves", "text", "priority"?: "high" | "medium" | "low", "first"?: true, "summary"?: "…" }');
     } catch (e) {
       fail(`--notes ${flags.get('notes')}: ${e instanceof Error ? e.message : String(e)}`);
     }
+    // A note that names a chapter from a FEN (an idea deck's card) is read from that chapter's start (§5.309): give the data repo and --study.
+    const deckAt = plain[0] !== undefined && flags.has('study') && notes.some((n) => n.chapter !== undefined) ? open() : undefined;
+    const chapterStart = (name: string | undefined) => {
+      const c = name === undefined || !deckAt ? undefined : findChapter(deckAt.study.chapters, name);
+      return c ? startPly(startPosition(c)) : 0;
+    };
     for (const n of notes) {
+      const from = chapterStart(n.chapter);
+      if (from > 0 && !/^\s*1\.\s*[A-Za-z]/.test(n.moves)) {
+        show(`the note at ${n.moves}`, [...positionWords(n.text, sansOf(n.moves), undefined, from), ...lintLength(n.text, 'note')]);
+        if (n.summary) show(`the summary at ${n.moves}`, [...positionWords(n.summary, sansOf(n.moves), undefined, from), ...lintLength(n.summary, 'summary')]);
+        continue;
+      }
       if (!/^\s*1\.\s*[A-Za-z]/.test(n.moves)) show(`the note at ${n.moves}`, [{ kind: 'partial line', text: `"moves" must be the full line from move 1: ${n.moves}` }]);
       // A note's text and its summary are both shown under the position's line: one rule for both (positionWords, §5.233).
       show(`the note at ${n.moves}`, [...positionWords(n.text, sansOf(n.moves)), ...lintLength(n.text, 'note')]);
@@ -3605,11 +3843,16 @@ async function lint(): Promise<number> {
       if (!r.ok) fail(r.error);
       // An item's words sit at its position (`at`: an added part's first move, as the note was placed and the board goes) and
       // are read under the line the panel shows (its lead and part, an added part to its last move): either places a run (§5.296).
-      for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, [...positionWords(item.text, item.at, sansOf(`${item.lead} ${item.part}`)), ...lintLength(item.text, 'note')]);
+      // A chapter that starts from a FEN (an idea deck's) counts its moves from there (§5.309).
+      const startOf = (cid: string) => {
+        const c = o.study.chapters.find((x) => x.id === cid);
+        return c ? startPly(startPosition(c)) : 0;
+      };
+      for (const item of r.list.items) if (item.text) show(`the list's item at ${item.lead} ${item.part}`, [...positionWords(item.text, item.at, sansOf(`${item.lead} ${item.part}`), startOf(item.cid)), ...lintLength(item.text, 'note')]);
       const summed = new Set<string>();
       for (const item of r.list.items) if (item.summary && !summed.has(item.summary)) {
         summed.add(item.summary);
-        show(`the summary at ${item.lead} ${item.part}`, [...positionWords(item.summary, item.at, sansOf(`${item.lead} ${item.part}`)), ...lintLength(item.summary, 'summary')]);
+        show(`the summary at ${item.lead} ${item.part}`, [...positionWords(item.summary, item.at, sansOf(`${item.lead} ${item.part}`), startOf(item.cid)), ...lintLength(item.summary, 'summary')]);
       }
       // The lines a summary names, against the chapter as it stands: its moves, and every line of its comments (one that starts with our move too) with all that leads to it.
       const inComments = new Map<string, Set<string>>();
@@ -3625,7 +3868,7 @@ async function lint(): Promise<number> {
         }
         return inComments.get(cid)!.has(bareLine(sans));
       };
-      show(`the list ${r.list.name}`, [...lintMarks(r.list.items), ...lintSize(r.list.items), ...lintSummaries(r.list.items), ...lintSummaryLines(r.list.items, has, sansOf)]);
+      show(`the list ${r.list.name}`, [...lintMarks(r.list.items), ...lintSize(r.list.items), ...lintSummaries(r.list.items), ...lintSummaryLines(r.list.items, has, sansOf, startOf)]);
       // The levels as written (§5.265): warnings, not counted, so a list made before them passes.
       for (const w of lintPriorities(r.list.items)) say(`warning, ${w.kind}: ${w.text}\n     in the list ${r.list.name}`);
     }
@@ -3706,6 +3949,64 @@ function commitsTouching(dir: string, range: string, paths: readonly string[]): 
     });
 }
 
+/**
+ * Moves the ops add that stand at the same line in another chapter of the data repo and are his there, with no record of a
+ * copy (PLAN.md §5.309): named, never guessed at. They read as this session's until the ops say so with `copied`.
+ */
+function unstatedCopies(o: Opened, before: readonly Chapter[], after: readonly Chapter[], records: readonly CopyRecord[]): void {
+  const others = [{ sid: o.sid, name: o.study.meta.name, chapters: o.study.chapters }, ...otherStudies(o).map((x) => ({ sid: x.id, name: x.name, chapters: x.chapters }))];
+  const words: string[] = [];
+  for (const c of after) {
+    const was = before.find((x) => x.id === c.id);
+    const own = records.filter((r) => r.into === c.id);
+    const added = [...visits(c)].filter((v) => !(was && nodeAtSans(was, v.path)) && !own.some((r) => sourcePath(r, v.path) !== undefined));
+    if (added.length < 3) continue;
+    for (const s of others) for (const x of s.chapters) {
+      if (x.id === c.id || sideOf(x) !== sideOf(c)) continue;
+      const there = added.filter((v) => nodeAtSans(x, v.path));
+      if (there.length < 3) continue;
+      const oX: Opened = { ...o, sid: s.sid, study: { ...o.study, meta: { ...o.study.meta, id: s.sid, name: s.name }, chapters: s.chapters } };
+      const who = whoseMoveOf(oX, maybeState(oX), x);
+      const his = there.filter((v) => who.of(v.path).his?.startsWith('his own move'));
+      if (his.length >= 3) words.push(`${his.length} of the ${added.length} move(s) added to ${chapterName(c)} are his in ${s.name}, "${chapterName(x)}" (${s.sid}/${x.id}), the first ${lineOf(x, his[0]!.path)}`);
+    }
+  }
+  if (words.length) say(`\nCOPIED? ${words.join('; ')}. If the lines were copied from there, say so in the ops ("copied": [{ "from": "<study id>/<chapter id>@<commit>", "at": "<the line to and with the first move copied>" }]), or now with audit.ts copied: without it they read as this session's (PLAN.md §5.309).`);
+}
+
+/** `copied`: a copy made before it was recorded, kept in audit.json (--from), or the records a chapter has and whose their moves read (PLAN.md §5.309). */
+function copiedCommand(): number {
+  const o = open();
+  if (o.side.rev) fail('copied writes audit.json in the checkout: give the folder');
+  if (flags.has('from')) {
+    const into = chapterOf(o);
+    const below = flags.has('below');
+    const spec: CopySpec = { from: need('from'), ...(flags.has('at') ? { at: flags.get('at')! } : {}), ...(flags.has('to') ? { to: flags.get('to')! } : {}), ...(below ? { below: true as const } : {}) };
+    if (!copyRef(spec.from, o.sid)?.rev) fail('copied --from: name the commit the lines were copied at, "<study id>/<chapter id>@<commit>" (the source as it stood then; it may be changed or gone now)');
+    keepCopies(o, copyRecords(o, [{ into, spec, ...(flags.has('by') ? { by: flags.get('by')! } : {}) }], 'HEAD'), flags.has('dry-run'));
+  }
+  const only = flags.has('chapter') ? chapterOf(o) : undefined;
+  const state = stateOf(o);
+  const list = (state.copied ?? []).filter((r) => !only || r.into === only.id);
+  if (!list.length) say(`No copy recorded${only ? ` into ${chapterName(only)}` : ''} in ${auditStatePath(o.sid)}.`);
+  for (const chapter of o.study.chapters) {
+    const mine = list.filter((r) => r.into === chapter.id);
+    if (!mine.length) continue;
+    const who = whoseMoveOf(o, state, chapter);
+    const plainWho = whoseMoveOf(o, { ...state, copied: [] }, chapter);
+    for (const r of mine) {
+      const sources = copySourcesOf(o, { ...state, copied: [r] }, chapter);
+      const covered = [...visits(chapter)].filter((v) => sources.some((x) => x.path(v.path)));
+      const ours = covered.filter((v) => v.ours);
+      const count = (w: typeof who, vs: typeof covered) => vs.filter((v) => w.of(v.path).his !== undefined).length;
+      say(`${chapterName(chapter)} (${chapter.id}): ${copyText(r)}`);
+      say(`  ${covered.length} move(s) of the chapter stand in the source, ${ours.length} of them ours: ${count(who, covered)} read as his (${count(who, ours)} ours), ${count(plainWho, covered)} (${count(plainWho, ours)}) without the record.`);
+      if (flags.has('all')) for (const v of ours) say(`    ${lineOf(chapter, v.path)}: ${who.of(v.path).his ?? who.of(v.path).writer ?? '-'}`);
+    }
+  }
+  return 0;
+}
+
 function apply(): number {
   const o = open();
   if (o.side.rev) fail('apply writes into the checkout: give the folder, and the commit the ops were written against as --base');
@@ -3767,6 +4068,7 @@ function apply(): number {
   const baseStudy = readStudy(baseSide.tree, baseSide.where, o.sid);
   const theirs = readStudy(headSide.tree, headSide.where, o.sid);
   const errors: string[] = [];
+  const copies: { into: string; spec: CopySpec; by: string }[] = [];
   const result = new Map<string, Chapter>(theirs.chapters.map((c) => [c.id, c]));
   // Every entry for one chapter applied in order onto the base's chapter (before, a second entry started again from the base and
   // its result replaced the first's), then one three-way merge with HEAD.
@@ -3787,6 +4089,7 @@ function apply(): number {
       continue;
     }
     mine.set(mineOf.id, { ...was, now: applied.chapter });
+    for (const spec of ops.copied ?? []) copies.push({ into: mineOf.id, spec, by: `apply ${files.map((f) => basename(f)).join(', ')}` });
   }
   for (const [, m] of mine) {
     if (chapterFileText(m.theirs) !== theirs.texts.get(m.theirs.id)) note(`note: ${chapterName(m.theirs)} is not in the app's own layout: the whole file is rewritten`);
@@ -3864,6 +4167,8 @@ function apply(): number {
     say('Name each such chapter in the ops (an entry with only "chapter" changes nothing else in it), or change the ops so those notes still hold.');
     return 1;
   }
+  // Where the lines came from (§5.309), read against the chapters as they are to be written: a source that is not there stops the batch.
+  const records = copyRecords(o, copies.map((c) => ({ ...c, into: all.find((x) => x.id === c.into)! })), baseRev);
   const notes = transposeNotes(all, true, elsewhereChapters, { paused: pausedNow, only: named });
   if (notes.elsewhere) say(`  ${notes.elsewhere} note(s) into another study of the data repo left as they stand`);
   for (const n of notes.stale) say(`  note rewritten at ${n.line} (${n.chapter}): ${n.now}${n.away ? ' (its line is gone from this study; it leads into another study now: --drop-notes)' : ''}`);
@@ -3882,6 +4187,8 @@ function apply(): number {
       writeFileSync(path, text);
     }
   }
+  keepCopies(o, records, flags.has('dry-run'));
+  unstatedCopies(o, theirs.chapters, all.filter((c) => named.has(c.id)), [...(maybeState(o)?.copied ?? []), ...records]);
   // What led into a position the ops take away (§5.296, the batch h2-sidelines-2026-12-18's deps.ts): a comment's line, a
   // line end or a note whose position the study went on from before and goes on from nowhere now (another study holding a
   // copy is said, never read as the study's own). Named, not refused: a comment's line may rightly end there; each is the
@@ -3988,6 +4295,7 @@ function addChapters(): number {
   const rnd = () => randomInt(0, 1 << 30) / (1 << 30);
   let k = 0;
   const added: string[] = [];
+  const made: Chapter[] = [];
   const files: { path: string; text: string }[] = [];
   const meta = { ...o.study.meta, chapters: [...o.study.meta.chapters] };
   const orientation = o.study.chapters[0] ? header(o.study.chapters[0], 'Orientation') ?? 'white' : 'white';
@@ -4007,12 +4315,16 @@ function addChapters(): number {
     const root: RootNode = g.chapter.root;
     files.push({ path: join(o.side.dir, chapterPath(o.sid, id)), text: chapterFileText({ id, headers, root }) });
     meta.chapters.push(id);
+    made.push({ id, headers, root });
     added.push(`${id}  ${name}  (${[...visits({ id, headers, root })].length} moves)`);
   }
   if (!added.length) fail('no game of the file was added (check --names)');
+  if (flags.has('copied') && made.length !== 1) fail(`--copied names the chapter one game was copied from; this adds ${made.length}: --names for one at a time`);
+  const records = flags.has('copied') ? copyRecords(o, [{ into: made[0]!, spec: { from: flags.get('copied')!, ...(flags.has('copied-at') ? { at: flags.get('copied-at')! } : {}) }, by: 'add-chapters' }], 'HEAD') : [];
   // Written once every game was read (deck-h2-2026-12-19: a game refused left the files before it behind).
   for (const f of files) writeFileSync(f.path, f.text);
   writeFileSync(join(o.side.dir, `studies/${o.sid}/study.json`), writeStudyMeta(meta));
+  keepCopies(o, records, false);
   say(`${added.length} chapter(s) added to ${meta.name}:\n${added.join('\n')}\nAdd each to notes/${o.sid}/audit.json's chapters, then audit.ts check and scripts/validate-data.ts.`);
   return 0;
 }
@@ -5494,6 +5806,13 @@ async function growCommand(): Promise<number> {
   // The thin bar (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information isn't very trustworthy"):
   // no data-backed move rests on fewer games, and in deep mode a reply's share under it is Maia's.
   numbers.thin = num('thin', numbers.thin);
+  // ChessDB's answers an exploration made stale are dropped before the cache folder is read, as `moves` does (PLAN.md §5.309;
+  // the batch swap-ne2-2026-12-21: grow read 10. Qh5 at the cached +0.48, 3.6 win points behind, under CONFLICT's bar; the
+  // screen after it asked again, had +0.40, 4.2 behind, and flagged it). A kept report taken in its place still holds the
+  // old evals, so each such position's rows take ChessDB's answer of now. Kept over a resumed run (stale-fens.json).
+  const staleFile = join(dir, 'stale-fens.json');
+  const staleFens = new Set<string>([...(existsSync(staleFile) && !flags.has('fresh') ? (JSON.parse(readFileSync(staleFile, 'utf8')) as string[]) : []), ...dropStale(o0, need('cache')).fens]);
+  if (staleFens.size) writeFileSync(staleFile, `${JSON.stringify([...staleFens])}\n`);
   let settings = growSettings({ floor: lowestBar(), width: width.rule, likelyOneIn: state.likely?.oneIn ?? LIKELY_ONE_IN, depth: num('depth', 10), numbers });
   const look = await lookups();
   const explorer = await practicalExplorer();
@@ -5728,7 +6047,14 @@ async function growCommand(): Promise<number> {
     if (status === 4) fail(`grow: Practical stopped (${sum?.stoppedBy === 'chessdb' ? 'ChessDB kept refusing for its rate limit' : `the local explorer at ${explorer} does not answer`}).${wordsText(ran)} The tree as far as it was grown is in ${shownPath(treeFile)}: run the same command, it resumes.`);
     if (status !== 0) fail(`grow: Practical exited ${status}.${wordsText(ran) || ' It said nothing.'} Run the same command once that is settled: it resumes from ${shownPath(treeFile)} and ${shownPath(pout)}.`);
     const report = existsSync(pout) ? (JSON.parse(readFileSync(pout, 'utf8')) as { positions: { fen: string; candidates: ReportCandidate[] }[] }).positions : [];
-    return new Map(asks.map((a) => [a.node.key, report.filter((p) => fenKey(p.fen) === fenKey(a.node.fen)).flatMap((p) => p.candidates)] as const));
+    return new Map(await Promise.all(asks.map(async (a) => {
+      const rows = report.filter((p) => fenKey(p.fen) === fenKey(a.node.fen)).flatMap((p) => p.candidates);
+      if (!staleFens.has(fenKey(a.node.fen))) return [a.node.key, rows] as const;
+      const now = await look.chessdb(a.node.fen);
+      // ChessDB's evals are from the side to move; a report's are White's.
+      const cdbNow = (san: string) => now?.moves?.find((m) => bareSan(m.san) === bareSan(san))?.score;
+      return [a.node.key, now?.status === 'ok' ? rows.map((c) => (cdbNow(c.san) === undefined ? c : { ...c, cdb: white ? cdbNow(c.san)! : -cdbNow(c.san)! })) : rows] as const;
+    })));
   };
   const ports: GrowPorts = {
     practical: practicalPort,
@@ -5791,7 +6117,7 @@ async function growCommand(): Promise<number> {
     const target = deep.like.spread.median;
     let last: number | undefined;
     for (let step = 0; step < 6 && !stopped.length; step++) {
-      const median = spreadOf(deepEndReaches(tree))?.median;
+      const median = spreadOf(deepEnds(tree).map((n) => n.reach))?.median;
       if (median === undefined) break;
       aims.push({ floor: settings.floor, median });
       const next = aimFloor(settings.floor, median, target, last);
@@ -5805,6 +6131,50 @@ async function growCommand(): Promise<number> {
       if (more.stopped) stopped.push(more.stopped);
     }
     deep.floor = settings.floor;
+  }
+  // Then the move bar (PLAN.md §5.309): compare reads the depth by the move the lines end at too, which no floor aims at.
+  const depthTol = { ...DEPTH_TOLERANCE, ...(state.compare?.depth ?? {}) };
+  const narrow: { goal: number; lines: string[]; why?: string } | undefined = deep?.like ? { goal: (depthOf(deep.like.ends).moveMedian ?? 0) - depthTol.moves, lines: [] } : undefined;
+  if (narrow) {
+    const lowest = deep!.like!.spread.median / depthTol.reach;
+    for (let step = 0; step < 60 && !stopped.length; step++) {
+      const next = narrowStep(deepEnds(tree), narrow.goal, lowest);
+      if (next.why) narrow.why = next.why;
+      const lines = next.picks ? carryOn(tree, next.picks) : [];
+      if (!lines.length) break;
+      narrow.lines.push(...lines);
+      note(`grow: deep mode: the median line end is short of move ${narrow.goal} (${deep!.like!.line}'s less ${depthTol.moves}): ${lines.length} line end(s) carried on by their most played reply`);
+      const more = await growLoop(tree, ports, opts);
+      ports.save(tree);
+      if (more.stopped) stopped.push(more.stopped);
+    }
+    if (narrow.why) note(`grow: deep mode: the move bar is not met: ${narrow.why}`);
+  }
+  // The study's lines below the root's move that end on the opponent's move, where what stands is kept (PLAN.md §5.309; the
+  // batch swap-ne2-2026-12-21, fault 3: three of his): each ended on our move by the same rules, or named with the reason.
+  const theirEnds: { path: string[]; left?: string }[] = standing && branchPath
+    ? [...visits(standing)].filter((v) => !v.ours && !v.node.children.length && !v.node.comments.some(isTransposeNote) && below(v.path)).map((v) => {
+      const there = placesOf(written0.chapters).get(positionKeyOf(v.after));
+      return { path: v.path, ...(v.after.isEnd() ? { left: 'the game is over' } : there ? { left: `the position goes on at ${placeText(there, chapter)}: a "transposes to" note belongs there` } : {}) };
+    })
+    : [];
+  const toEnd = theirEnds.filter((e) => e.left === undefined);
+  if (toEnd.length) {
+    withEnds(tree, await Promise.all(toEnd.map(async (e) => ({ path: e.path, reach: await reachBelow(e.path, rootSans.length, rootReach, { games: ports.games, likely: likelyPort }, numbers.thin) }))));
+    note(`grow: ${toEnd.length} line(s) kept below ${lineOf(chapter, branchPath!)} end on the opponent's move: our move there chosen by the same rules`);
+    if (!stopped.length) {
+      const more = await growLoop(tree, ports, opts);
+      if (more.stopped) stopped.push(more.stopped);
+    }
+    // Into a position the kept lines go on from: the line ends there with a note, as into any other of the study's.
+    const kept0 = placesOf(written0.chapters);
+    for (const e of tree.ends ?? []) {
+      const n = tree.nodes[e.key];
+      const k = n?.chosen && n.into === undefined ? keyAfter(n) : undefined;
+      const to = k === undefined ? undefined : kept0.get(k as PositionKey);
+      if (n && to) n.into = placeText(to, chapter);
+    }
+    ports.save(tree);
   }
   E19.quit();
 
@@ -5922,6 +6292,15 @@ async function growCommand(): Promise<number> {
       earlier.push({ root: a.root, drilled: drilledHere, left });
     }
   }
+  // The kept lines that ended on the opponent's move, as they stand now (§5.309).
+  const endedNow: string[] = [];
+  const leftNow: string[] = [];
+  for (const e of theirEnds) {
+    const n = e.left === undefined ? tree.nodes[positionKeyOf(positionAt(e.path)!)] : undefined;
+    const left = e.left ?? endLeft(n);
+    if (left !== undefined) leftNow.push(`${lineOfPath(e.path)} (${left})`);
+    else endedNow.push(`${lineOfPath([...e.path, n!.chosen!.move])} (${n!.chosen!.rule}${n!.into !== undefined ? `; transposes to ${n!.into}` : ''}${(n!.rows5 ?? []).every((r) => !r.games) ? '; no game at the position, Practical on Maia and ChessDB' : ''}${n!.chosen!.flags.length ? `; ${n!.chosen!.flags.join(', ')}` : ''})`);
+  }
   const check = applied(o.study.chapters, ops);
   const resultChapter = check.chapters.find((c) => c.id === chapter.id)!;
   const choiceCut = lostBranches(o.study.chapters, check.chapters);
@@ -5954,7 +6333,7 @@ async function growCommand(): Promise<number> {
   const rootLine = rootDeep ? [`- **The system's move, backed up**: ${tree.nodes[tree.rootKey]!.chosen!.move} has a backed-up score of ${rootDeep.value.toFixed(1)} over ${rootDeep.positions} position(s) of ours below it. The backed-up score is Practical's values backed up through our own choices: it reads above deeprep's deep score and above Practical at the decisions (h4-plan-2026-12-16: F 63.8 backed up, 57.7 deeprep, 54.1 Practical d7), so compare it only with another system's backed-up score, never with either.${rootDeep.line ? ` Its worst-case line (after each of our moves the common reply where we score lowest, each bracket the reply's share and our backed-up score after it): ${rootDeep.line}` : ''}`] : [];
   // Deep mode: this tree's written line ends by the same measure as the existing system's, and the replies weighed by Maia.
   const drilledNow = decided?.drilled ?? deepDrilled ?? new Set<string>();
-  const endsNow = [...inTree].map((k) => tree.nodes[k]!).filter((n) => n.chosen && n.into === undefined && !(n.replies ?? []).some((r) => drilledNow.has(edgeId(n.key, r.san))));
+  const endsNow = lineEndNodes(tree, inTree, drilledNow);
   const maiaReplies = treeReplies(tree).filter((x) => inTree.has(x.node.key) && drilledNow.has(x.edge) && x.reply.by === 'maia').length;
   const depthLines = deep ? [
     '',
@@ -5966,15 +6345,23 @@ async function growCommand(): Promise<number> {
     `- **Shares**: by the games where the games after our move are ${numbers.thin} or more; by ${maiaName} where under (${maiaReplies} drilled repl(y/ies) here; calls.json's "share" says which reached each position). No data-backed move rests on a row of under ${numbers.thin} games.`,
   ] : [];
   // The depth check (PLAN.md §5.308): this tree's line ends against the existing system's, by compare's tolerance.
-  const depthTol = { ...DEPTH_TOLERANCE, ...(state.compare?.depth ?? {}) };
   const likeDepth = deep?.like ? depthOf(deep.like.ends) : undefined;
   const treeDepth = deep?.like ? depthOf(endsNow.map((n) => ({ reach: n.reach, plies: n.path.length + 1, maia: false }))) : undefined;
   const depthMiss = likeDepth && treeDepth ? depthUnequal(likeDepth, treeDepth, depthTol) : undefined;
-  if (depthMiss && depthMiss.shallower === 'b') findings.push(`DEPTH NOT MET: this tree is shallower than ${deep!.like!.line} (${depthMiss.why.join('; ')}): run again with more --minutes, or a lower --deep-floor, before it is compared`);
+  // What to do about it, as a command that works (the batch ne2-deep-2026-12-21, fault 2: "run again with more --minutes, or a
+  // lower --deep-floor" could not be followed: a tree grown whole has nothing left for a re-run, and another floor is other
+  // settings, so a new folder).
+  const deeperHow = stopped.length
+    ? 'stopped by its budget: the same command again goes on from here (more --minutes to go further in one run)'
+    : narrow?.why
+      ? `this tree is grown whole, so the same command again changes nothing. ${narrow.why}. Deeper all the same: --deep-floor ${Math.round(3 / settings.floor)} --dir <a new folder> --reuse-from ${shownPath(dir)} (another floor is another tree, never a resume of this one; it grows wide, several times larger), or his word on which bar holds for this pair (audit.json's compare.depth)`
+      : `this tree is grown whole, so the same command again changes nothing: a deeper one is --deep-floor ${Math.round(3 / settings.floor)} --dir <a new folder> --reuse-from ${shownPath(dir)} (another floor is another tree, never a resume of this one)`;
+  if (depthMiss && depthMiss.shallower === 'b') findings.push(`DEPTH NOT MET: this tree is shallower than ${deep!.like!.line} (${depthMiss.why.join('; ')}): compare will read the two as of unequal depth (exit 4). ${deeperHow}`);
   const deepHead: string[] = deep?.like
     ? [
       `- **Deep mode** (${deep.like.by === 'itself' ? 'taken by itself, PLAN.md §5.308: another system is played at the root; --no-deep-like "<reason>" opts out' : '--deep-like'}): as deep as ${sysText(deep.like.at)}.${deep.like.by === 'itself' && others.length > 1 ? ` The other moves at the root: ${others.slice(1).map(sysText).join('; ')}.` : ''}`,
-      `- **Depth reached** (compare's check: the median reach within ${depthTol.reach} times, the median line end within ${depthTol.moves} move(s); audit.json's compare.depth): ${deep.like.line}: ${systemDepthText(likeDepth)}; this tree: ${systemDepthText(treeDepth)}: ${depthMiss ? `NOT MET, ${depthMiss.why.join('; ')}${depthMiss.shallower === 'b' ? ' (this tree is the shallower)' : ' (this tree is the deeper)'}` : 'met'}.`,
+      `- **Depth reached** (compare's check: the median reach within ${depthTol.reach} times, the median line end within ${depthTol.moves} move(s); audit.json's compare.depth): ${deep.like.line}: ${systemDepthText(likeDepth)}; this tree: ${systemDepthText(treeDepth)}: ${depthMiss ? `NOT MET, ${depthMiss.why.join('; ')}${depthMiss.shallower === 'b' ? ' (this tree is the shallower; the way on is under Findings)' : ' (this tree is the deeper)'}` : 'met'}.`,
+      ...(narrow?.lines.length || narrow?.why ? [`- **Carried on narrowly** (PLAN.md §5.309: the reach is met by the floor, the move the lines end at by carrying line ends on by their most played reply alone, as few as bring the median to move ${narrow.goal}): ${narrow.lines.length} repl(y/ies)${narrow.lines.length ? `: ${narrow.lines.join('; ')}` : ''}.${narrow.why ? ` NOT TO THE BAR: ${narrow.why}.` : ''}`] : []),
       ...(maiaReplies || deep.like.maiaEnds ? [`- **Past the games, Maia alone**: where the games after our move are under ${numbers.thin}, a reply's share is ${maiaName}'s likelihood and nothing else: ${maiaReplies} drilled repl(y/ies) of this tree; ${deep.like.maiaEnds} of the existing system's line ends have such a share on the way.`] : []),
     ]
     : noDeep !== undefined
@@ -6007,6 +6394,7 @@ async function growCommand(): Promise<number> {
     ] : []),
     ...(branchPath && keepBelow ? [
       `- **What stands below, kept** (--keep-below): every move and comment below ${lineOf(chapter, branchPath)} stays as it is${cutsInside.length ? `, but for the cuts given (${cutsInside.map((c) => lineOf(chapter, c)).join('; ')})` : ''}; the tree's lines are added to it, a reply the study already drills is no line in a comment, and the tree's words on a move of his are appended after his. His moves of ours below it are kept (forced, ${kept.length}).`,
+      ...(theirEnds.length ? [`- **Kept lines that end on the opponent's move** (${theirEnds.length}): ${endedNow.length} ended on our move by the same rules as the rest${endedNow.length ? `: ${endedNow.join('; ')}` : ''}. ${leftNow.length} left as ${leftNow.length === 1 ? 'it is' : 'they are'}${leftNow.length ? `, for the batch to settle: ${leftNow.join('; ')}` : ''}.`] : []),
     ] : []),
     ...(branchPath && choiceHere ? [
       `- **Below a branch of a choice**: ${lineOf(chapter, branchPath)}, ${sanAt(rootPos, branchSan!) === sanAt(rootPos, choiceHere.main) ? 'the main move' : 'an alternative'} of the choice after ${lineOfPath(rootSans)} (${[choiceHere.main, ...choiceHere.alternatives].join(', ')}). The branch's move and its comments stay; the tree's comment on it is appended after them; ${keepBelow ? 'what stands below it stays (--keep-below), the tree adding to it' : 'what stood below it is cut and grown again'}; the other branches and the choice stand, so apply takes ops.json without --drop-alternatives.`,
@@ -6039,7 +6427,7 @@ async function growCommand(): Promise<number> {
     // His rule of 2026-12-16, about 14:30 UTC: the engines' gap against Practical's lead, one to one; a high item either way.
     ...flagged('CONFLICT').map((c) => `- CONFLICT (high) ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}${c.practical ? `, over ${c.practical}` : ''}): ${c.decision.slice(c.decision.indexOf('CONFLICT'))}`),
     // His rule of 2026-12-16: a move resting on the engines alone is for a trial, never the repertoire; SHARP where the position passes the test.
-    ...flagged('ENGINE ONLY').map((c) => `- ENGINE ONLY ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): the engines alone decided; explore it or decide it by hand before it goes into the repertoire.`),
+    ...flagged('ENGINE ONLY').map((c) => `- ENGINE ONLY ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): the engines alone decided; explore it or decide it by hand before it goes into the repertoire.${exploreOut ? ` In ${shownPath(exploreOut)} for cdbexplore.` : ' Give --explore-out to write these positions for cdbexplore.'}`),
     ...flagged('SHARP').map((c) => `- SHARP ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision.replace(/^.*SHARP \(/, '(')}${exploreOut ? ` In ${shownPath(exploreOut)} for cdbexplore.` : ' Give --explore-out to write these positions for cdbexplore.'}`),
     ...[...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where === 'tree'), ...flagged('CLOSE').filter((c) => !c.flags.includes('ASK') && c.where !== 'tree')].map((c) => `- CLOSE ${c.line} **${c.move}** (${c.reach}, ${c.where}; ${c.rule}): ${c.decision}`),
     '',
@@ -6089,15 +6477,18 @@ async function growCommand(): Promise<number> {
     '',
   ];
   writeFileSync(join(dir, 'ops.json'), `${JSON.stringify(ops, null, 1)}\n`);
-  // The SHARP positions written, for cdbexplore (his rule of 2026-12-16: explored deeply before the repertoire takes them).
+  // The SHARP and ENGINE ONLY positions written, for cdbexplore (his rule of 2026-12-16: explored deeply before the repertoire
+  // takes them; until §5.309 the SHARP ones alone, so a tree with three ENGINE ONLY moves wrote no file).
   if (exploreOut) {
-    const sharp = all.filter((n) => n.chosen?.flags.includes('SHARP') && (writtenAt(tree, inTree).get(n.key) ?? 'not written') !== 'not written');
-    const text = linesPgn({ lines: sharp.map((n) => ({ moves: n.path, candidates: [...new Set([n.chosen!.move, ...(n.screen ?? []).map((t) => t.san)])] })), side, event: `grow ${system}: ${sharp.length} SHARP position(s) from ${tree.root}` });
+    // A kept line's end left because the engines alone decide there is one too: exploring it is what settles it.
+    const ownEnds = new Set((tree.ends ?? []).map((e) => e.key));
+    const sharp = all.filter((n) => n.chosen?.flags.some((f) => f === 'SHARP' || f === 'ENGINE ONLY') && (ownEnds.has(n.key) || (writtenAt(tree, inTree).get(n.key) ?? 'not written') !== 'not written'));
+    const text = linesPgn({ lines: sharp.map((n) => ({ moves: n.path, candidates: [...new Set([n.chosen!.move, ...(n.screen ?? []).map((t) => t.san)])] })), side, event: `grow ${system}: ${sharp.length} SHARP and ENGINE ONLY position(s) from ${tree.root}` });
     if (text && sharp.length) {
       mkdirSync(dirname(exploreOut), { recursive: true });
       writeFileSync(exploreOut, text);
-      note(`grow: ${sharp.length} SHARP position(s) written to ${shownPath(exploreOut)} for cdbexplore (explore-run on it, as explore-pgn --moves does for one)`);
-    } else note('grow: no SHARP position written: --explore-out not written');
+      note(`grow: ${sharp.length} position(s) resting on the engines (SHARP, ENGINE ONLY; in the tree and in comment lines) written to ${shownPath(exploreOut)} for cdbexplore (explore-run on it, as explore-pgn --moves does for one)`);
+    } else note('grow: no SHARP or ENGINE ONLY position written: --explore-out not written');
   }
   writeFileSync(join(dir, 'calls.json'), `${JSON.stringify(calls, null, 1)}\n`);
   writeFileSync(join(dir, 'grow.md'), out.join('\n'));
@@ -6135,6 +6526,7 @@ async function compareCommand(): Promise<number> {
   const judgedFiles = named('judged');
   const deepFiles = named('deep');
   const deckFiles = named('deck-check');
+  dropStale(o0, need('cache'));
   const look = await lookups();
   const side = sideOf(chapter0);
   const sizes = (flags.get('first') ?? '10,20').split(',').map(Number).filter((n) => n > 0);
@@ -6228,6 +6620,9 @@ async function compareCommand(): Promise<number> {
       const inv = inventory(sys.chapters, sys.chapter, below, (f) => games.get(f));
       const all = positionsBelow(sys.chapter, inv, below);
       const firstList: Shown[] = [];
+      const ahead = [...(move ? [{ path: d, san: move }] : []), ...all.slice(0, top).map((p) => ({ path: p.path, san: p.ours }))];
+      await equalAhead(R.look, `compare: ${sys.name}`, ahead);
+      for (const { b, L, ratings } of bandLooks) await equalAhead(L, `compare: ${sys.name}, band ${b.name}`, ahead.slice(0, bandFirst + 1), ratings);
       for (const p of all.slice(0, top)) {
         const f = makeFen(nodeAtSans(sys.chapter, p.path)!.pos.toSetup());
         const ex = await look.explorer(f);
@@ -6459,19 +6854,44 @@ async function compareCommand(): Promise<number> {
   const pairs = depthPairs(columns, decisions.length, depthTol);
   const whereOf = (name: string) => specOf(systems.find(([n]) => n === name)![1]).where;
   const refOf = (name: string) => opened.find((x) => x.name === name)!.ref;
+  // A folder as the command names it (PLAN.md §5.309; the batch ne2-deep-2026-12-21: the PC's own --cache path stopped the
+  // push): from here, or from the home folder; one that can only be written whole (another drive) by its place alone.
+  const named2 = (path: string | undefined, place: string) => {
+    if (path === undefined) return place;
+    const shown = shownPath(path);
+    const rel = shown.startsWith('~') || !isAbsolute(shown) ? shown : relative(process.cwd(), resolve(path));
+    return isAbsolute(rel) ? place : rel.split(sep).join('/');
+  };
+  const checkoutAt = (path: string) => named2(path, '<the checkout>');
   const growCommandFor = (p: (typeof pairs)[number]) => {
     const d = decisions[p.decision]!;
     const line = lineOfPath(d);
     const move = (name: string) => columns.find((c) => c.name === name)?.decisions[p.decision]?.move;
     const base = systems[0]![0];
-    const deeperFrom = `${whereOf(p.deeper) === whereOf(base) ? '' : ` --deep-like-from ${whereOf(p.deeper)}`} --deep-like-chapter ${refOf(p.deeper)}`;
-    const how = p.shallower === base
-      ? `--keep-below`
-      : move(p.shallower) && move(base) && bareSan(move(p.shallower)!) === bareSan(move(base)!)
-        ? `--regrow`
-        : `${move(base) ? `--cut "${lineOfPath([...d, move(base)!])}" ` : ''}--force "${line} => ${move(p.shallower) ?? '<its move>'}: <the system's reason, as it was grown>"`;
     const [sSid, sCid] = refOf(p.shallower).split('/') as [string, string];
-    return `node scripts/audit/audit.ts grow ${whereOf(base)} --study ${sSid} --chapter ${sCid} --system ${p.shallower} --line "${line}" ${how} --deep-like "${move(p.deeper) ? lineOfPath([...d, move(p.deeper)!]) : `${line} <its move>`}"${deeperFrom} --dir <work folder>/grow-${p.shallower}-deep --cache ${flags.get('cache') ?? '<cache folder>'} --sf-cache <dir> --ort-node <dir> (with the --plan, --cut, --force and --prefer it was grown with; then apply on a scratch and compare again)`;
+    // Where the shallower is grown from, and how, by what its chapter plays at the decision in the first system's checkout (the
+    // batch ne2-deep-2026-12-21, fault 3: the command cut the other system's 5. Bd3 in a chapter that never played it): its
+    // own move there is grown again below (--regrow), another is cut for it; a chapter that checkout lacks, in its own.
+    const chapterIn = (() => {
+      try {
+        const side0 = opened[0]!.o.side;
+        return readStudy(side0.tree, side0.where, sSid).chapters.find((c) => c.id === sCid);
+      } catch {
+        return undefined;
+      }
+    })();
+    const playedThere = chapterIn ? (nodeAtSans(chapterIn, d)?.node.children ?? []).map((c) => c.san) : [];
+    const home = chapterIn ? whereOf(base) : whereOf(p.shallower);
+    const own = move(p.shallower);
+    const how = p.shallower === base
+      ? '--keep-below'
+      : !chapterIn || (own !== undefined && playedThere.some((x) => bareSan(x) === bareSan(own)))
+        ? '--regrow'
+        : `${playedThere.map((x) => `--cut "${lineOfPath([...d, x])}" `).join('')}--force "${line} => ${own ?? '<its move>'}: <the system's reason, as it was grown>"`;
+    const deeperFrom = `${whereOf(p.deeper) === home ? '' : ` --deep-like-from ${checkoutAt(whereOf(p.deeper))}`} --deep-like-chapter ${refOf(p.deeper)}`;
+    // Short by the move alone, at a like reach, no lower floor helps: deep mode carries line ends on narrowly (§5.309).
+    const byMove = p.why.every((w) => w.startsWith('the median line end'));
+    return `node scripts/audit/audit.ts grow ${checkoutAt(home)} --study ${sSid} --chapter ${sCid} --system ${/\s/.test(p.shallower) ? `"${p.shallower}"` : p.shallower} --line "${line}" ${how} --deep-like "${move(p.deeper) ? lineOfPath([...d, move(p.deeper)!]) : `${line} <its move>`}"${deeperFrom} --dir <a new work folder> --cache ${named2(flags.get('cache'), '<cache folder>')} --sf-cache ${named2(flags.get('sf-cache'), '<dir>')} --ort-node ${named2(flags.get('ort-node'), '<dir>')}${p.shallower === base ? '' : ' --reuse-from <its last work folder>'} (with the --plan, --cut, --force and --prefer it was grown with; ${byMove ? 'the reach is met, so no --deep-floor: deep mode carries its line ends on by their most played reply to the move bar, PLAN.md §5.309; ' : ''}then apply on a scratch and compare again)`;
   };
   const text = [
     `# compare: ${systems.map(([n]) => n).join(', ')}`,
@@ -6491,14 +6911,14 @@ async function compareCommand(): Promise<number> {
     '```',
     '',
   ].join('\n');
-  if (flags.has('out')) writeFileSync(flags.get('out')!, text);
+  if (flags.has('out')) writeFileSync(flags.get('out')!, scrubPaths(text));
   if (flags.has('json') && flags.has('out')) writeFileSync(flags.get('out')!.replace(/\.md$/, '') + '.json', `${JSON.stringify({ decisions: decisions.map((d) => lineOfPath(d)), systems: columns, depth: { tolerance: depthTol, unequal: pairs.map((p) => ({ ...p, decision: lineOfPath(decisions[p.decision]!), command: growCommandFor(p) })) } }, null, 1)}\n`);
   say(text);
   // Exit 4 on DEPTH UNEQUAL (no verdict), above 1 (NOT COMPLETE).
   return pairs.length ? 4 : missing.length ? 1 : 0;
 }
 
-const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand, grow: growCommand, compare: compareCommand };
+const COMMANDS: Record<string, () => number | Promise<number>> = { check, ledger, base, 'put-chapter': putChapter, rejudge: rejudgeCommand, inventory: inventoryCommand, screen, difficulty, judge, practical, lines: linesCommand, clickables: clickablesCommand, apply, lint, scan, rep, 'close-calls': closeCallsCommand, 'add-chapters': addChapters, 'cache-pull': cachePull, 'cache-push': cachePush, status: statusCommand, gate: gateCommand, scratch: scratchCommand, round: roundCommand, cost: costCommand, lock: lockCommand, unlock: unlockCommand, tally, 'explore-pgn': explorePgnCommand, 'explore-start': exploreStart, 'explore-run': exploreRun, 'explore-report': exploreReportCommand, chessdb: chessdbCommand, moves: movesCommand, screened: screenedCommand, steps: stepsCommand, ends: endsCommand, storms: stormsCommand, siblings: siblingsCommand, misses: missesCommand, lf: lfCommand, pools: poolsCommand, alternatives: alternativesCommand, grow: growCommand, compare: compareCommand, copied: copiedCommand };
 const run = command === undefined || flags.has('help') ? undefined : COMMANDS[command];
 if (!run) fail(`usage: node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]\n${USAGE}`);
 // A MoveNode import kept for the types above when a build strips unused ones.
@@ -6523,7 +6943,7 @@ try {
   if (e instanceof Stop) code = 2;
   else {
     const noLine = e instanceof Error && /^no such line in /.test(e.message);
-    const local = e instanceof Error && (noLine || /local explorer/i.test(e.message) || (e as { rateLimited?: boolean }).rateLimited === true);
+    const local = e instanceof Error && (noLine || /local explorer/i.test(e.message) || (e as { stopped?: boolean }).stopped === true || (e as { rateLimited?: boolean }).rateLimited === true);
     if (local && (e as { rateLimited?: boolean }).rateLimited) note('Stopped: ChessDB kept refusing for its rate limit. Nothing it refused was kept as an answer; wait a while, make sure no other process asks ChessDB (one Practical or audit command that asks it at a time), and run the same command: it resumes from the cache.');
     note(local ? (e as Error).message : e instanceof Error ? (e.stack ?? e.message) : String(e));
     code = stopped ? 2 : local ? 2 : 1;

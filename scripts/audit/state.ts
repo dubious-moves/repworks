@@ -1,6 +1,8 @@
 // A study's audit state (PLAN.md §5.219): `notes/<study id>/audit.json` in the data repo, the one
 // file the session keeps by hand; the ledger's tables and the checks' targets are read from it.
 // Pure: text in, the state or the reasons it can't be read.
+import { copiedErrors, type CopyRecord } from './copied.ts';
+
 export interface OwnerFile {
   /** A PGN file in the notes folder: the owner's own chapter as he first gave it. */
   file: string;
@@ -221,6 +223,11 @@ export interface AuditState {
    * there, `moves` flags nothing there.
    */
   untouched?: string[];
+  /**
+   * The lines a session copied into a chapter from another (PLAN.md §5.309): each move of them reads as its author's where it
+   * came from. Written by `apply` (the ops' `copied`), `put-chapter`, `add-chapters` and `audit.ts copied`.
+   */
+  copied?: CopyRecord[];
   /** Replies the owner decided not to drill, as full lines: a gap scan skips them. */
   exceptions: string[];
   /** Lines to examine when their subtree is audited, each with why. */
@@ -318,6 +325,7 @@ export function parseAuditState(text: string): ReadState {
     if (isMap(o.grow) && r !== undefined && (!isMap(r) || !Object.keys(r).every((k) => ['share', 'minShare', 'margin', 'good', 'bad', 'spread', 'part', 'refuteGap', 'refuteAt', 'refuteWithin'].includes(k) && typeof r[k] === 'number' && (k === 'refuteAt' || (r[k] as number) > 0)))) errors.push('grow.risk must be { share, minShare (fractions), margin, good, bad, spread (points), part (a fraction), refuteGap, refuteAt (centipawns), refuteWithin (points) }, each optional and above 0 (refuteAt any number)');
   }
   if (o.untouched !== undefined && (!Array.isArray(o.untouched) || !o.untouched.every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('untouched must be a list of lines from move 1');
+  if (o.copied !== undefined) errors.push(...copiedErrors(o.copied));
   if (!Array.isArray(o.flags) || !o.flags.every((x) => isMap(x) && typeof x['line'] === 'string' && typeof x['note'] === 'string')) errors.push('flags must be a list of { line, note }');
   if (o.practical !== undefined && (!Array.isArray(o.practical) || !o.practical.every((x) => typeof x === 'string') || o.practical.some((x) => PRACTICAL_OWN.includes(x)))) errors.push(`practical must be a list of flags for scripts/practical.ts, without ${PRACTICAL_OWN.join(', ')} (the command gives those)`);
   if (o.explorer !== undefined && (typeof o.explorer !== 'string' || !o.explorer.trim())) errors.push('explorer must be a local explorer\'s address ("localhost:9337") or "lichess"');

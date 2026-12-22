@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { chapterFileText } from '../../../src/core/pgn/write.ts';
 import { parseChapterFile } from '../../../src/core/pgn/parse.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
@@ -130,12 +130,15 @@ test('compare: unlike depth gives DEPTH UNEQUAL (exit 4) with the command for th
     const got = await runAsync([...base, '--system', `C=${deep}`, '--out', out, '--json'], fx.env, 280_000);
     assert.equal(got.status, 4, got.stderr + got.stdout);
     const md = readFileSync(out, 'utf8');
+    // Folders as they are from here, never the machine's own path (PLAN.md §5.309).
+    const shown = (p: string) => relative(process.cwd(), p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(md, new RegExp(`--cache ${shown(join(dir, 'cache'))} `));
     assert.match(md, /\*\*DEPTH UNEQUAL\*\* below 1\. d4 d5: NOT A VERDICT/);
     assert.match(md, /DEPTH UNEQUAL at 1\. d4 d5: Now \(Nf3: 1 line end\(s\); reach median 1 in 2[^)]*move 3 median, 3 deepest\) against C \(c4: 1 line end\(s\);[^)]*move 6 median, 6 deepest; 1 with a share by Maia\)/);
     assert.match(md, /the median line end move 3 against 6, 3 moves apart \(the bar 1\)/);
     assert.match(md, /\| Positions of ours below it \| \d+ \(NOT COMPARABLE: DEPTH UNEQUAL\) \| \d+ \(NOT COMPARABLE: DEPTH UNEQUAL\) \|/);
     // The shallower is the study as it stands: grown on below its move, kept, as deep as C's line in C's checkout.
-    assert.match(md, new RegExp(`audit\\.ts grow ${fx.repo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} --study ${fx.sid} --chapter chMain01 --system Now --line "1\\. d4 d5" --keep-below --deep-like "1\\. d4 d5 2\\. c4" --deep-like-from ${deep.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+    assert.match(md, new RegExp(`audit\\.ts grow ${shown(fx.repo)} --study ${fx.sid} --chapter chMain01 --system Now --line "1\\. d4 d5" --keep-below --deep-like "1\\. d4 d5 2\\. c4" --deep-like-from ${shown(deep)}`));
     const json = JSON.parse(readFileSync(join(dir, 'unlike.json'), 'utf8')) as { depth: { tolerance: { reach: number; moves: number }; unequal: { shallower: string; deeper: string; command: string }[] } };
     assert.deepEqual(json.depth.tolerance, { reach: 2, moves: 1 });
     assert.deepEqual(json.depth.unequal.map((p) => [p.shallower, p.deeper]), [['Now', 'C']]);

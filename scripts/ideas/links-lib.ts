@@ -3,7 +3,7 @@
 // (`unplaced`) and what a session can judge them by (the positions their explanation's lines reach in the
 // repertoire, the other cards of their rule, links already written), and the links to add, checked.
 import { Chess, type Position } from 'chessops/chess';
-import { parseSan } from 'chessops/san';
+import { makeSan, parseSan } from 'chessops/san';
 import { positionKey, positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import { explanationOrigin, ideaDeck, makesIdeaCard, type Idea } from '../../src/core/ideas/cards.ts';
 import { parseIdeaLinks, positionAfter, type IdeaLink } from '../../src/core/ideas/links.ts';
@@ -11,7 +11,7 @@ import { playedLines } from '../../src/core/repertoire/lines.ts';
 import { ideaCard } from '../../src/core/progress/cards.ts';
 import type { StudyChapters } from '../../src/core/repertoire/files.ts';
 import { indexStudies, type RepertoireIndex } from '../../src/core/repertoire/index.ts';
-import { header } from '../../src/core/study/model.ts';
+import { header, type MoveNode } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 
 /** Moves from the start as movetext: "1. e4 c5 2. c3". */
@@ -148,6 +148,66 @@ export function scanText(s: Scan): string {
     ...(s.stale.length ? ['', 'STALE LINKS', ...s.stale.map((x) => `  ${x}`)] : []),
     ...(s.placed.length ? ['', `ON THE LINES (${s.placed.length}): the checklist finds these by their position`, ...s.placed.map(rows)] : []),
   ].join('\n');
+}
+
+/** Our moves at every position of a repertoire's chapters where we are to move, by position, in the order the chapters give them (the main move first). */
+function ourMoves(study: StudyChapters): Map<PositionKey, string[]> {
+  const out = new Map<PositionKey, string[]>();
+  for (const c of study.chapters) {
+    const mine = header(c, 'Orientation') === 'black' ? 'black' : 'white';
+    const walk = (node: { children: readonly MoveNode[] }, pos: Position) => {
+      const key = positionKeyOf(pos);
+      for (const child of node.children) {
+        const move = parseSan(pos, child.san);
+        if (!move) continue;
+        if (pos.turn === mine) out.set(key, [...new Set([...(out.get(key) ?? []), child.san])]);
+        const after = pos.clone();
+        after.play(move);
+        walk(child, after);
+      }
+    };
+    const start = startPosition(c);
+    if (start) walk(c.root, start);
+  }
+  return out;
+}
+
+/**
+ * Where the repertoire's own moves changed on a link's way since it was written (PLAN.md §5.309; the batch deck-ne2-2026-12-22:
+ * two cards linked at 4... Bb4 for "bxc3 and Bd3, h4 and h5" still passed after 5. Bd3 became 5. Ne2): at each position of the
+ * line up to the link's own where we move, and after each reply where the line ends on our move, our moves then and now.
+ * The position still stands, so the link is no stale one; its reason may be. Main moves are compared: an alternative
+ * added beside the same main move is no change.
+ */
+export function changedOnWay(then: StudyChapters, now: StudyChapters, at: string): { line: string; was: string[]; now: string[] }[] {
+  const before = ourMoves(then);
+  const after = ourMoves(now);
+  const sans = at.replace(/\{[^}]*\}|\([^)]*\)/g, ' ').replace(/\d+\.(\.\.)?/g, ' ').split(/\s+/).filter(Boolean);
+  const out: { line: string; was: string[]; now: string[] }[] = [];
+  const look = (pos: Position, line: readonly string[]) => {
+    const key = positionKeyOf(pos);
+    const was = before.get(key);
+    const is = after.get(key);
+    if (was?.length && is?.length && was[0] !== is[0]) out.push({ line: line.length ? movetext(line) : 'the start', was, now: is });
+  };
+  const pos = Chess.default();
+  for (let k = 0; ; k++) {
+    look(pos, sans.slice(0, k));
+    const move = k < sans.length ? parseSan(pos, sans[k]!) : undefined;
+    if (!move) break;
+    pos.play(move);
+  }
+  // The line ends on our move: our answers to the replies are the first thing below it.
+  if (!before.has(positionKeyOf(pos)) && !after.has(positionKeyOf(pos))) {
+    for (const [from, dests] of pos.allDests()) for (const to of dests) {
+      const next = pos.clone();
+      const reply = { from, to };
+      const san = makeSan(pos, reply);
+      next.play(reply);
+      look(next, [...sans, san]);
+    }
+  }
+  return out;
 }
 
 export interface NewLink {

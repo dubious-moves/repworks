@@ -144,7 +144,7 @@ test('lock, unlock, status and gate take the idea deck study: --deck, or --study
     // --deck where audit.json names none: said.
     const none = run('status', repo, '--study', DECK, '--deck', '--no-fetch');
     assert.notEqual(none.status, 0);
-    assert.match(none.stderr + none.stdout, /--deck: notes\/Deck0001\/audit\.json is missing, so no deck is named/);
+    assert.match(none.stderr + none.stdout, /--deck: notes\/Deck0001\/audit\.json is missing, so no deck is named: Deck0001 is itself the deck of Study001\. Give status --study Study001 --deck, or --study Deck0001 without --deck \(the same lock\)/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -84,6 +84,10 @@ PLAN.md §5.232. `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SK
   `n/a` and the table under it why; the close calls and `moves`' `RATE` rows say `ratings not
   available from the local index` where Lichess's show the movers' average rating. The win rates
   and the prepared score are the games' own, as with Lichess.
+- **The equal-Elo step asks Lichess** (`moves`, `compare`, `ends`; LICHESS_TOKEN), whatever index the batch reads, at 16
+  requests a minute: it says first how many it will ask and about how long, then a line a minute (PLAN.md §5.309). A request
+  with no answer is tried four times, then the command stops in words (`Lichess's explorer stopped answering: …`, exit 2):
+  run it again, it resumes from the cache. Several minutes with no line is a fault to report, not to wait out.
 - **The first 40 plies of each game** (the index's `plies`, in `/info`). A position at or past that
   ply has no moves in the index. The audit's tools name it `PAST THE INDEX` (PLAN.md §5.236): a
   known limit, never a position without games and never a missing answer (exit 0). Its shares and

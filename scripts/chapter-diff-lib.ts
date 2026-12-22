@@ -3,15 +3,17 @@
 // line written in full from the chapter's start and, when the new version is a study in a data
 // repo, every item a link that opens the app at that move. Nothing here reads a file: the CLI
 // (chapter-diff.ts) gives it the versions as read.
-import type { Position } from 'chessops/chess';
+import { Chess, type Position } from 'chessops/chess';
+import { makeSan, parseSan } from 'chessops/san';
 import { modeHash } from '../src/core/app/fsm.ts';
+import { positionKeyOf } from '../src/core/chess/positionKey.ts';
 import { chapterName } from '../src/core/import/plan.ts';
 import { GLYPHS } from '../src/core/pgn/nags.ts';
 import { sameShape } from '../src/core/pgn/comment.ts';
 import { readProgress } from '../src/core/progress/files.ts';
 import type { DeviceEvent } from '../src/core/progress/replay.ts';
 import { countChanges, diffChapters, markedLine, splitLine, type Change, type DiffCounts, type Part } from '../src/core/study/diff.ts';
-import type { Chapter, MoveNode, Shape } from '../src/core/study/model.ts';
+import { header, type Chapter, type MoveNode, type Shape } from '../src/core/study/model.ts';
 import { answerOf, defaultPriority, highest, itemId, itemState, LIST_NAME, orderedByPosition, positionKey, positionsOf, PRIORITIES, REVIEW_FORMAT, reviewCard, sharedAnswer, type Answer, type AnswerBy, type ItemKind, type ItemState, type LevelCounts, type Priority, type ReviewItem, type ReviewList, type ReviewPosition } from '../src/core/study/reviewList.ts';
 import { lineText, queryPosition } from '../src/core/study/search.ts';
 import { nodeAt, startPosition, type Path } from '../src/core/study/tree.ts';
@@ -461,11 +463,23 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
     if (level) given.set(positionKey(item), [...(given.get(positionKey(item)) ?? []), level]);
   };
   for (const note of options.notes ?? []) {
-    const asked = queryPosition(note.moves);
-    if (!asked?.sans?.length) return { ok: false, error: `a note's moves don't read as a line from the start: ${note.moves}` };
-    const sans = asked.sans;
     const named = note.chapter?.trim().toLowerCase();
-    const holding = now.chapters.filter((c) => c.cid !== undefined && (named === undefined ? true : c.cid === note.chapter || c.name.trim().toLowerCase() === named));
+    const within = now.chapters.filter((c) => c.cid !== undefined && (named === undefined ? true : c.cid === note.chapter || c.name.trim().toLowerCase() === named));
+    // A chapter that starts from a FEN (an idea deck's card) has its moves read from there (PLAN.md §5.309; the batch
+    // deck-ne2-2026-12-22): the note's "6. g4" on that chapter's start, or the whole line from move 1 through it.
+    const own = within.flatMap((c) => {
+      const sans = header(c.chapter, 'FEN') ? movesFrom(startPosition(c.chapter), note.moves) : undefined;
+      return sans && (sans.length === 0 || nodeAt(c.chapter, sans) || items.some((i) => i.cid === c.cid && samePathList(ownPath(i), sans))) ? [{ c, sans }] : [];
+    });
+    const query = queryPosition(note.moves);
+    const fromStart = query?.sans?.length ? { sans: query.sans, line: query.line } : undefined;
+    // Without its chapter named, the line from move 1 is the repertoire's reading; a card's only where one card alone plays it.
+    const card = own.length === 1 && (named !== undefined || !fromStart || !within.some((c) => !header(c.chapter, 'FEN') && nodeAt(c.chapter, fromStart.sans))) ? own[0] : undefined;
+    if (!card && own.length > 1 && !fromStart) return { ok: false, error: `several chapters play ${note.moves} from their own start (${own.map((x) => x.c.name).join('; ')}): name the chapter` };
+    const asked = card ? { sans: card.sans, line: lineText(startPosition(card.c.chapter)!, card.sans) || `the start of ${card.c.name}` } : fromStart;
+    if (!asked) return { ok: false, error: `a note's moves don't read as a line from the start${within.length === 1 && header(within[0]!.chapter, 'FEN') ? `, nor from the start of the chapter ${within[0]!.name} as it stands` : ''}: ${note.moves}` };
+    const sans = asked.sans;
+    const holding = card ? [card.c] : within;
     // A note at the move that went goes to the move that came, where that part now stands.
     const about = items.filter((i) => holding.some((c) => c.cid === i.cid) && (samePathList(ownPath(i), sans) || folded.some((f) => f.into === i && f.cid === i.cid && samePathList(f.path, sans))));
     if (about.length) {
@@ -477,6 +491,7 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
       give(item, note);
       continue;
     }
+    if (!sans.length) return { ok: false, error: `nothing changed at ${asked.line}: a note there needs a move` };
     // A move of a new chapter is a changed move (the batch trial-ne2-2026-12-20: notes on a new chapter read as questions and
     // could not carry a summary alone): the note makes an item of its own there, a part added, with its words and summary.
     // A move the old chapters play too (their shared first moves) stays theirs unless the note names the new chapter.
@@ -527,6 +542,39 @@ export function reviewList(r: Report, now: Version, options: { name: string; tit
     else delete item.first;
   }
   return { ok: true, list: { v: REVIEW_FORMAT, sid: now.sid, name: options.name, title: options.title?.trim() || options.name, created: options.created, from: r.old, to: r.now, chapters, items: orderedByPosition(items) } };
+}
+
+/**
+ * Moves read from a chapter's own start position ("6. g4 Nxg4 7. Rg1" where its FEN has White to play move 6), or a whole line
+ * from move 1 that passes through it: the moves after it, spelled as the chapters spell them. `[]`: the start itself (no
+ * moves, or a line from move 1 that ends there). Undefined: they do not play.
+ */
+export function movesFrom(start: Position | undefined, text: string): string[] | undefined {
+  if (!start) return undefined;
+  const tokens = text.replace(/\d+\s*\.+/g, ' ').split(/\s+/).filter(Boolean).map((t) => t.replace(/[!?]+$/, '').replace(/^0-0-0/, 'O-O-O').replace(/^0-0/, 'O-O'));
+  const play = (from: Position, moves: readonly string[]): string[] | undefined => {
+    const pos = from.clone();
+    const out: string[] = [];
+    for (const t of moves) {
+      const m = parseSan(pos, t);
+      if (!m) return undefined;
+      out.push(makeSan(pos, m));
+      pos.play(m);
+    }
+    return out;
+  };
+  // Numbered from move 1, it is a line from the start of the game: the part past the chapter's own position.
+  if (/^\s*1\s*\.(?!\d)/.test(text) && !(start.fullmoves === 1)) {
+    const key = positionKeyOf(start);
+    const pos = Chess.default();
+    for (let k = 0; ; k++) {
+      if (positionKeyOf(pos) === key) return play(start, tokens.slice(k));
+      const m = k < tokens.length ? parseSan(pos, tokens[k]!) : undefined;
+      if (!m) return undefined;
+      pos.play(m);
+    }
+  }
+  return play(start, tokens);
 }
 
 const samePathList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x, i) => x === b[i]);

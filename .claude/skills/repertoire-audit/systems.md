@@ -76,7 +76,12 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   copy of it with its own 7. Ne2 below), `--deep-like-from <checkout>` reads another checkout. `--no-deep-like "<reason>"`
   opts out, its reason in grow.md: only for a tree that is not compared (a sideline built out), never to save time.
   grow.md's head checks the depth by compare's own tolerance (`Depth reached`: met, or NOT MET, a finding where this tree is
-  the shallower: run on with more `--minutes`) and says where reply shares past the games are Maia's alone.
+  the shallower) and says where reply shares past the games are Maia's alone.
+  **Both of compare's bars are aimed at** (PLAN.md §5.309): the floor meets the reach, then line ends are carried on by their
+  most played reply alone, as few as bring the median line end to the other system's move (less `compare.depth.moves`);
+  `Carried on narrowly` lists them. `NOT TO THE BAR` says the two bars cannot both be met for this pair (a wide tree against a
+  narrow one): his or the coordinator's word on which holds, before another run. `DEPTH NOT MET` under Findings says how to go
+  on: the same command where the budget stopped it, else a new folder (a grown tree has nothing left for a re-run).
 - **Equal depth** (`--deep-like "<the existing system's line, to and with its move>"`, the owner, 2026-12-16): grown as
   deep as the existing system by one measure of reach (the median reach of its drilled line ends; `--deep-floor N` for 1
   in N), a reply's share Maia's likelihood where the games after our move are under 20 (`--thin`), and drilled whole down
@@ -101,6 +106,10 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   the tree only adds (no cut there; a reply he drills is no comment line; the tree's words on a move of his appended after
   his text). Use it for a line re-homed whole, or a branch whose replies he has decided; without it what stood below is cut
   and grown again by the audit's rules (his undiscussed replies judged as a session's), as before.
+  **His kept lines that end on the opponent's move** are ended on ours by the same rules (PLAN.md §5.309); grow.md's head
+  lists each one ended, and each one left with the reason (engines only, no game, the budget): those are the batch's to
+  settle (explore the position, `--explore-out` holds it, or a question to him), and `check`'s "lines end on our move" counts
+  them.
 - **A fresh regrow below the root's move: `--regrow`** (PLAN.md §5.308; the batch ne2-regrow-2026-12-21: grown on below
   5. Ne2, its 47 moves of ours below were kept as forced and nothing was regrown, and `--cut` of 5. Ne2 was refused because
   the root then went on in another chapter): below the root's move (the study's one move there, or a branch given by
@@ -193,7 +202,8 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   was UNVALUED, the tool asked Practical with Maia's replies first (its values feed the ordinary rules; a row it returns
   unchanged is named: on under 10 games its replies are Maia's already, so what the row lacks is ChessDB's values); a move that still rests on the engines alone is ENGINE
   ONLY (fine in a trial, never in the repertoire: explore it, or decide it by hand and say so in the report), or SHARP
-  where the position is an only move, a tactic or a check. Give `--explore-out $W/sharp-F.pgn` and run cdbexplore on it
+  where the position is an only move, a tactic or a check. Give `--explore-out $W/sharp-F.pgn` (both kinds, comment
+  lines' too) and run cdbexplore on it
   (`explore-run`, as for `explore-pgn --moves`) before the system goes into the repertoire; `check` counts ENGINE ONLY
   moves against `targets.engineOnly` and `apply` warns. A move settled later keeps its old call until a batch writes a
   SETTLED record for it with the evidence (PLAN.md §5.305), in `$B/settled/calls.json`, one entry a move: `{ "line": "<the

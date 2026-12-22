@@ -481,6 +481,27 @@ export interface Decided {
   cut: string[];
 }
 
+/** A reply the judge names that the tree has no node for: its node made (or its `shown` parent made full), to be grown. */
+export function takeReply(tree: GrowTree, path: readonly string[]): boolean {
+  const parent = Object.values(tree.nodes).find((n) => n.chosen && n.path.length === path.length - 2 && n.path.every((s, i) => same(s, path[i]!)) && same(n.chosen.move, path.at(-2)!));
+  if (!parent) return false;
+  if (parent.kind === 'shown') {
+    parent.kind = 'full';
+    delete parent.replies;
+    return true;
+  }
+  const r = (parent.replies ?? []).find((x) => same(x.san, path.at(-1)!));
+  if (!r || r.to || r.note !== undefined) return false;
+  const full = [...parent.path, parent.chosen!.move, r.san];
+  const pos = positionAt(full);
+  if (!pos) return false;
+  tree.nodes[r.key] ??= { key: r.key, path: full, line: lineOfPath(full), fen: makeFen(pos.toSetup()), from: [], reach: r.reach, kind: 'full', ...(r.by ? { by: r.by } : {}) };
+  const kid = tree.nodes[r.key]!;
+  if (!kid.from.some((f) => f.key === parent.key && same(f.san, r.san))) kid.from.push({ key: parent.key, san: r.san });
+  r.to = true;
+  return true;
+}
+
 /**
  * The drilled set and the lines: the judge reads the whole tree once (every reply as a move), its drilled replies are
  * written with the rest as lines and sentences, and the judge reads that result as `round` would, as often as it names a
@@ -515,27 +536,7 @@ export async function decide(tree: GrowTree, ports: DecidePorts, o: DecideOpts):
     });
   };
 
-  /** A reply the judge names that the tree has no node for: its node made (or its `shown` parent made full), to be grown. */
-  const takeIn = (miss: Judged): boolean => {
-    const path = miss.path;
-    const parent = Object.values(tree.nodes).find((n) => n.chosen && n.path.length === path.length - 2 && n.path.every((s, i) => same(s, path[i]!)) && same(n.chosen.move, path.at(-2)!));
-    if (!parent) return false;
-    if (parent.kind === 'shown') {
-      parent.kind = 'full';
-      delete parent.replies;
-      return true;
-    }
-    const r = (parent.replies ?? []).find((x) => same(x.san, path.at(-1)!));
-    if (!r || r.to || r.note !== undefined) return false;
-    const full = [...parent.path, parent.chosen!.move, r.san];
-    const pos = positionAt(full);
-    if (!pos) return false;
-    tree.nodes[r.key] ??= { key: r.key, path: full, line: lineOfPath(full), fen: makeFen(pos.toSetup()), from: [], reach: r.reach, kind: 'full' };
-    const kid = tree.nodes[r.key]!;
-    if (!kid.from.some((f) => f.key === parent.key && same(f.san, r.san))) kid.from.push({ key: parent.key, san: r.san });
-    r.to = true;
-    return true;
-  };
+  const takeIn = (miss: Judged): boolean => takeReply(tree, miss.path);
 
   const readResult = async (): Promise<void> => {
     for (;;) {
@@ -755,10 +756,16 @@ export async function lineEnds(chapter: Chapter, below: readonly string[], reach
  * A deep tree's line ends as written (drilled whole: every reply into a `full` node or a note), each node's reach: the
  * measure `lineEnds` takes of the existing system, for grow.md's Depth and the aim at its median.
  */
-export function deepEndReaches(tree: GrowTree): number[] {
+export function deepEnds(tree: GrowTree): GrowNode[] {
   const drilled = new Set(treeReplies(tree).filter((x) => x.reply.note !== undefined || tree.nodes[x.reply.key]?.kind === 'full').map((x) => x.edge));
   const inTree = assignPaths(tree, drilled);
-  return [...inTree].map((k) => tree.nodes[k]!).filter((n) => n.chosen && n.into === undefined && !(n.replies ?? []).some((r) => drilled.has(edgeId(n.key, r.san)))).map((n) => n.reach);
+  return lineEndNodes(tree, inTree, drilled);
+}
+
+/** The written line ends of the tree itself: a line of the study ended on our move (`ends`, §5.309) is not one of them. */
+export function lineEndNodes(tree: GrowTree, inTree: ReadonlySet<string>, drilled: ReadonlySet<string>): GrowNode[] {
+  const own = new Set((tree.ends ?? []).map((e) => e.key));
+  return [...inTree].map((k) => tree.nodes[k]!).filter((n) => n.chosen && n.into === undefined && !own.has(n.key) && !(n.replies ?? []).some((r) => drilled.has(edgeId(n.key, r.san))));
 }
 
 /**
@@ -771,6 +778,50 @@ export function aimFloor(floor: number, median: number, target: number, lastMedi
   if (!(median > 0) || median <= target * (1 + tolerance)) return undefined;
   const stuck = lastMedian !== undefined && Math.abs(lastMedian - median) <= median * 0.02;
   return floor * Math.max(0.4, target / median) * (stuck ? 0.7 : 1);
+}
+
+/**
+ * Deep mode's second aim (PLAN.md §5.309; the batch ne2-deep-2026-12-21, fault 1): `compare` reads two systems' depth by the
+ * reach of their line ends and by the move they end at, and the floor can only meet the reach. A tree grown by the rules is
+ * wide (21 line ends, move 9 at the median) where a hand-built one is narrow (9, move 12), at the same reach. So once the
+ * reach is met, line ends are carried on narrowly, by their most played reply alone, the way such a system's own lines go:
+ * as few as bring the median line end to move `goal`, the ones nearest to it first, the more reached of those first.
+ *
+ * `picks`: the ends to carry on by one move now. `met`: the median is there. `why`: it cannot be brought there: no end with a
+ * reply left, or the median reach would fall under `lowest` (the reach bar), so the two bars cannot both be met.
+ */
+export function narrowStep(ends: readonly GrowNode[], goal: number, lowest: number): { met?: true; picks?: GrowNode[]; why?: string } {
+  const moveOf = (n: GrowNode) => Math.ceil((n.path.length + 1) / 2);
+  const mid = Math.min(ends.length - 1, Math.max(0, Math.round(0.5 * (ends.length - 1))));
+  const short = ends.filter((n) => moveOf(n) < goal);
+  const need = short.length - mid;
+  if (!ends.length || need <= 0) return { met: true };
+  const next = (n: GrowNode) => (n.replies ?? []).find((r) => r.note === undefined);
+  const can = short.filter((n) => next(n) !== undefined).sort((a, b) => moveOf(b) - moveOf(a) || b.reach - a.reach);
+  if (can.length < need) return { why: `${need} more line end(s) would have to reach move ${goal}, and only ${can.length} of the shorter ones have a reply to go on with (no games and no likelihood after the rest)` };
+  const picks = can.slice(0, need);
+  const after = spreadOf(ends.map((n) => (picks.includes(n) ? next(n)!.reach : n.reach)))?.median;
+  if (after !== undefined && after < lowest) return { why: `carrying ${need} line end(s) on by their most played reply would put the median reach at ${oneIn(after)}, past the reach bar (${oneIn(lowest)}): this tree is wide where the other system is narrow, and the two bars cannot both be met` };
+  return { picks };
+}
+
+/** Line ends carried on by one move: each one's most played reply that leads into no note, to be answered and drilled (its position `full`). Returns the replies' lines. */
+export function carryOn(tree: GrowTree, picks: readonly GrowNode[]): string[] {
+  const out: string[] = [];
+  for (const n of picks) {
+    const r = (n.replies ?? []).find((x) => x.note === undefined);
+    if (!r || !n.chosen) continue;
+    const path = [...n.path, n.chosen.move, r.san];
+    if (!r.to) takeReply(tree, path);
+    const kid = tree.nodes[r.key];
+    if (!kid) continue;
+    if (kid.kind === 'shown') {
+      kid.kind = 'full';
+      delete kid.replies;
+    }
+    out.push(lineOfPath(path));
+  }
+  return out;
 }
 
 /** The reach a list of line ends is spread over: the lowest, the quartiles, the highest. */
@@ -834,6 +885,27 @@ export async function reachPastGames(path: readonly string[], side: 'white' | 'b
     reach *= share;
   }
   return { reach, games: { line: lineOfPath(path.slice(0, k)), reach: base }, steps };
+}
+
+/**
+ * The reach of a line of the study below the root (PLAN.md §5.309, a line kept that ends on the opponent's move): the root's,
+ * times each reply's share after it, by the games where the position has `thin` or more, else Maia's likelihood where it is
+ * to be had, else what the games say. 0 where nothing gives a reply a share: the position is then asked last.
+ */
+export async function reachBelow(path: readonly string[], root: number, reach0: number, ports: Pick<GrowPorts, 'games' | 'likely'>, thin: number): Promise<number> {
+  let reach = reach0;
+  for (let i = root + 1; i < path.length && reach > 0; i += 2) {
+    const pos = positionAt(path.slice(0, i));
+    if (!pos) return 0;
+    const fen = makeFen(pos.toSetup());
+    const games = await ports.games(fen);
+    const g = games?.moves.find((m) => same(m.san, path[i]!));
+    const n = g ? (g.white ?? 0) + (g.draws ?? 0) + (g.black ?? 0) : 0;
+    const byGames = games?.total ? n / games.total : 0;
+    const likely = !games || games.total < thin ? await ports.likely?.(fen, path.slice(0, i)) : undefined;
+    reach *= likely?.find((m) => same(m.san, path[i]!))?.prob ?? byGames;
+  }
+  return reach;
 }
 
 /** The words for grow.md's head and the run's note: how the root's reach was had past the games. */

@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -100,4 +100,28 @@ test('add: each entry checked, the file written once in one form; then scan list
   // A study that is not a repertoire study of the repo stops at once.
   assert.equal(run('scan', dir, '--study', deck).status, 2);
   execFileSync('node', ['--version']);
+});
+
+test('check: a link whose way changed since the commit that wrote it is named, with its reason, and kept (PLAN.md §5.309)', () => {
+  const { dir, deck, cids } = dataRepo();
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
+  const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { env, encoding: 'utf8' });
+  const file = join(dir, 'new.json');
+  writeFileSync(file, JSON.stringify([{ deck, cid: cids[0], at: '1. e4 c5 2. c3', why: 'After ...Nf6 the break comes.' }]));
+  assert.equal(run('add', dir, '--study', 'Rep0Najd', '--file', file).status, 0);
+  assert.match(run('check', dir, '--study', 'Rep0Najd').stdout, /changed since: not checked \(no git history here\)/);
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'session: links');
+  assert.match(run('check', dir, '--study', 'Rep0Najd').stdout, /changed since: none/);
+  // The Alapin answer changes in every chapter that has it: the position stands, the link's reason may not.
+  const folder = join(dir, 'studies', 'Rep0Najd');
+  const chapters = readdirSync(folder).map((f) => join(folder, f)).filter((f) => f.endsWith('.pgn') && readFileSync(f, 'utf8').includes('2. c3'));
+  assert.ok(chapters.length > 0);
+  for (const c of chapters) writeFileSync(c, `[Event "x"]\n[ChapterName "Alapin"]\n[Orientation "black"]\n\n1. e4 c5 2. c3 d5 3. exd5 Qxd5 *\n`);
+  git('commit', '-qam', 'session: 2... d5');
+  const r = run('check', dir, '--study', 'Rep0Najd');
+  assert.equal(r.status, 0, r.stdout);
+  assert.match(r.stdout, /changed since \(kept\): 1 link\(s\)/);
+  assert.match(r.stdout, /at "1\. e4 c5 2\. c3" \(written \d{4}-\d\d-\d\d, [0-9a-f]{7}\): after 1\. e4 c5 2\. c3 we played Nf6, now d5\. Its reason: "After \.\.\.Nf6 the break comes\."/);
 });

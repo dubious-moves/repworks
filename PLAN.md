@@ -18914,3 +18914,106 @@ control run; `auditGrow.test.ts`'s commands at the judge's bars now say `--no-de
 
 The command a PC batch runs to regrow 5. Ne2 at 5. Bd3's depth and compare the two: systems.md, "5. Ne2 against 5. Bd3 at
 4... Bb4".
+
+#### 5.309 Whose a move is across a copy, kept lines ended, one search for one comparison, and the faults of swap-ne2, ne2-deep and deck-ne2 (2026-12-22, built)
+
+The "Tool faults" sections of three batches (`notes/JX3v8kXM/batches/swap-ne2-2026-12-21/report.md` section 9,
+`notes/09So0H0F/batches/ne2-deep-2026-12-21/report.md`, `notes/JX3v8kXM/batches/deck-ne2-2026-12-22/report.md` section 9).
+
+1. **Whose a move is, across a copy** (`scripts/audit/copied.ts`; swap-ne2, 2). `moves`, `judge`, `cost`, the walk and
+   `grow --regrow` read a move's writer from the commit that brought it into the chapter (§5.236). His 5. Ne2 tree, made on
+   his devices in 09So0H0F/mgXaDRk9, came into JX3v8kXM/k2kyJU1R in a session's commit (3f4a634c), so all of it read as the
+   session's. Decided: **the copy is stated, never guessed.** The same line standing in another chapter is no proof (a session
+   may have grown it by itself), and the commit cannot tell. A record in audit.json's `copied`, `{ into, from, at?, to?, below?,
+   by? }`: `from` is `<study id>/<chapter id>@<commit>`, which still reads when the source chapter is gone; `at` the line there
+   to and with the first move copied (absent: the whole chapter), `to` its line here where another order, `below` what stands
+   below that line only.
+   - **Read** (`copySourcesOf` in audit.ts): a move whose bringing commit is a session's, and that the source holds at the line
+     the record maps it to, reads as it does there: by the source study's original files, corrections and audit.json, and by the
+     source chapter's own history up to that commit, its own records followed (a session's move in the trial stays a session's).
+     Only a commit the source's commit is an ancestor of can have made the copy. The same for where he discussed a move
+     (`discussedIn`: his answers in the source study's lists count here), for his deeper lines (`madeDepthOf`) and for his
+     comments (`clickables`, `lint`). The words name the chapter: "his own move (came in his device's commit 7b8d92d); copied
+     here from 1. Nc3: trials, … (09So0H0F/mgXaDRk9@f602213) by a session's commit 3f4a634".
+   - **Written** by the command that copies. `apply`: an ops entry's `"copied": [{ "from": "<study id>/<chapter id>[@<commit>]",
+     "at": "<line>" }]` (the commit: `--base` when left out), checked before anything is written (a source or a line that is not
+     there stops the batch), kept in audit.json, on a scratch as in the study. `put-chapter --from <commit>` records that
+     commit by itself; `put-chapter` from a PGN file and `add-chapters` take `--copied "<study id>/<chapter id>@<commit>"
+     [--copied-at "<line>"]`. A subtree grow moves whole under a note's line (`cutAndReroot`) carries its record in `ops.json`.
+     audit.json is committed with the chapter.
+   - **Forgotten**: `apply` ends with `COPIED?` where three or more of the moves it adds stand at the same line in another
+     chapter of the data repo and are his there, with no record: named, not guessed.
+   - **One made before**: `audit.ts copied --chapter C --from … --at …` records it; without `--from` it lists the chapter's
+     records and how many of the copied moves read as his with and without them (`--all`: each move).
+   - **On the real data** (a scratch, nothing written to the data repo): of the 331 moves of k2kyJU1R that stand in
+     mgXaDRk9 at f602213a, 167 are ours; 111 of those read as his from his devices' commits there (0 before), 56 as the trial
+     sessions' that made them (5. Ne2 itself came in 8d81a5e0, a session's). The record is the coordinator's to add.
+2. **`grow --keep-below` ends the kept lines that end on the opponent's move** (swap-ne2, 3: three of his). Each such line
+   below the root's move (no note, nothing below it) is a node of its own (`GrowTree.ends`, `withEnds`), whatever its reach: our
+   move there chosen by `chooseMove` like any other, written at his line (`endRoots`), into a note where it meets the study.
+   Its reach is the root's times each reply's share on the way, the games' or, under the thin bar, Maia's (`reachBelow`); asked
+   last, so a budget leaves them for the end. One is left on the opponent's move only where the engines alone decide (ENGINE
+   ONLY, or no row at Practical), the budget stopped, the game is over, or the position goes on elsewhere (a note belongs
+   there): `endLeft`. grow.md's head lists both, each with its reason ("no game at the position, and engines only: …"). A move
+   Practical values with no game behind it is written, as anywhere in the tree, and says so. A line end of these is none of
+   deep mode's line ends.
+3. **The choice behind a comment's move** (swap-ne2, 4). A comment's move already went through `chooseMove`, the drilled
+   moves' own function; what let the two flagged moves through was not where they stood.
+   - **11. g4** (1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 c5 6. a3 Bxc3+ 7. Nxc3 cxd4 8. exd4 O-O 9. Qf3 Nc6 10. O-O-O a6): a
+     hole in the rules of §5.307, open to a drilled move as well. Practical did not read g4 (UNVALUED 28%), Maia's re-ask gave
+     73.8, and that was set against h4's own 70.6: 3.2 ahead, taken alone. On Maia's run h4 had 76.9. Now **two rows are only
+     compared on one search** (`likeLead`): where one value is Maia's and Maia's run reads both, a row near the top there is a
+     contender (depth 7 reads both), a top only Maia reads is set against the others on Maia's run, and CONFLICT's lead at depth
+     5 is read so too. Depth 7 has h4 77.5 against 71.4.
+   - **10. Qh5** (… 5. Ne2 Ne4 6. a3 Bxc3+ 7. Nxc3 Nxc3 8. bxc3 O-O 9. Bd3 c5): the rule was right on what it read. grow read
+     ChessDB's +0.48 from the cache (3.6 win points under dxc5, the bar 4: silent); the screen an hour later dropped the answers
+     an exploration had made stale, asked again, had +0.40 (4.2) and flagged it. `moves` drops them before it reads the cache
+     (§5.255), **grow and compare never did**: now they do, and a kept report's row at such a position takes ChessDB's eval of
+     now (`stale-fens.json` in the work folder keeps the list over a resumed run).
+   - Replayed on the batch's kept tree (`growreplay`, no request; its forced moves are not in the tree, so three of his read as
+     chosen afresh): of the choices the rules made, two change, 11. g4 to 11. h4 and 10. Qf3 to 10. Qh5 at 9. Bd3 b6 (Qf3's
+     Maia value had stood against Qh5's own), both in comments and provisional (depth 7 was never asked).
+4. **`--explore-out`** (swap-ne2, 5) wrote the SHARP positions alone. It holds the ENGINE ONLY ones too, in the tree and in
+   comment lines, and the kept line ends of 2 left for that reason.
+5. **The idle five minutes** (swap-ne2, 1). The connection was to 172.66.163.69, `explorer.lichess.org`: `moves` was in its
+   equal-Elo step, one request after another at Lichess's 16 a minute (130 candidates at 55 positions, two or three positions
+   each), with no progress line, no step in `moves-steps.log` and no end to a 429 (a minute waited, for ever). Whether one
+   request hung as well cannot be told from what was kept; the rerun needed 4 s, so nearly every answer was in the cache by then.
+   Now (`lichessHttp`, `scripts/audit/lookups.ts`): each request is timed by the gate's own timer from when it is sent (30 s),
+   tried again after 2, 5 and 15 s on no answer or a 5xx, then the command stops in words, the position named, exit 2; six 429s in a
+   row stop it too. `moves` has the step `equal Elo (Lichess)` in its parts and steps, and it, `compare`, `ends` and the bands
+   say first how many positions they will ask and about how long, then a line a minute. The local index's and ChessDB's requests
+   are as they were, and so are practical.ts's.
+6. **Deep mode aims at both of compare's bars** (ne2-deep, 1 to 5).
+   - The floor can only meet the reach. ne2-deep's tree met it (1 in 17,358 against 12,569) with its median line end at move 9
+     against 12: a tree grown by the rules is wide, a hand-built one narrow. Once the reach is met, `narrowStep` and `carryOn`
+     **carry line ends on by their most played reply alone**, as few as bring the median within `compare.depth.moves` of the
+     other's, the nearest to it first, then the more reached; where that would put the median reach past `compare.depth.reach`,
+     or no end has a reply left, grow.md says at once that the two bars cannot both be met, and why. On ne2-deep's kept tree the
+     first step picks 8 of the 21 line ends and stays within the reach bar (its later steps need the batch's searches).
+   - DEPTH NOT MET says what to do in a form that works: stopped by its budget, the same command goes on; grown whole, a
+     re-run changes nothing, and a deeper tree is `--deep-floor N --dir <a new folder> --reuse-from <this one>`.
+   - compare's DEPTH UNEQUAL command reads what the shallower's own chapter plays at the decision: its own move there is grown
+     again below (`--regrow`), another is cut for it, a chapter the first checkout lacks is grown in its own. Before, it cut the
+     first system's move in a chapter that never played it. It names a new work folder and `--reuse-from`, says when the reach
+     is met already, and writes every folder relative or from `~` (another drive: its place alone); `--out` is scrubbed as the
+     printed text is.
+   - `moves`' usage shows the `--since` form first, without `--chapter`, and the refusal of `--since --chapter` prints it.
+7. **A deck's chapters** (deck-ne2, 1 to 4), which start from a FEN.
+   - `chapter-diff --review --notes`: a note's `moves` are read from the chapter's own start (`movesFrom`: "6. g4 Nxg4"), or as the
+     whole line from move 1 through it; `chapter` names the card, needed only where several play them; no moves is the start.
+   - `lint --list` counts a numbered move from the chapter's start (`startPly`), and `lint --notes FILE <data repo> --study <deck>` does for a note
+     that names its chapter.
+   - `links.ts check` says **changed since** where the repertoire's main move differs from the day the link was written: on the
+     way to its position, at it, or against the first reply after it (`changedOnWay`, the day by the commit that wrote the entry
+     as it stands); the reason printed to be read again, kept, exit 0. On the data repo as it stood after the swap it names
+     exactly the two links that batch dropped by hand (cards 13 and 13b, at 4... Bb4: "we played Bd3, now Ne2").
+   - `lock --study <deck id> --deck` (and `unlock`, `gate`, `status`) names the study the deck is of and the two forms that work.
+
+Not built: `chapter-diff --net` still reads a swap's commit as a session's (it works by commits, not by `copied`).
+
+Tests: `test/unit/scripts/auditFaults1222.test.ts` (the record and its mapping; a swap stated and unstated on a data repo with
+his device's commits, the source chapter removed after it, `cost`, `copied`, `put-chapter`, a source that is not there; the kept
+ends and `--explore-out` on the fixture; 11. g4 and 10. Qh5 as recorded; a Lichess request that hangs, a 5xx, 429s; the narrow
+steps; compare's command; the notes, the lint and the links of a deck), `ideaLinks.test.ts` (`changed since` over a history),
+`auditTools1202.test.ts` (the lock's words), `auditDepthTools.test.ts` (the command's folders).

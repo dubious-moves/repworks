@@ -106,10 +106,11 @@ const sansIn = (l: LineSeen) => [...l.text.replace(/\d+\.(\.\.)?/g, ' ').matchAl
  * line's own as far as both go, and it may go on past the position); or it branches off at the
  * position's last two moves (another reply there, or another move of ours before it).
  */
-function placed(l: LineSeen, at: readonly string[]): boolean {
-  const p = plyOf(l);
+function placed(l: LineSeen, at: readonly string[], start = 0): boolean {
+  // A chapter that starts from a FEN (an idea deck's card) counts its moves from there (PLAN.md §5.309).
+  const p = plyOf(l) - start;
   if (l.number === 1 || (p >= at.length - 2 && p <= at.length)) return true;
-  if (p > at.length) return false;
+  if (p < 0 || p > at.length) return false;
   const sans = sansIn(l);
   return sans.slice(0, at.length - p).every((s, k) => s === at[p + k]!.replace(/[+#!?]/g, ''));
 }
@@ -128,9 +129,11 @@ function placed(l: LineSeen, at: readonly string[]): boolean {
  * `shown`: the line the panel shows above the words where it is longer than the position's (an added part's item: the
  * position is the part's first move, where the note sits and the board goes, and the head shows the part to its last
  * move); a run placed against either stands (§5.296, the batch h2-sidelines-2026-12-18: a note at 6... a6 naming 7. h4
- * was read against the part's last move, 9. Qg5, and wanted a line from move 1).
+ * was read against the part's last move, 9. Qg5, and wanted a line from move 1). `start`: the ply the chapter starts at (0
+ * from move 1; 10 for a card whose FEN has White to play move 6), so a deck chapter's "6. g4" is read on its own line
+ * (§5.309, the batch deck-ne2-2026-12-22).
  */
-export function positionWords(text: string, at: readonly string[], shown?: readonly string[]): Lint[] {
+export function positionWords(text: string, at: readonly string[], shown?: readonly string[], start = 0): Lint[] {
   const runs = linesIn(text);
   const ends = sentenceEnds(text, runs);
   const sentenceOf = (i: number) => ends.filter((e) => e < i).length;
@@ -138,11 +141,14 @@ export function positionWords(text: string, at: readonly string[], shown?: reado
   for (const l of runs) if (l.number === 1 && l.moves >= 2 && !full.has(sentenceOf(l.at))) full.set(sentenceOf(l.at), l.at + l.text.length);
   const out: Lint[] = [];
   for (const l of runs) {
-    if (placed(l, at) || (shown !== undefined && placed(l, shown)) || (full.get(sentenceOf(l.at)) ?? Infinity) <= l.at) continue;
+    if (placed(l, at, start) || (shown !== undefined && placed(l, shown, start)) || (full.get(sentenceOf(l.at)) ?? Infinity) <= l.at) continue;
     out.push(l.moves >= 2 ? { kind: 'partial line', text: `${l.text} (it branches off this position's line before its last two moves: write it from move 1)` } : { kind: 'a move without its line', text: `${l.text} (not on this position's line nor at its last two moves: name it with its line from move 1)` });
   }
   return [...out, ...lintWords(text).filter((l) => l.kind === 'cut with dots')];
 }
+
+/** The ply a chapter starts at: 0 from move 1, 10 for a FEN with White to play move 6. */
+export const startPly = (start: { fullmoves: number; turn: string } | undefined): number => (start ? 2 * (start.fullmoves - 1) + (start.turn === 'black' ? 1 : 0) : 0);
 
 /** A summary's words: the rule of `positionWords`, the same as an item's text. */
 export const summaryWords = positionWords;
@@ -259,7 +265,7 @@ export function lintSize(items: readonly { cid: string; at: readonly string[] }[
  * item at the same position shows (a removal, an old move, a line under "Details"). Anything else is
  * a stale summary, or a line the summary should not name.
  */
-export function lintSummaryLines(items: readonly { cid: string; at: readonly string[]; kind: string; lead: string; part: string; detail?: readonly string[]; summary?: string }[], has: (cid: string, sans: readonly string[]) => boolean, sansOf: (text: string) => string[]): Lint[] {
+export function lintSummaryLines(items: readonly { cid: string; at: readonly string[]; kind: string; lead: string; part: string; detail?: readonly string[]; summary?: string }[], has: (cid: string, sans: readonly string[]) => boolean, sansOf: (text: string) => string[], startOf: (cid: string) => number = () => 0): Lint[] {
   const out: Lint[] = [];
   const key = (i: { cid: string; at: readonly string[] }) => `${i.cid}|${i.at.join(',')}`;
   const bare = (s: string) => s.replace(/[+#!?]/g, '');
@@ -273,11 +279,13 @@ export function lintSummaryLines(items: readonly { cid: string; at: readonly str
     const line = sansOf(`${i.lead} ${i.part}`);
     for (const l of linesIn(i.summary)) {
       // A move named alone is often a reply named for what is not shown ("a sentence for the recapture after 6... Bxc3+"): lines only.
-      if (l.moves < 2 || !placed(l, line)) continue;
-      const p = plyOf(l);
+      const start = startOf(i.cid);
+      // A line from move 1 to a deck chapter that starts later is not in the chapter's own moves: not checked here.
+      if (l.moves < 2 || !placed(l, line, start) || plyOf(l) < start) continue;
+      const p = plyOf(l) - start;
       const run = sansIn(l);
       const sans = [...line.slice(0, p), ...sansOf(l.text)];
-      if (has(i.cid, sans) || shown.some((r) => r.ply <= p && r.sans.length - (p - r.ply) >= run.length && prefixEither(r.sans.slice(p - r.ply), run))) continue;
+      if (has(i.cid, sans) || shown.some((r) => r.ply - start <= p && r.sans.length - (p - (r.ply - start)) >= run.length && prefixEither(r.sans.slice(p - (r.ply - start)), run))) continue;
       out.push({ kind: 'summary line', text: `the summary at ${i.lead} ${i.part} names ${l.text}, which the chapter has nowhere after this position's line (not as moves, not in a comment's line) and no item there shows: a stale summary? Take its moves from the result` });
     }
   }

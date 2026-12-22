@@ -379,6 +379,13 @@ function weighEngines(o: ChooseIn, c: Chosen): { chosen: Chosen } | { needs: Nee
     const y = effOf(find(rows, b));
     return x !== undefined && y !== undefined ? { a: x, b: y } : undefined;
   };
+  // Depth 5's lead, on Maia's re-ask where it reads both and Practical's own does not (§5.309: one search for both).
+  const at5 = (a: string, b: string) => {
+    const x = find(o.rowsMaia, a)?.value;
+    const y = find(o.rowsMaia, b)?.value;
+    const unread = find(o.rows5, a)?.value === undefined || find(o.rows5, b)?.value === undefined;
+    return unread && x !== undefined && y !== undefined ? { a: x, b: y } : practicalOf(o.rows5, a, b);
+  };
   // Every other row the engines read, weighed against ours: its gap in win points (each engine's eval of that move against
   // its eval of ours, the smaller engine's) and Practical's lead of ours over it (depth 7 where both were asked there).
   const weighed = o.rows5.filter((r) => !same(r.san, c.move)).flatMap((r) => {
@@ -389,7 +396,7 @@ function weighEngines(o: ChooseIn, c: Chosen): { chosen: Chosen } | { needs: Nee
     });
     if (!gap) return [];
     const d7 = practicalOf(o.rows7, c.move, r.san);
-    const read = d7 ?? practicalOf(o.rows5, c.move, r.san);
+    const read = d7 ?? at5(c.move, r.san);
     return [{ r, gap, read, d: d7 ? 7 : 5, lead: read ? read.a - read.b : undefined }];
   });
   const flagged = weighed.filter((w) => conflictOf(w.gap.points, w.lead, n).flag).sort((a, b) => b.gap.points - a.gap.points);
@@ -516,6 +523,18 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     return { chosen: out };
   };
 
+  /**
+   * One row's lead over another on one search (PLAN.md §5.309; the batch swap-ne2-2026-12-21, fault 4): a value of Maia's
+   * re-ask is another search's than Practical's own, so where one of the two is Maia's and Maia's run reads both, the lead is
+   * the lead there. 11. g4's 73.8 with Maia's replies stood 3.2 over 11. h4's 70.6 without them and was taken alone; Maia's
+   * run had h4 at 76.9, and depth 7 has it 6.1 ahead.
+   */
+  const maiaValue = (san: string) => (o.forced ? undefined : find(o.rowsMaia, san)?.value);
+  const likeLead = (a: Row, b: Row): number => {
+    const x = maiaValue(a.san);
+    const y = maiaValue(b.san);
+    return (a.by === 'maia') !== (b.by === 'maia') && x !== undefined && y !== undefined ? x - y : eff(a) - eff(b);
+  };
   const said = rows5.filter((r) => effOf(r) !== undefined);
   const top5said = o.rows5.filter((r) => r.said !== undefined).reduce<Row | undefined>((a, b) => (!a || b.said! > a.said! ? b : a), undefined);
 
@@ -587,6 +606,8 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   const contenders = [...new Set([
     top5,
     ...said.filter((r) => eff(top5) - eff(r) < bar),
+    // Near it, or above it, on Maia's run where one of the two values is Maia's: depth 7 reads both on one search.
+    ...said.filter((r) => r !== top5 && likeLead(top5, r) < bar),
     ...said.filter((r) => isNamed(r) && eff(top5) - eff(r) < n.contend),
     // A row clearly safer than the top (its worst common reply against the top's, which is under 50): depth 7 reads both.
     ...said.filter((r) => r !== top5 && r.value !== undefined && eff(top5) - eff(r) < n.contend && saferThan(r.san, top5.san, false)),
@@ -621,7 +642,7 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
   // Practical said (depth 7's, then 5's). None is dropped (the owner, 2026-12-21: 8. Qd2, UNVALUED, never reached depth 7).
   const any7 = contenders.some((r) => find(o.rows7, r.san)?.value !== undefined);
   const depthOfRow = new Map<string, 5 | 7>();
-  const rows0 = contenders.map((r): Row => {
+  const read0 = contenders.map((r): Row => {
     const x = find(o.rows7, r.san);
     const pick = (row: Row, d: 5 | 7) => {
       depthOfRow.set(bare(row.san), d);
@@ -632,7 +653,16 @@ function chooseMoveBase(o: ChooseIn): { chosen: Chosen } | { needs: Needs } {
     if (any7 && x?.said !== undefined) return pick(x, 7);
     return pick(r, 5);
   });
-  const d = any7 ? 7 : 5;
+  // A top only Maia's re-ask reads (depth 7 did not) is set against the others on Maia's run too, where it reads them.
+  const lead0 = read0.reduce((a, b) => (eff(b) > eff(a) ? b : a));
+  const rows0 = lead0.by !== 'maia' ? read0 : read0.map((r): Row => {
+    const m = r.by === 'maia' ? undefined : find(o.rowsMaia, r.san);
+    if (m?.value === undefined) return r;
+    depthOfRow.set(bare(r.san), 5);
+    const { short: _short, ...rest } = r;
+    return { ...rest, value: m.value, said: m.value, by: 'maia', ...(m.replies ? { replies: m.replies } : {}) };
+  });
+  const d = any7 && lead0.by !== 'maia' ? 7 : 5;
   const dOf = (r: Row) => depthOfRow.get(bare(r.san)) ?? 5;
   const top0 = rows0.reduce((a, b) => (eff(b) > eff(a) ? b : a));
   // A refuted contender is never chosen while one the engines keep is there (his rule of 2026-12-16); each contender has
@@ -912,6 +942,11 @@ export interface GrowTree {
   nodes: Record<string, GrowNode>;
   /** Positions Practical was asked about so far, for the budget and the report. */
   asked: number;
+  /**
+   * Lines of the study kept as they stand (`grow --keep-below`) that end on the opponent's move (PLAN.md §5.309): the position
+   * after it, the line and its reach. Each is a node of its own, whatever the bars, whose move ends the line on ours.
+   */
+  ends?: { key: string; path: string[]; reach: number }[];
 }
 
 export interface GrowSettings {
@@ -996,6 +1031,7 @@ export const depthOf = (tree: GrowTree, node: GrowNode): number => (node.path.le
 /** The reach of every node again, from the root down: a node's is the sum over the replies that reach it (every order of the tree). */
 export function reaches(tree: GrowTree): void {
   const root = tree.nodes[tree.rootKey]!;
+  const own = new Map((tree.ends ?? []).map((e) => [e.key, e.reach]));
   // Positions only get deeper along a line, so a pass in the order of the shortest way in is enough but for a node whose
   // longer order feeds a shorter one's child; a few passes settle those.
   for (let pass = 0; pass < 4; pass++) {
@@ -1003,7 +1039,7 @@ export function reaches(tree: GrowTree): void {
     for (const n of Object.values(tree.nodes)) for (const r of n.replies ?? []) if (r.to) into.set(r.key, (into.get(r.key) ?? 0) + n.reach * r.share);
     let moved = false;
     for (const n of Object.values(tree.nodes)) {
-      const reach = n === root ? tree.rootReach : (into.get(n.key) ?? 0);
+      const reach = n === root ? tree.rootReach : Math.max(into.get(n.key) ?? 0, own.get(n.key) ?? 0);
       if (Math.abs(reach - n.reach) > 1e-15) moved = true;
       n.reach = reach;
       for (const r of n.replies ?? []) r.reach = n.reach * r.share;
@@ -1013,7 +1049,48 @@ export function reaches(tree: GrowTree): void {
 }
 
 /** The nodes still to choose a move at, the most reached first. */
-export const pending = (tree: GrowTree): GrowNode[] => Object.values(tree.nodes).filter((n) => !n.chosen && (n.reach > 0 || n.key === tree.rootKey)).sort((a, b) => b.reach - a.reach);
+export const pending = (tree: GrowTree): GrowNode[] => Object.values(tree.nodes).filter((n) => !n.chosen && (n.reach > 0 || n.key === tree.rootKey || tree.ends?.some((e) => e.key === n.key))).sort((a, b) => b.reach - a.reach);
+
+/**
+ * The study's lines that end on the opponent's move put into the tree (`ends`, PLAN.md §5.309): a node where the tree has
+ * none, our move alone (`shown`), chosen by the same rules as any other; its parent's replies are its siblings where the
+ * tree has the parent. Put again on a resumed run, nothing changes.
+ */
+export function withEnds(tree: GrowTree, ends: readonly { path: readonly string[]; reach: number }[]): void {
+  tree.ends = [];
+  const byLine = new Map(Object.values(tree.nodes).map((n) => [n.path.join(' '), n]));
+  for (const e of ends) {
+    const pos = positionAt(e.path);
+    if (!pos) continue;
+    const path = [...e.path];
+    const key = positionKeyOf(pos);
+    tree.ends.push({ key, path, reach: e.reach });
+    const parent = byLine.get(path.slice(0, -2).join(' '));
+    const from = parent?.chosen && same(parent.chosen.move, path.at(-2)!) ? [{ key: parent.key, san: path.at(-1)! }] : [];
+    tree.nodes[key] ??= { key, path, line: lineOfPath(path), fen: fenOf(pos), from, reach: e.reach, kind: 'shown' };
+  }
+}
+
+/** Why a line end's move is not written (it stays on the opponent's move): no move chosen, or one resting on the engines alone; undefined: written. */
+export function endLeft(node: GrowNode | undefined): string | undefined {
+  const c = node?.chosen;
+  if (!node || !c) return 'no move chosen (the budget stopped before it)';
+  const games = (node.rows5 ?? []).reduce((a, r) => a + r.games, 0);
+  const none = games === 0 ? 'no game at the position, and ' : '';
+  if (c.rule === 'Stockfish, no row') return `${none}engines only: Practical has no row there (${c.move} is Stockfish 19's best)`;
+  if (c.flags.includes('ENGINE ONLY')) return `${none}engines only: ${c.move} (${c.rule}) rests on them alone; explore it, or decide it by hand`;
+  return undefined;
+}
+
+/** The line ends whose move is written: roots of their own beside the tree's. */
+const endRoots = (tree: GrowTree): GrowNode[] => (tree.ends ?? []).flatMap((e) => {
+  const n = tree.nodes[e.key];
+  if (!n || endLeft(n) !== undefined) return [];
+  // Written at the study's own line, whatever order of the tree reaches the position.
+  n.path = [...e.path];
+  n.line = lineOfPath(e.path);
+  return [n];
+});
 
 /** The key of the position after our move at a node; undefined when it does not play. */
 export function keyAfter(node: GrowNode): string | undefined {
@@ -1186,9 +1263,10 @@ export function settle(tree: GrowTree, s: GrowSettings, place: (key: string) => 
  */
 export function assignPaths(tree: GrowTree, drilled?: ReadonlySet<string>): Set<string> {
   const root = tree.nodes[tree.rootKey]!;
-  const inTree = new Set<string>([root.key]);
-  const done = new Set<string>([root.key]);
-  const queue: GrowNode[] = [root];
+  const ends = endRoots(tree);
+  const inTree = new Set<string>([root.key, ...ends.map((n) => n.key)]);
+  const done = new Set<string>(inTree);
+  const queue: GrowNode[] = [root, ...ends];
   // Breadth first, the most reached node first at each depth.
   while (queue.length) {
     const node = queue.shift()!;
@@ -1300,6 +1378,7 @@ export function treeLines(o: LinesIn): TreeLines {
       for (const r of node.replies ?? []) if (drills(node, r) && isHome(tree, node, r)) dfs(tree.nodes[r.key]!);
     };
     dfs(tree.nodes[tree.rootKey]!);
+    for (const n of endRoots(tree)) dfs(n);
     for (const node of order) {
       if (node.into !== undefined) continue;
       const kids = (node.replies ?? []).filter((r) => drills(node, r) && (r.note !== undefined || tree.nodes[r.key]?.chosen));
@@ -1382,6 +1461,7 @@ export function treeLines(o: LinesIn): TreeLines {
   };
   const root = tree.nodes[tree.rootKey]!;
   walk(root, root.path.map((san) => ({ san, comment: '' })));
+  for (const n of endRoots(tree)) if (!seen.has(n.key)) walk(n, n.path.map((san) => ({ san, comment: '' })));
   return { lines, ours: seen.size, drilled, notes, sentences: said, joined };
 }
 
@@ -1642,6 +1722,8 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
       const ops = opsOf(original);
       ops.cut!.push({ at: lineOf(original, home.path), mode: 'node' });
       ops.lines!.push(text);
+      // His moves in what moves stay his (PLAN.md §5.309): apply records where the subtree stood.
+      ops.copied = [...(ops.copied ?? []), { from: was.chapter.id, at: lineOf(was.chapter, was.path), to: lineOf(original, home.path), below: true }];
       const parent = nodeAtSans(original, home.path.slice(0, -1));
       const says = parent && 'comments' in parent.node ? parent.node.comments.find((t) => isTransposeNote(t)) : undefined;
       moved.push({ to: home.line, chapter: chapterName(original), from: lineOf(was.chapter, was.path), moves: sizeOf(nodeAtSans(was.chapter, was.path)!.node), ...(says ? { check: `${lineOf(original, home.path.slice(0, -1))}: "${says.replace(/\s+/g, ' ').slice(0, 200)}"` } : {}), by: home.by });
@@ -1665,7 +1747,7 @@ export function cutAndReroot(chapters: readonly Chapter[], chapter: Chapter, cut
     ...after.dead.filter((n) => !deadBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): "${n.was}"`),
     ...orphans(fixed).filter((n) => !orphansBefore.has(`${n.chapter}|${n.line}`)).map((n) => `${n.line} (${n.chapter}): an order that met what is cut by position, with no note`),
   ];
-  return { ops: [...opsBy.values()].map((o) => ({ chapter: o.chapter, ...(o.cut?.length ? { cut: o.cut } : {}), ...(o.lines?.length ? { lines: o.lines } : {}) })), chapters: fixed, moved, lost, errors, intoRoot };
+  return { ops: [...opsBy.values()].map((o) => ({ chapter: o.chapter, ...(o.cut?.length ? { cut: o.cut } : {}), ...(o.lines?.length ? { lines: o.lines } : {}), ...(o.copied?.length ? { copied: o.copied } : {}) })), chapters: fixed, moved, lost, errors, intoRoot };
 }
 
 /**
