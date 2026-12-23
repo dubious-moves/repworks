@@ -65,7 +65,7 @@ repertoire's, its `chapter` the chapter holding most of its positions, its `side
 3. **Group the cards.** One idea a lesson: a rule and the cards under its number (1, 1b, 2 and 2b: the early
    ...Bf5), or one dense card alone. One to five cards; a card is named by one idea lesson only. An exception
    with its own cards is its own lesson; the lesson of the rule says in one sentence that exceptions exist.
-   An overview chapter makes no card and gets no lesson. A card whose answer its own text calls one of two
+   An overview chapter makes no card; the app shows it as the list of its rules' lessons (PLAN.md §5.315), so a rule without one is missing there. A card whose answer its own text calls one of two
    good moves (an unmarked "also good" side line that most players would play) is left out and reported: a
    lesson that agrees with it would mark his natural move wrong.
 4. **Read each card as written**: its position (`FEN`), question, explanation with its lines, main line, side

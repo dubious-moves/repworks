@@ -65,6 +65,20 @@ export const CARD_D4_TEXT = `[Event "Ideas: Jobava"]
 { d4 holds the centre before the bishop comes out. } { [%cal Gd2d4] }
 2. d4 Nf6 *
 `;
+/** An overview chapter: the deck's rules of thumb as one text, which makes no card (§5.315). */
+export const OVERVIEW = 'Overview';
+export const overviewText = (text: string) => `[Event "Ideas: Jobava"]
+[StudyName "Jobava ideas"]
+[ChapterName "0. Rules of thumb"]
+[Orientation "white"]
+[FEN "rnbqkbnr/ppp1pppp/8/3p4/3P4/2N5/PPP1PPPP/R1BQKBNR b KQkq - 0 2"]
+[SetUp "1"]
+[IdeaKind "overview"]
+[IdeaSource "a test deck"]
+
+{ ${text} }
+2... Nf6 *
+`;
 /** The deck's files, for a data repo. */
 export const deckFiles = (): [string, string][] => [
   [`studies/${DECK_SID}/study.json`, JSON.stringify({ format: 1, id: DECK_SID, name: 'Jobava ideas', kind: 'reference', chapters: [CARD_E3, CARD_D4] }, null, 2) + '\n'],

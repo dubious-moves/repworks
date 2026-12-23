@@ -10,7 +10,7 @@
 // "your move" answered are `lesson` events, synced as the rest. An idea lesson (PLAN.md §5.311) ends by
 // handing over to the idea cards it teaches: back to the cards it was opened from, or a session of its own
 // cards (made first, when they are not idea cards yet).
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { chessgroundDests } from 'chessops/compat';
 import { Chess } from 'chessops/chess';
 import { parseFen } from 'chessops/fen';
@@ -109,9 +109,10 @@ function Player(props: { lesson: Lesson }) {
     said.current = sayStep(text);
   }, [s.at, prefs.speak]);
 
-  // The last step reached with nothing to answer: the pass is done, once.
+  // The last step reached with nothing to answer: the pass is done, once. Recorded as the end is shown (a layout
+  // effect): an effect after the paint is dropped when the page is left in that instant, and the lesson stayed "started".
   const isDone = finished(lesson, s);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isDone || recorded.current.done) return;
     recorded.current.done = true;
     setPlaying(false);

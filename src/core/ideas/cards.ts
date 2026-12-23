@@ -36,6 +36,9 @@ export const isDeckChapter = (chapter: Chapter) => !!header(chapter, 'IdeaKind')
 /** A chapter that makes a card: a deck's chapter other than the overview and a rule's pool. */
 export const makesIdeaCard = (chapter: Chapter) => isDeckChapter(chapter) && !['overview', 'pool'].includes(header(chapter, 'IdeaKind')!.trim());
 
+/** A deck's overview: its rules of thumb as one text, which makes no card. */
+export const isOverviewChapter = (chapter: Chapter) => header(chapter, 'IdeaKind')?.trim() === 'overview';
+
 /** A rule's pool written out (§5.254): `IdeaKind "pool"`. */
 export const isPoolChapter = (chapter: Chapter) => header(chapter, 'IdeaKind')?.trim() === 'pool';
 

@@ -104,7 +104,8 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   shows its summary on the card's back (the card's own text folded), and hands over to its cards at its end; it has no
   ladder. `node scripts/lessons/check.ts <data repo> --cover <deck study id>` lists each card's lessons and the cards with
   none; the check reads an idea lesson's cards (each a "your move" step with the card's answer) and its mistake lines by
-  what tempts (a card's side line, a move he played twice, or Maia 15%+ with `--maia`). When a card's answer or a
+  what tempts (a card's side line, a move he played twice, or Maia 15%+ with `--maia`). A deck's overview chapter
+  (`IdeaKind "overview"`) opens as the list of its rules' lessons, its text folded (§5.315). When a card's answer or a
   repertoire move changes, check the lessons naming it again and correct them under their ids.
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment

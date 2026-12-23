@@ -4,10 +4,11 @@
 // deck's, never due again; its end makes its idea card, then hands over to a session of its own cards, the
 // card's back showing the lesson's summary with the card's long text folded. And the cards first: a new card
 // offers its lesson before the guess, the lesson's end comes back to the card, a miss names the lesson, a
-// lesson only anchored at the position is named beside it, and a card no lesson teaches is as it was.
+// lesson only anchored at the position is named beside it, and a card no lesson teaches is as it was. And the
+// deck's overview (§5.315): its lessons rule by rule, the next one to watch, its text folded under them.
 import { test, expect, type Page } from '@playwright/test';
 import { lineToUci, planPicks, readPickStudy } from '../../scripts/checklist-pick-lib.ts';
-import { AFTER_E6, CARD_D4, CARD_E3, DECK_SID, deckFiles, LESSON_CID, LESSON_LINE, LESSON_SID, lessonText } from '../support/lessonFixture.ts';
+import { AFTER_E6, CARD_D4, CARD_E3, DECK_SID, deckFiles, LESSON_CID, LESSON_LINE, LESSON_SID, lessonText, OVERVIEW, overviewText } from '../support/lessonFixture.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
 import { clickSquare, studyMenu } from './board.ts';
 import { serveGithub, world } from './github.ts';
@@ -189,4 +190,48 @@ test('the cards first: a new card offers its lesson before the guess, the lesson
   await expect(page.getByTestId('idea-explanation-fold')).toHaveCount(0);
   await expect(page.getByTestId('idea-explanation')).toContainText('d4 holds the centre before the bishop comes out.');
   expect(AFTER_E6).toContain(' w KQkq -');
+});
+
+test('a deck’s overview shows its rules’ lessons, its text folded; without a lesson it is the text as ever', async ({ page }) => {
+  const study = JSON.stringify({ format: 1, id: DECK_SID, name: 'Jobava ideas', kind: 'reference', chapters: [OVERVIEW, 'Overvie2', CARD_E3, CARD_D4] }, null, 2) + '\n';
+  await setUp(page, [
+    [`studies/${DECK_SID}/study.json`, study],
+    [`studies/${DECK_SID}/${OVERVIEW}.pgn`, overviewText('Where the pieces go.\n1. The bishop first, then e3.\n2. d4 against ...d5.')],
+    [`studies/${DECK_SID}/Overvie2.pgn`, overviewText('Plans.\n7. The g-pawn runs.')],
+  ]);
+  await page.evaluate((h) => (location.hash = h), `#/study/${DECK_SID}/${OVERVIEW}`);
+  const list = page.getByTestId('overview-lessons');
+  await expect(list).toContainText('1 lesson, one idea each · 1 new');
+  // Rule 1 has a lesson; rule 2 has none and takes no room.
+  await expect(list.getByTestId('overview-rule')).toHaveCount(1);
+  await expect(list.getByTestId('overview-rule')).toContainText('Rule 1');
+  // Titles alone, each lesson's sentence by a button.
+  await expect(list.getByTestId('lesson-row')).toContainText('e3 once the bishop is out');
+  await expect(list).not.toContainText(SUMMARY);
+  await page.getByTestId('overview-sentences').click();
+  await expect(list.getByTestId('lesson-row')).toContainText(SUMMARY);
+  await page.getByTestId('overview-sentences').click();
+  await expect(list).not.toContainText(SUMMARY);
+  // The text is a tap away, whole.
+  const text = page.getByTestId('overview-text');
+  await expect(text.locator('.comment')).toBeHidden();
+  await text.locator('summary').click();
+  await expect(text.locator('.comment')).toContainText('2. d4 against ...d5.');
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(wide).toBeLessThanOrEqual(0);
+
+  // The next one to watch; done, nothing is new and no button is left.
+  await expect(page.getByTestId('overview-next')).toHaveText('▶ Start: e3 once the bishop is out');
+  await page.getByTestId('overview-next').click();
+  await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}$`));
+  await finish(page);
+  await page.evaluate((h) => (location.hash = h), `#/study/${DECK_SID}/${OVERVIEW}`);
+  await expect(list.getByTestId('lesson-mark')).toHaveText('done');
+  await expect(page.getByTestId('overview-next')).toHaveCount(0);
+
+  // An overview none of whose rules has a lesson reads as it did.
+  await page.evaluate((h) => (location.hash = h), `#/study/${DECK_SID}/Overvie2`);
+  await expect(page.locator('.notation .comment').first()).toContainText('7. The g-pawn runs.');
+  await expect(list).toHaveCount(0);
+  await expect(page.getByTestId('overview-text')).toHaveCount(0);
 });

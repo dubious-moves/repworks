@@ -9,17 +9,31 @@ import type { Position } from 'chessops/chess';
 import type { NormalMove } from 'chessops/types';
 import { standardUci } from '../core/chess/uci.ts';
 import { drawOn, ideaProgress, ideasOnLine, type IdeaProgress, type OnLine } from '../core/ideas/branch.ts';
-import { drawIdea, enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
+import { drawIdea, enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, isOverviewChapter, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
+import type { Chapter } from '../core/study/model.ts';
 import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
-import { cardsOfLesson } from '../core/lessons/ideas.ts';
+import { cardRef, cardsOfLesson } from '../core/lessons/ideas.ts';
+import { overviewLessons, type RuleLessons } from '../core/lessons/overview.ts';
 import type { Lesson } from '../core/lessons/lesson.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../core/progress/cards.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { studiesFromFiles, type StudyChapters } from '../core/repertoire/files.ts';
+import { allLessons } from './lessons.ts';
 import { localStore, recordEvent, recordEvents } from './state.ts';
 import { dataVersion } from './sync.ts';
 import { decidingNow } from './time.ts';
 import { branchPositionsOf, dayOf, trainData } from './train.ts';
+
+/**
+ * A deck's overview as its lessons, rule by rule (§5.315); none for any other chapter, and none when no lesson
+ * teaches its rules. The cards are the study's chapters by name; an enrolled one's positions are known too, so a
+ * lesson that names no card is found by its anchor.
+ */
+export function overviewLessonsOf(sid: string, chapter: Chapter, chapters: readonly { id: string; name: string }[]): RuleLessons[] {
+  if (!isOverviewChapter(chapter)) return [];
+  const keys = new Map(ideasDeck.value.filter((i) => i.sid === sid).map((i) => [cardRef(i).cid, cardRef(i).keys]));
+  return overviewLessons(chapter, chapters.map((c) => ({ sid, cid: c.id, name: c.name, keys: keys.get(c.id) ?? [] })), allLessons.value);
+}
 
 /** The idea cards enrolled. */
 export const ideaEnrolled = computed(() => {

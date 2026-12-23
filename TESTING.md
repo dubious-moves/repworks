@@ -2870,6 +2870,12 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   mistake, not a line to learn: the red banner "✗ Mistake: 12. h6?" over the text, the board framed red, the move's
   squares red, the step dots red. Say whether it is obvious enough on the phone, where the banner sits under the board.
 
+### "Rules of thumb" as lessons (§5.315, 2026-12-23)
+
+- In the ideas deck, open "0. Rules of thumb" and "0b. Rules of thumb": the lessons by rule, "Next" starts the first new one,
+  "Each idea in a sentence" adds the summaries, "The rules as text" unfolds the old text.
+- Is a lesson for each rule the right size, or are some still too dense?
+
 ### Idea lessons (PLAN.md §5.311, 2026-12-22)
 
 - After a sync, the home's Lessons card should say "N new idea lessons · 1. Nc3" in one line (not a row a lesson); the

@@ -8199,6 +8199,25 @@ button.course-group.on {
   margin: 4px 0;
 }
 
+/* A deck's overview as its lessons, rule by rule (§5.315). */
+.overview-lessons {
+  padding: 4px 6px;
+}
+
+.overview-lessons p {
+  margin: 6px 0;
+}
+
+.overview-lessons h3 {
+  margin: 12px 0 2px;
+  font-size: 0.95rem;
+}
+
+.overview-lessons .lesson-row {
+  margin: 8px 0;
+  line-height: 1.4;
+}
+
 .lesson-mark {
   font-size: 0.8rem;
   opacity: 0.8;

@@ -19335,3 +19335,25 @@ A card takes about a minute and a half in a cloud container with little in the S
 `--ask` was run here once, against Lichess's explorer and ChessDB. **Not tested:** a live local index, `--ask` on his PC, Windows.
 **Seen:** the two batches of 2026-12-22 kept Practical's tables as `.txt` only, which no tool can read; the skill now asks for the
 `_out.json`.
+
+#### 5.315 A deck's overview as its lessons (the owner, 2026-12-23, built)
+
+His words: "The current format of "Rules of thumb" is basically unusable. It's an unreadable wall of text. Could it be
+converted into the lesson format?" The two overview chapters of his 1. Nc3 idea deck (`IdeaKind "overview"`) held fourteen
+numbered rules as two comments. The rules without a lesson got one (20 idea lessons, §5.311, in the data repo), and an overview
+chapter now opens as the list of them.
+
+- **`src/core/lessons/overview.ts`** (`overviewLessons`, pure): the overview's text numbers its rules at its lines' starts, a
+  card's chapter name starts with the number of the rule it hangs on ("7d. ..."), so each lesson stands once, under the rule of
+  the first card it names, or, naming none, of the first card whose position it is anchored at (an enrolled card's: the app
+  reads the positions of those only). "8", "8b" and "8c" are rule 8. A rule without a lesson is left out of the list.
+- **The notation** shows "N lessons, one idea each", the next new one as a button, then the titles rule by rule; "Each idea in a
+  sentence" adds the summaries. Titles alone at first: nineteen summaries under each other were a wall of text again. The
+  overview's own text is folded under them ("The rules as text"), not changed: the audits read it. The comment under the board
+  says where the lessons are. An overview none of whose rules has a lesson is shown as before.
+- **Fixed beside it:** a lesson left in the instant its end was shown stayed "started", since its `done` was recorded by an
+  effect after the paint; it is now recorded as the end is shown.
+
+Checked by unit tests (`overview.test.ts`), e2e on desktop and an emulated phone (`ideaLessons.spec.ts`), and by eye in
+headless Chromium with his real studies. Not checked on his devices. The Review panel still shows an overview's comment whole
+when a session changes it.

@@ -4,18 +4,21 @@
 // Right-click (long-press on the phone) opens a move's menu; on a comment, its move's.
 // An alternative line (§5.283: a second move of ours at a node, and what follows it) is folded to
 // its first move and its size, unfolded by its ▸ or by the board going into it.
+// An idea deck's overview (§5.315) shows the lessons that teach its rules, its own text folded under them.
 import { explanationOrigin } from '../core/ideas/cards.ts';
 import { effect, signal, useComputed, type Signal } from '@preact/signals';
 import { useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { at, chapter, doc, goTo, study } from '../app/editor.ts';
 import { commentId } from '../app/preview.ts';
 import { trainData } from '../app/train.ts';
+import { overviewLessonsOf } from '../app/ideas.ts';
 import { hasMarker } from '../core/merge/markers.ts';
 import type { Chapter } from '../core/study/model.ts';
 import { notation, pathKey, type Cell, type Inline, type Line, type Move as MoveData } from '../core/study/notation.ts';
 import { nodeAt, positionAt, type Path } from '../core/study/tree.ts';
 import { transpositions } from '../core/study/transpositions.ts';
 import { CommentText } from './CommentText.tsx';
+import { OverviewLessons } from './Lessons.tsx';
 import { editComment, openLineMenu, openMenu } from './MoveMenu.tsx';
 import { Badges, badgesOf, openTranspositions } from './Transpositions.tsx';
 
@@ -207,6 +210,7 @@ export function Notation(props: { chapter: Chapter }) {
   const t = useMemo(() => transpositions(props.chapter), [props.chapter]);
   const index = trainData.value?.index;
   const s = study.value;
+  const rules = s ? overviewLessonsOf(s.sid, props.chapter, s.chapters) : [];
   const badges = useMemo(() => badgesOf(t, index, s?.sid, s?.cid), [t, index, s?.sid, s?.cid]);
   return (
     <Badges.Provider value={badges}>
@@ -216,8 +220,14 @@ export function Notation(props: { chapter: Chapter }) {
             Start
           </span>
         </div>
+        {rules.length > 0 && <OverviewLessons rules={rules} />}
         {rows.map((r, i) =>
-          r.kind === 'pair' ? (
+          rules.length > 0 && r.kind === 'comment' && r.path.length === 0 ? (
+            <details class="read-explanation-fold" key={`c${i}`} data-testid="overview-text">
+              <summary>The rules as text</summary>
+              <Comment text={r.text} path={r.path} row />
+            </details>
+          ) : r.kind === 'pair' ? (
             <div class="pair" key={`p${i}`}>
               <span class="index">{`${r.number}.`}</span> <CellView cell={r.white} /> <CellView cell={r.black} />
             </div>
@@ -251,9 +261,14 @@ export function CommentPanel() {
     return () => ro.disconnect();
   }, []);
   const texts = node?.comments ?? [];
+  const s = study.value;
+  // An overview taught by lessons (§5.315): its text is folded in the notation, not here again.
+  const taught = !path.length && !!c && !!s && overviewLessonsOf(s.sid, c, s.chapters).length > 0;
   return (
     <section class={`cv-comment${small ? ' small' : ''}`} aria-label="Comment" ref={box}>
-      {texts.length ? (
+      {taught ? (
+        <p class="muted">These rules are taught as lessons, listed beside the board.</p>
+      ) : texts.length ? (
         texts.map((text, i) => (
           <p key={i} class={hasMarker(text) ? 'conflict' : undefined}>
             {hasMarker(text) ? (
