@@ -46,6 +46,7 @@ import { ProgressView } from './Progress.tsx';
 import { SearchScreen } from './Search.tsx';
 import { ReadView } from './Read.tsx';
 import { TrainPick, TrainScreen } from './Train.tsx';
+import { FinalTest } from './FinalTest.tsx';
 import { TrainCard } from './TrainCard.tsx';
 import { TrainSettingsDialog } from './TrainSettings.tsx';
 import { PriorityDialog } from './Priority.tsx';
@@ -59,7 +60,7 @@ import { confirmDeleteStudy, openNewStudy, openStudySettings, StudyDialogs } fro
 
 export function App() {
   return (
-    <div class={`shell${mode.value.name === 'chapter' || mode.value.name === 'analysis' ? ' shell-chapter' : ''}${['train', 'learn', 'checklistTrain', 'checklistIdeas', 'lessonIdeas', 'checklistStorm', 'checklistMistakes', 'practice', 'show', 'difficult', 'ideas', 'read', 'play', 'storm', 'gamesReview', 'playOn', 'history', 'checklist', 'lesson'].includes(mode.value.name) || (mode.value.name === 'games' && !!mode.value.id) || (mode.value.name === 'endgames' && !!mode.value.id) ? ' shell-train' : ''}`}>
+    <div class={`shell${mode.value.name === 'chapter' || mode.value.name === 'analysis' ? ' shell-chapter' : ''}${['train', 'learn', 'checklistTrain', 'checklistTwins', 'checklistTest', 'checklistMissed', 'checklistIdeas', 'lessonIdeas', 'checklistStorm', 'checklistMistakes', 'practice', 'show', 'difficult', 'ideas', 'read', 'play', 'storm', 'gamesReview', 'playOn', 'history', 'checklist', 'lesson'].includes(mode.value.name) || (mode.value.name === 'games' && !!mode.value.id) || (mode.value.name === 'endgames' && !!mode.value.id) ? ' shell-train' : ''}`}>
       <header class="topbar">
         <img class="topbar-icon" src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" width={28} height={28} />
         <h1>Repworks</h1>
@@ -248,6 +249,12 @@ function Screen() {
       const m = mode.value;
       return <TrainScreen of={{ kind: 'branch', sid: m.sid, side: m.side, line: m.line, ...(m.all ? { all: true as const } : {}) }} />;
     }
+    case 'checklistTwins':
+      return <TrainScreen of={{ kind: 'twins', sid: mode.value.sid, side: mode.value.side, line: mode.value.line }} />;
+    case 'checklistMissed':
+      return <TrainScreen of={{ kind: 'missed', sid: mode.value.sid, side: mode.value.side, ...(mode.value.line ? { line: mode.value.line } : {}) }} />;
+    case 'checklistTest':
+      return <FinalTest key={`${mode.value.sid}/${mode.value.side}/${mode.value.line?.join(',') ?? ''}`} sid={mode.value.sid} side={mode.value.side} {...(mode.value.line ? { line: mode.value.line } : {})} />;
     case 'checklistIdeas': {
       const m = mode.value;
       return <IdeasScreen key={`${m.sid}/${m.side}/${m.line.join(',')}${m.all ? '/all' : ''}`} branch={{ sid: m.sid, side: m.side, line: m.line }} {...(m.all ? { all: true } : {})} />;

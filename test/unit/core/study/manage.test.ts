@@ -22,6 +22,8 @@ const base = () =>
     ['priority/Other001.json', '{}\n'],
     ['idea-links/Study001.json', '{}\n'],
     ['idea-links/Other001.json', '{}\n'],
+    ['replies/Study001.json', '{}\n'],
+    ['replies/Other001.json', '{}\n'],
     ['progress/Phone001/2026-10-06.jsonl', ''],
   ]);
 /** The working copies after a change. */
@@ -53,7 +55,7 @@ test('a new study needs a name; its chapter is "Chapter 1" when not named', () =
   assert.match(made.value.get('studies/NewStudy/study.json')!, /"kind": "reference"/);
 });
 
-test('deleting a study removes every file of its folder and its review order, and nothing else', () => {
+test('deleting a study removes every file of its folder and the files kept for it elsewhere, and nothing else', () => {
   const change = deleteStudy('Study001', base().keys());
   assert.deepEqual([...change], [
     [`${S}study.json`, null],
@@ -62,8 +64,9 @@ test('deleting a study removes every file of its folder and its review order, an
     [`${S}Chapter1.conflict-Phone001.pgn`, null],
     ['priority/Study001.json', null],
     ['idea-links/Study001.json', null],
+    ['replies/Study001.json', null],
   ]);
-  assert.deepEqual([...apply(base(), change).keys()], ['repworks.json', 'studies/Other001/study.json', 'priority/Other001.json', 'idea-links/Other001.json', 'progress/Phone001/2026-10-06.jsonl']);
+  assert.deepEqual([...apply(base(), change).keys()], ['repworks.json', 'studies/Other001/study.json', 'priority/Other001.json', 'idea-links/Other001.json', 'replies/Other001.json', 'progress/Phone001/2026-10-06.jsonl']);
 });
 
 test('deleting a chapter: its file, and study.json without it', () => {

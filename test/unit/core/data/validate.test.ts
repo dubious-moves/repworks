@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { readTree } from '../../../../scripts/read-tree.ts';
 import { validateDataRepo } from '../../../../src/core/data/validate.ts';
+import { writeReplyFile } from '../../../../src/core/repertoire/replyFile.ts';
 
 const FIXTURE = join(import.meta.dirname, '../../../fixtures/data-repo');
 const fixture = () => readTree(FIXTURE);
@@ -87,6 +88,19 @@ test('other problems: unknown format, unlisted chapter, missing device, a clashi
     'progress/Desktop1/2026-10-06.jsonl: n 2 also appears, different, in progress/Desktop1/2026-10-05.jsonl',
     'devices/Phone001.json: missing for a device that has progress files',
   ]);
+});
+
+test('reply shares (§5.321): one that can’t be read is an error, since only a script writes them; one for no study here is named', () => {
+  const files = fixture();
+  const good = (study: string) => writeReplyFile({ study, made: '2026-12-23T20:00:00.000Z', ratings: [1800], speeds: ['blitz'], positions: new Map() });
+  files.set('replies/Rep0Najd.json', good('Rep0Najd'));
+  assert.deepEqual(messages(validateDataRepo(files).errors), []);
+  assert.deepEqual(messages(validateDataRepo(files).warnings), []);
+  files.set('replies/Rep0Najd.json', good('Rep0Othr'));
+  files.set('replies/Rep0Gone.json', good('Rep0Gone'));
+  const report = validateDataRepo(files);
+  assert.deepEqual(messages(report.errors), ["replies/Rep0Najd.json: this version can't read it as reply shares (says it is study Rep0Othr, not Rep0Najd): the app leaves it out, and never rewrites the file"]);
+  assert.deepEqual(messages(report.warnings), ["replies/Rep0Gone.json: study Rep0Gone isn't in the repo: its shares are never read"]);
 });
 
 test('scripts/validate-data.ts prints the issues and fails on errors', () => {

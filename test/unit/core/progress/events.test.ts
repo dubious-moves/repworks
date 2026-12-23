@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { formatEvent, parseLog, writeLog, type KnownEvent } from '../../../../src/core/progress/events.ts';
+import { parseTestCard, testCard } from '../../../../src/core/progress/cards.ts';
 import { parseCard, repertoireCard } from '../../../../src/core/progress/cards.ts';
 import type { PositionKey } from '../../../../src/core/chess/positionKey.ts';
 
@@ -161,4 +162,19 @@ test('a checklist (§5.130): on a study, its lines, reserve and gaps as moves wi
     'reserve must be a list of lines ({m: moves in UCI, p: a share})',
     'gaps must be a list of lines ({m: moves in UCI, p: a share})',
   ]);
+});
+
+test('a final test (§5.321): its card, written and read back; refused when it is not one', () => {
+  const line = testCard('Rep0Najd', 'white', ['b1c3', 'd7d5']);
+  assert.equal(line, 'y|Rep0Najd|w|b1c3,d7d5');
+  assert.deepEqual(parseTestCard(line), { sid: 'Rep0Najd', side: 'white', line: ['b1c3', 'd7d5'] });
+  assert.deepEqual(parseTestCard(testCard('Rep0Najd', 'black')), { sid: 'Rep0Najd', side: 'black', line: [] });
+  for (const other of ['y|Rep0Najd|w|b1c3,', 'y|Rep0Najd|w', 'y|Rep0Najd|x|', 'y|Rep0Najd|w|Nc3', 't|Rep0Najd']) assert.equal(parseTestCard(other), undefined, other);
+  const event: KnownEvent = { v: 1, n: 1, t: '2026-12-23T10:00:00.000Z', k: 'test', card: line, g: 10, ok: 9, x: ['r|8/8/8/8/8/8/8/K6k w - -|a1a2'] };
+  const text = formatEvent(event);
+  assert.equal(text, '{"v":1,"n":1,"t":"2026-12-23T10:00:00.000Z","k":"test","card":"y|Rep0Najd|w|b1c3,d7d5","g":10,"ok":9,"x":["r|8/8/8/8/8/8/8/K6k w - -|a1a2"]}');
+  const bad = [{ card: 't|Rep0Najd' }, { g: 0 }, { ok: 11 }, { x: ['e2e4'] }].map((b, i) => JSON.stringify({ ...event, n: i + 2, ...b }));
+  const { lines, problems } = parseLog([text, ...bad].join('\n'));
+  assert.deepEqual(lines.map((l) => l.event), [event]);
+  assert.deepEqual(problems.map((p) => p.reason), ['card must be a test (y|<sid>|<w|b>|<moves>)', 'g must be a positive integer', 'ok must be a count of the games', 'x must be a list of repertoire moves (r|<position>|<uci>)']);
 });

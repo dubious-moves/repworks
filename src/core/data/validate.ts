@@ -10,6 +10,8 @@ import { parseSharedFile } from '../storm/shared.ts';
 import { gameMonth, parseGamesFile } from '../games/dataFile.ts';
 import { parseReviewList } from '../study/reviewList.ts';
 import { parsePriorityFile } from '../repertoire/priorityFile.ts';
+import { parseReplyFile } from '../repertoire/replyFile.ts';
+import { parseWhyFile } from '../train/why.ts';
 import { parseIdeaLinks } from '../ideas/links.ts';
 import { parseMinedPuzzles } from '../puzzles/mined.ts';
 import { parseLesson } from '../lessons/lesson.ts';
@@ -74,6 +76,8 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
 
   const studies = new Map<string, { listed: string[] | null; chapters: Set<string> }>();
   const minedChapters: { path: string; sid: string; cids: Set<string> }[] = [];
+  const replyStudies: { path: string; sid: string }[] = [];
+  const whyChapters: { path: string; sid: string; cid: string }[] = [];
   const lessonChapters: { path: string; sid: string; cid: string; cards: { sid: string; cid: string }[] }[] = [];
   const study = (sid: string) => {
     let s = studies.get(sid);
@@ -182,6 +186,21 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
         }
         break;
       }
+      case 'replies': {
+        // Written only by a script (§5.321): one that doesn't read is the script's fault, so an error here;
+        // the app then counts every reply alike, and never rewrites the file.
+        const read = parseReplyFile(text, where.sid);
+        if (!read.ok) for (const e of read.errors) error(path, `this version can't read it as reply shares (${e}): the app leaves it out, and never rewrites the file`);
+        else replyStudies.push({ path, sid: where.sid });
+        break;
+      }
+      case 'why': {
+        // Written only by a session (§5.322): one that doesn't read is the session's fault, so an error here.
+        const read = parseWhyFile(text, where.sid, where.cid);
+        if (!read.ok) for (const e of read.errors) error(path, `this version can't read it as reasons (${e}): the app leaves it out, and never rewrites the file`);
+        else whyChapters.push({ path, sid: where.sid, cid: where.cid });
+        break;
+      }
       case 'lesson': {
         // Written only by a session (§5.304): one that doesn't read is the session's fault, so an error here;
         // the app leaves it out with a note on the study's Lessons list and never rewrites it.
@@ -213,6 +232,10 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
     if (!s) warn(m.path, `study ${m.sid} isn't in the repo: its puzzles are never dealt`);
     else for (const cid of m.cids) if (!s.chapters.has(cid)) warn(m.path, `chapter ${cid} isn't in study ${m.sid}: its puzzles are never dealt`);
   }
+
+  for (const r of replyStudies) if (!studies.has(r.sid)) warn(r.path, `study ${r.sid} isn't in the repo: its shares are never read`);
+
+  for (const w of whyChapters) if (!studies.get(w.sid)?.chapters.has(w.cid)) warn(w.path, `chapter ${w.cid} isn't in study ${w.sid}: its reasons are never shown`);
 
   for (const l of lessonChapters) {
     const s = studies.get(l.sid);

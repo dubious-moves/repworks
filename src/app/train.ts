@@ -8,13 +8,16 @@ import { makeFen } from 'chessops/fen';
 import type { Mode } from '../core/app/fsm.ts';
 import { chapterPath, classifyPath } from '../core/data/layout.ts';
 import { parseChapterFile } from '../core/pgn/parse.ts';
-import { checklistListCard, type CardId } from '../core/progress/cards.ts';
-import { parseLog } from '../core/progress/events.ts';
+import { checklistListCard, testCard, type CardId } from '../core/progress/cards.ts';
+import { parseLog, type TestEvent } from '../core/progress/events.ts';
 import { readProgress } from '../core/progress/files.ts';
 import { DEFAULT_PARAMS } from '../core/progress/fsrs.ts';
 import { Replay, toDeviceEvents, type CardState, type DeviceEvent } from '../core/progress/replay.ts';
 import { combineIndex, indexChapter, type ChapterIndexing, type Line, type RepertoireIndex } from '../core/repertoire/index.ts';
 import { lineRanks, parsePriorityFile, type PriorityFile, type RankOf } from '../core/repertoire/priorityFile.ts';
+import { parseReplyFile } from '../core/repertoire/replyFile.ts';
+import { twinsPlan } from '../core/train/twins.ts';
+import { parseWhyFile, type WhyFile } from '../core/train/why.ts';
 import { header, type Chapter, type StudyKind } from '../core/study/model.ts';
 import { lineTail } from '../core/storm/sources.ts';
 import { parseStudyMeta, reconcileChapterOrder } from '../core/study/studyMeta.ts';
@@ -89,6 +92,10 @@ export interface TrainData {
   minedPuzzles: Map<string, MinedPuzzle[]>;
   /** What couldn't be read of those files: a file skipped, or puzzles left out (the storm's Puzzles card says it). */
   minedNotes: string[];
+  /** How often each reply is played at a study's positions (§5.321), from `replies/<sid>.json`: as read, or why it can't be. */
+  replies: Map<string, ReturnType<typeof parseReplyFile>>;
+  /** The reasons a session wrote for wrong moves (§5.322), from `why/<sid>/<cid>.json`, by `sid/cid`. */
+  why: Map<string, WhyFile>;
   /** The lessons a session made for each study (§5.304), from `lessons/<sid>/<id>.json`. */
   lessons: Map<string, Lesson[]>;
   /** The lesson files that can't be read, each with its first problem (the study's Lessons list says it). */
@@ -99,11 +106,15 @@ export interface TrainData {
 const parts = new Map<string, { text: string; chapter?: Chapter; part: ChapterIndexing }>();
 /** Each mined puzzles file as last read, kept while its text is the same: checking one plays every puzzle's moves. */
 const minedRead = new Map<string, { text: string; read: ReturnType<typeof parseMinedPuzzles> }>();
+/** Each reply shares file as last read (§5.321), kept while its text is the same. */
+const repliesRead = new Map<string, { text: string; read: ReturnType<typeof parseReplyFile> }>();
+/** Each file of reasons as last read (§5.322), kept while its text is the same. */
+const whyRead = new Map<string, { text: string; read: ReturnType<typeof parseWhyFile> }>();
 /** Each lesson file as last read, kept while its text is the same: reading one plays every step. */
 const lessonRead = new Map<string, { text: string; read: ReturnType<typeof parseLesson> }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
-  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p.startsWith('lessons/') || p === SETTINGS_FILE);
+  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p.startsWith('replies/') || p.startsWith('why/') || p.startsWith('lessons/') || p === SETTINGS_FILE);
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
   const began = performance.now();
@@ -113,6 +124,8 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const ideaLinks = new Map<string, IdeaLink[]>();
   const minedPuzzles = new Map<string, MinedPuzzle[]>();
   const minedNotes: string[] = [];
+  const replies: TrainData['replies'] = new Map();
+  const why: TrainData['why'] = new Map();
   const lessons = new Map<string, Lesson[]>();
   const lessonNotes = new Map<string, string[]>();
   for (const [path, text] of files) {
@@ -135,6 +148,16 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
         minedPuzzles.set(where.sid, read.value.puzzles);
         if (read.value.problems.length) minedNotes.push(`${path}: ${read.value.problems.length} puzzle(s) can't be read and are left out (${read.value.problems[0]})`);
       }
+    } else if (where.kind === 'replies') {
+      // One that can't be read gives no shares (§5.321), and is never rewritten.
+      let kept = repliesRead.get(path);
+      if (kept?.text !== text) repliesRead.set(path, (kept = { text, read: parseReplyFile(text, where.sid) }));
+      replies.set(where.sid, kept.read);
+    } else if (where.kind === 'why') {
+      // One that can't be read gives no reasons (§5.322), and is never rewritten.
+      let kept = whyRead.get(path);
+      if (kept?.text !== text) whyRead.set(path, (kept = { text, read: parseWhyFile(text, where.sid, where.cid) }));
+      if (kept.read.ok) why.set(`${where.sid}/${where.cid}`, kept.read.value);
     } else if (where.kind === 'lesson') {
       // One that can't be read is left out, named on its study's Lessons list, and never rewritten (§5.304).
       let kept = lessonRead.get(path);
@@ -174,6 +197,8 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   }
   for (const path of parts.keys()) if (!seen.has(path)) parts.delete(path);
   for (const path of minedRead.keys()) if (!files.has(path)) minedRead.delete(path);
+  for (const path of repliesRead.keys()) if (!files.has(path)) repliesRead.delete(path);
+  for (const path of whyRead.keys()) if (!files.has(path)) whyRead.delete(path);
   for (const path of lessonRead.keys()) if (!files.has(path)) lessonRead.delete(path);
   const indexMs = performance.now() - began;
 
@@ -191,7 +216,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const pooled = withPools(marked.index, settings.routePoolMoves);
   const index = wayWeights ? wayWeights.kept(pooled) : pooled;
   const states = withPoolStates(replay.states, index.pools, eventsOf, params);
-  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks, minedPuzzles, minedNotes, lessons, lessonNotes };
+  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks, minedPuzzles, minedNotes, replies, why, lessons, lessonNotes };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */
@@ -289,8 +314,12 @@ export type SessionKind =
   | { kind: 'line'; sid: string; cid: string; at: string[] }
   /** A chapter's lines with new moves, learned past the daily limit (§5.16). */
   | { kind: 'learn'; sid: string; cid: string }
+  /** A checklist line's look-alikes (§5.322), both positions of a pair asked one after the other; nothing graded. */
+  | { kind: 'twins'; sid: string; side: 'white' | 'black'; line: string[] }
   /** A checklist line's lines (§5.267): every line of the study's side through its end, due moves reviewed and new lines learned. */
   | { kind: 'branch'; sid: string; side: 'white' | 'black'; line: string[]; all?: true }
+  /** The moves missed in the latest final test of a checklist line, or of everything learned (§5.321), drilled; nothing graded. */
+  | { kind: 'missed'; sid: string; side: 'white' | 'black'; line?: string[] }
   /** Difficult lines (§5.124): the lines through difficult moves, asked due or not; only due moves graded. */
   | { kind: 'difficult' }
   /** The Interactive view (§5.10): a chapter's line through a move, every own move asked, nothing recorded. */
@@ -522,6 +551,20 @@ export function branchProgressOf(data: TrainData, of: { sid: string; side: 'whit
   return branchProgress(data.index, data.states, data.settings, dayOf(decidingNow()), cl?.lines ?? [], branchStudyScope(cl, of.sid));
 }
 
+/** The latest final test of a checklist line, or of everything learned (§5.321), from every device's log. */
+export function lastTestOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line?: readonly string[] }): { event: TestEvent; t: number } | undefined {
+  let last: { event: TestEvent; t: number } | undefined;
+  for (const { event, t } of data.eventsOf(testCard(of.sid, of.side, of.line))) if (event?.k === 'test') last = { event, t };
+  return last;
+}
+/** The moves missed in it that the repertoire still plays, each with a line through it. */
+function testMissesOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line?: readonly string[] }) {
+  return (lastTestOf(data, of)?.event.x ?? []).flatMap((c) => {
+    const at = cardLine(data.index, c as CardId);
+    return at ? [{ card: c as CardId, ...at }] : [];
+  });
+}
+
 /** Starts a session: today's queue, the day's mistakes, or the pins. */
 export async function startSession(store: IdbStore, record: (event: Parameters<IdbStore['record']>[0]) => Promise<void>, of: SessionKind): Promise<void> {
   away = undefined;
@@ -572,6 +615,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     // A paused line is practised (§5.70): nothing graded or taught on record.
     if (line.paused) pausedPick = true;
   } else if (of.kind === 'learn') plan = learnPlan(data.index, data.states, of.sid, of.cid);
+  else if (of.kind === 'twins') plan = twinsPlan(data.index, data.states, branchOf(data, of)?.lines ?? []);
   else if (of.kind === 'branch') {
     const cl = branchOf(data, of);
     if (!cl?.lines.length) {
@@ -580,6 +624,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     }
     plan = (of.all ? branchAllPlan : branchPlan)(data.index, data.states, data.settings, dayOf(now), cl.lines, branchStudyScope(cl, of.sid), trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined, cl);
   }
+  else if (of.kind === 'missed') plan = { lines: drillLines(testMissesOf(data, of)) };
   else if (of.kind === 'difficult') plan = difficultOf(data, now);
   else if (of.kind === 'retry') plan = { lines: retryLines(mistakesOf(data, Date.now())) };
   else if (of.kind === 'drill') plan = { lines: drillLines(mistakesOf(data, Date.now())) };
@@ -618,7 +663,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
   trainer = t;
   shower = of.kind === 'show' ? new ShowGrade(t, speech.peek() ? { speech: true } : {}) : undefined;
   const view: SessionView = { of, selfGrade: of.kind === 'show', data, plan, side: 'white', path: [], phase: 'ready', number: 0, total: plan.lines.length, dueLeft: 0, newLeft: 0, answers: 0, right: 0, tick: 0 };
-  const listed = scope ?? (of.kind === 'line' || of.kind === 'learn' || of.kind === 'branch' ? of.sid : undefined);
+  const listed = scope ?? (of.kind === 'line' || of.kind === 'learn' || of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed' ? of.sid : undefined);
   if (listed !== undefined) view.scope = listed;
   session.value = view;
   send({ type: 'start', now });
@@ -1192,6 +1237,10 @@ export function sessionMode(of: SessionKind): Mode {
       return { name: 'train', sid: of.sid, cid: of.cid, at: of.at };
     case 'learn':
       return { name: 'learn', sid: of.sid, cid: of.cid };
+    case 'missed':
+      return { name: 'checklistMissed', sid: of.sid, side: of.side, ...(of.line ? { line: of.line } : {}) };
+    case 'twins':
+      return { name: 'checklistTwins', sid: of.sid, side: of.side, line: of.line };
     case 'branch':
       return { name: 'checklistTrain', sid: of.sid, side: of.side, line: of.line, ...(of.all ? { all: true as const } : {}) };
     case 'difficult':

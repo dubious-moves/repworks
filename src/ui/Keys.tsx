@@ -67,6 +67,8 @@ export function keysOf(m: Mode): readonly Section[] {
     case 'train':
     case 'learn':
     case 'checklistTrain':
+    case 'checklistTwins':
+    case 'checklistMissed':
     case 'show':
     case 'difficult':
     case 'play':

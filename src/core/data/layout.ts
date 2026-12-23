@@ -21,6 +21,11 @@
 //   puzzles/<sid>.json                 puzzles mined from simulated games of a repertoire study (§5.299):
 //                                      written only by a batch (scripts/audit/puzzlerun.ts app-export), whole,
 //                                      read by the app with the study, never written or merged by it
+//   replies/<sid>.json                 how often each reply is played at a study's positions (§5.321): written
+//                                      only by a script (scripts/replies.ts), whole, read by the app with
+//                                      the study, never written or merged by it
+//   why/<sid>/<cid>.json               why wrong moves in a chapter are wrong (§5.322): written only by a
+//                                      session, read by the app after a miss, never written by it
 //   lessons/<sid>/<id>.json            a lesson made by a session from the owner's training misses (§5.304):
 //                                      written only by a session, checked by scripts/lessons/check.ts,
 //                                      read by the app, never written by it
@@ -46,6 +51,10 @@ export const gamesPath = (month: string) => `games/${month}.jsonl`;
 export const ideaLinksPath = (sid: string) => `idea-links/${sid}.json`;
 /** A repertoire study's mined puzzles (§5.299). */
 export const minedPuzzlesPath = (sid: string) => `puzzles/${sid}.json`;
+/** How often each reply is played at a study's positions (§5.321). */
+export const repliesPath = (sid: string) => `replies/${sid}.json`;
+/** The reasons for a chapter's wrong moves (§5.322). */
+export const whyPath = (sid: string, cid: string) => `why/${sid}/${cid}.json`;
 /** A lesson of a repertoire study (§5.304). */
 export const lessonPath = (sid: string, id: string) => `lessons/${sid}/${id}.json`;
 export const reviewListPath = (sid: string, name: string) => `review/${sid}/${name}.json`;
@@ -90,6 +99,8 @@ export type DataPath =
   | { kind: 'priority'; sid: string }
   | { kind: 'idea-links'; sid: string }
   | { kind: 'puzzles'; sid: string }
+  | { kind: 'replies'; sid: string }
+  | { kind: 'why'; sid: string; cid: string }
   | { kind: 'lesson'; sid: string; id: string }
   | { kind: 'other' };
 
@@ -140,6 +151,14 @@ export function classifyPath(path: string): DataPath {
   if (parts.length === 2 && top === 'puzzles' && a !== undefined) {
     const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
     if (m) return { kind: 'puzzles', sid: m[1]! };
+  }
+  if (parts.length === 2 && top === 'replies' && a !== undefined) {
+    const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
+    if (m) return { kind: 'replies', sid: m[1]! };
+  }
+  if (parts.length === 3 && top === 'why' && isId(a) && b !== undefined) {
+    const m = /^([A-Za-z0-9]{8})\.json$/.exec(b);
+    if (m) return { kind: 'why', sid: a, cid: m[1]! };
   }
   if (parts.length === 3 && top === 'lessons' && isId(a) && b !== undefined) {
     const m = /^([a-z0-9][a-z0-9-]{0,59})\.json$/.exec(b);

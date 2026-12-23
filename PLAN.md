@@ -19529,3 +19529,24 @@ works on, and the home would count them all.
 **As built**: `lessonParts`, `nextLessonLine` in `src/core/lessons/lists.ts` (pure); `lessonsWaiting`, `lastOpened` in `progress.ts`;
 `src/app/homeLessons.ts`; `lessonPartsOn` in `src/app/lessons.ts`; `src/ui/Lessons.tsx`. Tests: `lists.test.ts`, `lesson.test.ts`,
 `fsm.test.ts`, `lessonLists.spec.ts` (three chapters, desktop and an emulated phone). Not checked: his devices.
+
+#### 5.321 A final test for each branch, and how much of it is known (the owner, 2026-12-23)
+
+His words: "I want to feel confident in the main branches of Jobava before moving on to anything else." On 2026-12-23 he said yes to a
+final test. Its games start at move 1, since every practice game starts inside a branch, where he knows what is coming, and most of his
+wrong moves are our right move from a position that looks alike.
+
+**The shared files** (pushed first; §5.322 builds on them too):
+- `replies/<study id>.json`: each reply's share of the games at the positions where the opponent moves (`core/repertoire/replyFile.ts`: a
+  version, the ratings and speeds, a line a position). `scripts/replies.ts` writes it whole from a `practical.ts` cache folder (`--cache`),
+  asking nothing; `--ask` has the app's limiter ask Lichess's explorer for the positions missing, the most met first. Under 20 games a
+  position is left out, and so is one met less than once in 100,000. The app reads it with the study and never writes it; `validate-data`
+  names one that can't be read as an error; deleting a study deletes it.
+- **Shares, not reach.** The app works out how often each position of ours is met from them, over every move order (`reachOf`,
+  `core/train/needed.ts`; 40 ms for 1. Nc3), so a changed move of ours or a cut line needs no new file. Replies without a count (thin, or
+  added since) split what is left evenly, one part kept for any other move. Two moves of ours in one position are one decision, played by
+  the one learned. A paused position still counts as one not learned.
+- `why/<study id>/<chapter id>.json`, `core/train/why.ts`, `core/train/twins.ts`, `ui/AfterMiss.tsx` and the address
+  `#/checklist/<sid>/twins`: places kept for §5.322, empty so far.
+- The `test` event, card `y|<sid>|<w|b>|<moves>`: a final test's games, how many without a miss, and the moves missed. Older builds read
+  past it.

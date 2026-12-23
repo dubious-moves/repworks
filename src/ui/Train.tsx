@@ -32,6 +32,7 @@ import { lineThrough } from '../core/train/browse.ts';
 import { studyLine, walkPlace } from '../core/train/pools.ts';
 import { Board } from './Board.tsx';
 import { MissLessons } from './Lessons.tsx';
+import { AfterMiss } from './AfterMiss.tsx';
 import { useBoardMirror } from './boardMirror.ts';
 import { BoardNote } from './BoardLink.tsx';
 import { ModeSwitch } from './ModeSwitch.tsx';
@@ -148,7 +149,7 @@ const analyse = () => {
   if (board) analyseFrom(board);
 };
 
-const TITLES = { retry: 'Retry mistakes', drill: 'Drill mistakes', pinned: 'Drill pinned', show: 'Show and grade', difficult: 'Difficult lines' } as const;
+const TITLES = { retry: 'Retry mistakes', drill: 'Drill mistakes', pinned: 'Drill pinned', show: 'Show and grade', difficult: 'Difficult lines', twins: 'Look-alikes', missed: 'Missed in the test' } as const;
 
 export function TrainScreen(props: { of: SessionKind }) {
   const key = JSON.stringify(props.of);
@@ -219,7 +220,7 @@ export function TrainScreen(props: { of: SessionKind }) {
 
   if (sessionProblem.value) {
     const p = props.of;
-    return <Stuck parent={p.kind === 'play' ? { name: 'chapter', sid: p.sid, cid: p.cid, at: p.at } : p.kind === 'branch' ? { name: 'checklists', sid: p.sid, side: p.side } : { name: 'list' }}>{sessionProblem.value}</Stuck>;
+    return <Stuck parent={p.kind === 'play' ? { name: 'chapter', sid: p.sid, cid: p.cid, at: p.at } : p.kind === 'branch' || p.kind === 'twins' || p.kind === 'missed' ? { name: 'checklists', sid: p.sid, side: p.side } : { name: 'list' }}>{sessionProblem.value}</Stuck>;
   }
   if (!s) return <p class="muted">Reading the repertoire…</p>;
   const of = s.of;
@@ -243,7 +244,7 @@ export function TrainScreen(props: { of: SessionKind }) {
           : TITLES[of.kind];
   // Opened from a link: the Interactive view goes up to its chapter, at the move on the board.
   // A checklist line's lines go back to the checklist, its study unfolded (§5.267).
-  const parent: Mode = of.kind === 'play' ? { name: 'chapter', sid: of.sid, cid: of.cid, at: s.path.length ? s.path : of.at } : of.kind === 'branch' ? { name: 'checklists', sid: of.sid, side: of.side } : { name: 'list' };
+  const parent: Mode = of.kind === 'play' ? { name: 'chapter', sid: of.sid, cid: of.cid, at: s.path.length ? s.path : of.at } : of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed' ? { name: 'checklists', sid: of.sid, side: of.side } : { name: 'list' };
   // Qchess's switch: the line on the board, in its study, editable; "Train" there takes this up again.
   // With no line on the board, the study the screen is about (§5.16).
   const toStudy = () => {
@@ -370,9 +371,9 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
       {after && trainPrefs.value.lineEnd === 'go' && <GoingOn line={after.line} number={after.number} data={trainData.value ?? props.s.data} from={props.s.line} />}
       <div class="actions">
         {after && !props.nextNear && <NextLineButton line={after.line} />}
-        {of.kind === 'branch' && <BackToChecklist of={of} />}
+        {(of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed') && <BackToChecklist of={of} />}
         {lineAgain && <AgainButton />}
-        <button type="button" class={after || lineAgain || of.kind === 'branch' ? 'secondary' : undefined} onClick={() => void beginTraining(of)}>
+        <button type="button" class={after || lineAgain || of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed' ? 'secondary' : undefined} onClick={() => void beginTraining(of)}>
           {!lineAgain && (practice || of.kind === 'line' || of.kind === 'difficult') ? 'Again' : 'Train again'}
         </button>
         {props.inline && props.s.line && (
@@ -409,7 +410,7 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
 }
 
 /** Back to the checklist a checklist line's lines were opened from, its study unfolded (§5.267). */
-function BackToChecklist(props: { of: Extract<SessionKind, { kind: 'branch' }> }) {
+function BackToChecklist(props: { of: Extract<SessionKind, { kind: 'branch' | 'twins' | 'missed' }> }) {
   const { sid, side } = props.of;
   return (
     <button type="button" data-testid="back-to-checklist" onClick={() => open({ name: 'checklists', sid, side })}>
@@ -648,6 +649,7 @@ function Session(props: { s: SessionView }) {
         )}
         {doneNext && <NextLineButton line={doneNext.line} near />}
         </div>
+        <AfterMiss s={s} />
       </div>
       <div class="train-panel">
         <div class="train-counters-row">

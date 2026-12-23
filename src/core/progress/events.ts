@@ -1,6 +1,7 @@
 // Progress events: one JSON object per line (PLAN.md §4.4). Each device appends to its own
 // files only. `n` counts up per device, so (device, n) is unique; `t` is the device's clock.
 // Readers skip kinds they don't know, and compaction keeps those lines byte for byte.
+import { parseTestCard } from './cards.ts';
 import { LEAVE_OUT_MAX, normalLeaveOut } from '../games/leaveOut.ts';
 
 /** FSRS grades: 1 Again, 2 Hard, 3 Good, 4 Easy. */
@@ -334,6 +335,17 @@ export interface LessonEvent extends Base {
   u?: string;
   m?: number;
 }
+/**
+ * A final test finished (§5.321), card `y|<sid>|<w|b>|<moves>` (`testCard`): `g` its games, `ok` those without
+ * a miss, `x` the repertoire moves missed, each once. The latest of a card is the one shown and drilled.
+ */
+export interface TestEvent extends Base {
+  k: 'test';
+  card: string;
+  g: number;
+  ok: number;
+  x: string[];
+}
 export type KnownEvent =
   | ReviewEvent
   | SuspendEvent
@@ -366,8 +378,9 @@ export type KnownEvent =
   | GradeEvent
   | FailedEvent
   | AnswerEvent
-  | LessonEvent;
-export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'order', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer', 'lesson'] as const;
+  | LessonEvent
+  | TestEvent;
+export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'order', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer', 'lesson', 'test'] as const;
 
 /** A line as read. `event` is set for the kinds this code knows; `raw` is always the line itself. */
 export interface LogLine {
@@ -630,6 +643,14 @@ function knownEvent(o: Record<string, unknown>): KnownEvent | string {
       }
       return event;
     }
+    case 'test': {
+      if (!parseTestCard(card)) return 'card must be a test (y|<sid>|<w|b>|<moves>)';
+      const { g, ok, x } = o;
+      if (!Number.isSafeInteger(g) || (g as number) < 1) return 'g must be a positive integer';
+      if (!Number.isSafeInteger(ok) || (ok as number) < 0 || (ok as number) > (g as number)) return 'ok must be a count of the games';
+      if (!Array.isArray(x) || !x.every((c) => typeof c === 'string' && /^r\|[^|]+\|[a-h][1-8][a-h][1-8][qrbn]?$/.test(c))) return 'x must be a list of repertoire moves (r|<position>|<uci>)';
+      return { ...base, k: 'test', g: g as number, ok: ok as number, x: [...(x as string[])] };
+    }
     case 'note': {
       if (!card.startsWith('m|') || card.length < 3) return 'card must be a game card (m|…)';
       const text = o['text'];
@@ -777,6 +798,7 @@ export function formatEvent(event: KnownEvent): string {
     if (event.u !== undefined) o['u'] = event.u;
     if (event.m !== undefined) o['m'] = event.m;
   }
+  if (event.k === 'test') Object.assign(o, { g: event.g, ok: event.ok, x: event.x });
   if (event.k === 'checklist') {
     Object.assign(o, { color: event.color, ply: event.ply, count: event.count, lines: event.lines, reserve: event.reserve, gaps: event.gaps });
     if (event.calls !== undefined) o['calls'] = event.calls;

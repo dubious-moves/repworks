@@ -79,6 +79,12 @@ export function screenTitle(mode: Mode, names: TitleNames): string {
       return join('Checklist', names.study(mode.sid));
     case 'checklistTrain':
       return join('Checklist lines', names.study(mode.sid));
+    case 'checklistTwins':
+      return join('Look-alikes', names.study(mode.sid));
+    case 'checklistTest':
+      return join('Final test', names.study(mode.sid));
+    case 'checklistMissed':
+      return join('Missed in the test', names.study(mode.sid));
     case 'checklistIdeas':
       return join('Checklist idea cards', names.study(mode.sid));
     case 'checklistMistakes':

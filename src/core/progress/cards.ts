@@ -3,7 +3,7 @@
 // Phase 5 adds `p|key` (plan recall) and `m|…` (game mistakes); §5.70 `l|sid|cid|moves` (a line's mark);
 // §5.128 `i|sid|cid` (an idea card: one chapter of an idea deck); §5.130 `t|sid` (a study's checklist);
 // §5.175 `e|<positionKey>` (a course endgame: its score and removal); §5.260 `q|<w|b>|<positionKey>` (a
-// route pool: the short ways into a position, one card).
+// route pool: the short ways into a position, one card); §5.321 `y|sid|<w|b>|moves` (a final test).
 import type { PositionKey } from '../chess/positionKey.ts';
 
 export type CardId = string & { readonly __brand: 'CardId' };
@@ -49,6 +49,16 @@ export const poolCard = (side: 'white' | 'black', key: PositionKey) => `q|${side
 export function parsePoolCard(id: string): { side: 'white' | 'black'; key: PositionKey } | undefined {
   const m = /^q\|([wb])\|([^|]+)$/.exec(id);
   return m ? { side: m[1] === 'w' ? 'white' : 'black', key: m[2] as PositionKey } : undefined;
+}
+/**
+ * A final test (§5.321): of a checklist line, by its moves from the start (UCI); of everything learned on a
+ * study's side without them.
+ */
+export const testCard = (sid: string, side: 'white' | 'black', line: readonly string[] = []) => `y|${sid}|${side === 'white' ? 'w' : 'b'}|${line.join(',')}` as CardId;
+/** A final test card's parts, or undefined for any other card. */
+export function parseTestCard(id: string): { sid: string; side: 'white' | 'black'; line: string[] } | undefined {
+  const m = /^y\|([^|]+)\|([wb])\|((?:[a-h][1-8][a-h][1-8][qrbn]?(?:,(?=.)|$))*)$/.exec(id);
+  return m ? { sid: m[1]!, side: m[2] === 'w' ? 'white' : 'black', line: m[3] ? m[3].split(',') : [] } : undefined;
 }
 /** The rest of a card ID after its kind letter: `m|abc_17` → `abc_17`. */
 export const cardBody = (id: string) => id.slice(id.indexOf('|') + 1);
