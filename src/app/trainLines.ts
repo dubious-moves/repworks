@@ -5,10 +5,14 @@
 // end, and the next 2 goes on to the next line; 4 at the first move stays. The session waits
 // meanwhile. Kept apart from train.ts, which Node's tests load: the preview pulls in the editor.
 import { effect } from '@preact/signals';
+import type { Position } from 'chessops/chess';
+import { makeSanVariation, parseSan } from 'chessops/san';
+import type { Move } from 'chessops/types';
 import { lastCursor, stepComments, playedLines, type CommentsCursor, type PlayedLine } from '../core/repertoire/lines.ts';
 import { nodeAt, positionAt } from '../core/study/tree.ts';
 import type { Press } from '../core/train/showGrade.ts';
 import { findRefutation, type RefutationSource } from '../core/train/refutation.ts';
+import { missReason } from './afterMiss.ts';
 import { moveMs, pausesOf } from './pace.ts';
 import { commentId, endPreview, playPreviewOn, preview, showLine } from './preview.ts';
 import { linesMode, playMove, press, quizzedLater, releaseHeld, session, studyAt, type SessionView } from './train.ts';
@@ -33,10 +37,40 @@ export function playTrainMove(uci: string): void {
   const s = session.peek();
   if (!s || s.done || s.aside || !s.miss || s.miss.n === was) return;
   const found = refutationHere(s, s.miss.uci);
-  if (!found) return;
+  if (!found) return playMissLine(s.miss.n);
   showLine('train', found.key, [found.line], { line: 0, ply: 1 }, 'refutation');
   playPreviewOn(pausesOf().lookMs ?? 2 * moveMs());
 }
+
+/**
+ * What the opponent answers the wrong move just played with (PLAN.md §5.322), known from the study's reasons:
+ * played on the board from it and taken back by itself; a click on the board takes it back at once. The
+ * number a device works out after the miss plays nothing: the move is being looked for by then.
+ */
+function playMissLine(n: number): void {
+  const r = missReason.peek();
+  if (!r || r.n !== n || !r.reason.line.length || r.reason.size === 'good') return;
+  const text = makeSanVariation(r.position, [r.san, ...r.reason.line].map((san, i, all) => moveOf(r.position, all.slice(0, i), san)));
+  const line = playedLines(`(${text})`, r.position, undefined)[0];
+  if (!line || line.ucis.length < 2) return;
+  const look = pausesOf().lookMs ?? 2 * moveMs();
+  showLine('train', `miss ${n}`, [line], { line: 0, ply: 1 }, 'miss');
+  playPreviewOn(look, 2 * look);
+}
+
+/** A SAN's move after others from a position; the files of reasons are read only with every move legal. */
+function moveOf(from: Position, before: readonly string[], san: string): Move {
+  const pos = from.clone();
+  for (const b of before) pos.play(parseSan(pos, b)!);
+  return parseSan(pos, san)!;
+}
+
+// Its miss gone (a misclick, a hint, the next line): the board back.
+effect(() => {
+  const s = session.value;
+  const p = preview.peek();
+  if (p?.source === 'miss' && p.key !== `miss ${s?.miss?.n}`) endPreview();
+});
 
 /** The refutation of `uci` at the move asked: in the comment of the move before it, else of the move (or moves) asked. */
 function refutationHere(s: SessionView, uci: string) {

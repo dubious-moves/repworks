@@ -1,13 +1,52 @@
-// The file of reasons for wrong moves (PLAN.md §5.322): its frame, and what is refused.
+// The file of reasons for wrong moves (PLAN.md §5.322): what is read, what is left out, what is refused.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseWhyFile } from '../../../../src/core/train/why.ts';
+import { namesMove, parseWhyFile, sizeOf, winOf } from '../../../../src/core/train/why.ts';
+
+// After 1. Nc3 d5: ours is 2. d4; 2. e3 was played.
+const KEY = 'rnbqkbnr/ppp1pppp/8/3p4/8/2N5/PPPPPPPP/R1BQKBNR w KQkq -';
+const file = (entry: object) => ({ version: 1, study: 'Study001', chapter: 'Chapter1', positions: { [KEY]: entry } });
+const read = (o: object | string) => parseWhyFile(typeof o === 'string' ? o : JSON.stringify(o), 'Study001', 'Chapter1');
 
 test('a file of reasons reads for the study and chapter its path names, and no other', () => {
-  const file = { version: 1, study: 'Study001', chapter: 'Chapter1', positions: { 'k w - -': { g4: { cost: 7 } } } };
-  const read = (o: object | string) => parseWhyFile(typeof o === 'string' ? o : JSON.stringify(o), 'Study001', 'Chapter1');
-  const ok = read(file);
+  const good = file({ ours: 'd2d4', for: 'It stops 2...e5.', wrong: { e2e3: { size: 'weaker', line: 'e5 d4 exd4', text: 'It lets 2...e5 come.', then: 'Now 2...e5 loses a pawn.', twin: { line: '1. Nc3 e6 2. e3', text: 'There e5 is not on.' } } } });
+  const ok = read(good);
   assert.ok(ok.ok);
-  assert.deepEqual(ok.value.positions.get('k w - -')?.get('g4'), { cost: 7 });
-  for (const bad of ['{', [], { ...file, version: 2 }, { ...file, study: 'Study002' }, { ...file, chapter: 'Chapter2' }, { ...file, positions: [] }, { ...file, positions: { k: { g4: 'no' } } }]) assert.equal(read(bad).ok, false, JSON.stringify(bad));
+  assert.deepEqual(ok.value.problems, []);
+  const at = ok.value.positions.get(KEY as never)!;
+  assert.equal(at.for, 'It stops 2...e5.');
+  const wrong = at.wrong.get('e2e3')!;
+  assert.deepEqual(wrong.line, ['e5', 'd4', 'exd4']);
+  assert.equal(wrong.twin?.uci, 'e2e3');
+  for (const bad of ['{', [], { ...good, version: 2 }, { ...good, study: 'Study002' }, { ...good, chapter: 'Chapter2' }, { ...good, positions: [] }]) assert.equal(read(bad).ok, false, JSON.stringify(bad));
+});
+
+test('what cannot be read of an entry is left out and named, the rest kept', () => {
+  const problems = (entry: object) => {
+    const r = read(file(entry));
+    assert.ok(r.ok);
+    return r.value.problems.join('\n');
+  };
+  assert.match(problems({ ours: 'd2d5' }), /ours must be a legal move/);
+  assert.match(problems({ ours: 'd2d4', wrong: { d2d4: { size: 'weaker' } } }), /other than ours/);
+  assert.match(problems({ ours: 'd2d4', wrong: { e2e3: { size: 'awful' } } }), /size must be/);
+  assert.match(problems({ ours: 'd2d4', wrong: { e2e3: { line: 'e4 e5' } } }), /legal moves after it/);
+  assert.match(problems({ ours: 'd2d4', wrong: { e2e3: { text: 'Play 2. d4 at once.' } } }), /names our move d4/);
+  assert.match(problems({ ours: 'd2d4', wrong: { e2e3: { text: 'x'.repeat(121) } } }), /1 to 120 characters/);
+  assert.match(problems({ ours: 'd2d4', wrong: { e2e3: { twin: { line: '1. Nc3 e6 2. e4' } } } }), /end on this move/);
+  const kept = read(file({ ours: 'd2d4', wrong: { e2e3: { size: 'weaker', line: 'e4 e5' } } }));
+  assert.ok(kept.ok);
+  assert.equal(kept.value.positions.get(KEY as never)!.wrong.get('e2e3')!.size, 'weaker');
+});
+
+test('a text names our move by its SAN, not by the opponent’s move to the same square', () => {
+  assert.equal(namesMove('Then 7...Nxe5 wins it.', 'Nxe5'), false);
+  assert.equal(namesMove('Better is Nxe5+ now.', 'Ne5'), true);
+  assert.equal(namesMove('The knight on e5 is loose.', 'Ne5'), false);
+});
+
+test('how much weaker is a word from the win% lost', () => {
+  assert.deepEqual([0, 2, 2.1, 5, 7, 10, 10.1].map(sizeOf), ['good', 'good', 'playable', 'playable', 'weaker', 'weaker', 'mistake']);
+  assert.equal(winOf({ cp: 0 }), 50);
+  assert.equal(winOf({ mate: -3 }), 0);
 });

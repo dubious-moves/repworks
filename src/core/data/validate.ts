@@ -198,7 +198,10 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
         // Written only by a session (§5.322): one that doesn't read is the session's fault, so an error here.
         const read = parseWhyFile(text, where.sid, where.cid);
         if (!read.ok) for (const e of read.errors) error(path, `this version can't read it as reasons (${e}): the app leaves it out, and never rewrites the file`);
-        else whyChapters.push({ path, sid: where.sid, cid: where.cid });
+        else {
+          for (const p of read.value.problems) error(path, `an entry can't be read (${p}): the app leaves it out`);
+          whyChapters.push({ path, sid: where.sid, cid: where.cid });
+        }
         break;
       }
       case 'lesson': {

@@ -2572,6 +2572,35 @@ table.cards td {
   color: var(--error);
 }
 
+/* Why a wrong move is wrong (§5.322), under the feedback line. */
+.why-note {
+  min-height: calc(3 * 1.35em);
+  margin: 2px 0 6px;
+  line-height: 1.35;
+  font-size: 0.98rem;
+}
+
+.why-note p {
+  margin: 0;
+}
+
+.why-size {
+  font-weight: 600;
+}
+
+.why-size.mistake,
+.why-size.weaker {
+  color: var(--error);
+}
+
+.why-size.playable {
+  color: var(--warn);
+}
+
+.why-size.good {
+  color: var(--good-text);
+}
+
 /* A line's mistakes asked or shown again at its end: not a new line (the owner's request, 2026-10-19). */
 .train-feedback.retrying {
   color: var(--warn);
@@ -2637,6 +2666,19 @@ table.cards td {
 
   .train-session .train-feedback-row .train-feedback {
     flex: 1;
+  }
+
+  /* Its three lines kept free, for the same reason; longer words (a lesson's) are cut there and open on a tap. */
+  .train-session .why-note:not(.open) {
+    height: calc(3 * 1.35em);
+  }
+
+  .train-session .why-note:not(.open) p {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    overflow: hidden;
   }
 
   .train-session .train-misclick-near {

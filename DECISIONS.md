@@ -3665,3 +3665,9 @@ The technical calls, each with its reason:
 - **A test's answers are reviews only for cards due today** (my call), the first answer in the test. Why: a test asks moves long before
   they are due, and counting those as reviews would push their next dates about.
 - **Nine of ten games without a miss passes** (my call, to change once he has taken a few).
+
+## Revision of 2026-12-23 (why a wrong move is wrong: PLAN.md §5.322)
+- **A new data file, `why/<study id>/<chapter id>.json`, written only by a session's script, read by the app, never written by it**: by
+  position, what our move is for, and by wrong move how much weaker it is, the opponent's answer and a sentence. Why: his yes to a reason at
+  every miss. A sentence goes in only when each thing it says has been tested by the script (my call: of forty first drafts twelve were false).
+- **The box under the board keeps its three lines on a phone when it is empty** (my call, to be asked with a picture): the buttons never move.

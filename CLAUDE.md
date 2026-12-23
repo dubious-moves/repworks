@@ -109,6 +109,11 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   (`IdeaKind "overview"`) opens as the list of its rules' lessons, its text folded (§5.315). When a card's answer or a
   repertoire move changes, check the lessons naming it again and correct them under their ids.
 
+- Reasons for wrong moves (PLAN.md §5.322): what training says after a miss is `why/<study id>/<chapter id>.json` in the data repo, written only by
+  `node scripts/why/why.ts build <data repo> --study <id> [--sf-cache DIR]` from the sentences and claims in `notes/<study id>/why/*.txt` (the format is
+  the head of `scripts/why/claims.ts`) and `numbers.json` there (`why.ts measure`). `why.ts check` writes nothing and names what is false now: run it
+  after a change of the repertoire, and correct the sentences. Every claim is tested, and a second reader who did not write them reads each batch.
+
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
   `REPWORKS_TESTING_PAT` (never in this repo). The Claude GitHub App has access to it (since

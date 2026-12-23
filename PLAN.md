@@ -19574,3 +19574,41 @@ As built, on his data of 2026-12-23: the lines that can be tested are 1. Nc3 d5 
 from the lines' count: 58 of 67 lines after 2... e6 3. Bf4 Bd6 are learned by another move order, but not the first move there. Tests:
 `finalTest.test.ts`, `needed.test.ts`, `finalTest.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy of his study.
 Not checked: his devices, the Chessnut board, whether nine of ten is the right bar.
+
+#### 5.322 Why a wrong move is wrong (the owner, 2026-12-23)
+
+His yes to "a reason at every miss and saved mistake, with the look-alike beside it" (the brainstorm of 2026-12-23). A miss in training said
+only "Not in your repertoire: try again". A wrong move is often our own right move from a similar position, so the repertoire itself
+can say what went wrong, and a session can write the rest.
+
+**What a wrong move is told** (`core/train/reason.ts`, pure; drawn by `ui/AfterMiss.tsx` under the feedback line, held by
+`app/afterMiss.ts`), the first of these there is:
+1. the sentence a session wrote for it (`why/<sid>/<cid>.json`, below);
+2. a lesson's answer to exactly that move at that position (§5.304), unless it names our move, which then waits;
+3. "Our move with Black's pawn on c6, not c5": the move is ours in a position one piece's step away (`core/train/nearby.ts`);
+4. "Our move, but too early": ours within three moves on a line through the position;
+5. as 3, at most one move of each side away;
+6. "Black's best reply is 6...e5".
+
+- Before it stands how much weaker the move is: "About as good" (at most 2 win% behind ours), "Playable" (5), "Weaker" (10), "A mistake".
+  The word is worked out from the number, never written. A move nobody measured is measured on the device by Stockfish, two searches of
+  1.5 s, while the move is asked again; its number goes nowhere else.
+- **Our move is never named while it is asked again.** What names it, or says what it is for, comes once it stands on the board, and
+  stays until our next move. A move just taught is told what it is for too.
+- **The opponent's answer is played on the board** from the wrong move and taken back by itself (a tap takes it back at once), when it
+  was measured before; a comment's refutation (§5.295) comes first and waits as it did. Nothing is played after a move about as good.
+- On a phone the box keeps three lines free whether it says something or not, so no button moves; longer words open on a tap.
+
+**The file**, `why/<sid>/<cid>.json` (`core/train/why.ts` says its form), written only by a session: by position, our move, what it is for,
+and by wrong move its size, the line played, the sentence, what is said after, and the look-alike. An entry made for another move of ours
+than the study plays now is not said, so a changed repertoire can't be explained with an old reason.
+
+**Its making** (`scripts/why/`): the sentences are written in `notes/<sid>/why/*.txt` in the data repo, each with its claims under it, and
+`why.ts build` tests every claim on the board, the study and Stockfish 19 before it writes the file: of forty first drafts twelve had held a
+false one. A sentence with no claim, one that names our move at once, or one with an engine number is refused. The numbers
+(`notes/<sid>/why/numbers.json`) are Stockfish 19 at 2,000,000 nodes a move. A second reader then tries to prove each sentence wrong: of the
+first 162 sentences, all with true claims, it found 13 false or misleading (a pawn "hangs" to a pinned knight; "costs a pawn" that had just been
+won). After a change of the repertoire run `why.ts check`.
+
+Tests: `why.test.ts` (the file; the scripts), `nearby.test.ts`, `why.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy
+of his study. Not checked: his devices.

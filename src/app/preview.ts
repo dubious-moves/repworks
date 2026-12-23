@@ -18,9 +18,10 @@ export interface Preview {
   cursor: Cursor;
   /**
    * An engine's line (§5.31) rather than a comment's: the chapter view can add it. A refutation
-   * (§5.295): a comment's line shown in training after the wrong move it starts with.
+   * (§5.295): a comment's line shown in training after the wrong move it starts with. A miss (§5.322):
+   * what the opponent answers a wrong move with, played and taken back by itself, with no bar of its own.
    */
-  source?: 'engine' | 'refutation';
+  source?: 'engine' | 'refutation' | 'miss';
 }
 
 /** A comment's identity: its node's path key and its text. */
@@ -45,22 +46,26 @@ export function endPreview(): void {
 let playing: ReturnType<typeof setTimeout> | undefined;
 
 /**
- * The preview shown plays itself on (§5.295), a move every `ms`, to its line's end, where it stays.
- * Any other change to it (a step by hand, its end, another line) stops the playing.
+ * The preview shown plays itself on (§5.295), a move every `ms`, to its line's end, where it stays,
+ * or, with `backMs`, ends after that long. Any other change to it (a step by hand, its end, another line)
+ * stops the playing.
  */
-export function playPreviewOn(ms: number): void {
+export function playPreviewOn(ms: number, backMs?: number): void {
   if (playing !== undefined) clearTimeout(playing);
   playing = undefined;
   const from = preview.peek();
   if (!from) return;
   const line = from.lines[from.cursor.line];
-  if (!line || from.cursor.ply >= line.ucis.length) return;
+  if (!line) return;
+  const atEnd = from.cursor.ply >= line.ucis.length;
+  if (atEnd && backMs === undefined) return;
   playing = setTimeout(() => {
     playing = undefined;
     if (preview.peek() !== from) return;
+    if (atEnd) return endPreview();
     preview.value = { ...from, cursor: { line: from.cursor.line, ply: from.cursor.ply + 1 } };
-    playPreviewOn(ms);
-  }, ms);
+    playPreviewOn(ms, backMs);
+  }, atEnd ? backMs : ms);
 }
 
 /** The preview of `owner`, if one is shown. */

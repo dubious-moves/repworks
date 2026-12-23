@@ -243,7 +243,8 @@ export function endPreviewOnBoard(e: MouseEvent): void {
  */
 export function PreviewBar(props: { owner: PreviewOwner; side?: 'white' | 'black'; board?: string; onDelete?: () => void }) {
   const p = previewOf(props.owner);
-  if (!p) return null;
+  // A miss's answer (§5.322) comes and goes by itself, its moves in the reason below: nothing moves.
+  if (!p || p.source === 'miss') return null;
   const line = p.lines[p.cursor.line]!;
   const engine = p.source === 'engine';
   const lead = line.lead?.sans.length ?? 0;

@@ -710,6 +710,17 @@ led to the one asked about. The first model ignores them, so nothing changes the
 
 ## 3. Training
 
+### Why a wrong move is wrong (PLAN.md §5.322, 2026-12-23)
+
+- Play a wrong move in a review: under the board it should say how much weaker it is and why, and the opponent's answer is played on the board
+  and taken back by itself (a tap takes it back at once). Is the pace right, and is there time to read?
+- Play our move after it: one line says what it is for, until your next move. Useful, or too much?
+- A move nobody wrote about says "Stockfish is looking…" for about three seconds on your phone, then how much weaker it is. Does it slow
+  the training down?
+- On a phone three lines are kept free under the board all the time, so the buttons stay where they are. Fine?
+
+**Checked:** the unit tests, `why.spec.ts` on a desktop and an emulated phone, and a copy of your study in headless Chromium.
+
 ### A wrong move refuted in a comment (PLAN.md §5.295, 2026-12-17)
 
 - In a review, play the move a comment at that position refutes (a line from it marked `?!`, `?` or `??`, e.g. your
