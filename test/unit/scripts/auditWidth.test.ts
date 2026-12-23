@@ -197,7 +197,7 @@ test('the command: the numbers from audit.json (or --width to try others), said 
   const dir = mkdtempSync(join(tmpdir(), 'repworks-width-'));
   try {
     const f = judgeFiles(dir);
-    const judge = (repo: string, ...more: string[]) => run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', f.diff, ...more);
+    const judge = (repo: string, ...more: string[]) => run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', f.diff, '--limits', 'decide', ...more);
     const plain = judge(scratchRepo(join(dir, 'a')));
     assert.equal(plain.status, 0, plain.stdout + plain.stderr);
     assert.ok(plain.stdout.includes('The width rule (the defaults (audit.json has no width): a reply under 5% at its position is never drilled for difficulty alone; 5% to under 10% only where reached 1 in 5,000 or more; 10% or more as before): 1 reply made clickable lines (1 drilled in the chapter now), 1 below them ride in those lines (1 drilled now); of the chapter\'s 3 drilled replies it leaves 1. The judge drills 1 replies (3 without the rule).'), plain.stdout);
@@ -214,6 +214,26 @@ test('the command: the numbers from audit.json (or --width to try others), said 
     // Kept by name in audit.json: drilled, and said.
     const kept = judge(scratchRepo(join(dir, 'c'), { keep: ['1. d4 d5 2. c4 c6'] }));
     assert.ok(kept.stdout.includes("The width rule (the defaults (audit.json's width names keep lines only)") && kept.stdout.includes('drilled: kept by name (audit.json width.keep) (the width rule would make it a clickable line)'), kept.stdout);
+    // Without the flag, and with nothing in audit.json, the rule informs (§5.316): ...c6 stays drilled, a session's call; audit.json's "limits" is the study's own word.
+    const repo = scratchRepo(join(dir, 'd'));
+    const informs = (...more: string[]) => run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', f.diff, ...more).stdout;
+    const said = informs();
+    assert.ok(said.includes('The limits on rarity and width inform, they decide nothing (the default;') && said.includes('Only such a limit speaks against 1 reply drilled now, which stays'), said);
+    assert.ok(said.includes("A SESSION'S CALL: drilled now") && !said.includes('made clickable lines'), said);
+    // A walk that stopped below a narrow reply by the rule leaves out what counts now; one that stopped nowhere is read.
+    const walk = (narrowed: number) => {
+      const d = JSON.parse(readFileSync(f.diff, 'utf8'));
+      const file = join(dir, `walk-${narrowed}.json`);
+      writeFileSync(file, JSON.stringify({ ...d, beyond: { ...d.beyond, width: { narrow: 5, wide: 10, oneIn: 5000 }, narrowed, skipped: 0 } }));
+      return run('judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', file);
+    };
+    assert.ok(walk(2).stdout.includes('NOT COMPLETE (the width rule): the walk stopped below 2 replies narrow by the width rule, which only informs now') && walk(2).status === 1);
+    assert.equal(walk(0).status, 0);
+    const state = join(repo, 'notes', SID, 'audit.json');
+    writeFileSync(state, JSON.stringify({ ...JSON.parse(readFileSync(state, 'utf8')), limits: 'decide' }));
+    assert.ok(informs().includes('1 reply made clickable lines'));
+    assert.ok(informs('--limits', 'inform').includes('they decide nothing (--limits;'));
+    assert.equal(judge(repo, '--limits', 'maybe').status, 2);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

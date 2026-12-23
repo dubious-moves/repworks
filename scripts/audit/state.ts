@@ -170,6 +170,12 @@ export interface AuditState {
    */
   bars?: { hard?: number; practical?: number };
   /**
+   * What the limits on rarity and width do (PLAN.md §5.316): the hard bar, the mid bar and `width`. Absent or `inform` (the
+   * owner, 2026-12-23): numbers on the judge's rows, never a cut or a refusal by themselves. `decide`: they make a reply a
+   * clickable line, as before, for a study whose rules rest on that.
+   */
+  limits?: 'inform' | 'decide';
+  /**
    * How his moves are read (PLAN.md §5.258): `absolute: true` keeps his deeper lines for being his (§5.241, §5.242), as
    * before 2026-12-06; absent or false (the owner, 2026-12-06: "Don't treat any of "my moves" as absolute unless we've
    * discussed them"), only the ones discussed are, and the rest are judged as a session's, each change listed apart.
@@ -304,6 +310,7 @@ export function parseAuditState(text: string): ReadState {
     if (isMap(o.width) && w['keep'] !== undefined && (!Array.isArray(w['keep']) || !(w['keep'] as unknown[]).every((x) => typeof x === 'string' && x.trim() !== ''))) errors.push('width.keep must be a list of lines from move 1');
   }
   if (o.his !== undefined && (!isMap(o.his) || !((o.his as Record<string, unknown>)['absolute'] === undefined || typeof (o.his as Record<string, unknown>)['absolute'] === 'boolean'))) errors.push('his must be { absolute (true or false) }');
+  if (o.limits !== undefined && o.limits !== 'inform' && o.limits !== 'decide') errors.push('limits must be "inform" (the bars and the width rule are numbers only, the default) or "decide"');
   if (o.bars !== undefined) {
     const b = o.bars as Record<string, unknown>;
     const oneIn = (k: string) => b[k] === undefined || (typeof b[k] === 'number' && (b[k] as number) >= 1);

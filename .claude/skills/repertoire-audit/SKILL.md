@@ -17,8 +17,8 @@ cheaply and **drilled whenever it is unclear**. So the audit runs in two passes:
 | | Pass 1: the moves | Pass 2: the structure |
 |---|---|---|
 | Scope | a whole chapter at once | a few small subtrees a batch, in the ledger's order |
-| Who decides | scripts flag (`audit.ts moves`), the session judges only the flagged moves | the tools (`judge` with the walk); no judgement rounds |
-| What he gets | review lists of moves only, about 25 positions each, every one a change or a real question | no list; the counts before and after and a link to what changed (a list only for a question about his own text or an earlier decision of his) |
+| Who decides | scripts flag (`audit.ts moves`), the session judges only the flagged moves | the tools name and count (`judge` with the walk); where only a limit on rarity or width speaks, the session, in one sentence |
+| What he gets | review lists of moves only, about 25 positions each, every one a change or a real question | the counts before and after and a link to what changed; a list for what would make the drilled part longer, and for a question about his own text or an earlier decision of his |
 | Second reader | yes, before the push | no: the gate is `check`, `judge --check`, the lints |
 | Steps | [pass-1-moves.md](pass-1-moves.md) | [pass-2-structure.md](pass-2-structure.md) |
 
@@ -88,7 +88,13 @@ never, tokens never.
    Practical 5+ above every other move stays drilled. Where that move of ours is met more rarely than 1 in 5,000
    the number decides nothing (the owner, 2026-12-22; PLAN.md §5.313): the reply stands as it is, and where the line
    ends is judged, with the reason in one sentence, from its end card (`$A endcard`, PLAN.md §5.314; facts, no
-   verdict; how to read it is in pass-2-structure.md, "Where a line ends"). The hard bar is 1 in 5,000 (PLAN.md §5.240).
+   verdict; how to read it is in pass-2-structure.md, "Where a line ends").
+   **The limits on rarity and width inform, they do not decide** (the owner, 2026-12-23; PLAN.md §5.316): the hard bar and
+   the mid bar (1 in 5,000 each) and the width rule (5%, 10%, 1 in 5,000, its floor of 1 in 2,500). A reply only one of
+   them speaks against reads `A SESSION'S CALL` with the numbers and stands as it is: never cut, left out or refused for
+   the number alone. Going against what a limit says takes one sentence with the reason, in the report.
+   **What makes the drilled part longer goes to him first**, in a review list: what the judge would drill and an unclear
+   reply it asks to add, too. A study whose `audit.json` says `"limits": "decide"` keeps them as rules that cut.
 10. **Alternatives are drilled** (the owner, 2026-12-13; PLAN.md §5.283, §5.284; `rules.md`, "Alternative lines").
     Two moves of ours at one node are one choice in the app: the first variation the main move, the others its
     alternatives, any branch satisfying the review. Every tool reads each branch as drilled and judges its replies by
@@ -135,6 +141,10 @@ never, tokens never.
     most 14 days old (`audit.json`'s `screen.reuseDays`, `--reuse-days N`, `--no-reuse`); the rest runs. Keep a
     batch's d3 screen for the next ones: `$B/screen/<cid>/` with both files (`p3-screen_out.json` gzipped when large),
     or `--dir` inside `$B` as `moves --since` above. Its line in `moves-parts.txt` says how many came from which report.
+15. **The lessons follow the repertoire and the deck.** A batch that changes a move of ours, a rule or a card's answer
+    corrects every lesson that names it, in the same batch (`lessons/<sid>/` in the data repo; the skill `idea-lessons`
+    says how): `node scripts/lessons/check.ts $D --study $S`, each corrected in place, under its id, and named in the
+    report. A lesson that teaches a move the repertoire no longer plays is worse than a changed one.
 
 **Priority in a review list** (the owner, 2026-12-08; PLAN.md §5.265). He reads high, then medium, and may wave the
 low ones through ("OK all low"); every position of a list carries a level, `"priority"` on its note

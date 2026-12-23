@@ -19357,3 +19357,34 @@ chapter now opens as the list of them.
 Checked by unit tests (`overview.test.ts`), e2e on desktop and an emulated phone (`ideaLessons.spec.ts`), and by eye in
 headless Chromium with his real studies. Not checked on his devices. The Review panel still shows an overview's comment whole
 when a session changes it.
+
+#### 5.316 The limits on rarity and width inform, they decide nothing (the owner, 2026-12-23, built)
+
+The question put to him: "Should the remaining fixed limits on rarity and width only inform, not decide? Anything that gets
+longer would still go to you first." His answer, 2026-12-23: "Yes to all". It carries §5.313 (Practical 5+ on a rare move) to the
+other three: the hard bar and the mid bar (1 in 5,000 each) and the width rule (under 5% at its position; 5% to under 10% reached
+less than 1 in 5,000; not from the floor, 1 in 2,500). Until then they made a reply a clickable line by themselves.
+
+- **The judge** (`informLimits`, `judge.ts`, before top down): `limit` on a row names the limit with its numbers. By the bars: the
+  letter reads a clickable line and a hard or mid move among our next three is met under its bar. By the width: the letter, or an
+  unclear decision, drills it and it is narrow, or it stands below a narrow reply that is not drilled. Such a row reads
+  `A SESSION'S CALL` and stands as it is: drilled, it stays and holds the line up to it; not drilled, it is not asked for. A reply
+  whose moves are all easy is a clickable line as before: no limit speaks there. His deeper lines, what he named and what is kept
+  for a note are no calls: they are kept anyway. A reach not known (past the local index) cuts nothing either.
+- **`judge --check`**: two parts, "drilled replies only a limit on rarity or width speaks against" and "replies not drilled that only
+  a limit ... leaves out", in place of the width rule's and the hard bar's cuts. What it would drill is a proposal for his
+  review list (`SAY`), no miss, since what makes the drilled part longer goes to him first; its targets are the single-move
+  branches and the walk run. `checkCuts` holds only the measure's cuts and "unclear, easy answer".
+- **`grow`**: a narrow reply is grown like any other (`replyKind`), no cut rests on a limit alone, and grow.md lists the drilled
+  replies only a limit speaks against. Its tree is a proposal: what the judge would drill in it is drilled, as before. `limits` is
+  in the tree's stamp: a tree half grown before this does not resume (`--fresh`; Practical's answers are kept).
+- **The walk** goes on below a narrow reply. Its floor stays the lowest bar, how far it searches, and its head says that a sharp
+  reply met more rarely is not found by it. A walk file that stopped below narrow replies reads `NOT COMPLETE (the width rule)`.
+- **The numbers** stay `audit.json`'s `bars` and `width`. **`"limits": "decide"`** there, or `--limits decide` for one run, gives the
+  judge, the check, the walk and `grow` as they were, for a study whose own rules rest on it.
+- **Not one of these limits, so unchanged**: the guide (1 in 2,000 at 10%), "unclear, easy answer" (his word of 2026-12-01), top down,
+  `likely.oneIn`, `bars.practical` (§5.313).
+
+Checked on the kept inventories and difficulty files of six batches of 1. Nc3 (1,163 rows) against the judge before: with
+`--limits decide` every row the same; without it no drilled reply is cut that was not, 79 of the chapter's drilled replies that were cuts
+stay, and none is newly asked for. Unit tests: `auditLimits.test.ts`.

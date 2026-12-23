@@ -144,7 +144,7 @@ export interface PastPosition {
 export const pastSafe = (): number => lowestBar();
 
 /** The rule, as the tools print it under the positions past the index. */
-export const pastRule = (): string => `A known limit of the local index (it keeps each game's first plies only), not a missing answer: shares and reach at and below such a position are not known ("?"). The rule (PLAN.md §5.236, §5.241): a position that can be reached less than ${oneIn(pastSafe())} games at most (every unknown share taken as all the games) is under every bar (the lowest is ${oneIn(lowestBar())}; strict, §5.241), so its replies are clickable by reach, as the judge reads them; one reached more could carry a decision: HANGS ON IT, judged by hand (Lichess's explorer, --explorer lichess).`;
+export const pastRule = (): string => `A known limit of the local index (it keeps each game's first plies only), not a missing answer: shares and reach at and below such a position are not known ("?"). The rule (PLAN.md §5.236, §5.241): a position that can be reached less than ${oneIn(pastSafe())} games at most (every unknown share taken as all the games) is under every bar (the lowest is ${oneIn(lowestBar())}; strict, §5.241), so the measure drills none of its replies (one drilled there stays, a session's call, unless audit.json's limits decide: PLAN.md §5.316); one reached more could carry a decision: HANGS ON IT, judged by hand (Lichess's explorer, --explorer lichess).`;
 
 const isBelow = (path: readonly string[], prefix: readonly string[]) => prefix.every((s, i) => path[i] === s);
 const parseFenPosition = (fen: string) => {

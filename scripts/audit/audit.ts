@@ -39,7 +39,8 @@
 //                  place the study stops, each reply it lacks reached within the lowest bar's unclear zone (1 in 6,667 with
 //                  the hard bar at 1 in 5,000, PLAN.md §5.240; a walk file made at 1 in 20,000 is still read) or 10%+ at a line's last move, our move
 //                  after it (the measure's engine's best) rated, and on down to where our move is easy; below a reply the
-//                  width rule makes a clickable line (audit.json's width, or --width) only our move after it (PLAN.md §5.238)
+//                  width rule makes a clickable line (audit.json's width, or --width) only our move after it (PLAN.md §5.238), where
+//                  the limits decide (judge, below); else on below it too, down to its floor, which only limits how far it searches
 //                  a line that ends in a "transposes to" note measured on where its position continues, and our move into a
 //                  position the study drills by another order taken from the study (in the study by another order: …); without
 //                  --line the walk keeps to the chapter's own moves; the file carries a stamp of the line (PLAN.md §5.239)
@@ -69,6 +70,11 @@
 //                  rule did and whose the drilled replies are (as moves reads it); PAST A NOTE / ENDS IN A NOTE where a line ends
 //                  in a "transposes to" note; STALE when the inventory or difficulty file was made on another version of the
 //                  line; [--from j.json] with --check: the Practical files that judge read (PLAN.md §5.238, §5.239)
+//                  THE LIMITS INFORM (PLAN.md §5.316; the owner, 2026-12-23): the hard bar, the mid bar and the width rule are numbers
+//                  on the rows. A reply only one of them speaks against stands as it is, A SESSION'S CALL: drilled it stays and is no
+//                  cut, not drilled it is no miss; --check lists both apart, and what the judge would drill is a proposal for his
+//                  review list, not a miss. audit.json's "limits": "decide", or [--limits decide] for one run, gives the rules below
+//                  and above as they were: they make a reply a clickable line
 //                  the bars (PLAN.md §5.240): hard from 1 in 5,000 (audit.json's "bars": { "hard": N }, or [--hard-bar N] for one
 //                  run, any command), mid from 1 in 5,000; the head names them; UNCLEAR, EASY ANSWER: a clickable line, not
 //                  drilled, unless Practical has our move 5+ above every other; UNDER THE HARD BAR where the bar before drilled
@@ -350,9 +356,9 @@
 //                  on under 10 games gives way to the best on 20+ (the thin bar) within 3, else on 50+ (ASK 3+ under); where both engines are
 //                  0.30+ for a row within 3, Practical's best of the rows they do not have 0.30+ under it; a transposition, the
 //                  siblings' move kept within 3; the screen's FLAG settled at Practical; PLAN.md §5.289, 2026-12-16), the
-//                  replies from the games after it by the judge's shares, bars and width rule (2%+ reached at the lowest bar; a
-//                  narrow or a likely reply with our move alone), the most reached first, one node a position whatever orders
-//                  reach it. Then the judge in this process (inventory, measure, walk, judge --check on the ops applied in
+//                  replies from the games after it by the judge's shares (2%+ reached at the lowest bar; a likely rarer reply with
+//                  our move alone, and a narrow one too where the limits decide, PLAN.md §5.316), the most
+//                  reached first, one node a position whatever orders reach it. Then the judge in this process (inventory, measure, walk, judge --check on the ops applied in
 //                  memory): the tree whole, then the result as written, as often as it names a reply to drill; three or more
 //                  single-move branches at a position extended by their most played reply, the most reached first, until two
 //                  are left; a line end that scores badly carried on by its likeliest reply and each of 20%+. A move into a
@@ -482,7 +488,7 @@ import type { DeviceEvent } from '../../src/core/progress/replay.ts';
 import { contactText, stormEnds, verdictOf, type StormVerdict } from './storms.ts';
 import { buildOf, cpOf, createEngines, enginesText, pawns, quitAll, reusablePool, winPct, WON_CP, type EngineKind } from './engine.ts';
 import { inventory, inventoryText, narrowInventory, oneIn, pastSafe, pastText, PositionMap, positionsNeeded, reachStamp, reachVia, splitPast, type Inventory, type PastPosition, type Row } from './inventory.ts';
-import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, checkCuts, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthWalk, widthWords, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
+import { deepenedIn, depthIn, proofLine, notInChapterReach, walkFloor, behindText, flagAdvice, judgeCheck, checkCuts, judgeCheckText, judgeRows, judgeWord, LIKELY_ONE_IN, linePlaces, movesAhead, nameClickables, judgeRowText, rejudgedText, screenMark, shownVerdict, standsLines, widthCount, widthCountText, widthFloor, widthReason, widthWalk, widthWords, limitsText, WIDTH_DEFAULT, WON_TEXT, type AboveReply, type CheckedComment, type JudgeRow, type Limits, type PracticalPosition, type ScreenRow, type WidthRule } from './judge.ts';
 import { behindRows, depthRow, depthText, EXPLORE_NAME, EXPLORED_DAYS, exploreDir, exploredLately, exploredTable, exploreName, explorePgn, exploreReport, exploredAreasOf, explorations, linePgn, linesPgn, ourPositions, parseExploreState, parseLog, parseRecord, SHALLOW_PLIES, staleFilter, type DepthRow, type ExploredArea, type ExploredChapter, type ExploreState } from './explore.ts';
 import { archiveText, batchesTable, correctedOf, flagsText, ledgerRows, listsTable, nextItems, regionsIn, regionStand, regionTexts, subtreeTable, suggestedOrder, tallyOf, writeRegions } from './ledger.ts';
 import { chessdbCountsText, decidedBy, flagKey, GAMES_DISAGREE, gamesHeadText, lineFenKey, mergeFlags, moveRows, movesMarkdown, movesText, moveWho, moveWriter, namedIn, NEAR_REACH, practicalPositions, PRACTICAL_GAP, REUSE_DAYS, reuseWords, SCREEN_DEPTH, screenPositions, screenRead, SIBLING_GAP, siblingRead, toDepth7, toSettle, type DisagreeBars, type MoveFlag, type MoveSource, type PracticalSummary, type SiblingMove } from './moves.ts';
@@ -668,7 +674,7 @@ function applyBars(o: Opened): void {
 }
 
 /** The bars as the judge's head says them. */
-const barsText = () => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom.hard}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, both strict, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under the guide's reach or 2 points under its share, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class where our move is met ${oneIn(PRACTICAL_REACH)} or more, from ${barsFrom.practical}; met more rarely it decides nothing, A SESSION'S CALL; PLAN.md §5.313); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
+const barsText = (limits: Limits) => `The bars (PLAN.md §5.240, §5.241; hard from ${barsFrom.hard}): hard from ${oneIn(HARD_REACH)}, mid from ${oneIn(MID_REACH)}, ${limits === 'inform' ? 'numbers only: a move met more rarely decides nothing (PLAN.md §5.316)' : 'both strict'}, common from ${oneIn(GUIDE_REACH)} at ${100 * GUIDE_SHARE}%; unclear within a quarter under the guide's reach or 2 points under its share, and unclear with an easy answer a clickable line (Practical 5+ above every other move drilled whatever the class where our move is met ${oneIn(PRACTICAL_REACH)} or more, from ${barsFrom.practical}; met more rarely it decides nothing, A SESSION'S CALL; PLAN.md §5.313); the walk and "not in the chapter" from ${oneIn(walkFloor())} and ${oneIn(notInChapterReach())}; a position past the index decides nothing under ${oneIn(pastSafe())}.`;
 
 /**
  * The idea deck's own study (PLAN.md §5.245): `--deck` on gate, status, lock and unlock opens the study `--study` names
@@ -2329,10 +2335,13 @@ async function measureFor(o: Opened, chapter: Chapter, prefix: string[], M: Retu
     const width = widthOf(maybeState(o));
     const reachOfLine = new Map([...wide.rows, ...(wide.comments?.rows ?? [])].flatMap((r) => r.replies.map((x) => [[...r.path, x.san].join(' '), x.reachAll] as const)));
     const ww = widthWalk(width.rule, [...wide.rows, ...(wide.comments?.rows ?? [])].flatMap((r) => r.replies.map((x) => ({ path: [...r.path, x.san], share: x.share, reachAll: x.reachAll, common: x.common, owner: x.owner }))));
-    out(`The width rule (${width.from}: ${widthWords(width.rule)}): below a reply it makes a clickable line the walk measures our move and goes no deeper.`);
+    // Where the limits only inform (§5.316) the walk goes on below a narrow reply as below any other.
+    const decides = limitsOf(maybeState(o)).limits === 'decide';
+    out(decides
+      ? `The width rule (${width.from}: ${widthWords(width.rule)}): below a reply it makes a clickable line the walk measures our move and goes no deeper.`
+      : `The limits on rarity and width inform (PLAN.md §5.316): the walk goes on below a narrow reply as below any other. Its floor, ${oneIn(walkFloor())} games, is how far it searches: a sharp reply met more rarely is NOT found by it, nor said to be absent.`);
     beyond = await walkBeyond({
-      narrow: ww.narrow,
-      below: ww.below,
+      ...(decides ? { narrow: ww.narrow, below: ww.below } : {}),
       chapter: grafted.chapter,
       frontiers,
       open,
@@ -2389,8 +2398,8 @@ async function measureFor(o: Opened, chapter: Chapter, prefix: string[], M: Retu
     }
     if (!given.look) look.close();
     beyond.floor = walkFloor();
-    beyond.width = { narrow: width.rule.narrow, wide: width.rule.wide, oneIn: width.rule.oneIn, ...(width.rule.floor ? { floor: width.rule.floor } : {}), ...(width.rule.keep?.length ? { keep: width.rule.keep } : {}) };
-    out(`The width rule in the walk: ${beyond.narrowed ?? 0} repl(y/ies) it stopped at (our move measured, nothing below), ${beyond.skipped ?? 0} place(s) below a narrow reply of the chapter not walked.`);
+    if (decides) beyond.width = { narrow: width.rule.narrow, wide: width.rule.wide, oneIn: width.rule.oneIn, ...(width.rule.floor ? { floor: width.rule.floor } : {}), ...(width.rule.keep?.length ? { keep: width.rule.keep } : {}) };
+    if (decides) out(`The width rule in the walk: ${beyond.narrowed ?? 0} repl(y/ies) it stopped at (our move measured, nothing below), ${beyond.skipped ?? 0} place(s) below a narrow reply of the chapter not walked.`);
     if (beyond.unknown.length) out(`NOT COMPLETE: the explorer's answer is missing for ${beyond.unknown.length} position(s) past the study: the walk did not go on below them (run without --offline).`);
     if (beyond.past?.length) out(pastText(beyond.past, "position(s) where the walk stopped (it asks only where a reply could still be drilled, so each could carry one)"));
   }
@@ -2547,12 +2556,13 @@ function discussedIn(o: Opened, state: AuditState | undefined, chapter: Chapter,
 }
 
 /** The judge's rows for a chapter's subtree from an inventory and a difficulty file, with the screen's and Practical's files when given. */
-function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined, chapters: readonly Chapter[] = [chapter], discussed?: (path: readonly string[]) => string | undefined, noNotes = false): JudgeRow[] {
+function judged(chapter: Chapter, inv: Inventory, diff: DifficultyFile, width?: WidthRule, above: readonly AboveReply[] = [], practicalFiles?: readonly string[], madeDepth?: (path: readonly string[]) => 'deep' | 'single' | undefined, chapters: readonly Chapter[] = [chapter], discussed?: (path: readonly string[]) => string | undefined, noNotes = false, limits: Limits = 'inform'): JudgeRow[] {
   const screens = jsonFiles<{ rows: ScreenRow[] }>('screen').flatMap((x) => x.rows ?? []);
   const reports = (practicalFiles ? readJsonFiles<{ positions: PracticalPosition[] }>('practical', practicalFiles) : jsonFiles<{ positions: PracticalPosition[] }>('practical')).flatMap((x) => x.positions ?? []);
   const start = startPosition(chapter);
   return judgeRows({
     ...(width ? { width } : {}),
+    limits,
     ...(above.length ? { above } : {}),
     ...(madeDepth ? { madeDepth } : {}),
     ...(discussed ? { discussed } : {}),
@@ -2659,6 +2669,19 @@ function widthOf(state: AuditState | undefined): { rule: WidthRule; from: string
   return { rule: { ...WIDTH_DEFAULT, ...extra }, from: own ? "the defaults (audit.json's width names keep lines only)" : "the defaults (audit.json has no width)" };
 }
 
+/**
+ * Whether the hard bar, the mid bar and the width rule decide or only inform (PLAN.md §5.316): `--limits inform|decide` for
+ * one run, else audit.json's `limits`, else they inform (the owner, 2026-12-23).
+ */
+function limitsOf(state: AuditState | undefined): { limits: Limits; from: string } {
+  if (flags.has('limits')) {
+    const v = flags.get('limits');
+    if (v !== 'inform' && v !== 'decide') fail('--limits takes inform (the bars and the width rule are numbers only) or decide (they make a reply a clickable line, as before PLAN.md §5.316)');
+    return { limits: v, from: '--limits' };
+  }
+  return state?.limits ? { limits: state.limits, from: "audit.json's limits" } : { limits: 'inform', from: 'the default' };
+}
+
 /** The replies on the way to an inventory's line that a wider inventory knows (a whole chapter's cut to a line), for the width rule. */
 function repliesAbove(chapter: Chapter, wide: Inventory, prefix: readonly string[]): AboveReply[] {
   return wide.rows.flatMap((r) => r.replies.flatMap((x) => {
@@ -2691,7 +2714,7 @@ function judgeRowsFor(o: Opened, chapter: Chapter, wide: Inventory, inv: Invento
   // His moves are not absolute unless discussed (the owner, 2026-12-06; §5.258), unless audit.json's his.absolute says they are.
   const absolute = state?.his?.absolute === true;
   const discussed = absolute ? undefined : discussedIn(o, state, chapter);
-  const rows = judged(chapter, inv, diff, width, above, practicalFiles, made.of, o.study.chapters, discussed?.of, noNotes);
+  const rows = judged(chapter, inv, diff, width, above, practicalFiles, made.of, o.study.chapters, discussed?.of, noNotes, limitsOf(state).limits);
   // His work in progress (audit.json's untouched, §5.243): every row at or below it kept as it stands, judged by no check.
   const untouched = untouchedPaths(chapter, state?.untouched ?? []);
   for (const r of rows) {
@@ -2765,7 +2788,8 @@ function judge(): number {
   if ((inv.prefix ?? []).join(' ') && diff.rows && diff.rows.length && !diff.rows.every((r) => (inv.prefix ?? []).every((x, i) => r.path[i] === x))) fail('the inventory and the difficulty file are of different lines: run both with the same --line (or give the inventory of the whole chapter)');
   say(`What the guide and the measure say about each reply (${diff.engine}, ${diff.nodes.toLocaleString('en')} nodes). A suggestion: sharp lines, key ideas and the owner's own lines are judged by hand.`);
   say(owned.words);
-  say(barsText());
+  const { limits, from: limitsFrom } = limitsOf(maybeState(o));
+  say(barsText(limits));
   say('Top down (the owner, 2026-11-30; PLAN.md §5.242): a reply that is a clickable line carries what is below it. A reply the guide alone drills under one rides in it (RIDES IN THE LINE AT); one the measure drills, his own line and one kept for a note stay drilled, and so does the line up to them (CARRIES).');
   // Practical's files (§5.238): --practical, or those the judge before read (--from its --out), so that --check judges by the same gaps.
   let practicalFiles: string[] | undefined;
@@ -2808,7 +2832,11 @@ function judge(): number {
   // The walk stopped below the replies narrow by its own numbers (§5.238): judged by others, what it did not walk would be missing.
   const ww = diff.beyond?.width;
   const floorText = (f?: number) => (f ? `, the floor 1 in ${f}` : '');
-  const walkWidth = ww && (ww.narrow !== width.rule.narrow || ww.wide !== width.rule.wide || ww.oneIn !== width.rule.oneIn || (ww.floor ?? 0) !== (width.rule.floor ?? 0) || (ww.keep ?? []).join('|') !== (width.rule.keep ?? []).join('|'))
+  // Where the limits inform (§5.316) nothing below a narrow reply is left out for that, so a walk that did stop there is not enough.
+  const walkStopped = (diff.beyond?.narrowed ?? 0) + (diff.beyond?.skipped ?? 0);
+  const walkWidth = ww && limits === 'inform'
+    ? (walkStopped ? `the walk stopped below ${walkStopped} repl${walkStopped === 1 ? 'y' : 'ies'} narrow by the width rule, which only informs now (PLAN.md §5.316)` : undefined)
+    : ww && (ww.narrow !== width.rule.narrow || ww.wide !== width.rule.wide || ww.oneIn !== width.rule.oneIn || (ww.floor ?? 0) !== (width.rule.floor ?? 0) || (ww.keep ?? []).join('|') !== (width.rule.keep ?? []).join('|'))
     ? `the walk went by ${ww.narrow}%, ${ww.wide}%, 1 in ${ww.oneIn}${floorText(ww.floor)}${ww.keep?.length ? ` and ${ww.keep.length} kept line(s)` : ''}, and stopped below the replies narrow by them; this judge goes by ${width.rule.narrow}%, ${width.rule.wide}%, 1 in ${width.rule.oneIn}${floorText(width.rule.floor)}${width.rule.keep?.length ? ` and ${width.rule.keep.length} kept line(s)` : ''}`
     : undefined;
   // The walk's floor (§5.240): a walk made at a rarer bar (1 in 20,000 before, absent in its file) is a superset and is read; one that stopped higher misses replies.
@@ -2816,20 +2844,22 @@ function judge(): number {
   const walkBars = walkFloorWas !== undefined && walkFloorWas > walkFloor() * (1 + 1e-9);
   if (walkBars) say(`NOT COMPLETE (the bars): the walk went down to ${oneIn(walkFloorWas)}, and this judge needs ${oneIn(walkFloor())} (the lowest bar): run audit.ts difficulty --inventory again with the same bars (--hard-bar, or audit.json), then judge.`);
   else if (walkFloorWas !== undefined && walkFloorWas < walkFloor() * (1 - 1e-9)) say(`(The walk went down to ${oneIn(walkFloorWas)}${diff.beyond?.floor === undefined ? ', the bar before PLAN.md §5.240' : ''}: a superset; its replies under ${oneIn(walkFloor())} are left out here, as a walk now would leave them.)`);
-  if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, or audit.json), then judge.`);
+  if (walkWidth) say(`NOT COMPLETE (the width rule): ${walkWidth}. Run audit.ts difficulty --inventory again with the same numbers (--width, --limits, or audit.json), then judge.`);
   const { rows, above, made, absolute, discussed, untouched } = judgeRowsFor(o, chapter, wide, inv, diff, width.rule, practicalFiles);
   say(absolute ? "His moves read as absolute (audit.json's his.absolute: true): his deeper lines kept, his single-move branches judged (PLAN.md §5.241, §5.242)." : `His moves are not absolute unless discussed (the owner, 2026-12-06; PLAN.md §5.258): a reply of his is kept for being his only where it was discussed (corrections.md, audit.json's exceptions or width.keep, a review list he answered: ${discussed!.answered} position(s) of this chapter); the rest is judged as a session's, each change listed apart as HIS, NOT DISCUSSED for his review list.`);
   const untouchedRows = rows.filter((r) => r.untouched).length;
   if (untouchedRows) say(`UNTOUCHED (PLAN.md §5.243): ${untouchedRows} repl${untouchedRows === 1 ? 'y' : 'ies'} at or below his work in progress (audit.json's untouched: ${untouched.map((u) => u.line).join('; ')}), kept as they stand and counted by no check.`);
   const hisRows = rows.filter((r) => r.his);
   if (hisRows.length) say(`His drilled replies (PLAN.md §5.241), deep or single as he made them: ${made.counts.file} from his original file, ${made.counts.commits} deepened by his own commits, ${made.counts.base} from ${made.base ? `the base ${made.base}` : 'no base (--base not given)'}, ${hisRows.length - made.counts.file - made.counts.commits - made.counts.base} as the chapter stands; ${hisRows.filter((r) => r.his === 'deep').length} deep (kept), ${hisRows.filter((r) => r.his === 'end').length} the ends of his deeper lines (kept), ${hisRows.filter((r) => r.his === 'single').length} single-move (judged as any other).`);
-  say(widthCountText(widthCount(rows), width.rule, width.from));
+  say(limits === 'inform' ? limitsText(rows, width.rule, limitsFrom) : widthCountText(widthCount(rows), width.rule, width.from));
   const headAbove = rows.find((r) => r.width?.kind === 'under' && !rows.some((x) => x.line === r.width!.head));
   if (headAbove) say(`THE WIDTH RULE ABOVE THE LINE: ${headAbove.width!.head} is a narrow reply: the whole subtree is one clickable line with it.`);
   // The floor (§5.239), named where it kept a reply above the line out of the rule.
   for (const a of above) {
     const f = a.common ? undefined : widthFloor(a.share, a.reachAll, width.rule);
     if (f) say(`THE FLOOR ABOVE THE LINE: ${a.line}: ${f}.`);
+    const narrow = limits === 'inform' && !a.common ? widthReason(a.share, a.reachAll, width.rule) : undefined;
+    if (narrow) say(`A NARROW REPLY ABOVE THE LINE: ${a.line}: ${narrow} (a number, it decides nothing; PLAN.md §5.316).`);
   }
   const floored = rows.filter((r) => r.floor).length;
   if (floored) say(`THE FLOOR: ${floored} repl${floored === 1 ? 'y' : 'ies'} narrow by share kept out of the rule, each reached ${oneIn(1 / width.rule.floor!)} or more (THE FLOOR under each).`);
@@ -2843,7 +2873,7 @@ function judge(): number {
   if (!diff.beyond) missing.sort((a, b) => b.reachAll - a.reachAll);
   say(
     diff.beyond
-      ? `\n== not in the chapter: the walk past the study's moves (${missing.length}; ${missing.filter((r) => r.drill).length} the judge would drill). From every place the study stops (a drilled position, inside a comment line, a line's or a comment line's last move): each reply it lacks reached ${oneIn(walkFloor())} games or more (the lowest bar's unclear zone; or 10% or more at a last move), with our move after it (the measure's engine's best), measured, and below it while the line is still to be judged, through to where our move is easy. In the walk's order: a reply, then what was found below it.`
+      ? `\n== not in the chapter: the walk past the study's moves (${missing.length}; ${missing.filter((r) => r.drill).length} the judge would drill). From every place the study stops (a drilled position, inside a comment line, a line's or a comment line's last move): each reply it lacks reached ${oneIn(walkFloor())} games or more (the lowest bar's unclear zone; or 10% or more at a last move), with our move after it (the measure's engine's best), measured, and below it while the line is still to be judged, through to where our move is easy.${limits === 'inform' ? ' That floor only limits how far the walk searches: a sharp reply met more rarely is not found by it.' : ''} In the walk's order: a reply, then what was found below it.`
       : `\n== not in the chapter: replies reached ${oneIn(notInChapterReach())} games or more (by their own reach, whatever their share) at a drilled position or at a line's last move that the study has nowhere, in no comment line either (${missing.length}). The guide alone; a reply added anywhere, a comment's clickable line too, goes through audit.ts difficulty --moves and its reach first.`,
   );
   for (const r of missing) say(judgeRowText(r));
@@ -2861,12 +2891,12 @@ function judge(): number {
   const tests = there.filter((r) => r.test).length;
   const unasked = rows.filter((r) => r.noPractical).length;
   say(`\n${there.length} replies in the inventory: ${there.filter((r) => r.drill).length} drilled (${under} more ride top down in a clickable line above); ${notRun ? 'the replies in comments NOT RUN' : `${inComments.length} in comments, ${inComments.filter((r) => r.drill).length} of them drilled by the letter`}; ${missing.length} not in the chapter (${missing.filter((r) => r.end).length} at a line's last move)${flags.has('screen') ? `, ${tests} first move(s) to test first` : ''}; ${singles.length} position(s) with single-move branches${unasked ? `; ${unasked} drilled repl${unasked === 1 ? 'y' : 'ies'} whose move of ours Practical was never asked about (PRACTICAL NOT ASKED)` : ''}.`);
-  const verdictOfCheck = flags.has('check') ? judgeCheck(rows.filter((r) => !r.untouched), singles, walkNotRun, state?.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {}) : undefined;
+  const verdictOfCheck = flags.has('check') ? judgeCheck(rows.filter((r) => !r.untouched), singles, walkNotRun, { limits, ...(state?.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {}) }) : undefined;
   if (verdictOfCheck) say(`\n${judgeCheckText(verdictOfCheck, chapter)}`);
   // The Practical files it read (§5.238): judge --check --from reads them from here. Relative to the --out file's folder (§5.242):
   // a batch keeps the file, and the data repo holds no path of the machine.
   const readPractical = (practicalFiles ?? listOf('practical')).map((f) => (flags.has('out') ? pathFrom(dirname(resolve(flags.get('out')!)), f) : resolve(f)));
-  if (flags.has('out')) writeFileSync(flags.get("out")!, `${JSON.stringify({ chapter: chapter.id, at: shownPath(o.side.where), engine: diff.engine, nodes: diff.nodes, practical: readPractical, width: width.rule, widthFrom: width.from, bars: { hard: Math.round(1 / HARD_REACH), from: barsFrom }, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
+  if (flags.has('out')) writeFileSync(flags.get("out")!, `${JSON.stringify({ chapter: chapter.id, at: shownPath(o.side.where), engine: diff.engine, nodes: diff.nodes, practical: readPractical, width: width.rule, widthFrom: width.from, limits, bars: { hard: Math.round(1 / HARD_REACH), from: barsFrom }, ...(notRun ? { notRun } : {}), ...(walkNotRun ? { walkNotRun } : {}), unknown, rows, singles }, null, 1)}\n`);
   if (hangs.length) say(`\nHANGS ON IT: ${hangs.length} position(s) past the local index's plies are reached often enough to carry a decision (above): judge them by hand, with Lichess's explorer (--explorer lichess) or cv.ts, and say so in the report.`);
   return unknown || hangs.length || notRun || walkNotRun || walkWidth || walkBars || practicalMissing || stale.length || diff.beyond?.unknown.length || (verdictOfCheck && !verdictOfCheck.ok) ? 1 : 0;
 }
@@ -2966,6 +2996,7 @@ async function rejudgeCommand(): Promise<number> {
     owners: state ? ownerFiles(o, state).map((f) => f.chapter) : [],
     removals,
     width: widthOf(state).rule,
+    limits: limitsOf(state).limits,
     progress: (what, n) => {
       if (n % 25 === 0) note(`  the measure, ${what}: ${n} moves of ours`);
     },
@@ -2976,6 +3007,7 @@ async function rejudgeCommand(): Promise<number> {
   say(`Before its batch: ${made.replies} replies drilled${made.unmeasured ? ` (${made.unmeasured === 1 ? '1 of them ends' : `${made.unmeasured} of them end`} at once in a "transposes to" note, with no measure: judged by the guide alone, drilled where the position continues)` : ''}; the judge drills ${made.drills} of them by the letter; ${made.missing.length} of those are not drilled now${made.missing.length ? ` (${made.missing.filter((m) => m.below).length} below another of them; ${made.missing.filter((m) => m.row.under).length} under a reply the judge makes a clickable line, which top down stay in that line)` : ''}.`);
   for (const m of made.missing) say(`\n${rejudgedText(m)}`);
   const marked = made.missing.filter((m) => m.comment).length;
+  if (made.calls) say(`\n${made.calls} more were drilled before and are not now, with only a limit on rarity or width against them: a session's call (PLAN.md §5.316), not listed as the judge's word either way.`);
   if (marked) say(`\n${marked} of the ${made.missing.length} stand in a comment today, as a clickable line (IN A COMMENT above).`);
   const ic = made.inComments;
   if (ic) {
@@ -4477,8 +4509,8 @@ async function roundCommand(): Promise<number> {
   const base = ['--study', need('study'), '--chapter', chapter.id, '--line', line];
   const steps: { name: string; args: string[]; out: string; show?: true }[] = [
     { name: 'inventory', args: ['inventory', checkout, ...base, '--cache', need('cache'), '--out', `${at('inv')}.json`, ...shared(['explorer', 'offline'])], out: `${at('inv')}.txt` },
-    { name: 'the walk (difficulty --inventory)', args: ['difficulty', checkout, ...base, '--inventory', `${at('inv')}.json`, '--cache', need('cache'), '--out', `${at('diff')}.json`, ...shared(['sf-cache', 'explorer', 'offline', 'width', 'hard-bar', 'ort-node'])], out: `${at('diff')}.txt` },
-    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width', 'hard-bar', 'practical-bar', 'base'])], out: `${at('judge-check')}.txt`, show: true },
+    { name: 'the walk (difficulty --inventory)', args: ['difficulty', checkout, ...base, '--inventory', `${at('inv')}.json`, '--cache', need('cache'), '--out', `${at('diff')}.json`, ...shared(['sf-cache', 'explorer', 'offline', 'width', 'limits', 'hard-bar', 'ort-node'])], out: `${at('diff')}.txt` },
+    { name: 'judge --check', args: ['judge', checkout, ...base, '--inventory', `${at('inv')}.json`, '--difficulty', `${at('diff')}.json`, '--check', '--from', from, '--out', `${at('judge')}.json`, ...shared(['width', 'limits', 'hard-bar', 'practical-bar', 'base'])], out: `${at('judge-check')}.txt`, show: true },
   ];
   let code = 0;
   for (const step of steps) {
@@ -6063,6 +6095,7 @@ async function growCommand(): Promise<number> {
   const branchThere = branchKey ? places.get(branchKey) : undefined;
   if (branchThere) fail(`grow: the position after the branch ${lineOf(chapter, branchPath!)} goes on at ${placeText(branchThere, baseChapter)} as well: one position, one place. Grow it there.`);
   const width = widthOf(state);
+  const { limits } = limitsOf(state);
   const numbers = { ...GROW_DEFAULTS, ...(state.grow ?? {}), risk: { ...RISK_DEFAULTS, ...(state.grow?.risk ?? {}) }, sharp: { ...GROW_DEFAULTS.sharp, ...(state.grow?.sharp ?? {}) }, conflict: { ...GROW_DEFAULTS.conflict, ...(state.grow?.conflict ?? {}) }, cdbTie: { ...GROW_DEFAULTS.cdbTie, ...(state.grow?.cdbTie ?? {}) } };
   // The thin bar (the owner, 2026-12-16: "each reply has <20 games. So the win-rate information isn't very trustworthy"):
   // no data-backed move rests on fewer games, and in deep mode a reply's share under it is Maia's.
@@ -6074,7 +6107,7 @@ async function growCommand(): Promise<number> {
   const staleFile = join(dir, 'stale-fens.json');
   const staleFens = new Set<string>([...(existsSync(staleFile) && !flags.has('fresh') ? (JSON.parse(readFileSync(staleFile, 'utf8')) as string[]) : []), ...dropStale(o0, need('cache')).fens]);
   if (staleFens.size) writeFileSync(staleFile, `${JSON.stringify([...staleFens])}\n`);
-  let settings = growSettings({ floor: lowestBar(), width: width.rule, likelyOneIn: state.likely?.oneIn ?? LIKELY_ONE_IN, depth: num('depth', 10), numbers });
+  let settings = growSettings({ floor: lowestBar(), width: width.rule, limits, likelyOneIn: state.likely?.oneIn ?? LIKELY_ONE_IN, depth: num('depth', 10), numbers });
   const look = await lookups();
   const explorer = await practicalExplorer();
   const ort = flags.has('ort-node') ? { ortNode: flags.get('ort-node')! } : {};
@@ -6235,12 +6268,12 @@ async function growCommand(): Promise<number> {
     if (!likeSingle) settings = { ...settings, floor: floor!, bar: settings.floor, depth: flags.has('depth') ? num('depth', 10) : 30, deep: { thin: numbers.thin, maia: maiaName } };
   }
 
-  const stamp = JSON.stringify({ root: lineOfPath(rootSans), cuts: cutPaths.map((c) => lineOfPath(c)), forces, prefers, ...(branchPath ? { branch: lineOfPath(branchPath), kept: kept.map((k) => ({ line: k.line, move: k.move })) } : {}), ...(regrow ? { regrow: true } : {}), practical: state.practical ?? [], explorer: sourceKey(look.source), floor: Math.round(1 / settings.floor), width: [width.rule.narrow, width.rule.wide, width.rule.oneIn, width.rule.floor ?? 0], likely: settings.likelyOneIn, depth: settings.depth, numbers, ...(deep ? { deep: { floor: Math.round(1 / deep.floor), thin: numbers.thin, maia: maiaName } } : {}) });
+  const stamp = JSON.stringify({ root: lineOfPath(rootSans), cuts: cutPaths.map((c) => lineOfPath(c)), forces, prefers, ...(branchPath ? { branch: lineOfPath(branchPath), kept: kept.map((k) => ({ line: k.line, move: k.move })) } : {}), ...(regrow ? { regrow: true } : {}), practical: state.practical ?? [], explorer: sourceKey(look.source), floor: Math.round(1 / settings.floor), width: [width.rule.narrow, width.rule.wide, width.rule.oneIn, width.rule.floor ?? 0], limits, likely: settings.likelyOneIn, depth: settings.depth, numbers, ...(deep ? { deep: { floor: Math.round(1 / deep.floor), thin: numbers.thin, maia: maiaName } } : {}) });
   const treeFile = join(dir, 'tree.json');
   let tree: GrowTree;
   if (existsSync(treeFile) && !flags.has('fresh')) {
     tree = JSON.parse(readFileSync(treeFile, 'utf8')) as GrowTree;
-    if (tree.stamp !== stamp) fail(`grow: ${shownPath(treeFile)} was grown on other settings (the root, the cuts, the forced or plan moves, the explorer, the bars, the width rule, deep mode (taken by itself where another system is played at the root since PLAN.md §5.308) or --regrow differ): --fresh grows it again (what Practical answered is kept in ${shownPath(pdir)} and the caches), or give another --dir.`);
+    if (tree.stamp !== stamp) fail(`grow: ${shownPath(treeFile)} was grown on other settings (the root, the cuts, the forced or plan moves, the explorer, the bars, the width rule, whether the limits decide (PLAN.md §5.316), deep mode (taken by itself where another system is played at the root since PLAN.md §5.308) or --regrow differ): --fresh grows it again (what Practical answered is kept in ${shownPath(pdir)} and the caches), or give another --dir.`);
     note(`grow: resumed from ${shownPath(treeFile)}: ${Object.values(tree.nodes).filter((n) => n.chosen).length} position(s) chosen`);
     tree.rootReach = rootReach;
   } else tree = newTree({ study: o.sid, chapter: chapter.id, system, root: rootSans, reach: rootReach, stamp });
@@ -6371,7 +6404,7 @@ async function growCommand(): Promise<number> {
   };
   const t0 = Date.now();
   const opts: GrowOpts = { settings, forced, prefer, white, batch: num('batch', 24), ...(flags.has('minutes') ? { deadline: t0 + num('minutes', 60) * 60_000 } : {}), ...(flags.has('positions') ? { maxAsked: tree.asked + num('positions', 100) } : {}) };
-  note(`grow: ${system}, from ${tree.root} (reached ${oneIn(rootReach)} ${pastGames ? 'past the games, by Maia' : 'over every move order'}); replies grown from ${oneIn(settings.floor)} at 2%+ (the lowest bar), a likely reply (10%+) shown from 1 in ${settings.likelyOneIn.toLocaleString('en')}; ${widthWords(width.rule)}`);
+  note(`grow: ${system}, from ${tree.root} (reached ${oneIn(rootReach)} ${pastGames ? 'past the games, by Maia' : 'over every move order'}); replies grown from ${oneIn(settings.floor)} at 2%+ (the lowest bar), a likely reply (10%+) shown from 1 in ${settings.likelyOneIn.toLocaleString('en')}; ${limits === 'inform' ? 'a narrow reply grown like any other (the limits on rarity and width inform, PLAN.md §5.316)' : widthWords(width.rule)}`);
   const grown = await growLoop(tree, ports, opts);
   ports.save(tree);
   const stopped: string[] = grown.stopped ? [grown.stopped] : [];
@@ -6477,8 +6510,10 @@ async function growCommand(): Promise<number> {
     const owned = ownedInventory(oR, state, chapterR, inv).inv;
     const j = judgeRowsFor(oR, chapterR, owned, owned, diff, keep.length ? { ...width.rule, keep: [...(width.rule.keep ?? []), ...keep] } : width.rule, practicalFiles, all);
     const singles = singleBranches(chapterR, prefix).filter((x) => !untouchedAt(j.untouched, x.path));
-    const check = judgeCheck(j.rows.filter((r) => !r.untouched), singles, undefined, state.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {});
-    return { rows: j.rows, misses: [...check.inComment, ...check.notInChapter], ok: check.ok, text: judgeCheckText(check, chapterR), singles, cuts: checkCuts(check) };
+    const check = judgeCheck(j.rows.filter((r) => !r.untouched), singles, undefined, { limits, ...(state.likely?.oneIn !== undefined ? { likelyOneIn: state.likely.oneIn } : {}) });
+    // On grow's own tree what the judge would drill is drilled (the whole result is a proposal), so a reply still named is a miss here whatever the limits do.
+    const misses = [...check.inComment, ...check.notInChapter];
+    return { rows: j.rows, misses, ok: check.ok && !misses.length, text: judgeCheckText(check, chapterR), singles, cuts: checkCuts(check), calls: (check.limitCalls ?? []).map((r) => `${r.line}: ${r.limit}`) };
   };
   const endsRule = endsRuleOf(state).rule;
   // --keep-below: a reply the study drills below the branch by the tree's own order is a move there, never a comment's line.
@@ -6612,7 +6647,7 @@ async function growCommand(): Promise<number> {
     '',
     `## Depth (deep mode: ${deep.like ? `as deep as ${deep.like.line}` : 'a floor given'}; the owner, 2026-12-16)`,
     '',
-    `- **The floor**: ${oneIn(deep.floor)}${flags.has('deep-floor') ? ' (--deep-floor)' : `, aimed so that this tree's line ends' median meets the existing system's (${aims.map((a) => `from ${oneIn(a.floor)} the median ${oneIn(a.median)}`).join(', then ') || 'not aimed'})`}. Every reply of 2%+ reached at it or more is grown (the width rule as the judge's: a narrow one with our move alone), and drilled whole, whatever the judge's bars; the judge still reads the result (judge-check.txt).`,
+    `- **The floor**: ${oneIn(deep.floor)}${flags.has('deep-floor') ? ' (--deep-floor)' : `, aimed so that this tree's line ends' median meets the existing system's (${aims.map((a) => `from ${oneIn(a.floor)} the median ${oneIn(a.median)}`).join(', then ') || 'not aimed'})`}. Every reply of 2%+ reached at it or more is grown (${limits === 'inform' ? 'a narrow one too: the limits inform, PLAN.md §5.316' : "the width rule as the judge's: a narrow one with our move alone"}), and drilled whole, whatever the judge's bars; the judge still reads the result (judge-check.txt).`,
     ...(deep.like ? [`- **${deep.like.line}** (the existing system, drilled lines as the study has them): ${spreadText(deep.like.spread)}; ${deep.like.maiaEnds} of them with a share by Maia on the way.`] : []),
     `- **This tree** (the same measure): ${spreadText(spreadOf([...endsNow, ...notedNow].map((n) => n.reach)))}${notedNow.length ? `; ${notedNow.length} of them past a "transposes to" note, where the position goes on` : ''}.`,
     `- **Shares**: by the games where the games after our move are ${numbers.thin} or more; by ${maiaName} where under (${maiaReplies} drilled repl(y/ies) here; calls.json's "share" says which reached each position). No data-backed move rests on a row of under ${numbers.thin} games.`,
@@ -6737,10 +6772,18 @@ async function growCommand(): Promise<number> {
     '',
     `## Cut by the judge's own check (${decided?.cut.length ?? 0}; PLAN.md §5.307)`,
     '',
-    "Drilled replies the judge's check on the result listed as cuts (the measure's, the hard bar and \"unclear, easy answer\" of 2026-12-01, the width rule's), made here unless kept (a bad end carried on, a single-move branch extended); each now a clickable line or a sentence in the comment on our move before it.",
+    `Drilled replies the judge's check on the result listed as cuts (${limits === 'inform' ? 'the measure\'s and "unclear, easy answer" of 2026-12-01; none for a limit on rarity or width alone' : 'the measure\'s, the hard bar and "unclear, easy answer" of 2026-12-01, the width rule\'s'}), made here unless kept (a bad end carried on, a single-move branch extended); each now a clickable line or a sentence in the comment on our move before it.`,
     '',
     ...(decided?.cut.length ? decided.cut.map((l) => `- ${l}`) : ['- none']),
     '',
+    ...(limits === 'inform' ? [
+      `## Drilled, and only a limit on rarity or width speaks against it (${decided?.last.calls?.length ?? 0}; PLAN.md §5.316)`,
+      '',
+      'The hard bar, the mid bar and the width rule inform (the owner, 2026-12-23): each of these is a session\'s call, and one it ends has its reason in one sentence. The tree is a proposal: what makes the drilled part longer goes to his review list first.',
+      '',
+      ...(decided?.last.calls?.length ? decided.last.calls.map((l) => `- ${l}`) : ['- none']),
+      '',
+    ] : []),
     `## Findings (${findings.length})`,
     '',
     ...findings.map((f) => `- ${f}`),

@@ -23,7 +23,7 @@ import { lineText } from '../../src/core/study/search.ts';
 import { UNLIKELY } from './clickables.ts';
 import { GUIDE_REACH, GUIDE_SHARE, MID, lowestBar } from './difficulty.ts';
 import { oneIn } from './inventory.ts';
-import { LIKELY_ONE_IN, widthReason, WIDTH_DEFAULT, type WidthRule } from './judge.ts';
+import { LIKELY_ONE_IN, widthReason, WIDTH_DEFAULT, type Limits, type WidthRule } from './judge.ts';
 import { FLAG_CP } from './judge.ts';
 import { WON_CP } from './engine.ts';
 import { WALK_SHARE } from './beyond.ts';
@@ -885,7 +885,7 @@ export type NodeKind = 'full' | 'shown';
 
 /**
  * One position where we move, whatever orders reach it. `full`: reached at the lowest bar or more by a reply of 2% or
- * more, and not below a reply the width rule makes a clickable line: its replies are grown. `shown`: our move alone, for
+ * more, and not below a reply the width rule makes a clickable line (where the limits decide, §5.316): its replies are grown. `shown`: our move alone, for
  * a line or a sentence in the comment (a narrow reply; a likely reply under the bar; the depth asked).
  */
 export interface GrowNode {
@@ -953,6 +953,8 @@ export interface GrowSettings {
   /** The lowest reach at which the measure drills a reply (the bars: 1 in 5,000). */
   floor: number;
   width: WidthRule;
+  /** Whether the width rule decides (a narrow reply is `shown`) or only informs (grown like any other; PLAN.md §5.316); absent: decides, as a tree grown before. */
+  limits?: Limits;
   /** A likely reply (10% or more) under the bar is shown with our move where reached 1 in this many or more (audit.json's likely.oneIn). */
   likelyOneIn: number;
   /** Our moves below the root, at most. */
@@ -973,11 +975,12 @@ export const growSettings = (o: Partial<GrowSettings> = {}): GrowSettings => ({ 
  * What a reply becomes in the tree, by the judge's own numbers: `full` where it is one the walk past the study's moves
  * would follow (2% or more, reached at the lowest bar or more) and the width rule does not make it a clickable line;
  * `shown` (our move only) where the width rule does, or where it is a likely reply (10% or more) under the bar reached
- * 1 in `likelyOneIn` or more, which the comment shows with our move; else nothing.
+ * 1 in `likelyOneIn` or more, which the comment shows with our move; else nothing. Where the limits inform (§5.316) a narrow
+ * reply is `full` like any other; the floor stays, as how far grow searches.
  */
 export function replyKind(share: number, reach: number, s: GrowSettings): NodeKind | undefined {
   const common = reach >= GUIDE_REACH && share >= GUIDE_SHARE;
-  if (share >= WALK_SHARE && reach >= s.floor) return !common && widthReason(share, reach, s.width) !== undefined ? 'shown' : 'full';
+  if (share >= WALK_SHARE && reach >= s.floor) return s.limits !== 'inform' && !common && widthReason(share, reach, s.width) !== undefined ? 'shown' : 'full';
   if (share >= GUIDE_SHARE && reach >= 1 / s.likelyOneIn) return 'shown';
   return undefined;
 }

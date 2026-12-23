@@ -7,8 +7,11 @@ scratch clone, judged and compared there; what he chooses is applied by a later 
 while he reviews or edits").
 
 **The shape.** The scout (deeprep, or a first Practical look) shortlists systems. Each one is then *grown
-under the audit's own rules* (`grow`): our moves by the close-call rules, the replies by the judge's bars and
-width rule, the judge itself deciding what is drilled. The winner is ready to drill: no second audit. Do not
+under the audit's own rules* (`grow`): our moves by the close-call rules, the replies by their share and reach
+(2% or more, down to the lowest bar, which only limits how far it searches), then the judge's reading of what is
+drilled. No reply is cut or left out for a limit on rarity or width alone (the owner, 2026-12-23; PLAN.md §5.316): a narrow
+one is grown like any other, and `grow.md` lists the drilled replies only a limit speaks against, each a session's call.
+**The result is a proposal**: its moves need no second audit, but what makes the drilled part longer goes to him first. Do not
 write a tree builder of your own; a rule `grow` lacks is a fault of the tool, to report.
 
 ## 1. Define each system
@@ -147,7 +150,7 @@ cat $W/grow-F/grow-steps.log >> $B/steps.log
   depth 7) took 2 h in h4-plan-2026-12-16 (30 s), N (87) 57 min (39 s), Bg5 (70) 48 min (40 s); the growing part about
   a fifth less since Stockfish runs beside Practical (measured by `node scripts/audit/growreplay.ts <tree.json.gz>` on
   F's and N's kept trees), the judge's part unchanged. With the caches warm (a system grown again), a few minutes. The tree grows every reply
-  the judge's bars reach, so it is about twice a hand-built one. `grow-parts.txt` adds up a stopped run and the run that
+  the judge's bars reach, the narrow ones too since PLAN.md §5.316, so it is more than twice a hand-built one. `grow-parts.txt` adds up a stopped run and the run that
   resumed it, with the wall time.
 - One process that asks ChessDB at a time: do not run two `grow`s side by side (or set
   `REPWORKS_CHESSDB_IN_FLIGHT` as for any two).

@@ -397,7 +397,7 @@ export async function growLoop(tree: GrowTree, ports: GrowPorts, o: GrowOpts): P
 
 /* ------------------------------------------------------------------ the judge on the tree */
 
-/** What one reading of the judge gives: its rows, and those of them a `judge --check` counts as a miss (a reply in a comment or not in the chapter that it would drill). */
+/** What one reading of the judge gives: its rows, and those of them the judge would add (a miss of `judge --check`, or since §5.316 a proposal: a reply in a comment or not in the chapter that it would drill). */
 export interface Reading {
   rows: Judged[];
   misses: Judged[];
@@ -409,9 +409,12 @@ export interface Reading {
   /**
    * The drilled replies the check lists as cuts (the measure's, the rules of 2026-12-01: the hard bar and "unclear, easy
    * answer", the width rule's): made by `decide` unless kept (PLAN.md §5.307; the batch ne2-5th-b-2026-12-20 found three
-   * left drilled while "every target is met").
+   * left drilled while "every target is met"). Where the limits inform (§5.316) none rests on the hard bar, the mid bar or the
+   * width rule alone.
    */
   cuts?: Judged[];
+  /** The drilled replies only a limit on rarity or width speaks against (PLAN.md §5.316), in words: kept, for the report. */
+  calls?: string[];
 }
 
 export interface DecidePorts {

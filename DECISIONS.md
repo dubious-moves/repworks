@@ -3635,3 +3635,16 @@ The technical calls, each with its reason:
 - **A plan is counted by the move's name** (my call): two moves that carry one plan in another order count as two, and the head
   says so. Reading a plan from piece placement would be a judgement made by a script.
 - **A value Practical marks as not to be read is never printed as a number.** Why: two reports of that day quoted such values.
+
+## Revision of 2026-12-23 (the limits on rarity and width inform: PLAN.md §5.316)
+- **The hard bar, the mid bar and the width rule are information; none decides whether a reply is drilled.** Was: a reply only they
+  spoke against became a clickable line (the width rule from 2026-11-30, the hard bar of 1 in 5,000 and the strict bars from
+  2026-12-01). Now it stands as it is, drilled or not, and the judge names it as a session's call with the numbers. Why: the
+  owner, 2026-12-23, "Yes to all", to "Should the remaining fixed limits on rarity and width only inform, not decide? Anything that
+  gets longer would still go to you first."
+- **What makes the drilled part longer goes to him first**, by the same answer: what `judge --check` would add is a proposal for his
+  review list, no longer a miss a batch drills by itself.
+- **A reply that stands in a comment and only a limit leaves out is not asked for** (my call, as in §5.313): the check lists it, a
+  session proposes the ones it would drill.
+- **`grow` keeps such replies drilled in its tree** (my call): the tree is a proposal, and a cut there would be the limit deciding.
+- **A study can keep the old reading** (my call): `"limits": "decide"` in its `audit.json`, for one whose rules rest on it.

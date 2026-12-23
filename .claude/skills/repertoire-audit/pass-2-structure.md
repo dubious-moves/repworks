@@ -1,8 +1,10 @@
 # Pass 2: the structure of a few subtrees
 
 Whether each reply is drilled or a clickable line, single-move branches, the comments' lines. The
-moves were settled in pass 1; here the tools decide, **drilled whenever unclear**, and the result is
-applied without item-by-item review. PLAN.md §5.231.
+moves were settled in pass 1; here the tools name and count, **drilled whenever unclear**, and the result is
+applied without item-by-item review. PLAN.md §5.231. Two things are not the tools' (the owner, 2026-12-23; PLAN.md
+§5.316): where only a limit on rarity or width speaks against a reply, the session judges (`A SESSION'S CALL`, below),
+and **what makes the drilled part longer goes to him first**, in a review list (step 4).
 
 `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SKILL.md, "A batch").
 
@@ -26,7 +28,7 @@ t clickables $A clickables $D --study $S --chapter <cid> --line "$L" --cache ~/c
 
 `inventory` must end without `NOT COMPLETE` (exit 1: an answer is missing). A position past the
 local index's 40 plies is no fault (`PAST THE INDEX`, exit 0): reached less than 1 in 5,000 at
-most (the lowest bar; strict since §5.241) it decides nothing and its replies are clickable by reach; one reached more says `HANGS ON IT`
+most (the lowest bar; strict since §5.241) the measure drills none of its replies, and one drilled there stays, a session's call; one reached more says `HANGS ON IT`
 (and `judge` exits 1): judge it by hand with `--explorer lichess`, and say so in the report. A
 line's inventory counts every move order the study has into it (a reply in a comment as it will be
 once drilled along its own line); an inventory of the whole chapter (no `--line`) also serves
@@ -36,8 +38,10 @@ it the walk is the whole chapter's (it keeps to the chapter's own moves and says
 `difficulty --inventory --cache` walks past the study's
 moves through every reply it lacks, reached 1 in 5,000 or more (the lowest bar, strict, PLAN.md
 §5.241; a walk file made further down, at 1 in 6,667 or 1 in 20,000, is a superset and is read), down to where our move is easy;
-below a reply the width rule makes a clickable line it measures our move and goes no deeper, and a
-place below such a reply of the chapter it does not walk (it prints how many). Where one of our moves
+below a narrow reply as below any other (since PLAN.md §5.316; a walk that stopped there reads `NOT COMPLETE (the width
+rule)`: run it again). That floor of 1 in 5,000 only limits how far it searches: **a sharp reply met more rarely is not
+found by it**, so where one is known or likely, measure it by hand (`$A difficulty --moves`), and never write that there is
+none. Where one of our moves
 reaches a position the study drills by another order or in another chapter, the walk plays that move,
 measures on where the study continues and stops there: the judge's row says `in the study by another
 order: <line>`, which is a "transposes to" note after our move, never a copy; a reply that itself
@@ -48,17 +52,15 @@ inventory file made on another version of the line reads `STALE` (exit 1): run b
 seconds a search on the PC, every search new the first time: 767 searches and 41 minutes for the
 whole of "Jobava: 2...c5" (a 23-position chapter whose walk found 176 replies, 2026-11-30); a subtree
 of 20 to 40 positions is 10 to 20 minutes; later runs on the same lines read `--sf-cache` (2.5 to 15
-minutes). The width rule would have left about a fifth of that walk out (36 of its 176 replies lay
-below a narrow one). Start it first and judge other things beside it. `judge` then gives every reply
+minutes); about a fifth of that walk (36 replies) lay below a narrow reply. Start it first and judge other things beside it. `judge` then gives every reply
 one verdict:
 
 - **`DRILL`** (common; the measure's hard or mid at its reach; a reply the study lacks with our move
   named, `DRILL <the line with our move>`) and **`UNCLEAR, SO DRILLED`**: drilled (its column reads
   `drill: unclear` since §5.245, not `clickable`). Unclear, by the tool: any of our next three moves (each at the reach where it is met, and at or above its own
   class's bar) within 1 under a class limit (3 or 5) where that class drills; a reach within a quarter
-  under the guide's 1 in 2,000, or a share within 2 points under 10%. **The mid and hard bars (1 in
-  5,000, `audit.json`'s `bars.hard`, named in `judge`'s head) are strict** (the owner, 2026-12-01:
-  "Yes, strict 1 in 5,000"; §5.241): a move met under its bar makes nothing unclear; Practical (when
+  under the guide's 1 in 2,000, or a share within 2 points under 10%. A move met under its class's bar (1 in
+  5,000, `audit.json`'s `bars.hard`, named in `judge`'s head) makes nothing unclear (§5.241); Practical (when
   given, `--practical`) 5 or more above every other move where the measure says easy or mid (met
   more rarely than 1 in 5,000: below). **No
   second opinion runs** (`difficulty --engine sf19` is not pass 2's), and nothing is argued.
@@ -89,30 +91,25 @@ one verdict:
   says whether one of our next three moves is a sacrifice (two points or more on the board) or hard: his rule keeps such
   a line drilled. Changing where another of them ends is a judgement, written with its reason in one sentence, and
   goes to him in a review list.
-  **`UNDER THE HARD BAR`**: a hard reply reached under 1 in
-  5,000 that the bar before drilled: a clickable line that shows our move. `judge --check` lists the
-  drilled replies of a session's that these make lines apart (`SAY`), as for the width rule; his
-  own are kept. A reply you find sharp that a bar leaves as a line: named in the report's head as his
-  to keep drilled, not drilled by you.
-- **The width rule** (`rules.md` section 3, PLAN.md §5.238; its numbers in `audit.json`'s `width`, which
-  `judge`'s head names): a reply **under 5%** at its position is never drilled for difficulty alone
-  (hard, mid or unclear) and reads `clickable: narrow, N% at its position (the width rule)`; one of
-  **5% to under 10%** is drilled for difficulty only where reached **1 in 5,000** or more; **10% or
-  more** as above. Top down: what stands below such a reply goes into its clickable line with it
-  (`UNDER A CLICKABLE (the width rule)`, not counted as drilled by `judge --check`). The line shows our
-  move, and the `THE WIDTH RULE` line under the row gives our move's difficulty: the comment marks a
-  natural move that loses. Kept whatever it says: his deeper lines (`O` with two or more of our moves
-  drilled below on some line), his `exceptions`, the lines in `width.keep`, read `drilled: his own` /
-  `kept by name`; his single-move branches are not kept (below). **A narrow reply you find sharp** (a trap,
-  only moves, a key idea) is not drilled by you: name it in the report's head, with its share and
-  reach, as his to keep drilled (he adds it to `width.keep`). To try other numbers without writing
-  the file: `judge --width 5,10,5000,2500`. **The floor is his** (2026-12-01 evening): a reply reached 1 in
-  2,500 or more is never narrow (`audit.json`'s `width.floor`; `THE FLOOR` under a row where it kept
-  one). Any reply the judge makes a line that is under 5% with no hard move of ours in its next three
-  reads `A SENTENCE` (since §5.244 whatever made it a line): by the comment rules it is no line (lint's
-  `UNLIKELY`), so its answer goes in a sentence of the comment; the others are a clickable line that
-  shows our move.
-- **`clickable`**: a clickable line in the comment on our move before it, when `rules.md` section 4
+- **The limits on rarity and width inform, they do not decide** (`rules.md` section 3; the owner, 2026-12-23; PLAN.md
+  §5.316). The hard bar and the mid bar (1 in 5,000 each) and the width rule (under 5% at its position; 5% to under 10%
+  reached less than 1 in 5,000; never narrow from 1 in 2,500, the floor, `THE FLOOR` under its row) are numbers, printed
+  from `audit.json`'s `bars` and `width`. A reply only one of them speaks against reads **`A SESSION'S CALL`** with the
+  limit and its numbers (`hard 7.7 on Bg3, met 1 in 6,305, more rarely than the hard bar of 1 in 5,000`), and stands as it is:
+  - **Drilled now**: it stays and holds the line up to it. `judge --check` lists it under "drilled replies only a limit on
+    rarity or width speaks against", never as a cut. Ending the line there is your judgement ("Where a line ends"),
+    with its reason in one sentence.
+  - **Not drilled now**: neither asked for nor refused ("replies not drilled that only a limit on rarity or width leaves
+    out"). One you would drill (a trap, only moves, a key idea) is a proposal in his list, with its share and reach.
+
+  To try other numbers without writing the file: `judge --width 5,10,5000,2500`, `--hard-bar N`. **`"limits": "decide"`** in a
+  study's `audit.json` (`--limits decide` for one run) is the reading from before: the bars and the width rule make a
+  reply a clickable line (`UNDER THE HARD BAR`, `clickable: narrow, … (the width rule)`, `UNDER A CLICKABLE`), `judge --check`
+  lists those as cuts and its additions as misses. Only a study whose own rules rest on that has it.
+- **`A SENTENCE`**: any reply the judge makes a line that is under 5% with no hard move of ours in its next three
+  (since §5.244): by the comment rules it is no line (lint's `UNLIKELY`), so its answer goes in a sentence of the
+  comment; the others are a clickable line that shows our move, a natural move that loses marked.
+- **`clickable`** (each of our next three moves easy): a clickable line in the comment on our move before it, when `rules.md` section 4
   lets it be shown (5% or more likely, or `CRITICAL` with the reason in the comment's words), in
   order of importance, a bad move of ours marked. `clickables` prints the lines as they should
   stand.
@@ -199,8 +196,8 @@ one verdict:
   for these, `chapter-diff --review` from the batch's base), never applied silently. `audit.json`'s `"his":
   { "absolute": true }` gives the reading below for a study whose coordinator wants it.
 - **`HIS DEEPER LINE`** (discussed, or `his.absolute`): a drilled reply of his with two or more of our moves drilled below it stays
-  drilled whatever a bar or the width rule says, and so does a session's reply above it that carries it;
-  `judge --check` lists apart (`SAY his deeper lines …`) those the measure or the width rule reads as a
+  drilled whatever the measure says, and so does a session's reply above it that carries it;
+  `judge --check` lists apart (`SAY his deeper lines …`) those the measure reads as a
   line. Cut none; name in the report's head the few that look unwarranted, as a question to him with
   `audit.ts cost --line`'s numbers.
 - (`TWO NEAR MISSES`, from §5.238, went with the strict bars in §5.241.)
@@ -215,9 +212,10 @@ Kept whatever the judge says: his discussed deeper lines and his words (`O`: his
 device's commits, or no known writer, as `moves` reads it; the judge's head counts them, and needs the
 data repo's whole history for it; `clickables` says whose each comment is), his `exceptions`, a reply he decided (`corrections.md`). A finding on any of them
 is a question for the list (step 4), never an edit. A cut the measure asks for on a session's line
-(`SAY … drilled replies the measure makes a clickable line`) is made, and so is one the width rule asks
-for (`SAY … drilled replies the width rule makes a clickable line`: the reply with everything below
-it, into the comment on our move before it).
+(`SAY … drilled replies the measure makes a clickable line`, `… unclear with an easy answer`) is made, or the reason said:
+the reply with everything below it, into the comment on our move before it. Our moves there are easy, so no
+limit speaks. What only a limit speaks against (`SAY … drilled replies only a limit on rarity or width speaks against`) is
+no cut: it stays, or the session ends the line there by "Where a line ends", with one sentence of reason in the report.
 
 ## 2b. Copies and routes (PLAN.md §5.260, §5.261)
 
@@ -288,9 +286,9 @@ command serves each round on a scratch clone (`--name r1`, `r2`, …).
 
 **The gate is the tools**: `check` meets every target (a batch that removed positions with three or
 more single-move branches lowers `targets.singlesMany` in `audit.json` to the new count, never
-raises it); `judge --check` passes on each subtree (0 replies in a comment it would drill, 0 replies
-not in the chapter it would drill, 0 positions with three or more single-move branches, the walk
-run; the likely replies at a line's last move it lists are those reached 1 in 20,000 or more,
+raises it); `judge --check` passes on each subtree (0 positions with three or more single-move branches, the walk
+run; the replies in a comment or not in the chapter that it would drill are no miss since PLAN.md §5.316 but
+proposals for his list, step 4; the likely replies at a line's last move it lists are those reached 1 in 20,000 or more,
 `audit.json`'s `likely.oneIn`, a plain recapture a sentence: one sentence of the comment on our move before it
 that names the reply and our answer, "7... Bxc3+ is met by 8. bxc3", shows it and is listed apart, §5.256); `lint --since` finds nothing on a comment you wrote (its `UNLIKELY`, `ORDER`, `MARK`, `CLAIM`,
 `WEAK` fixed; `ORDER` is by reply since §5.243: a reply's importance is that of its most important line,
@@ -305,15 +303,20 @@ STANDS`, no finding); a "transposes to <line from move 1>" note, the form
 One round should be enough: if a second names something new, the report says what the first
 missed. **No second reader.**
 
-## 4. Push, without a review list
+## 4. Push, and a list only for what is his to decide
 
 ```sh
 git -C $D add studies/$S && git -C $D commit -m "session: <study>, <batch>"
 node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study $S --max-lines 0 --no-links > $B/diff.md
 ```
 
-- **No review list**, unless the batch has a question about his own text or an earlier decision of
-  his. Then a list of those questions only: the notes as `[{ "moves": "<full line>", "text": "…",
+- **What would make the drilled part longer is asked first** (the owner, 2026-12-23, yes to "Anything that gets longer
+  would still go to you first"): each reply `judge --check` would add (`proposals for his review list`), an unclear one too,
+  one a limit leaves out that you would drill, and an extension. Each is a question in the list with its line and our
+  move in full, the numbers and your recommendation; nothing of it is applied before his OK. The report gives the moves
+  the batch added and saved, and one sentence of reason wherever it went against what a limit says.
+- **No review list otherwise**, unless the batch has a question about his own text or an earlier decision of
+  his. A list holds those questions only: the notes as `[{ "moves": "<full line>", "text": "…",
   "priority": "high" }]` (the level of each position, SKILL.md's "Priority in a review list"), made against the result itself so that no change becomes an item:
   `node scripts/chapter-diff.ts $D $D --study $S --review <name> --title "<Study>: questions" --notes
   $B/questions.json`, then `$A lint $D --study $S --list <name>`.

@@ -28,6 +28,7 @@ import { parseSan } from 'chessops/san';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import type { CompactExplorer } from '../../src/core/explorer/providers.ts';
 import { growSettings, lostRows, newTree, positionAt, GROW_DEFAULTS, type GrowNode, type GrowNumbers, type GrowTree, type ReportCandidate, type Row } from './grow.ts';
+import type { Limits } from './judge.ts';
 import { growLoop, type GrowPorts } from './growrun.ts';
 import { sansOf } from './study.ts';
 
@@ -84,7 +85,7 @@ export interface Replayed {
 
 /** The growing loop on a recorded tree's answers; `force`/`prefer` as the recorded run had them, by the line where we move. */
 export async function replay(recorded: GrowTree, o: { force?: Record<string, string>; prefer?: Record<string, string>; batch?: number; white?: boolean } = {}): Promise<Replayed> {
-  type Stamp = { floor?: number; width?: number[]; likely?: number; depth?: number; numbers?: GrowNumbers; forces?: { at: string; move: string }[]; prefers?: { at: string; move: string }[] };
+  type Stamp = { floor?: number; width?: number[]; limits?: Limits; likely?: number; depth?: number; numbers?: GrowNumbers; forces?: { at: string; move: string }[]; prefers?: { at: string; move: string }[] };
   let stamp: Stamp = {};
   try {
     stamp = JSON.parse(recorded.stamp) as Stamp;
@@ -98,6 +99,8 @@ export async function replay(recorded: GrowTree, o: { force?: Record<string, str
   const settings = growSettings({
     ...(stamp.floor ? { floor: 1 / stamp.floor } : {}),
     ...(stamp.width ? { width: { narrow: stamp.width[0]!, wide: stamp.width[1]!, oneIn: stamp.width[2]!, ...(stamp.width[3] ? { floor: stamp.width[3] } : {}) } } : {}),
+    // A tree grown before §5.316 has none: the width rule decided there.
+    ...(stamp.limits ? { limits: stamp.limits } : {}),
     ...(stamp.likely ? { likelyOneIn: stamp.likely } : {}),
     ...(stamp.depth ? { depth: stamp.depth } : {}),
     ...(stamp.numbers ? { numbers: stamp.numbers } : {}),

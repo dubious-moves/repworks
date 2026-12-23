@@ -167,7 +167,8 @@ test('judge reads a walk made at 1 in 20,000 as a superset: no HANGS ON IT for a
     const judge = (repo: string, d: string, ...more: string[]) => spawnSync(process.execPath, [script, 'judge', repo, '--study', SID, '--chapter', 'chMain01', '--inventory', f.inv, '--difficulty', d, ...more], { encoding: 'utf8', env });
     const repo = scratch(join(dir, 'a'), { hard: 5000 });
     const got = judge(repo, f.diff);
-    assert.ok(got.stdout.includes("The bars (PLAN.md §5.240, §5.241; hard from audit.json's bars): hard from 1 in 5,000, mid from 1 in 5,000, both strict"), got.stdout + got.stderr);
+    assert.ok(got.stdout.includes("The bars (PLAN.md §5.240, §5.241; hard from audit.json's bars): hard from 1 in 5,000, mid from 1 in 5,000, numbers only: a move met more rarely decides nothing (PLAN.md §5.316)"), got.stdout + got.stderr);
+    assert.ok(judge(repo, f.diff, '--limits', 'decide').stdout.includes('mid from 1 in 5,000, both strict'));
     assert.ok(got.stdout.includes('(Practical 5+ above every other move drilled whatever the class where our move is met 1 in 5,000 or more, from the default;'), got.stdout);
     assert.ok(judge(repo, f.diff, '--practical-bar', '20000').stdout.includes('where our move is met 1 in 20,000 or more, from --practical-bar;'));
     assert.ok(judge(scratch(join(dir, 'b'), { practical: 4000 }), f.diff).stdout.includes("where our move is met 1 in 4,000 or more, from audit.json's bars;"));
