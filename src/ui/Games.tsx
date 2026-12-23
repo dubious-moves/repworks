@@ -42,6 +42,7 @@ import { CardRankSelect, RankButtons } from './Rank.tsx';
 import { isoDay } from './day.ts';
 import { graphLabel, graphY, whiteEdge } from './evalGraph.ts';
 import { Back } from './Back.tsx';
+import { GradeSoFar } from './GradeSoFar.tsx';
 import { loadOpenings, openingBook } from '../app/openings.ts';
 import { openingOfLine } from '../core/openings/names.ts';
 
@@ -799,6 +800,7 @@ function Card(props: { s: GameSession; r: CardRun }) {
                         : 'Your move'
                       : ''}
         </p>
+        {s.phase === 'judging' && r.checking && <GradeSoFar trail={r.trail} />}
         {(r.revealed || s.phase === 'right' || (s.phase === 'wrong' && r.found)) && r.bestSan && item.kind === 'mistake' && (
           <p class="muted" data-testid="game-best">
             Best: {r.bestSan}

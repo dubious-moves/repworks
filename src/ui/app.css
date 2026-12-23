@@ -6127,6 +6127,21 @@ a.button.disabled {
   transform-origin: left center;
 }
 
+/* A move's grade while its check goes on (§5.319). */
+.grade-so-far p {
+  margin: 0;
+}
+.grade-trail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.75rem;
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .game-best-found .best-found {
   display: inline-block;
 }

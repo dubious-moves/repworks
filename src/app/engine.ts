@@ -25,10 +25,12 @@ export interface EnginePrefs {
   threads: number;
   /** Stockfish's version (§5.75): 18 by default, 19 as an option. */
   version: StockfishVersion;
+  /** What grades moves in practice, its review and the game cards (§5.319): Stockfish 18 lite, the fastest to a depth, or the version above. */
+  grading: 'fast' | 'same';
 }
 
 // Qchess's defaults (depth 20, 8 s), with three lines for the outline's MultiPV arrows.
-export const DEFAULT_ENGINE_PREFS: EnginePrefs = { on: false, depth: 20, lines: 3, movetime: 8, arrows: true, threads: 1, version: 18 };
+export const DEFAULT_ENGINE_PREFS: EnginePrefs = { on: false, depth: 20, lines: 3, movetime: 8, arrows: true, threads: 1, version: 18, grading: 'fast' };
 export const DEPTHS = [20, 30, 40] as const;
 export const MOVETIMES = [5, 8, 30] as const;
 
@@ -46,6 +48,12 @@ function loadPrefs(): EnginePrefs {
 }
 
 export const enginePrefs = signal<EnginePrefs>(loadPrefs());
+
+/**
+ * The version that grades (§5.319): to depth 22 Stockfish 18 lite took half the full net's time or
+ * less, and its grades were as close to a deeper search's as either Stockfish 19's.
+ */
+export const gradingVersion = (): StockfishVersion => (enginePrefs.peek().grading === 'same' ? enginePrefs.peek().version : 18);
 
 export type EngineStatus =
   | { kind: 'off' }

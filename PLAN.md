@@ -19447,3 +19447,61 @@ once and then 16 a minute, and depth 5 took 64 in all against a budget of 60, so
 
 No value at a depth changes, but for Maia's answers no longer lost. The audit's scripts run without a budget and ask Maia 64 at a time.
 Tests: `rounds.test.ts`, `service.test.ts`, `batch.test.ts`. Not checked: his PC, his index and his processor; which of the four he met.
+
+#### 5.319 A retry's grade: faster, and shown as it deepens (the owner, 2026-12-23, built)
+
+His words: "I want to improve the Retry evaluation / grading. Currently the user has to wait 10+ seconds, even on a PC. ("Stockfish is
+judging…") First, I want to make sure the evaluation is optimized. I don't want to sacrifice depth, but it would be nice to speed it
+up. Maybe there's a specific stockfish model that's much faster with similar accuracy?", and else "a dynamic grading. Starting from
+depth 16~ we'd see the current grading of the move and how it updates depth by depth."
+
+**Where the time went.** Any move but the clear best is compared at depth 22 (§5.288) with the known lines' moves: up to six moves in
+one search, 15 s at most, over a 32 MB hash the background's deepening had already filled (`hashfull` over 930 of 1,000); and a
+game reopened from the history searched the position's three lines to depth 18 first.
+
+**Measured** (Node on this 4-core container, the real builds, four threads; ten of the fixture games' mistakes; four seconds of the
+background's search, then the check to depth 22, a move from the 2nd to the 8th best tried; 15 s at most):
+
+| Engine | Hash | Moves compared | Mean | Reached 22 | Depth 16 (median) |
+| --- | --- | --- | --- | --- | --- |
+| 19, full net | 32 MB | the three lines' and the move | 13.7 s | 3 of 10 | 2.3 s |
+| 19, full net | 32 MB | the best, a close second, the move | 12.4 s | 5 of 10 | 1.7 s |
+| 19, full net | 256 MB | the same | 10.5 s | 6 of 10 | |
+| 19 lite | 256 MB | the same | 8.5 s | 9 of 10 | 0.9 s |
+| 18 lite | 32 MB | the three lines' and the move | 7.5 s | 10 of 10 | 0.8 s |
+| 18 lite | 32 MB | the best, a close second, the move | 6.9 s | 9 of 10 | 0.5 s |
+| **18 lite** | **256 MB** | **the same** | **5.1 s** | **10 of 10** | **0.4 s** |
+
+**Do the grades hold up?** 24 of the mistakes, each engine to depth 22 on one thread, against a neutral reference, native Stockfish 16
+(depth 26 to 32, a minute each):
+
+| Engine | Win% off, mean | The same word | Within one word | Found or not agrees |
+| --- | --- | --- | --- | --- |
+| 18 lite | 3.5 | 19 | 21 | 22 |
+| 19 lite | 3.0 | 18 | 23 | 23 |
+| 19, full net | 3.1 | 19 | 23 | 23 |
+
+On 24 positions these can't be told apart: a small sample that would show a clear loss, not a small one. The versions' centipawns are
+scaled a little apart, which is part of every row.
+
+**Now:**
+- **Stockfish 18 lite grades** in practice, its review, the game cards, a sequence's check and a repertoire's endgames, whatever version is
+  chosen; the analysis board and the storm keep the chosen one. Engine settings, "Grades moves" (shown with a 19 chosen): Stockfish 18, or
+  the chosen version. Where 18's files aren't stored and can't be had, the chosen version grades.
+- **Fewer moves compared** (`comparedMoves`): the best, the second when within 3 points of win% of it or when the best was played, and the
+  move played; on a card the game's own move too.
+- **A hash of 256 MB** for the practice and storm engine (64 where the browser reports under 8 GB, 16 on a phone as before).
+- **Nothing searched first in a review**: the moves to compare come from the deepening, else from the game's own judge, else from the
+  deepening as far as it is (12 or more), which names moves and tells nothing by itself. A card's lines still being searched are taken at
+  once, from depth 12, when the move played isn't their best.
+- **The grade so far**, from depth 16 (14 on a phone): the word, the loss and the depth ("So far: ?! Inaccuracy · −5.6% depth 21 of 22"),
+  what it was at each depth before, the badge and (in a review) the eval bar. Each is read at a depth every compared move has reached.
+  Only the verdict at the end is recorded, or celebrated.
+- **A retry left before its verdict** stops its check, so the next one doesn't wait for it.
+
+The depth, the 15 s and the rule for the clear best are unchanged. Also: ← and → pressed quickly in a review could step from the move before.
+
+**As built**: `comparedMoves`, `comparedSoFar`, `withSoFar` in `src/core/games/grade.ts`; `gradingVersion` in `src/app/engine.ts`;
+`analyseForGrade`, `dropSearch`, `hashMb` in `src/app/stormEngine.ts`; `judgeRetry`, `dropRetryCheck` in `src/app/practice.ts`; `mistakeMove` in
+`src/app/gameTrainer.ts`; `src/ui/GradeSoFar.tsx`. Tests: `deck.test.ts`, `practice.spec.ts`, `games.spec.ts`, `version.spec.ts`. Checked in
+headless Chromium: every build starts with a 256 MB hash. Not checked: his PC and phone.

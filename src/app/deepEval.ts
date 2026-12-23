@@ -2,7 +2,7 @@
 // the analysis deepening earlier, but only save it if the user saves the mistake"). Once a practice
 // game's review is open, each position where the user gave up more than 2 points is searched to
 // depth 24 at MultiPV 5, one at a time, the one looked at first, behind every other search and
-// stopped for any (`analyseForStorm`'s background). Nothing is written until the mistake is saved:
+// stopped for any (`analyseForGrade`'s background). Nothing is written until the mistake is saved:
 // then the analysis as it stands goes into the saved item, and once it ends deeper the item is
 // saved again with it. A position not saved is dropped when the review closes; a saved one goes on.
 import { signal } from '@preact/signals';
@@ -11,9 +11,8 @@ import type { MistakeItem } from '../core/games/extract.ts';
 import { gameCard } from '../core/progress/cards.ts';
 import { positionOf } from '../core/storm/walk.ts';
 import { stockfishShort } from '../platform/stockfish.ts';
-import { enginePrefs } from './engine.ts';
 import { recordSaved, savedDeck } from './games.ts';
-import { analyseForStorm, backgroundSoFar, dropBackground, type EngineAnswer } from './stormEngine.ts';
+import { analyseForGrade, backgroundSoFar, dropBackground, gradedBy, type EngineAnswer } from './stormEngine.ts';
 
 export interface DeepState {
   deep?: DeepEval;
@@ -31,7 +30,7 @@ const savedAs = new Map<string, MistakeItem>();
 /** The positions the review asked for (the rest are saved ones that go on after it). */
 let review = new Set<string>();
 
-const engineName = (): string => stockfishShort(enginePrefs.peek().version);
+const engineName = (): string => stockfishShort(gradedBy());
 
 function setState(fen: string, patch: Partial<DeepState>): void {
   const m = new Map(deepening.peek());
@@ -47,8 +46,11 @@ function note(fen: string, a: EngineAnswer | null | undefined): void {
   if (deeper(deepening.peek().get(fen)?.deep, d)) setState(fen, { deep: d! });
 }
 
-/** The analysis of `fen` so far, if any. */
-export const deepFor = (fen: string): DeepEval | undefined => deepening.peek().get(fen)?.deep;
+/** The analysis of `fen` so far, if any: to this moment when it is the one searched now. */
+export function deepFor(fen: string): DeepEval | undefined {
+  if (current === fen) note(fen, backgroundSoFar(fen));
+  return deepening.peek().get(fen)?.deep;
+}
 
 /** The review's positions to deepen, the most given up first; those no longer asked for (and not saved) dropped. */
 export function deepenAll(fens: readonly string[]): void {
@@ -105,7 +107,7 @@ async function pump(): Promise<void> {
   setState(fen, { busy: true });
   // Its progress read while it runs: kept as it deepens, so a stop or a save has the last depth.
   const timer = setInterval(() => note(fen, backgroundSoFar(fen)), 2000);
-  const a = await analyseForStorm(fen, DEEP.lines, DEEP.depth, DEEP.movetime, undefined, 'background');
+  const a = await analyseForGrade(fen, DEEP.lines, DEEP.depth, DEEP.movetime, undefined, 'background');
   clearInterval(timer);
   note(fen, a);
   if (current === fen) current = undefined;

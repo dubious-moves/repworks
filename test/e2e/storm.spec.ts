@@ -1019,7 +1019,7 @@ test('focused scoring: an engine a core but one, each searching a position of it
   const since = () => commands(site.requests.slice(left));
   await page.evaluate(() => (location.hash = '#/endgames/king-in-front'));
   await expect(page.getByTestId('endgame-game')).toHaveAttribute('data-phase', 'user');
-  await expect.poll(() => since().filter((c) => c.startsWith('setoption name Hash'))).toEqual([`setoption name Hash value ${isMobile ? 16 : 32}`]);
+  await expect.poll(() => since().filter((c) => c.startsWith('setoption name Hash'))).toEqual([`setoption name Hash value ${isMobile ? 16 : 256}`]);
   await page.goBack();
   await expect(page.getByRole('button', { name: 'Start storm' })).toBeVisible();
   // A session goes back to the one engine: the three end, and no focused one starts again.

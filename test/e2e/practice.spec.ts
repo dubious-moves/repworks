@@ -76,6 +76,17 @@ test.beforeAll(async () => {
         [3, 60, 'b1c3 g8f6'],
         [4, -150, 'd2d4 c5d4'],
       ],
+      // Retries in the review, outside the deepened five lines: compared with the best and the close second (§5.319).
+      [`${BEFORE_D4.key}|f1b5 c2c3 g2g3`]: [
+        [1, 80, 'f1b5 c8d7'],
+        [2, 70, 'c2c3 g8f6'],
+        [3, -20, 'g2g3 g8f6'],
+      ],
+      [`${BEFORE_D4.key}|f1b5 c2c3 a2a3`]: [
+        [1, 80, 'f1b5 c8d7'],
+        [2, 70, 'c2c3 g8f6'],
+        [3, 0, 'a2a3 g8f6'],
+      ],
       // The tactic: 4.Bxf7+ the only good move, Kxf7 forced, 5.Ng5+ the only good move again, then nothing unique.
       [fenKey(ITALIAN)]: [
         [1, 700, 'c4f7 e8f7 f3g5'],
@@ -119,7 +130,8 @@ test.beforeAll(async () => {
         [2, 50, 'd2d3 b8d7'],
         [3, 40, 'a2a4 c8b7'],
       ],
-    }),
+      // The depth before the last puts a third line 0.60 higher: a retry's grade changes as it is checked.
+    }, false, { 3: 60 }, { [`${BEFORE_D4.key}|f1b5 c2c3 g2g3`]: 3000, [`${BEFORE_D4.key}|f1b5 c2c3 a2a3`]: 12_000 }),
   });
 });
 test.afterAll(async () => {
@@ -260,7 +272,31 @@ test('a practice game: played against the explorer, stopped, reviewed, kept in t
   await expect(review.getByTestId('board-badge')).toHaveAttribute('title', 'Best move');
   // Judged from the deep analysis, at once.
   await expect(review.getByTestId('review-retry')).toContainText('is the engine’s top choice. · depth 24');
-  await review.getByRole('button', { name: 'Done' }).click();
+  // A move outside the five lines: compared in one search with the best and the close second alone,
+  // its grade shown as the search deepens, then the verdict (§5.319).
+  const checkDepth = isMobile ? 20 : 22;
+  await review.getByRole('button', { name: '↺ Try again' }).click();
+  await clickSquare(page, 'g2', 'white');
+  await clickSquare(page, 'g3', 'white');
+  await expect(review.getByTestId('practice-retry')).toHaveText('g3: Stockfish is judging…');
+  const soFar = review.getByTestId('grade-so-far');
+  // The fake engine's phone check, of depth 20, has 19 before it.
+  await expect(soFar).toContainText(`So far: ?! Inaccuracy · −5.6% depth ${checkDepth - 1} of ${checkDepth}`);
+  await expect(review.getByTestId('board-badge')).toHaveAttribute('title', 'Inaccuracy');
+  await expect(review.getByTestId('practice-retry')).toHaveText('? Mistake');
+  await expect(soFar).toHaveCount(0);
+  await expect(review.getByTestId('review-retry')).toContainText(`gives up 14.2% winning chances. · depth ${checkDepth}`);
+  expect(commands(site.requests)).toContain(`go depth ${checkDepth} movetime 15000 searchmoves f1b5 c2c3 g2g3`);
+  // Left before its check ends: the check is stopped, nothing waits for it.
+  await review.getByRole('button', { name: '↺ Try again' }).click();
+  await clickSquare(page, 'a2', 'white');
+  await clickSquare(page, 'a3', 'white');
+  await expect.poll(() => commands(site.requests).at(-1)).toBe(`go depth ${checkDepth} movetime 15000 searchmoves f1b5 c2c3 a2a3`);
+  await page.keyboard.press('ArrowLeft');
+  await expect(review).toHaveAttribute('data-at', '3');
+  await expect.poll(() => commands(site.requests).filter((c) => c === 'stop' || c.endsWith('a2a3')).at(-1)).toBe('stop');
+  await page.keyboard.press('ArrowRight');
+  await expect(card).toContainText('Blunder · 3. d4');
   // Saved at the priority chosen beside it (§5.172), which stays beside "✓ Saved".
   await expect(card.getByRole('combobox', { name: 'Priority' })).toHaveValue('normal');
   await card.getByRole('combobox', { name: 'Priority' }).selectOption('high');

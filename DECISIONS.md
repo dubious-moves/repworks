@@ -3648,3 +3648,12 @@ The technical calls, each with its reason:
   session proposes the ones it would drill.
 - **`grow` keeps such replies drilled in its tree** (my call): the tree is a proposal, and a cut there would be the limit deciding.
 - **A study can keep the old reading** (my call): `"limits": "decide"` in its `audit.json`, for one whose rules rest on it.
+
+## Revision of 2026-12-23 (Stockfish 18 lite grades moves: PLAN.md §5.319)
+- **Moves in practice, its review and the game cards are graded by Stockfish 18 lite, whatever version the device has chosen.** Was: the
+  chosen version (§5.75, §5.84, §5.186). The analysis board and the storm keep it, and a setting gives it the grading back. Why: the
+  owner, 2026-12-23, on waits of 10 s and more: "Maybe there's a specific stockfish model that's much faster with similar accuracy?" To
+  depth 22 it took 5.1 s where the full net took 10.5, with grades as close to a deeper search's on 24 positions.
+- **A grade is shown while it is still being checked, marked as so far, and never recorded** (his "dynamic grading"). Was: nothing told
+  before the check ended (§5.287, his "We need to make sure that move gradings are trustworthy before presenting them"); the verdict still
+  waits for the full depth.

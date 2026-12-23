@@ -8,8 +8,8 @@ import { positionKeyOf } from '../core/chess/positionKey.ts';
 import { createSearch, type Analysis, type DepthScores, type EngineLine, type Search } from '../core/engine/search.ts';
 import { positionOf } from '../core/storm/walk.ts';
 import { ensure } from '../platform/blobs.ts';
-import { startStockfish, stockfishFiles, type EngineProcess } from '../platform/stockfish.ts';
-import { enginePrefs, runningThreads } from './engine.ts';
+import { startStockfish, stockfishFiles, type EngineProcess, type StockfishVersion } from '../platform/stockfish.ts';
+import { enginePrefs, gradingVersion, runningThreads } from './engine.ts';
 import { smallDevice } from './device.ts';
 
 export interface EngineAnswer {
@@ -23,6 +23,8 @@ export interface EngineAnswer {
 const answerOf = (a: Analysis, depth = a.depth): EngineAnswer => ({ lines: a.lines, depth, scores: new Map([...a.scores].map(([uci, byDepth]) => [uci, new Map(byDepth)])) });
 
 interface Job {
+  /** The Stockfish asked for: the device's, or the grading one (§5.319). */
+  version: StockfishVersion;
   fen: string;
   lines: number;
   depth: number;
@@ -46,20 +48,35 @@ interface Job {
   cutAt?: number;
   /** Sent to its worker. */
   searching?: boolean;
+  /** Told each root move's scores by depth as they come (a retry's grade while it is checked, §5.319). */
+  progress?(scores: DepthScores): void;
   resolve(a: EngineAnswer | null): void;
 }
 
 interface Lane {
   proc?: EngineProcess;
   search?: Search;
+  /** The version its worker was started for, and the one that runs (the device's, when the other's files couldn't be had). */
+  asked?: StockfishVersion;
+  version?: StockfishVersion;
   starting?: Promise<boolean>;
   job?: Job;
   timer?: ReturnType<typeof setTimeout>;
 }
 
 const phone = smallDevice;
-/** A focused lane's hash: each searches a position of its own, so each gets more than the one engine's 32 MB. */
+/** A focused lane's hash: one thread each, on a position of its own, several at once. */
 const FOCUSED_HASH_MB = 64;
+/**
+ * The one engine's hash (§5.319). At 32 MB it is full a few seconds into a search on several threads,
+ * and a check to depth 22 over the background's search of the same position took 6.9 s on average
+ * for 5.1 s at 256 (18 lite, four threads). Less where the browser says the device has little memory.
+ */
+function hashMb(): number {
+  if (phone()) return 16;
+  const gb = (navigator as { deviceMemory?: number }).deviceMemory;
+  return gb !== undefined && gb < 8 ? 64 : 256;
+}
 
 let lanes: Lane[] = [{}];
 const queue: Job[] = [];
@@ -88,21 +105,38 @@ export function setStormEngineWidth(n: number): void {
   lanes = Array.from({ length: n }, () => ({}));
 }
 
-async function start(lane: Lane): Promise<boolean> {
+async function start(lane: Lane, asked: StockfishVersion): Promise<boolean> {
+  // One still starting for a search since cancelled may be another version's.
+  if (lane.starting) await lane.starting;
+  if (lane.search && lane.asked !== asked) {
+    // Another version is wanted (the storm's after a practice game, say): the worker ends, its hash with it.
+    lane.proc?.terminate();
+    lane.proc = undefined;
+    lane.search = undefined;
+  }
   if (lane.search) return true;
   if (failed) return false;
   lane.starting ??= (async () => {
     try {
-      // The device's version (§5.75) and threads (§5.36), as the study page's engine (§5.84);
+      // The version asked for (the device's, §5.75, or the grading one, §5.319) on the device's
+      // threads (§5.36), as the study page's engine (§5.84);
       // a focused lane is one thread of its own.
-      const version = enginePrefs.peek().version;
       const focused = lanes.length > 1;
       const threads = focused ? 1 : runningThreads();
-      const files = stockfishFiles(threads, version);
-      await ensure(files);
+      const device = enginePrefs.peek().version;
+      let version = asked;
+      try {
+        await ensure(stockfishFiles(threads, version));
+      } catch (e) {
+        // Not stored and not to be had (offline): the device's own version grades.
+        if (version === device) throw e;
+        await ensure(stockfishFiles(threads, (version = device)));
+      }
       if (!lanes.includes(lane)) return false;
+      lane.asked = asked;
+      lane.version = version;
       lane.search = createSearch({ send: (c) => lane.proc?.send(c), now: () => performance.now(), onUpdate: (a) => onUpdate(lane, a) });
-      lane.proc = startStockfish({ line: (l) => lane.search?.receive(l), crashed: () => crash(lane) }, focused ? FOCUSED_HASH_MB : phone() ? 16 : 32, threads, version);
+      lane.proc = startStockfish({ line: (l) => lane.search?.receive(l), crashed: () => crash(lane) }, focused ? FOCUSED_HASH_MB : hashMb(), threads, version);
       return true;
     } catch {
       failed = true;
@@ -126,6 +160,7 @@ function crash(lane: Lane): void {
 function onUpdate(lane: Lane, a: Analysis): void {
   if (!lane.job || a.fen !== lane.job.fen) return;
   if (a.done || a.noMove) finish(lane, answerOf(a));
+  else lane.job.progress?.(a.scores);
 }
 
 /** A lane's search taken off it, to run again later (its partial answer kept for a background one). */
@@ -166,7 +201,7 @@ async function next(): Promise<void> {
   lane.job = job;
   // Another free lane takes the next position while this one starts.
   void next();
-  if (!(await start(lane)) || !lane.search) return finish(lane, null);
+  if (!(await start(lane, job.version)) || !lane.search) return finish(lane, null);
   const search = lane.search;
   const pos = positionOf(job.fen);
   if (!pos || pos.isEnd()) return finish(lane, null);
@@ -220,6 +255,16 @@ export function dropBackground(fen: string): void {
   if (lane) cut(lane, lane.job!);
 }
 
+/** A search of `fen`'s `moves` nobody waits for any more: off the queue, or stopped; answered with nothing. */
+export function dropSearch(fen: string, moves: readonly string[]): void {
+  const mine = (j: Job | undefined): j is Job => !!j && j.fen === fen && j.moves?.join(' ') === moves.join(' ');
+  for (let i = queue.length - 1; i >= 0; i--) if (mine(queue[i])) queue.splice(i, 1)[0]!.resolve(null);
+  const lane = lanes.find((l) => mine(l.job));
+  if (!lane) return;
+  lane.search?.stop();
+  finish(lane, null);
+}
+
 /** A worker's search as it stands (§5.104): what the deepening's progress shows. */
 export interface LaneProgress {
   fen: string;
@@ -241,10 +286,23 @@ export function stormEngineProgress(): (LaneProgress | null)[] {
   });
 }
 
-/** Stockfish's MultiPV lines for a position, to `depth` or `movetime` ms, of `moves` only when given; null when it can't. */
-export function analyseForStorm(fen: string, lines: number, depth: number, movetime: number, moves?: readonly string[], urgent: boolean | 'ahead' | 'background' = false): Promise<EngineAnswer | null> {
+/** The version grading now, or the one that will. */
+export function gradedBy(): StockfishVersion {
+  const lane = lanes[0];
+  return lane?.version !== undefined && lane.asked === gradingVersion() ? lane.version : gradingVersion();
+}
+
+type Asked = [fen: string, lines: number, depth: number, movetime: number, moves?: readonly string[], urgent?: boolean | 'ahead' | 'background', progress?: (scores: DepthScores) => void];
+
+/** `analyseForStorm` on the grading version (§5.319): practice, its review and the game cards. */
+export const analyseForGrade = (...asked: Asked): Promise<EngineAnswer | null> => ask(gradingVersion(), ...asked);
+
+/** Stockfish's MultiPV lines for a position, to `depth` or `movetime` ms, of `moves` only when given (`progress`: their scores as they come); null when it can't. */
+export const analyseForStorm = (...asked: Asked): Promise<EngineAnswer | null> => ask(enginePrefs.peek().version, ...asked);
+
+function ask(version: StockfishVersion, ...[fen, lines, depth, movetime, moves, urgent = false, progress]: Asked): Promise<EngineAnswer | null> {
   return new Promise((resolve) => {
-    const job: Job = { fen, lines, depth, movetime, ...(moves?.length ? { moves } : {}), ...(urgent === true ? { urgent } : urgent === 'ahead' ? { ahead: true } : urgent === 'background' ? { background: true } : {}), resolve };
+    const job: Job = { version, fen, lines, depth, movetime, ...(moves?.length ? { moves } : {}), ...(urgent === true ? { urgent } : urgent === 'ahead' ? { ahead: true } : urgent === 'background' ? { background: true } : {}), ...(progress ? { progress } : {}), resolve };
     const firstBackground = () => {
       const at = queue.findIndex((j) => j.background);
       return at < 0 ? queue.length : at;

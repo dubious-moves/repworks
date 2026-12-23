@@ -4,6 +4,7 @@
 import { test, expect } from '@playwright/test';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
 import { serveGithub, world } from './github.ts';
+import { clickSquare } from './board.ts';
 import { serveSite, type SiteServer } from './server.ts';
 
 let site: SiteServer;
@@ -29,6 +30,8 @@ test('Stockfish 19 chosen: its build downloaded and searching, the choice kept',
   await expect(version.getByRole('button', { name: 'Stockfish 18' })).toHaveAttribute('aria-pressed', 'true');
   await version.getByRole('button', { name: 'Stockfish 19', exact: true }).click();
   await expect(dialog.getByText('Stockfish 19 (lite), on this device.')).toBeVisible();
+  // Moves are graded by 18, the fastest to a depth, unless told otherwise (§5.319).
+  await expect(dialog.getByRole('group', { name: 'Grades moves' }).getByRole('button', { name: 'Stockfish 18' })).toHaveAttribute('aria-pressed', 'true');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await panel.getByRole('switch', { name: 'Engine' }).check();
   await expect(panel.locator('.engine-name')).toHaveText('SF19');
@@ -37,6 +40,13 @@ test('Stockfish 19 chosen: its build downloaded and searching, the choice kept',
   expect(site.requests.some((r) => /\/engines\/stockfish-18-lite-single\./.test(r))).toBe(false);
   await page.reload();
   await expect(panel.locator('.engine-name')).toHaveText('SF19');
+  // A practice game's move is judged by 18, with 19 still the board's.
+  const loads = (v: number) => site.requests.filter((r) => new RegExp(`/engines/stockfish-${v}-lite-single\\.[0-9a-f]{10}\\.js$`).test(r)).length;
+  await page.evaluate(() => (location.hash = '#/practice?fen=' + encodeURIComponent('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')));
+  await expect(page.locator('.practice-game')).toHaveAttribute('data-phase', 'user');
+  await clickSquare(page, 'e2', 'white');
+  await clickSquare(page, 'e4', 'white');
+  await expect.poll(() => loads(18)).toBeGreaterThan(0);
 });
 
 test('Stockfish 19 with its full net chosen: the size said, its build downloaded and searching, the choice kept', async ({ page, isMobile }) => {

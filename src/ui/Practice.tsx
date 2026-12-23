@@ -16,7 +16,7 @@ import { recordEvent } from '../app/state.ts';
 import { openingNameOf, practiceHistory, recordSaved, savedDeck } from '../app/games.ts';
 import type { CardRank } from '../core/progress/events.ts';
 import { SaveRankSelect } from './Rank.tsx';
-import { checklistLinkOf, leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canTakeBack, claimVictory, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, judge, judgeRetry, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
+import { checklistLinkOf, leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canTakeBack, claimVictory, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, dropRetryCheck, judge, judgeRetry, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import { makeFen } from 'chessops/fen';
 import { CLASSIFICATION, moverScore, type Classification } from '../core/games/grade.ts';
@@ -29,7 +29,8 @@ import { closeReviewLine, reviewLine, reviewLineMove, reviewLineStep, reviewLine
 import { EngineLinePanel, formatCp } from './EngineLinePanel.tsx';
 import { PRACTICE_MISTAKE_WP, practiceMistakeItem, practiceMistakeOf, practiceMistakeSaved } from '../core/games/saved.ts';
 import { deepLines, DEEP } from '../core/games/deep.ts';
-import { judgeMove } from '../core/games/grade.ts';
+import { judgeMove, type SoFar } from '../core/games/grade.ts';
+import { GradeSoFar } from './GradeSoFar.tsx';
 import { deepening, deepenAll, deepFor, preferDeep, stopDeepening, withDeep } from '../app/deepEval.ts';
 import { NoteButton } from './CardNote.tsx';
 import { practiceTacticItem, savedTacticOf, tacticSaved, type DetectedTactic } from '../core/games/detect.ts';
@@ -531,10 +532,14 @@ function ReviewMoves(props: { game: PracticeGame; at: number; onAt(i: number): v
 /** A retry of the move at `i`: the move tried, the position after it, and Stockfish's judgement. */
 interface Retry {
   i: number;
+  /** This try's own number: a check dropped with an earlier try of the same move answers nothing here. */
+  n?: number;
   tried?: string;
   san?: string;
   fen?: string;
   judging?: boolean;
+  /** The grade at each depth so far, while it is judged (§5.319). */
+  trail?: readonly SoFar[];
   judged?: Partial<PracticeMove>;
   failed?: boolean;
 }
@@ -575,6 +580,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
   atNow.current = at;
   useEffect(() => () => void reviewLeftAt.set(reviewKey, atNow.current), [reviewKey]);
   const [retry, setRetry] = useState<Retry | undefined>(undefined);
+  const tryCount = useRef(0);
   const [best, setBest] = useState(false);
   const [savedNote, setSavedNote] = useState<string | undefined>(undefined);
   // The priority a mistake (at its ply) or a found tactic (by its index) will be saved with (§5.172).
@@ -590,7 +596,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
   const keys = review.keyMoves;
   const keySet = new Set(keys);
   const white = (userCp: number | undefined) => (userCp === undefined ? undefined : s.color === 'white' ? userCp : -userCp);
-  useEffect(() => () => closeReviewLine(), []);
+  useEffect(() => () => (closeReviewLine(), dropRetryCheck()), []);
   // The mistakes' positions deepened while the review is read (§5.288), the most given up first;
   // kept with a mistake only when it is saved.
   const mistakeFens = useMemo(
@@ -605,6 +611,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
   /** To a move of the game (−1 the start): any line, retry or best arrow put away. */
   const go = (i: number) => {
     closeReviewLine();
+    dropRetryCheck();
     setRetry(undefined);
     setBest(false);
     setSavedNote(undefined);
@@ -623,8 +630,9 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
       const t = (e.target as HTMLElement | null)?.tagName;
       if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || document.querySelector('dialog[open]')) return;
       const lineOpen = !!reviewLine.peek()?.line;
-      if (e.key === 'ArrowLeft') lineOpen ? reviewLineStep(-1) : go(at - 1);
-      else if (e.key === 'ArrowRight') lineOpen ? reviewLineStep(1) : go(at + 1);
+      // From the move on the board: a second key can come before this listener is the new move's.
+      if (e.key === 'ArrowLeft') lineOpen ? reviewLineStep(-1) : go(atNow.current - 1);
+      else if (e.key === 'ArrowRight') lineOpen ? reviewLineStep(1) : go(atNow.current + 1);
       else if (e.key === 'Home') go(-1);
       else if (e.key === 'End') go(g.moves.length - 1);
       else if (e.key === 'Escape' && (reviewLine.peek() || retry || best)) go(at);
@@ -665,11 +673,13 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
     lastUci = retry.tried ?? prevUci(at);
     movable = !retry.tried;
     onMove = (u) => void tryMove(u);
-    badge = badgeOf(retry.tried, retry.judged?.classification);
+    // While it is judged, the grade at the depth reached so far (§5.319).
+    const soFar = retry.judging ? retry.trail?.at(-1)?.judged : undefined;
+    badge = badgeOf(retry.tried, retry.judged?.classification ?? soFar?.classification);
     // The best move found on a retry: a burst on its square.
     const c = retry.judged?.classification;
     if (retry.tried && (c === 'best' || c === 'great')) celebrate = { square: retry.tried.slice(2, 4), key: `${retry.i}|${retry.tried}` };
-    cp = retry.tried ? white(retry.judged?.afterCp) : white(evals[at]);
+    cp = retry.tried ? white(retry.judged?.afterCp ?? (soFar && soFar.bestCp - soFar.cpLoss)) : white(evals[at]);
   } else {
     board = fenAt(at);
     lastUci = mv?.uci;
@@ -697,12 +707,15 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
     if (!fen) return;
     const san = sanOf(m.fenBefore, uci);
     const i = retry.i;
-    setRetry({ i, tried: uci, ...(san ? { san } : {}), fen, judging: true });
-    const j = await judgeRetry(m.fenBefore, uci, fen, deepFor(m.fenBefore));
-    setRetry((r) => (r && r.i === i && r.tried === uci ? { i, tried: uci, ...(san ? { san } : {}), fen, ...(j ? { judged: j } : { failed: true }) } : r));
+    const n = ++tryCount.current;
+    setRetry({ i, n, tried: uci, ...(san ? { san } : {}), fen, judging: true });
+    const mine = (r: Retry | undefined): r is Retry => r?.n === n;
+    const j = await judgeRetry(m.fenBefore, uci, fen, deepFor(m.fenBefore), m, (trail) => setRetry((r) => (mine(r) ? { ...r, trail } : r)));
+    setRetry((r) => (mine(r) ? { i, tried: uci, ...(san ? { san } : {}), fen, ...(j ? { judged: j } : { failed: true }) } : r));
   };
   const startRetry = (i: number) => {
     closeReviewLine();
+    dropRetryCheck();
     setBest(false);
     setSavedNote(undefined);
     setRetry({ i });
@@ -798,9 +811,12 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
             </div>
           </>
         ) : retry.judging ? (
-          <p class="review-card-title" role="status" data-testid="practice-retry">
-            {retry.san}: Stockfish is judging…
-          </p>
+          <>
+            <p class="review-card-title" role="status" data-testid="practice-retry">
+              {retry.san}: Stockfish is judging…
+            </p>
+            <GradeSoFar trail={retry.trail} />
+          </>
         ) : (
           <>
             <p class={`review-card-title${exact ? ' best-found' : ''}`} role="status" data-testid="practice-retry" style={c ? { color: c.colour } : undefined}>

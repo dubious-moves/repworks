@@ -13,7 +13,7 @@ import { explorerUntil } from '../core/storm/harvest.ts';
 import { positionOf } from '../core/storm/walk.ts';
 import { practiceResults } from './repertoireCheck.ts';
 import { scopeData, stormRequest, stormStore } from './storm.ts';
-import { analyseForStorm } from './stormEngine.ts';
+import { analyseForGrade } from './stormEngine.ts';
 import { trainData } from './train.ts';
 import { smallDevice } from './device.ts';
 
@@ -95,7 +95,7 @@ const narrow = smallDevice;
 /** Stockfish's score for the side to move at the judges' depth (the drill's), or undefined. */
 export async function scoreOf(fen: string): Promise<{ cp: number; depth: number } | undefined> {
   const pos = positionOf(fen);
-  const a = await analyseForStorm(fen, 1, narrow() ? 16 : 18, 10_000);
+  const a = await analyseForGrade(fen, 1, narrow() ? 16 : 18, 10_000);
   const cp = pos && a?.lines[0] ? moverCp(a.lines[0].score, pos.turn, STORM) : null;
   return cp === null || cp === undefined || !a ? undefined : { cp, depth: a.depth };
 }

@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { readGamesFile } from '../../../../src/core/games/record.ts';
 import { extractGame } from '../../../../src/core/games/extract.ts';
 import type { GameItem, MistakeItem, TacticItem } from '../../../../src/core/games/extract.ts';
-import { cardCheckMoves, cardNeedsCheck, classifyWpDrop, judgeMove, mistakeGrade, needsRecheck, recheckMoves, rejudge, tacticGrade } from '../../../../src/core/games/grade.ts';
+import { cardNeedsCheck, classifyWpDrop, comparedMoves, comparedSoFar, judgeMove, mistakeGrade, needsRecheck, recheckMoves, rejudge, tacticGrade, withSoFar, type SoFar } from '../../../../src/core/games/grade.ts';
 
 const DAY = 86_400_000;
 const T0 = Date.parse('2026-10-07T10:00:00.000Z');
@@ -289,9 +289,38 @@ test('a game card’s move is checked deeper unless it is the clear best (§5.28
   assert.equal(cardNeedsCheck([{ move: 'f3e1', cp: 75 }, { move: 'g3f4', cp: -10 }], 'f3e1'), false);
   assert.equal(cardNeedsCheck([{ move: 'f3e1', cp: 75 }], 'f3e1'), false);
   assert.equal(cardNeedsCheck([], 'f3e1'), false);
-  // The moves compared: the lines', the move played and the game's own, each once.
-  assert.deepEqual(cardCheckMoves(lines, 'a2a3', 'f3h2'), ['f3e1', 'g3f4', 'h4h3', 'a2a3', 'f3h2']);
-  assert.deepEqual(cardCheckMoves(lines, 'g3f4', 'g3f4'), ['f3e1', 'g3f4', 'h4h3']);
+  // The moves compared (§5.319): the best, the move played and the game's own, each once; the second
+  // line only when it is close behind the best, or when the best was played (its lead is read).
+  assert.deepEqual(comparedMoves(lines, 'a2a3', 'f3h2'), ['f3e1', 'a2a3', 'f3h2']);
+  assert.deepEqual(comparedMoves(lines, 'g3f4', 'g3f4'), ['f3e1', 'g3f4']);
+  assert.deepEqual(comparedMoves(lines, 'f3e1'), ['f3e1', 'g3f4']);
+  assert.deepEqual(comparedMoves([{ move: 'f3e1', cp: 75 }, { move: 'g3f4', cp: 60 }, { move: 'h4h3', cp: 55 }], 'a2a3'), ['f3e1', 'g3f4', 'a2a3']);
+  assert.deepEqual(comparedMoves([{ move: 'f3e1', cp: 75 }], 'a2a3'), ['f3e1', 'a2a3']);
   // The deeper search puts Qf4 first: the best move.
   assert.equal(rejudge([{ move: 'g3f4', cp: 140 }, { move: 'f3e1', cp: 36 }, { move: 'h4h3', cp: 0 }], 'g3f4')!.classification, 'best');
+});
+
+test('a check’s grade so far (§5.319): the depth every move has, from 16, each depth once', () => {
+  // White's view, Black to move: lower is better for the mover.
+  const scores = new Map([
+    ['c5d4', new Map([[15, { cp: -60 }], [16, { cp: -60 }], [17, { cp: -80 }], [18, { cp: -90 }]])],
+    ['g7d4', new Map([[15, { cp: -70 }], [16, { cp: 40 }], [17, { cp: -75 }]])],
+  ]);
+  const moves = ['c5d4', 'g7d4'];
+  // Depth 18 is c5d4's alone so far: the grade stays depth 17's, both moves from one depth.
+  const at = comparedSoFar(scores, moves, 'black', 16)!;
+  assert.deepEqual(at, { depth: 17, lines: [{ move: 'c5d4', cp: 80 }, { move: 'g7d4', cp: 75 }] });
+  assert.equal(comparedSoFar(scores, moves, 'black', 18), undefined);
+  assert.equal(comparedSoFar(scores, ['c5d4', 'a7a6'], 'black', 16), undefined);
+  // The best first whatever order the moves were asked in.
+  assert.equal(comparedSoFar(scores, ['g7d4', 'c5d4'], 'black', 16)!.lines[0]!.move, 'c5d4');
+
+  let trail: readonly SoFar[] = [];
+  trail = withSoFar(trail, { depth: 16, lines: [{ move: 'c5d4', cp: 60 }, { move: 'g7d4', cp: -40 }] }, 'g7d4');
+  assert.equal(trail[0]!.judged.classification, 'mistake');
+  // The same depth told again changes nothing (the same array, so nothing is drawn).
+  assert.equal(withSoFar(trail, { depth: 16, lines: [{ move: 'c5d4', cp: 60 }, { move: 'g7d4', cp: -40 }] }, 'g7d4'), trail);
+  assert.equal(withSoFar(trail, undefined, 'g7d4'), trail);
+  trail = withSoFar(trail, at, 'g7d4');
+  assert.deepEqual(trail.map((t) => [t.depth, t.judged.classification]), [[16, 'mistake'], [17, 'excellent']]);
 });

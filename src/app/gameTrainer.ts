@@ -15,12 +15,12 @@ import type { DeckCard } from '../core/games/deck.ts';
 import { dropsOf, liveLines, lineFingerprint } from '../core/games/deck.ts';
 import { addBranch, branch, buildEngineLine, endFen, extend, goTo, goToAlt, goToMain, step, type EngineLine } from '../core/games/engineLine.ts';
 import type { MistakeItem } from '../core/games/extract.ts';
-import { cardCheckMoves, cardNeedsCheck, goodEnough, judgeMove, mistakeGrade, moverScore, RECHECK, rejudge, tacticGrade, type Judged, type MoverLine } from '../core/games/grade.ts';
+import { cardNeedsCheck, comparedMoves, comparedSoFar, goodEnough, judgeMove, mistakeGrade, moverScore, RECHECK, rejudge, SO_FAR, tacticGrade, withSoFar, type Judged, type MoverLine, type SoFar } from '../core/games/grade.ts';
 import { deepLines, type DeepEval } from '../core/games/deep.ts';
 import { expected, nextLine, playReply, playUser, repliesDue, startTactic, type TacticRun } from '../core/games/tactic.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { positionOf } from '../core/storm/walk.ts';
-import { analyseForStorm, cancelStormEngine, endStormEngine, finishStormBy, type EngineAnswer } from './stormEngine.ts';
+import { analyseForGrade, cancelStormEngine, endStormEngine, finishStormBy, stormSearchSoFar, type EngineAnswer } from './stormEngine.ts';
 import { recordEvent } from './state.ts';
 import { checklistQueueNow, gameQueueNow } from './games.ts';
 import { leafKeyOfLine } from '../core/games/checklistMistakes.ts';
@@ -69,6 +69,8 @@ export interface CardRun {
   tacticWrong: number;
   /** The move played is being checked by the deeper search (§5.287). */
   checking?: boolean;
+  /** Its grade at each depth of that search so far (§5.319): shown, never recorded. */
+  trail?: readonly SoFar[];
   /**
    * The last move's judge came from the deeper search (§5.287): the depth it reached, its best
    * line (UCI), and the game's own move as that search judges it (when another move was played).
@@ -133,7 +135,7 @@ function analyse(fen: string, lines: number, judge = false, movetime = 8000): Pr
   const key = `${fen}|${lines}`;
   let p = searches.get(key);
   if (!p) {
-    const asked = analyseForStorm(fen, lines, judgeDepth(), movetime, undefined, judge);
+    const asked = analyseForGrade(fen, lines, judgeDepth(), movetime, undefined, judge);
     p = asked;
     searches.set(key, asked);
     void asked.then((a) => {
@@ -144,6 +146,8 @@ function analyse(fen: string, lines: number, judge = false, movetime = 8000): Pr
   return p;
 }
 
+/** The depth from which the card's lines are good enough to name the moves a check compares. */
+const NAMING_DEPTH = 12;
 /** An answer whose lines didn't all reach the depth (or no answer). */
 const short = (a: EngineAnswer | null): boolean => !a?.lines.length || a.lines.some((l) => l.depth < judgeDepth());
 
@@ -324,7 +328,13 @@ async function mistakeMove(item: MistakeItem, uci: string): Promise<void> {
   const deadline = performance.now() + JUDGE_MS;
   // A saved mistake's own deep analysis (§5.288), at the judges' depth or deeper, stands for the position's lines.
   const deep = usableDeep(item);
-  if (!deep) finishStormBy(r.fen, 3, deadline - AFTER_MS);
+  if (!deep) {
+    // The lines still searched: a move that isn't their best is checked whatever they come to say, so
+    // once deep enough to name the moves to compare it with they are taken as they stand (§5.319).
+    const now = stormSearchSoFar(r.fen);
+    const named = !!now && now.depth >= NAMING_DEPTH && now.lines.length > 1 && now.lines[0]!.pv[0] !== uci;
+    finishStormBy(r.fen, 3, named ? performance.now() : deadline - AFTER_MS);
+  }
   const answer = deep ? null : await analyse(r.fen, 3, true);
   const lines = deep ? deepLines(deep) : moverLines(r.fen, answer);
   const afterPos = positionOf(after);
@@ -342,9 +352,16 @@ async function mistakeMove(item: MistakeItem, uci: string): Promise<void> {
   }
   // Any move but the clear best: the moves compared in one deeper search before anything is told (§5.287).
   else if (!ended && cardNeedsCheck(lines, uci) && gameSession.value?.run?.card.item === item) {
-    setRun({ checking: true });
-    const moves = cardCheckMoves(lines, uci, item.uci);
-    const deep = await analyseForStorm(r.fen, moves.length, checkDepth(), RECHECK.movetime, moves, true);
+    setRun({ checking: true, trail: [] });
+    const moves = comparedMoves(lines, uci, item.uci);
+    const mover = positionOf(r.fen)!.turn;
+    let trail: readonly SoFar[] = [];
+    const deep = await analyseForGrade(r.fen, moves.length, checkDepth(), RECHECK.movetime, moves, true, (scores) => {
+      const next = withSoFar(trail, comparedSoFar(scores, moves, mover, narrow() ? SO_FAR.phoneFrom : SO_FAR.from), uci);
+      const now = gameSession.value;
+      if (next === trail || now?.phase !== 'judging' || now.run?.card.item !== item) return;
+      setRun({ trail: (trail = next) });
+    });
     const reached = deep?.lines.length ? Math.min(...deep.lines.map((l) => l.depth)) : 0;
     const deepLines = moverLines(r.fen, deep);
     // Taken only at the judges' own depth or deeper; else the first search judges, as before.
@@ -490,7 +507,7 @@ export function tryAgain(): void {
     gameSession.value = { ...s, phase: 'asking', run: { ...kept, board: fen, ...(last ? { lastUci: last } : {}) } };
     return;
   }
-  const { lastUci: _tried, line: _line, lineBusy: _busy, pendingFen: _pending, judged: _judged, played: _played, checked: _checked, checking: _checking, ...rest } = r;
+  const { lastUci: _tried, line: _line, lineBusy: _busy, pendingFen: _pending, judged: _judged, played: _played, checked: _checked, checking: _checking, trail: _trail, ...rest } = r;
   gameSession.value = { ...s, phase: 'asking', run: { ...rest, board: r.fen } };
 }
 

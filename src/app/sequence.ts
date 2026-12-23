@@ -14,7 +14,7 @@ import { header, type Chapter, type MoveNode } from '../core/study/model.ts';
 import { parseSan } from 'chessops/san';
 import { gameDeck, recordSaved, savedDeck } from './games.ts';
 import { recordEvent } from './state.ts';
-import { analyseForStorm } from './stormEngine.ts';
+import { analyseForGrade } from './stormEngine.ts';
 import { smallDevice } from './device.ts';
 
 /** The most positions checked; the rest are listed as unverified. */
@@ -59,7 +59,7 @@ export async function checkSequence(c: Chapter, progress: (done: number, of: num
   for (const [i, fen] of fens.slice(0, MAX_CHECKED).entries()) {
     progress(i, Math.min(fens.length, MAX_CHECKED));
     const pos = positionOf(fen);
-    const a = await analyseForStorm(fen, 3, narrow() ? 16 : 18, 8000);
+    const a = await analyseForGrade(fen, 3, narrow() ? 16 : 18, 8000);
     if (pos && a) pvs.set(fen, a.lines.filter((l) => l.pv.length).map((l) => ({ move: l.pv[0]!, cp: moverScore(l.score, pos.turn) })));
   }
   const { warnings, unverified } = validateSequence(lines, (fen) => pvs.get(fen));

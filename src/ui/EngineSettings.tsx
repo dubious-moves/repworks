@@ -108,6 +108,14 @@ function Dialog() {
           It stops at the depth or the time, whichever comes first; "+" searches on.
         </p>
         <Choice label="Version" values={STOCKFISH_VERSIONS} value={draft.version} format={stockfishName} onPick={(version) => setDraft({ ...draft, version })} />
+        {draft.version !== 18 && (
+          <>
+            <Choice label="Grades moves" values={['fast', 'same'] as const} value={draft.grading} format={(g) => (g === 'fast' ? 'Stockfish 18' : stockfishName(draft.version))} onPick={(grading) => setDraft({ ...draft, grading })} />
+            <p class="muted" data-testid="grading-note">
+              In practice, its review and the game cards. Stockfish 18 reaches the same depth about twice as fast, and its grades were as good.
+            </p>
+          </>
+        )}
         <Choice label="Depth" values={DEPTHS} value={draft.depth as (typeof DEPTHS)[number]} onPick={(depth) => setDraft({ ...draft, depth })} />
         <Choice label="Lines" values={[1, 2, 3, 4, 5] as const} value={draft.lines as 1} onPick={(lines) => setDraft({ ...draft, lines })} />
         <Choice label="Max time" values={MOVETIMES} value={draft.movetime as (typeof MOVETIMES)[number]} format={(s) => `${s} s`} onPick={(movetime) => setDraft({ ...draft, movetime })} />

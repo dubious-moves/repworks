@@ -66,32 +66,31 @@ const ENGINE_LINES: Record<string, [number, number, string][]> = {
     [3, -50, 'c2c3 d4c3'],
   ],
   [G2_A3.key]: [[1, -20, 'f8e7 g1f3']],
-  // A move that isn't the clear best is checked by one deeper search of the lines' moves, the move
-  // played and the game's own (§5.287).
-  [`${G1_AT.key}|f3d4 e1g1 c2c3 f3e5`]: [
+  // A move that isn't the clear best is checked by one deeper search of the best, the line close
+  // behind it, the move played and the game's own (§5.287, §5.319).
+  [`${G1_AT.key}|f3d4 f3e5`]: [
+    [1, 60, 'f3d4 e5d4'],
+    [2, -600, 'f3e5 d8g5'],
+  ],
+  [`${G1_AT.key}|f3d4 e1g1 f3e5`]: [
     [1, 60, 'f3d4 e5d4'],
     [2, 20, 'e1g1 g8f6'],
-    [3, 10, 'c2c3 d4f3'],
-    [4, -600, 'f3e5 d8g5'],
+    [3, -600, 'f3e5 d8g5'],
   ],
-  [`${G1_AT.key}|f3d4 e1g1 c2c3 h2h3 f3e5`]: [
+  [`${G1_AT.key}|f3d4 h2h3 f3e5`]: [
     [1, 60, 'f3d4 e5d4'],
-    [2, 20, 'e1g1 g8f6'],
-    [3, 10, 'c2c3 d4f3'],
-    [4, -20, 'h2h3 g8f6 e1g1'],
-    [5, -600, 'f3e5 d8g5'],
+    [2, -20, 'h2h3 g8f6 e1g1'],
+    [3, -600, 'f3e5 d8g5'],
   ],
-  [`${G2_AT.key}|g1f3 c1g5 e2e3 g2g4`]: [
+  [`${G2_AT.key}|g1f3 c1g5 g2g4`]: [
     [1, 40, 'g1f3 f8e7'],
     [2, 35, 'c1g5 f8e7'],
-    [3, 30, 'e2e3 f8e7'],
-    [4, -350, 'g2g4 f6g4 e2e3'],
+    [3, -350, 'g2g4 f6g4 e2e3'],
   ],
-  [`${G2_AT.key}|g1f3 c1g5 e2e3 a2a3`]: [
+  [`${G2_AT.key}|g1f3 c1g5 a2a3`]: [
     [1, 40, 'g1f3 f8e7'],
     [2, 35, 'c1g5 f8e7'],
-    [3, 30, 'e2e3 f8e7'],
-    [4, 20, 'a2a3 f8e7 g1f3'],
+    [3, 20, 'a2a3 f8e7 g1f3'],
   ],
   [G1_H3.key]: [[1, -20, 'g8f6 e1g1']],
 };
@@ -351,15 +350,15 @@ test('a move tried again is judged ahead of the engine line’s search, which st
     await play(page, 'a2a3');
     await expect(page.getByTestId('game-feedback')).toHaveText('Good · −2.9%', { timeout: 3000 });
     // The line's end was being searched: stopped for the move, the move checked with the card's
-    // lines' moves and the game's own in one deeper search (§5.287), then the line's end searched again.
+    // best lines' moves and the game's own in one deeper search (§5.287), then the line's end searched again.
     const go = `go depth ${isMobile ? 16 : 18} movetime 8000`;
-    const check = `go depth ${isMobile ? 20 : 22} movetime 15000 searchmoves g1f3 c1g5 e2e3 a2a3`;
+    const check = `go depth ${isMobile ? 20 : 22} movetime 15000 searchmoves g1f3 c1g5 a2a3`;
     const at = (cmds: string[]) => cmds.lastIndexOf(check);
     await expect.poll(() => commands(slow.requests).slice(at(commands(slow.requests)) - 5)).toEqual([
       `position fen ${G2_LINE_END.fen}`,
       go,
       'stop',
-      'setoption name MultiPV value 4',
+      'setoption name MultiPV value 3',
       `position fen ${G2_AT.fen}`,
       check,
       'setoption name MultiPV value 1',
@@ -378,7 +377,7 @@ test('a move played while the card’s lines are still searched: the lines taken
   // The first card's lines would take 20 s here: h3, played at once, is judged from them as they
   // stand 3.5 s after it: not among them, it is checked with their moves in one deeper search
   // (§5.287), which judges it; the lines searched on after.
-  const checkMoves = 'f3d4 e1g1 c2c3 h2h3 f3e5';
+  const checkMoves = 'f3d4 h2h3 f3e5';
   const slow = await serveSite({ engine: fakeEngine(SLOW, ENGINE_LINES, false, undefined, { [G1_AT.key]: 20_000, [`${G1_AT.key}|${checkMoves}`]: SLOW }) });
   try {
     await setUp(page, slow);
@@ -402,18 +401,45 @@ test('a move played while the card’s lines are still searched: the lines taken
     const check = `go depth ${isMobile ? 20 : 22} movetime 15000 searchmoves ${checkMoves}`;
     const at = (cmds: string[]) => cmds.indexOf(check);
     // The lines' search stopped, the check run, then the lines on.
-    await expect.poll(() => commands(slow.requests).slice(at(commands(slow.requests)) - 5)).toEqual([
+    await expect.poll(() => commands(slow.requests).slice(at(commands(slow.requests)) - 4)).toEqual([
       `position fen ${G1_AT.fen}`,
       `go depth ${depth} movetime 8000`,
       'stop',
-      'setoption name MultiPV value 5',
       `position fen ${G1_AT.fen}`,
       check,
-      'setoption name MultiPV value 3',
       `position fen ${G1_AT.fen}`,
       `go depth ${depth} movetime 8000`,
     ]);
     expect(commands(slow.requests).some((c) => c.startsWith(`position fen ${G1_H3.key} `))).toBe(false);
+  } finally {
+    await slow.close();
+  }
+});
+
+test('a move that isn’t the lines’ best, played once they are deep enough to compare it with: checked at once (§5.319)', async ({ page, isMobile }) => {
+  // The card's lines reach the depth before the last after 3 s and end after 6 s: h3, played in between, is not in them.
+  const slow = await serveSite({ engine: fakeEngine(SLOW, ENGINE_LINES, false, {}, { [G1_AT.key]: 6000, [`${G1_AT.key}|f3d4 h2h3 f3e5`]: 3000 }) });
+  try {
+    await setUp(page, slow);
+    await page.getByRole('link', { name: 'Games', exact: true }).click();
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('games-status')).toContainText('Gist: 3 games read');
+    await page.getByRole('link', { name: 'Review' }).click();
+    const card = page.locator('.game-card');
+    await expect(card).toHaveAttribute('data-card', 'm|GameOne1_7');
+    const lines = `go depth ${isMobile ? 16 : 18} movetime 8000`;
+    await expect.poll(() => commands(slow.requests)).toContain(lines);
+    await page.waitForTimeout(3300);
+    await play(page, 'h2h3');
+    await expect(page.getByTestId('game-feedback')).toHaveText('Checking deeper…', { timeout: 1500 });
+    const cmds = commands(slow.requests);
+    expect(cmds[cmds.indexOf(lines) + 1]).toBe('stop');
+    // The grade so far shown, nothing recorded from it.
+    await expect(card.getByTestId('grade-so-far')).toContainText('So far: ? Mistake · −11.4%');
+    await expect(card).not.toContainText('Recorded:');
+    await expect(page.getByTestId('game-feedback')).toHaveText('Mistake · −11.4%');
+    await expect(card.getByTestId('grade-so-far')).toHaveCount(0);
+    await expect(card).toContainText('Recorded: Again');
   } finally {
     await slow.close();
   }

@@ -2735,6 +2735,16 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - A line with clickable lines only early on: quizzed and browsed as before.
 - Training settings, "From the comments of": "The whole line" brings back every comment's lines.
 
+### A retry's grade, faster and shown as it deepens (PLAN.md §5.319, 2026-12-23)
+
+- On the PC, in a practice game's review: Retry a mistake with a move that isn't the best. Within a second or two "So far: …" should show
+  the grade with its depth, change as the depth rises, and give way to the verdict at depth 22. How long is the whole wait now? In the
+  container it averaged 5 s.
+- Move on (another key move) before the verdict and retry there: it should start at once.
+- The same on the phone (from depth 14, to 20), and on a game card ("Checking deeper…").
+- With Stockfish 19 chosen, Engine settings has "Grades moves": Stockfish 18 (the default), or your version. If a grade looks wrong, note
+  the position, and try it with your version.
+
 ### A game card's move checked deeper (PLAN.md §5.287, 2026-12-15)
 
 - The two cards of 2026-12-15 (26. Qf4 against Ne1, 27. a3 against cxb3), or any card: play a move that isn't the

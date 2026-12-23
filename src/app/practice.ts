@@ -26,7 +26,7 @@ import { keyFen, type PositionKey } from '../core/chess/positionKey.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import type { FromWorker, ToWorker } from '../core/explorer/service.ts';
 import { winPct } from '../core/games/extract.ts';
-import { cardCheckMoves, cardNeedsCheck, judgeMove, moverScore, needsRecheck, RECHECK, recheckMoves, rejudge, type Judged, type MoverLine } from '../core/games/grade.ts';
+import { cardNeedsCheck, comparedMoves, comparedSoFar, judgeMove, moverScore, needsRecheck, RECHECK, recheckMoves, rejudge, SO_FAR, withSoFar, type Judged, type MoverLine, type SoFar } from '../core/games/grade.ts';
 import { deepLines, type DeepEval } from '../core/games/deep.ts';
 import { advantageGrade, BLEND, blendMoves, databaseShare, drawAccepted, explorerTotal, guardCandidates, guardedChoice, guardNeedsBefore, historyEntry, historyOf, maiaPick, temperedOdds, pickExplorerMove, PRACTICE, plyOf, repertoireCheck, repertoireVerdict, resultOf, reviewOf, ruleDraw, startTrack, trackAdvantage, type AdvantageOutcome, type AdvantageTrack, type HistoryEntry, type HistorySource, type PlayedMove, type RepertoireVerdict, type Review } from '../core/games/practice.ts';
 import { readSaved, resumable, type Saved } from '../core/games/resume.ts';
@@ -51,7 +51,8 @@ import { maiaPolicies, maiaPolicy, maiaPrefs } from './maia.ts';
 import { gameBefore } from '../core/maia/history.ts';
 import type { MaiaMove } from '../core/maia/encode.ts';
 import { recordEvent } from './state.ts';
-import { analyseForStorm } from './stormEngine.ts';
+import type { DepthScores } from '../core/engine/search.ts';
+import { analyseForGrade, dropSearch } from './stormEngine.ts';
 import { trainData } from './train.ts';
 import { smallDevice } from './device.ts';
 
@@ -457,7 +458,7 @@ async function opponentChoice(fen: string, o: Opponent, before?: readonly string
   }
   if (m) return { uci: m.uci, source: 'Maia', dbFailed };
   const moves = skip ? legalUcis(pos).filter((u) => !skip.has(u)) : undefined;
-  const a = moves ? await search(fen, 1, 16, 4000, moves) : await analyseForStorm(fen, 1, 16, 4000);
+  const a = moves ? await search(fen, 1, 16, 4000, moves) : await analyseForGrade(fen, 1, 16, 4000);
   const best = a?.lines[0]?.pv[0];
   return best ? { uci: best, source: 'Stockfish', dbFailed } : undefined;
 }
@@ -549,7 +550,7 @@ function played(fen: string, uci: string): { san: string; fen: string } | undefi
 
 /* ------------------------------------------------------------------ judging the user's moves */
 
-const searches = new Map<string, Promise<Awaited<ReturnType<typeof analyseForStorm>>>>();
+const searches = new Map<string, Promise<Awaited<ReturnType<typeof analyseForGrade>>>>();
 /** A position's lines at the judges' depth, kept for the review (its lines and its eval bar ask again). */
 export function analyse(fen: string, lines: number, quick = false) {
   return quick ? search(fen, 1, narrow() ? 16 : 18, ENDGAME_JUDGE_MS, undefined, 'ahead') : search(fen, lines, narrow() ? 16 : 18, 8000);
@@ -563,11 +564,13 @@ export function analyse(fen: string, lines: number, quick = false) {
  */
 const ENDGAME_JUDGE_MS = 3000;
 
-function search(fen: string, lines: number, depth: number, movetime: number, moves?: readonly string[], urgent: boolean | 'ahead' = false) {
-  const key = `${fen}|${lines}|${depth}|${moves?.join(' ') ?? ''}`;
+const searchKey = (fen: string, lines: number, depth: number, moves?: readonly string[]) => `${fen}|${lines}|${depth}|${moves?.join(' ') ?? ''}`;
+
+function search(fen: string, lines: number, depth: number, movetime: number, moves?: readonly string[], urgent: boolean | 'ahead' = false, progress?: (scores: DepthScores) => void) {
+  const key = searchKey(fen, lines, depth, moves);
   let p = searches.get(key);
   if (!p) {
-    p = analyseForStorm(fen, lines, depth, movetime, moves, urgent);
+    p = analyseForGrade(fen, lines, depth, movetime, moves, urgent, progress);
     searches.set(key, p);
     if (searches.size > 80) searches.delete(searches.keys().next().value!);
   }
@@ -636,20 +639,43 @@ export async function judge(fenBefore: string, uci: string, fenAfter: string, re
   return { classification: j.classification, wpDrop: j.wpDrop, cpLoss: j.cpLoss, bestCp: j.bestCp, afterCp: afterCp ?? j.bestCp - j.cpLoss, bestMoveUci: keeping(j.bestMove) ?? '', ...(tb ? { tb } : {}), bestLine: sanLine(fenBefore, best.pv), pvs: lines.map((l) => ({ cp: l.cp, firstMove: l.move })) };
 }
 
+/** The depth from which the background's lines are good enough to name the moves a retry is compared with. */
+const NAMING_DEPTH = 12;
+/** The retry judged now (a new one, or leaving it, counts on), and its check under way. */
+let retryTurn = 0;
+let retryCheck: { fen: string; moves: readonly string[]; depth: number } | undefined;
+
+/** The retry left before its check ended: the check stopped, so the next one doesn't wait for it. */
+export function dropRetryCheck(): void {
+  retryTurn++;
+  const c = retryCheck;
+  if (!c) return;
+  retryCheck = undefined;
+  searches.delete(searchKey(c.fen, c.moves.length, c.depth, c.moves));
+  dropSearch(c.fen, c.moves);
+}
+
+/** What a retry's judge says, `checked` the depth that judged it. */
+type RetryJudged = Partial<PracticeMove> & { checked?: number };
+
 /**
- * A retry in a game's review (§5.288): judged from the position's deep analysis when it has the
- * move at the check's depth or deeper (at once); else, like a game card's move (§5.287), every
- * move but the clear best compared with the lines' moves (the deep ones when deep enough, else the
- * judges' three) in one deeper search; else as any move (`judge`). `checked`: the depth that judged it.
+ * A retry in a game's review (§5.288, §5.319): judged from the position's deep analysis when it has
+ * the move at the check's depth or deeper (at once); else every move but the clear best is compared,
+ * in one search to the check's depth, with the best move known and the one close behind it
+ * (`comparedMoves`): the deep analysis's when it is as deep as the judges, else those the game's own
+ * judge found (`known`, the game's move there), else the deep analysis's as far as it is, so
+ * nothing is searched first. `soFar` is told the grade at each depth from 16 (14 on a phone) while
+ * that search goes on. Only a position with no lines at all is searched for them, as any move is.
  */
-export async function judgeRetry(fenBefore: string, uci: string, fenAfter: string, deep: DeepEval | undefined): Promise<(Partial<PracticeMove> & { checked?: number }) | undefined> {
+export async function judgeRetry(fenBefore: string, uci: string, fenAfter: string, deep: DeepEval | undefined, known?: Pick<PracticeMove, 'pvs' | 'bestMoveUci'>, soFar?: (trail: readonly SoFar[]) => void): Promise<RetryJudged | undefined> {
   const pos = positionOf(fenBefore);
   const after = positionOf(fenAfter);
   if (!pos || !after) return undefined;
   if (after.isEnd()) return judge(fenBefore, uci, fenAfter);
+  const turn = ++retryTurn;
   const judgeD = narrow() ? 16 : 18;
   const checkD = narrow() ? RECHECK.phoneDepth : RECHECK.depth;
-  const of = (lines: readonly MoverLine[], j: Judged, depth: number, pv: readonly string[]): Partial<PracticeMove> & { checked: number } => ({
+  const of = (lines: readonly MoverLine[], j: Judged, depth: number | undefined, pv: readonly string[]): RetryJudged => ({
     classification: j.classification,
     wpDrop: j.wpDrop,
     cpLoss: j.cpLoss,
@@ -658,27 +684,42 @@ export async function judgeRetry(fenBefore: string, uci: string, fenAfter: strin
     bestMoveUci: j.bestMove ?? '',
     bestLine: sanLine(fenBefore, pv),
     pvs: lines.map((l) => ({ cp: l.cp, firstMove: l.move })),
-    checked: depth,
+    ...(depth === undefined ? {} : { checked: depth }),
   });
+  const moverLines = (a: Awaited<ReturnType<typeof analyse>> | undefined): MoverLine[] => (a?.lines ?? []).filter((l) => l.pv.length).map((l) => ({ move: l.pv[0]!, cp: moverScore(l.score, pos.turn) }));
   if (deep && deep.d >= checkD && deep.l.some((l) => l.u === uci)) {
     const lines = deepLines(deep);
     const j = judgeMove(lines, uci, undefined);
     if (j) return of(lines, j, deep.d, deep.l[0]!.pv);
   }
   const useDeep = deep && deep.d >= judgeD;
-  const first = useDeep ? undefined : await analyse(fenBefore, 3);
-  const lines: MoverLine[] = useDeep ? deepLines(deep) : (first?.lines ?? []).filter((l) => l.pv.length).map((l) => ({ move: l.pv[0]!, cp: moverScore(l.score, pos.turn) }));
-  if (lines.length && cardNeedsCheck(lines, uci)) {
-    const moves = cardCheckMoves(lines, uci);
-    const a = await search(fenBefore, moves.length, checkD, RECHECK.movetime, moves, true);
+  // The game's judge gives its lines the best first; one line alone says nothing of the best's lead.
+  const judged = !useDeep && (known?.pvs?.length ?? 0) > 1 ? known!.pvs!.map((l) => ({ move: l.firstMove, cp: l.cp })) : undefined;
+  // A shallow analysis names the moves to compare, and tells nothing by itself (a game reopened from the history).
+  const rough = !useDeep && !judged && deep && deep.d >= NAMING_DEPTH && deep.l.length > 1 ? deepLines(deep) : undefined;
+  const first = useDeep || judged || rough ? undefined : await analyse(fenBefore, 3);
+  if (turn !== retryTurn) return undefined;
+  const lines: MoverLine[] = useDeep ? deepLines(deep) : (judged ?? rough ?? moverLines(first));
+  if (lines.length && (rough || cardNeedsCheck(lines, uci))) {
+    const moves = comparedMoves(lines, uci, rough && known?.bestMoveUci ? known.bestMoveUci : undefined);
+    let trail: readonly SoFar[] = [];
+    const progress = (scores: DepthScores) => {
+      const next = withSoFar(trail, comparedSoFar(scores, moves, pos.turn, narrow() ? SO_FAR.phoneFrom : SO_FAR.from), uci);
+      if (next !== trail) soFar?.((trail = next));
+    };
+    retryCheck = { fen: fenBefore, moves, depth: checkD };
+    const a = await search(fenBefore, moves.length, checkD, RECHECK.movetime, moves, true, progress);
+    // Left for another move or another position: nobody waits for it.
+    if (turn !== retryTurn) return undefined;
+    retryCheck = undefined;
     const reached = a?.lines.length ? Math.min(...a.lines.map((l) => l.depth)) : 0;
-    const deepL = (a?.lines ?? []).filter((l) => l.pv.length).map((l) => ({ move: l.pv[0]!, cp: moverScore(l.score, pos.turn) }));
-    const k = reached >= judgeD ? rejudge(deepL, uci) : undefined;
-    if (k) return of(deepL, k, reached, a!.lines[0]!.pv);
+    const checked = moverLines(a);
+    const k = reached >= judgeD ? rejudge(checked, uci) : undefined;
+    if (k) return of(checked, k, reached, a!.lines[0]!.pv);
   }
-  if (lines.length && lines[0]!.move === uci) {
+  if (!rough && lines.length && lines[0]!.move === uci) {
     const j = judgeMove(lines, uci, undefined);
-    if (j) return of(lines, j, useDeep ? deep.d : (first?.depth ?? judgeD), useDeep ? deep.l[0]!.pv : (first?.lines[0]?.pv ?? []));
+    if (j) return of(lines, j, useDeep ? deep.d : first?.depth, useDeep ? deep.l[0]!.pv : (first?.lines[0]?.pv ?? [uci]));
   }
   return judge(fenBefore, uci, fenAfter);
 }
@@ -1526,7 +1567,7 @@ export const detection = signal<Detection | undefined>(undefined);
 async function scanLines(fen: string, lines: number): Promise<Pv[] | null> {
   const pos = positionOf(fen);
   if (!pos) return null;
-  const a = await analyseForStorm(fen, lines, narrow() ? TACTIC.scanDepth - 1 : TACTIC.scanDepth, 5000);
+  const a = await analyseForGrade(fen, lines, narrow() ? TACTIC.scanDepth - 1 : TACTIC.scanDepth, 5000);
   if (!a) return null;
   return a.lines.filter((l) => l.pv.length).map((l) => ({ cp: moverScore(l.score, pos.turn), firstMove: l.pv[0]! }));
 }

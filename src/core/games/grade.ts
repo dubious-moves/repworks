@@ -122,9 +122,49 @@ export function cardNeedsCheck(lines: readonly MoverLine[], uci: string): boolea
   return !!second && winPct(first.cp) - winPct(second.cp) < CARD_CHECK.clearWp;
 }
 
-/** The moves the card's check compares in one search: the lines' moves, the move played and the game's own move, each once. */
-export function cardCheckMoves(lines: readonly MoverLine[], uci: string, gameUci?: string): string[] {
-  return [...new Set([...lines.map((l) => l.move), uci, ...(gameUci ? [gameUci] : [])])];
+/**
+ * The moves a retry's or a card's check compares (PLAN.md §5.319): the known best, the one behind
+ * it when it is within `nearWp` points of win% (it may be the best a few plies deeper) or when the
+ * move played is the best (its lead is what "Great" reads), the move played, and one more the caller names (a card's game move).
+ * Each move compared costs about a search of its own, and a line further behind never decided a
+ * grade: the others only made the wait longer.
+ */
+export const COMPARE = { nearWp: 3 } as const;
+
+export function comparedMoves(lines: readonly MoverLine[], uci: string, also?: string): string[] {
+  const [first, second] = lines;
+  const near = !!first && !!second && (first.move === uci || winPct(first.cp) - winPct(second.cp) <= COMPARE.nearWp);
+  return [...new Set([...(first ? [first.move] : []), ...(near ? [second.move] : []), uci, ...(also ? [also] : [])])];
+}
+
+/**
+ * A search of `moves` as it stands: every one of them at the deepest depth they all have an exact
+ * score at, the best first; undefined before one from `from` up. A MultiPV search ends an iteration
+ * line by line, so its lines as they stand mix two depths, and a move can stand in two of them.
+ */
+export function comparedSoFar(scores: ReadonlyMap<string, ReadonlyMap<number, { cp?: number; mate?: number }>>, moves: readonly string[], mover: Color, from: number): { depth: number; lines: MoverLine[] } | undefined {
+  const [head, ...rest] = moves.map((m) => scores.get(m));
+  if (!head || rest.some((m) => !m)) return undefined;
+  const depth = Math.max(...[...head.keys()].filter((d) => rest.every((m) => m!.has(d))));
+  if (!(depth >= from)) return undefined;
+  const lines = moves.map((move) => ({ move, cp: moverScore(scores.get(move)!.get(depth)!, mover) })).sort((a, b) => b.cp - a.cp);
+  return { depth, lines };
+}
+
+/** A grade as a check has it at one depth, while it goes on (PLAN.md §5.319): never recorded. */
+export interface SoFar {
+  depth: number;
+  judged: Judged;
+}
+
+/** The depths a check's grade is shown from: below, it says more about the search than about the move. */
+export const SO_FAR = { from: 16, phoneFrom: 14 } as const;
+
+/** `trail` with the check's grade at its newest depth; the same array when there is nothing new. */
+export function withSoFar(trail: readonly SoFar[], at: { depth: number; lines: MoverLine[] } | undefined, uci: string): readonly SoFar[] {
+  if (!at || (trail.length && at.depth <= trail[trail.length - 1]!.depth)) return trail;
+  const judged = judgeMove(at.lines, uci, undefined);
+  return judged ? [...trail, { depth: at.depth, judged }] : trail;
 }
 
 /**
