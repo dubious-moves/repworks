@@ -18585,11 +18585,11 @@ and make a lesson with this new format - that later shows up for me in the app."
 - **The player** (`src/ui/Lesson.tsx`, `#/lesson/<sid>/<lesson id>`; its state `src/core/lessons/player.ts`): the board in
   `.train-board` (so the phone held sideways is the training pages' layout, §5.164), the text under it, "Step N of M", a
   dot a step (a "your move" square; green right the first try, red missed), ⏮ ◀ ▶, Play/Pause (Space) and Speak.
-  - A step's move is played from the board as it stands, animated (350 ms); where the board stands elsewhere (a jump, the
-    first step) the step's start shows half a second first. Back shows a step at once.
+  - A step's move is played from the board as it stands, animated (150 ms, as on every other board; 350 until §5.317);
+    where the board stands elsewhere (a jump, the first step) the step's start shows a quarter of a second first.
   - Arrows and circles are the board's own shapes, filled squares chessground's square marks (`highlight`, a new Board
     prop); dimmed pieces are taken off the board's position and drawn faded over their squares (`ghosts`); hidden pieces
-    are taken off; the material rows still count the whole position (`materialFen`).
+    are taken off; the material rows still count the whole position (`wholeFen`).
   - "Your move": forward waits until it is answered right or shown. A wrong move is taken back, marked red, with the
     lesson's own answer to that move or "Try again", and the hint. Show gives the move(s). Right, the move is played and
     the lesson goes on from the first right move. A dot past an unanswered "your move" goes only as far as it.
@@ -19388,3 +19388,22 @@ less than 1 in 5,000; not from the floor, 1 in 2,500). Until then they made a re
 Checked on the kept inventories and difficulty files of six batches of 1. Nc3 (1,163 rows) against the judge before: with
 `--limits decide` every row the same; without it no drilled reply is cut that was not, 79 of the chapter's drilled replies that were cuts
 stay, and none is newly asked for. Unit tests: `auditLimits.test.ts`.
+
+#### 5.317 A lesson's board animates the move and nothing else, at the app's pace (the owner, 2026-12-23, built)
+
+His words, with two screenshots: "There are some strange animations going on in the lessons when progressing to the next step.
+Also the move/animation speed is too slow for the actual moves."
+
+- **The cause.** A step's faded pieces are not on chessground's board (they are drawn over it, §5.304), and chessground animates by
+  comparing the pieces it holds: when they came back, each flew in from the nearest piece of its kind that had left, so every
+  pawn came out of e2 as e3 was played.
+- **`src/core/board/moveInto.ts`** (pure) compares the whole positions instead (`wholeFen`, `materialFen` before): just before the
+  board is given a step's position, the move's pieces stand where they came from and every other piece where it will stand. A
+  change that is no single move (a jump, a fresh position) is not animated at all. Only a board given a `wholeFen`, a lesson's,
+  goes by it.
+- **The pace.** A move takes 150 ms, as on every other board (350 before), and the pause on a step's start after a jump is 250 ms
+  (500 before), left out where the step's own FEN differs from the board only in its counters.
+- **Fixed beside it:** a lesson's sounds compared the drawn pieces, so a quiet move that faded others sounded as a capture.
+
+Tests: `moveInto.test.ts`, and `lessons.spec.ts` watches every frame of a step on desktop and an emulated phone: only the piece moved
+leaves its square (before the change a2, b2, c2, d4, g2 and h2 did too). Not checked on his devices.

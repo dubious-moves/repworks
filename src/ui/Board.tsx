@@ -11,13 +11,15 @@ import cburnett from '@lichess-org/chessground/assets/chessground.cburnett.css?i
 import type { Api } from '@lichess-org/chessground/api';
 import type { Config } from '@lichess-org/chessground/config';
 import type { DrawBrush, DrawBrushes, DrawShape } from '@lichess-org/chessground/draw';
-import type { Key } from '@lichess-org/chessground/types';
+import { read as readFen } from '@lichess-org/chessground/fen';
+import type { Key, Piece } from '@lichess-org/chessground/types';
 import { createElement } from 'preact';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { Role, SquareName } from 'chessops/types';
 import type { Brush, Shape } from '../core/study/model.ts';
 import { toggleShape } from '../core/study/ops.ts';
 import { BOARD_MAX, BOARD_MIN, boardSize, setBoardSize } from '../app/boardSize.ts';
+import { moveInto } from '../core/board/moveInto.ts';
 import { MATERIAL_ROLES, material } from '../core/chess/material.ts';
 import { sound } from '../app/sound.ts';
 
@@ -70,10 +72,11 @@ export interface BoardProps {
   highlight?: readonly string[];
   /** Pieces drawn faded over their squares (a lesson's dimmed pieces, §5.304): left out of `fen` by the caller. */
   ghosts?: readonly { square: string; role: string; color: 'white' | 'black' }[];
-  /** The position the material rows count, when `fen` leaves pieces out (a lesson's hidden and dimmed ones). */
-  materialFen?: string;
-  /** How long a move's animation takes, ms (150 when not given); read when the board is made. */
-  animationMs?: number;
+  /**
+   * The whole position, when `fen` leaves pieces out (a lesson's hidden and dimmed ones): what the material
+   * rows count and the sounds go by, and what a move is animated from (`moveInto`).
+   */
+  wholeFen?: string;
 }
 
 // The pieces' images, for the board and for the material rows by it, which are not a `.cg-wrap`:
@@ -155,7 +158,7 @@ export function Board(p: BoardProps) {
     let drawing = false;
     const board: Api = Chessground(el.current!, {
       ...config(props.current, toDraw(own(props.current))),
-      animation: { duration: props.current.animationMs ?? 150 },
+      animation: { duration: 150 },
       highlight: { lastMove: true, check: true, ...(props.current.highlight ? { custom: new Map(props.current.highlight.map((sq) => [sq as Key, 'lesson-mark'])) } : {}) },
       drawable: {
         ...config(props.current, toDraw(own(props.current))).drawable,
@@ -227,6 +230,9 @@ export function Board(p: BoardProps) {
     };
   }, []);
 
+  // The positions the last render was given: what a board that leaves pieces out is animated from.
+  const stood = useRef({ fen: p.fen, whole: p.wholeFen });
+
   // In the same commit as the rest of the view, so the board never shows a position the
   // notation has already left.
   useLayoutEffect(() => {
@@ -236,6 +242,17 @@ export function Board(p: BoardProps) {
       delete c.fen;
       delete c.lastMove;
       c.movable = { color: undefined };
+    }
+    const last = stood.current;
+    stood.current = { fen: p.fen, whole: p.wholeFen };
+    const state = api.current?.state;
+    if (state && c.fen && p.wholeFen !== undefined && last.whole !== undefined && (last.fen !== p.fen || last.whole !== p.wholeFen)) {
+      // What stood there: the board's own pieces (a move just made on it is on it already) and those it left out.
+      const drawn = readFen(last.fen);
+      const was = new Map<string, Piece>([...readFen(last.whole)].filter(([sq]) => !drawn.has(sq)));
+      for (const [sq, piece] of state.pieces) was.set(sq, piece);
+      state.animation.current = undefined;
+      state.pieces = moveInto(was, readFen(p.wholeFen), readFen(p.fen)) as Map<Key, Piece>;
     }
     api.current?.set(c);
     // A premove played or dropped by the game is taken off the board too, and one left on a board
@@ -248,16 +265,17 @@ export function Board(p: BoardProps) {
 
   // Sounds (§5.159): a move or a capture as the position goes one ply on, whoever made it; stepping
   // back, jumping, or a new card makes none.
-  const lastFen = useRef(p.fen);
+  const whole = p.wholeFen ?? p.fen;
+  const lastFen = useRef(whole);
   useEffect(() => {
     const was = lastFen.current;
-    lastFen.current = p.fen;
-    if (was === p.fen || !p.lastMove) return;
+    lastFen.current = whole;
+    if (was === whole || !p.lastMove) return;
     const a = plyOf(was);
-    const b = plyOf(p.fen);
+    const b = plyOf(whole);
     if (a === undefined || b !== a + 1) return;
-    sound(piecesIn(p.fen) < piecesIn(was) ? 'capture' : 'move');
-  }, [p.fen]);
+    sound(piecesIn(whole) < piecesIn(was) ? 'capture' : 'move');
+  }, [whole]);
 
   return (
     <div class={`board${p.drawMode ? ' board-draw' : ''}`} ref={wrap}>
@@ -267,7 +285,7 @@ export function Board(p: BoardProps) {
       {p.miss && <Miss key={p.miss.key} uci={p.miss.uci} orientation={p.orientation} />}
       {p.promotion && <PromotionChoice {...p.promotion} orientation={p.orientation} />}
       {!!p.ghosts?.length && <Ghosts ghosts={p.ghosts} orientation={p.orientation} />}
-      <Material fen={p.materialFen ?? p.fen} orientation={p.orientation} />
+      <Material fen={p.wholeFen ?? p.fen} orientation={p.orientation} />
       <Resize board={wrap} />
     </div>
   );

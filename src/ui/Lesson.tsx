@@ -52,7 +52,9 @@ const positionOf = (fen: string) => {
 };
 
 /** How long the board rests on a step's start before its move is played, after a jump to it. */
-const BEFORE_MS = 500;
+const BEFORE_MS = 250;
+/** A FEN's pieces and side to move: what the board shows of it, whatever its counters. */
+const placed = (fen: string) => fen.split(' ', 2).join(' ');
 
 function Player(props: { lesson: Lesson }) {
   const { lesson } = props;
@@ -83,7 +85,7 @@ function Player(props: { lesson: Lesson }) {
   const [, tick] = useState(0);
   if (view.current.at !== s.at) {
     const fwd = s.at > view.current.at;
-    view.current = { at: s.at, fen: view.current.fen, before: !!step.move && fwd && view.current.fen !== step.before };
+    view.current = { at: s.at, fen: view.current.fen, before: !!step.move && fwd && placed(view.current.fen) !== placed(step.before) };
   }
   const before = view.current.before;
   const entered = useRef(-1);
@@ -242,7 +244,7 @@ function Player(props: { lesson: Lesson }) {
         <div class={`train-board${step.mistake ? ' lesson-mistake' : ''}`}>
           <Board
             fen={boardFen}
-            materialFen={fen}
+            wholeFen={fen}
             orientation={lesson.side}
             turn={pos?.turn ?? 'white'}
             dests={dests}
@@ -254,7 +256,6 @@ function Player(props: { lesson: Lesson }) {
             onMove={onBoardMove}
             highlight={before ? [] : step.highlight}
             ghosts={ghosts}
-            animationMs={350}
             {...(wrong ? { miss: { uci: wrong.uci, key: String(wrong.key) } } : {})}
             {...(right ? { celebrate: { square: step.ask!.moves[0]!.uci.slice(2, 4), key: `${s.at}` } } : {})}
             promotion={promotion && { dest: promotion.dest, onPick: (role) => (setPromotion(undefined), role && onMove(promotion.orig, promotion.dest, role)) }}

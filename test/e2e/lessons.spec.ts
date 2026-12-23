@@ -253,3 +253,55 @@ test('a mistake line (§5.306): a red banner naming the wrong move, the board fr
   await expect(page.getByTestId('lesson-mistake')).toHaveCount(0);
   await expect(page.locator('.train-board.lesson-mistake')).toHaveCount(0);
 });
+
+test('a move played as faded pieces come back (§5.317): only the piece moved is animated, and quickly; a jump animates nothing', async ({ page }) => {
+  const id = 'moves-only';
+  const text = lessonText({
+    id,
+    title: 'Only the move',
+    steps: [
+      { moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5', text: 'Three pieces look at e4.', focus: ['c3', 'e2', 'f2', 'd5', 'f5', 'f6'] },
+      { move: 'e3', text: '4. e3 frees the bishop.' },
+      { move: 'e6', text: '4...e6.', focus: ['e6', 'e3', 'd4'] },
+      { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', text: 'The start again.' },
+    ],
+  });
+  await setUp(page, [[`lessons/${LESSON_SID}/${id}.json`, text]]);
+  await page.evaluate((h) => (location.hash = h), `#/lesson/${LESSON_SID}/${id}`);
+  const lesson = page.getByTestId('lesson');
+  await expect(lesson).toHaveAttribute('data-step', '0');
+  await expect(page.locator('cg-board piece')).toHaveCount(6);
+  // Steps on and watches every frame for 700 ms: the squares whose piece stood off its own square, and until when.
+  const step = () =>
+    page.evaluate(async () => {
+      const board = document.querySelector('cg-board')!;
+      const off = new Set<string>();
+      let until = 0;
+      document.querySelector<HTMLElement>('[data-testid="lesson-next"]')!.click();
+      const from = performance.now();
+      while (performance.now() - from < 700) {
+        await new Promise(requestAnimationFrame);
+        const b = board.getBoundingClientRect();
+        for (const el of board.querySelectorAll<HTMLElement & { cgKey: string }>('piece:not(.fading)')) {
+          const r = el.getBoundingClientRect();
+          const x = (r.left - b.left) / (b.width / 8) - (el.cgKey.charCodeAt(0) - 97);
+          const y = (r.top - b.top) / (b.height / 8) - (8 - Number(el.cgKey[1]));
+          if (Math.abs(x) + Math.abs(y) < 0.05) continue;
+          off.add(el.cgKey);
+          until = performance.now() - from;
+        }
+      }
+      return { off: [...off], until };
+    });
+  const e3 = await step();
+  await expect(lesson).toHaveAttribute('data-step', '1');
+  await expect(page.locator('cg-board piece')).toHaveCount(32);
+  expect(e3.off).toEqual(['e3']);
+  expect(e3.until).toBeLessThan(330);
+  const e6 = await step();
+  await expect(page.locator('cg-board piece')).toHaveCount(3);
+  expect(e6.off).toEqual(['e6']);
+  const start = await step();
+  await expect(page.locator('cg-board piece')).toHaveCount(32);
+  expect(start.off).toEqual([]);
+});

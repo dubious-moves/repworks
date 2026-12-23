@@ -2849,6 +2849,8 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 
 ### Lessons made from his training misses (PLAN.md §5.304, 2026-12-20)
 
+- (§5.317, 2026-12-23) Stepping on, only the piece moved should slide, as fast as on the other boards; faded pieces come back
+  in place. Say if a move is now too quick to follow, or still too slow.
 - After a sync, the home page should show a "Lessons" card with the new lessons of 1. Nc3 (made from your misses in Jobava
   simplified); the study page's "Lessons" (under the Review panel) and the checklist items whose lines hold a lesson's
   position should list them too, marked new.
