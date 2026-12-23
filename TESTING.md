@@ -2898,3 +2898,11 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - A mistake line in an idea lesson shows a move that tempts (a card's own side line, or what players of your strength
   play 15% of the time or more): say if one of them is a move you would never consider.
 
+### Practical's "searching deeper…" (PLAN.md §5.318, 2026-12-23)
+
+- On the PC, with the local index: step quickly through a line, stop, and watch the Practical values: the small "d3" should give
+  way to the final values in about 15 to 20 s.
+- Hover (or tap) a value while its "d3" shows: it should say what it waits for ("searching depth 5: waiting for ChessDB (12), Maia
+  (30)"). If it stands still for a minute, say what that line reads: it names what holds it.
+- With Lichess's explorer (the phone): the line should give the requests to go and a time that is about right; where the next depth
+  costs more than the budget the values should be final within seconds, and say what it would take.

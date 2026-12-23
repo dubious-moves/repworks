@@ -14,9 +14,10 @@ import { parseSan } from 'chessops/san';
 import { standardUci } from '../chess/uci.ts';
 import { trailBefore } from '../maia/history.ts';
 import { STORM } from '../storm/config.ts';
-import { LICHESS_RATE, OWN_BURST, type LimiterSnapshot, type Now, type Sleep } from './limiter.ts';
+import { createLimiter, LICHESS_RATE, OWN_BURST, type LimiterSnapshot, type Now, type Sleep } from './limiter.ts';
 import { createProviders, localAddress, SAME_CP, TTL, type CompactExplorer, type ExplorerCache, type ExplorerFilter, type Http, type ProviderStats } from './providers.ts';
-import { createPreviewedSearch, type Budget, type RootSearch } from './rounds.ts';
+import { createPreviewedSearch, type Budget, type RootSearch, type RoundProgress } from './rounds.ts';
+import type { SearchWait } from './details.ts';
 import { fenKey, type ChessdbAnswer, type ChessdbLine, type ChessdbMove, type MaiaMove, type PeError, type RowResult, type SearchOptions, type SearchProvider } from './search.ts';
 
 export const DEFAULT_BUDGET = 60; // uncached explorer requests per root position
@@ -27,6 +28,12 @@ export const ANALYSE_MAX = 30; // ChessDB analysis requests per root position
  * least that can settle an answer.
  */
 export const PANEL_RECHECKS = [TTL.settle, 2 * TTL.settle, 4 * TTL.settle];
+/**
+ * Maia's positions asked at once by the search (PLAN.md §5.318): the batch running and the next, the rest
+ * waiting here, where those of a position left are dropped; in Maia's own queue they were all run, ahead
+ * of the next position's.
+ */
+export const MAIA_IN_FLIGHT = 16;
 /** The panel asks the position after the best move for at most this many best moves a visit. */
 export const DEEPER_MAX = 3;
 
@@ -77,6 +84,8 @@ export type ToWorker =
    */
   | { type: 'search'; gen: number; rootFen: string; rows: string[]; remove?: string[]; shares: Record<string, number>; before?: string[] }
   | { type: 'stats' }
+  /** Now and then, from the worker's clock: say what a running search waits for (§5.318). */
+  | { type: 'tick' }
   /**
    * The storm's gather (§5.42): a position's games at the storm's relaxed filter (every speed,
    * ratings 1000–2500) with the games it names; Lichess's explorer always, under the panel.
@@ -110,6 +119,8 @@ export type FromWorker =
   | { type: 'line'; id: number; line: ChessdbLine }
   /** A row's value; `pass: 'maia'` for the Maia preview's (§5.34). */
   | { type: 'update'; gen: number; root: string; san: string; result: RowResult; pass?: 'maia' }
+  /** What the Practical search is waiting for (§5.318), after each of its Lichess requests and at each pause. */
+  | { type: 'progress'; gen: number; wait: SearchWait }
   /** Lichess asked to slow down: every queued explorer request waits this long. */
   | { type: 'paused'; ms: number }
   | { type: 'stats'; stats: ProviderStats; pausedFor: number; cache: Record<string, number> | null }
@@ -134,6 +145,8 @@ export interface ServiceOptions {
   /** Maia's policy at a position and rating, or null when Maia can't answer (§5.34). */
   /** `before`: the positions that led to `fen`, oldest first, for the 23M Maia (§5.190). */
   maia?(fen: string, elo: number, before?: string[]): Promise<MaiaMove[] | null>;
+  /** Maia's positions asked at once, MAIA_IN_FLIGHT when not given: the scripts, which leave no position, ask in larger batches. */
+  maiaInFlight?: number;
   /** ChessDB lookups in flight (providers.ts, §5.253); the app leaves it at the default. */
   cdbInFlight?: number;
 }
@@ -160,12 +173,17 @@ function play(fen: string, san: string): { fen: string; uci: string } {
 export function createExplorerService(o: ServiceOptions): ExplorerService {
   let config = DEFAULT_CONFIG;
   const stats: ProviderStats = {};
+  const maiaLane = createLimiter(o.maiaInFlight ?? MAIA_IN_FLIGHT);
 
   // A 429 is told to the panel, which then says why nothing comes (the providers wait it out).
   const http: Http = (url, init) =>
     o.http(url, init).then((res) => {
       if (res.status === 429 && url.startsWith('https://explorer.lichess.org')) o.post({ type: 'paused', ms: 60000 });
-      if (url.startsWith('https://explorer.lichess.org')) saveLimiter();
+      if (url.startsWith('https://explorer.lichess.org')) {
+        saveLimiter();
+        // Once the answer has been read, and a refusal has paused the lane.
+        void Promise.resolve().then(postProgress);
+      }
       return res;
     });
 
@@ -179,8 +197,26 @@ export function createExplorerService(o: ServiceOptions): ExplorerService {
     ratePerMin: LICHESS_RATE,
     burst: OWN_BURST,
     localExplorer: () => config.local,
+    onChessdbPause: () => postProgress(),
     ...(o.cdbInFlight !== undefined ? { cdbInFlight: o.cdbInFlight } : {}),
   });
+
+  /*
+   * What the search waits for (PLAN.md §5.318). Lichess's part is an estimate: the requests queued
+   * and those the round is still to make, at the bucket's rate. Sent when something changes, and on
+   * the worker's tick.
+   */
+  function postProgress() {
+    const p = st.search?.progress();
+    if (!p) return;
+    const now = o.now();
+    const cdb = providers.chessdbPausedFor();
+    const lichess = providers.pausedFor();
+    const local = !!localAddress(config.local);
+    const left = local ? 0 : providers.queued() + Math.max(0, p.expected - p.asked);
+    const ms = left ? lichess + (Math.max(0, left - providers.limiterSnapshot().tokens) * 60000) / LICHESS_RATE : 0;
+    o.post({ type: 'progress', gen: st.gen, wait: { depth: p.depth, left, until: now + ms, ...providers.pending(), maia: maiaLane.pending(), ...(lichess > 0 && !local ? { lichessPause: now + lichess } : {}), ...(cdb > 0 ? { chessdbPause: now + cdb } : {}) } });
+  }
 
   // The bucket after explorer requests, for the page to keep across reloads (a worker has no
   // sessionStorage); at most once a second.
@@ -390,7 +426,7 @@ export function createExplorerService(o: ServiceOptions): ExplorerService {
 
   // gen: the current root generation. search: that root's rounds, shared by all its rows,
   // including ones added later by a click.
-  const st: { gen: number; search: { add(sans: string[]): void; remove(san: string): boolean } | null; root: string } = { gen: 0, search: null, root: '' };
+  const st: { gen: number; search: { add(sans: string[]): void; remove(san: string): boolean; progress(): RoundProgress | null } | null; root: string } = { gen: 0, search: null, root: '' };
 
   function startRoot(gen: number, rootFen: string, shares: Record<string, number>, rootBefore: readonly string[] = []) {
     const rootStale = () => gen < st.gen;
@@ -466,7 +502,8 @@ export function createExplorerService(o: ServiceOptions): ExplorerService {
           } catch {
             before = undefined; // a move that isn't legal here: asked without
           }
-          return ask!(fen, maiaElo, before).catch(() => null);
+          // The preview's behind the search's own.
+          return maiaLane(() => ask!(fen, maiaElo, before), isStale, pass === 'maia' ? 0 : 1).catch(() => null);
         };
       }
       return provider;
@@ -517,6 +554,7 @@ export function createExplorerService(o: ServiceOptions): ExplorerService {
         search.add(sans);
       },
       remove: (san: string) => (search ? search.remove(san) : false),
+      progress: () => (search ? search.progress() : null),
     };
   }
 
@@ -566,6 +604,8 @@ export function createExplorerService(o: ServiceOptions): ExplorerService {
           return gamePgns(msg.id, msg.ids, !!msg.masters);
         case 'scores':
           return scores(msg.id, msg.fen);
+        case 'tick':
+          return postProgress();
         case 'stats':
           void (o.cache.count ? o.cache.count() : Promise.resolve(null)).then((cache) => o.post({ type: 'stats', stats: { ...stats }, pausedFor: providers.pausedFor(), cache }));
           return;

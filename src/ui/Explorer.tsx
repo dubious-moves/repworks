@@ -22,7 +22,7 @@ import { equalDetails, equalPrepared, equalPreparedLine, equalScore, FOLLOW, fol
 import { equalMargin, gamesMargin, marginText, preparedMargin, topLine, topOf, type Scored } from '../core/explorer/margin.ts';
 import { autoRows, bestOf } from '../core/explorer/rows.ts';
 import { expectedScore, moveKey, type RowResult, type Split } from '../core/explorer/search.ts';
-import { cellOf, computeRow, excludedAt, practicalAt, practicalOff, practicalVersion, practicalView, previewOn, showsMaia, toggleExclude, type CellState } from '../app/practical.ts';
+import { cellOf, computeRow, excludedAt, practicalAt, practicalOff, practicalVersion, practicalView, previewOn, showsMaia, toggleExclude, waitingText, type CellState } from '../app/practical.ts';
 import type { PositionKey } from '../core/chess/positionKey.ts';
 import type { Occurrence } from '../core/repertoire/index.ts';
 import type { Chapter } from '../core/study/model.ts';
@@ -259,7 +259,8 @@ export function Explorer(props: { chapter: Chapter; path: Path; look?: Look }) {
   const best = bestOf(values);
   // Green in Maia's view: the best among its values (q_extension's peRenderMaia).
   const maiaBest = bestOf([...cells.values()].filter((c) => !c.excluded && c.maia?.state === 'value').map((c) => c.maia!));
-  const detail: DetailOptions = { replyThreshold: p.replyThreshold, minGames: p.minGames, filter: filterLabel(p.speeds, p.ratings), analyse: p.analyse };
+  const waiting = waitingText();
+  const detail: DetailOptions = { replyThreshold: p.replyThreshold, minGames: p.minGames, filter: filterLabel(p.speeds, p.ratings), analyse: p.analyse, ...(waiting ? { waiting } : {}) };
   // The Score header's switch: the games' own results, at equal ratings (§5.126), or the prepared
   // split on the chapter's side's rows that have one. Prepared without the Practical column is the games.
   const view: ScoreView = p.scoreView === 'prepared' && !prac ? 'games' : p.scoreView;

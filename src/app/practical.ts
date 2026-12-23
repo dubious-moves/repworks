@@ -5,6 +5,7 @@
 // instant, and a row left before it finished resumes.
 import { signal } from '@preact/signals';
 import { fenKey, type RowResult } from '../core/explorer/search.ts';
+import { waitText, type SearchWait } from '../core/explorer/details.ts';
 import type { FromWorker } from '../core/explorer/service.ts';
 import { maiaSearchKey, onWorker, postToWorker, prefs } from './explorer.ts';
 
@@ -19,6 +20,10 @@ const queued = new Set<string>();
 const excluded = new Set<string>();
 let gen = 0;
 let root: string | null = null;
+
+/** What the running search waits for, and which search said so (§5.318). */
+let waiting: { gen: number; wait: SearchWait } | undefined;
+export const waitingText = (): string | undefined => (waiting?.gen === gen ? waitText(waiting.wait, Date.now()) : undefined);
 
 /** Raised on every change, so the column redraws. */
 export const practicalVersion = signal(0);
@@ -163,6 +168,12 @@ prefs.subscribe(reconfigured);
 maiaSearchKey.subscribe(reconfigured);
 
 onWorker((m: FromWorker) => {
+  if (m.type === 'progress') {
+    const was = waitingText();
+    waiting = { gen: m.gen, wait: m.wait };
+    if (waitingText() !== was) changed();
+    return;
+  }
   if (m.type !== 'update') return;
   const key = `${m.root}|${m.san}`;
   if (m.pass === 'maia') {

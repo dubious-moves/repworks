@@ -46,6 +46,12 @@ const CDB_RETRY_MS = 1500; // after 1.5 s and then 3 s
 export const CDB_IN_FLIGHT = 3;
 export const CDB_PAUSE_MS = 30000;
 
+/**
+ * The local explorer's requests open at once (PLAN.md §5.318), as scripts/local-gate.ts has it: the
+ * server answers one after another, and those of a position left are dropped while they wait here.
+ */
+export const LOCAL_IN_FLIGHT = 4;
+
 /*
  * ChessDB's rate limit (PLAN.md §5.234). It refuses with HTTP 429, or at HTTP 200 with a body such as
  * `{"status":"rate limit exceeded"}` (seen on the owner's PC, 2026-11-30, two Practical processes side
@@ -330,6 +336,8 @@ export interface ProvidersOptions {
   localExplorer?: string | (() => string);
   /** ChessDB lookups in flight, 1 to CDB_IN_FLIGHT (the default and the most): fewer when another process asks ChessDB too (§5.253). */
   cdbInFlight?: number;
+  /** ChessDB refused a lookup for its rate limit: the lane waits this long (ms). */
+  onChessdbPause?(ms: number): void;
 }
 
 /** The ChessDB lane's width: a whole number from 1 to CDB_IN_FLIGHT, else CDB_IN_FLIGHT. */
@@ -350,6 +358,10 @@ export interface Providers {
   testToken(token: string): Promise<{ ok: boolean; status: number }>;
   localInfo(address: string): Promise<LocalInfo>;
   pausedFor(): number;
+  /** Requests in flight or waiting: ChessDB's and the local explorer's (§5.318). */
+  pending(): { chessdb: number; local: number };
+  /** How long ChessDB's lookups still wait after a rate-limit refusal (ms). */
+  chessdbPausedFor(): number;
   sweep(): void;
   queued(): number;
   setRate(r: number): void;
@@ -369,6 +381,7 @@ export function createProviders(o: ProvidersOptions): Providers {
   const stats = o.stats || {};
   const lichess = createRateLimiter({ now: o.now, sleep: o.sleep, ratePerMin: o.ratePerMin, burst: o.burst });
   const cdbLane = createLimiter(cdbLaneWidth(o.cdbInFlight));
+  const localLane = createLimiter(LOCAL_IN_FLIGHT);
   const sleep = o.sleep;
   let cdbPausedUntil = 0;
   let cdbPauseFrom = -Infinity; // when the last pause began
@@ -415,6 +428,7 @@ export function createProviders(o: ProvidersOptions): Providers {
             cdbStrikes++;
             cdbPauseFrom = now();
             cdbPausedUntil = now() + Math.min(CDB_PAUSE_MAX_MS, CDB_PAUSE_MS * 2 ** (cdbStrikes - 1));
+            o.onChessdbPause?.(cdbPausedUntil - now());
           }
           const e = HttpError(429, 'ChessDB refused the request for its rate limit');
           e.rateLimited = true;
@@ -452,21 +466,23 @@ export function createProviders(o: ProvidersOptions): Providers {
     const ctx = context || {};
     // Masters is Lichess's even with a local explorer: the local index is a month of Lichess games.
     const local = filter.db === 'masters' || filter.games ? '' : localAddress(typeof o.localExplorer === 'function' ? o.localExplorer() : o.localExplorer);
-    if (local) return localExplorer(local, fen, filter, ctx);
+    if (local) return localExplorer(local, fen, filter, isStale, ctx);
     const key = fenKey(fen) + '#' + filterHash(filter);
     const counts = ctx.counts || {};
     return o.cache.get('explorer', key, TTL.explorer).then((hit) => {
       const joined = hit ? undefined : join<CompactExplorer>('x' + key, isStale, ctx.priority);
       if (hit || joined) {
         counts.hits = (counts.hits || 0) + 1;
+        counts.onCount?.();
         return (hit as CompactExplorer) || joined!;
       }
       counts.misses = (counts.misses || 0) + 1;
       const budget = ctx.budget;
       if (budget) {
-        if (!ctx.exempt && budget.spent >= budget.limit) throw BudgetOut();
+        if (!ctx.exempt && budget.spent >= (budget.hard ?? budget.limit)) throw BudgetOut();
         budget.spent++;
       }
+      counts.onCount?.();
       const p = once<CompactExplorer>('x' + key, isStale, ctx.priority, (stale) => {
         const out: { job: { priority: number } | null } = { job: null };
         const attempt = (): Promise<CompactExplorer> => {
@@ -525,22 +541,26 @@ export function createProviders(o: ProvidersOptions): Providers {
    * key. For the budget estimate in rounds.ts an answer counts as a cache hit, since it costs no
    * Lichess request.
    */
-  function localExplorer(address: string, fen: string, filter: ExplorerFilter, ctx: ExplorerContext): Promise<CompactExplorer> {
+  function localExplorer(address: string, fen: string, filter: ExplorerFilter, isStale: (() => boolean) | undefined, ctx: ExplorerContext): Promise<CompactExplorer> {
     const counts = ctx.counts || {};
     counts.hits = (counts.hits || 0) + 1;
+    counts.onCount?.();
     const url = localExplorerUrl(fen, filter, address);
-    return once<CompactExplorer>('l' + url, undefined, 0, () => {
-      bump('localRequests');
-      return Promise.resolve()
-        .then(() => o.http(url))
-        .catch((e: unknown) => {
-          throw HttpError(0, 'local explorer not answering at ' + address + ' (' + ((e as Error)?.message || e) + ')');
+    return once<CompactExplorer>('l' + url, isStale, ctx.priority, (stale) => {
+      const ask = () => {
+        bump('localRequests');
+        return Promise.resolve()
+          .then(() => o.http(url))
+          .catch((e: unknown) => {
+            throw HttpError(0, 'local explorer not answering at ' + address + ' (' + ((e as Error)?.message || e) + ')');
         })
-        .then((res) => {
-          if (!res.ok) throw HttpError(res.status, 'local explorer');
-          return res.json();
+          .then((res) => {
+            if (!res.ok) throw HttpError(res.status, 'local explorer');
+            return res.json();
         })
-        .then(compactExplorer);
+          .then(compactExplorer);
+      };
+      return localLane(ask, stale, ctx.priority);
     });
   }
 
@@ -749,6 +769,8 @@ export function createProviders(o: ProvidersOptions): Providers {
     testToken,
     localInfo: (address) => localInfo(o.http, address),
     pausedFor: lichess.pausedFor,
+    pending: () => ({ chessdb: cdbLane.pending(), local: localLane.pending() }),
+    chessdbPausedFor: () => Math.max(0, cdbPausedUntil - now()),
     sweep: lichess.sweep,
     queued: lichess.queued,
     setRate: lichess.setRate,

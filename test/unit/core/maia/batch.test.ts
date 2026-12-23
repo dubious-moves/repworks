@@ -63,3 +63,13 @@ test('a failed run rejects its batch, and later asks run again', async () => {
   await assert.rejects(b, /no model/);
   assert.equal(w.runs.length, 2);
 });
+
+test('asks for later run after every other, the newest first; one asked again for now moves up (§5.318)', async () => {
+  const w = world();
+  const later = [1100, 1200, 1300, 1400].map((elo) => w.batch.ask(START, elo, undefined, true));
+  const now = w.batch.ask(E4, 2000);
+  const sooner = w.batch.ask(START, 1100);
+  w.turn();
+  await Promise.all([...later, now, sooner]);
+  assert.deepEqual(w.runs, [[2000, 1100], [1400, 1300], [1200]]);
+});

@@ -402,6 +402,7 @@ export interface Switch {
 interface SearchStats {
   positions: number;
   frontier: number;
+  asks: number;
   switches: Switch[];
   analysing: number;
   maiaMissing: boolean;
@@ -430,6 +431,9 @@ interface Up {
  * One makeSearch is one iteration. Its stats:
  *   positions  opponent nodes visited (after the per-iteration memo)
  *   frontier   nodes a deeper iteration would open up; 0 means deepening is pointless
+ *   asks       the explorer calls a deeper iteration would add, as far as this one can tell (§5.318): one for
+ *              each reply of the frontier and one for each of my moves it would compare, none where the
+ *              explorer is skipped. A switch to another of my moves adds more, which nothing knows yet
  *   switches   my-nodes where the practical pick differs from the ChessDB best
  *   analysing  positions and moves the search wanted an eval for and ChessDB had none; each is
  *              handed to provider.analyse, so a later search can use it
@@ -438,6 +442,10 @@ function makeSearch(provider: SearchProvider, opts: SearchOptions, rootSide: Sid
   // Per iteration, keyed by position and remaining depth: a transposition inside the row's tree is
   // searched once. Reach is not in the key; the first path to arrive decides the pruning.
   const memo = new Map<string, Promise<SearchNode>>();
+
+  // Whether an opponent node reached by a move with this many games asks the explorer (opponentNodeRaw).
+  const asksExplorer = (hint: number | undefined): boolean =>
+    !opts.maiaOnly && (!!opts.explorerFree || hint == null || hint >= (!!opts.maia && typeof provider.maia === 'function' ? opts.maiaOnlyBelow : opts.skipExplorerBelow));
 
   // After the first failure the rest of the iteration is abandoned, rather than running on in the
   // background and spending requests on a result nobody will see.
@@ -521,7 +529,7 @@ function makeSearch(provider: SearchProvider, opts: SearchOptions, rootSide: Sid
     stats.positions++;
     const info: SearchInfo = { reach, plies, ...(lead ? { moves: [lead, ...path] } : {}) };
     const useMaia = !!opts.maia && typeof provider.maia === 'function';
-    const skipEx = !!opts.maiaOnly || (!opts.explorerFree && hint != null && hint < (useMaia ? opts.maiaOnlyBelow : opts.skipExplorerBelow));
+    const skipEx = !asksExplorer(hint);
     return Promise.all([skipEx ? null : provider.explorer(pos, info), provider.chessdb(pos, info)])
       .catch(fail)
       .then((r) => {
@@ -657,7 +665,10 @@ function makeSearch(provider: SearchProvider, opts: SearchOptions, rootSide: Sid
           const out: ReplyNode = { san: m.san, share, games: m.games, g: m.g, mw: m.mw, v: childLeaf, expanded: false, maiaOnly: m.g === 0, cnt: m.cnt };
           const rdr = drawRateOf(m.cnt, dr);
           if (!worth || depthLeft <= 1) {
-            if (worth) stats.frontier++; // only depth held it back
+            if (worth) {
+              stats.frontier++; // only depth held it back
+              if (asksExplorer(m.g)) stats.asks++;
+            }
             return prepLeaf(out, m.cnt, rdr);
           }
           const next = provider.child(pos, m.san);
@@ -808,7 +819,10 @@ function makeSearch(provider: SearchProvider, opts: SearchOptions, rootSide: Sid
           });
         }
         if (!alts.length || cmpDepth < 1) {
-          if (alts.length) stats.frontier++; // the next iteration compares them
+          if (alts.length) {
+            stats.frontier++; // the next iteration compares them
+            if (asksExplorer(hint)) stats.asks += alts.length;
+          }
           return deep(best).then(done(best, !within.length ? 'only' : rare ? 'rare' : 'last'));
         }
 
@@ -869,6 +883,8 @@ export interface RowResult {
   games?: number;
   positions?: number;
   frontier?: number;
+  /** Explorer calls the next depth would add, as far as this one can tell (§5.318). */
+  asks?: number;
   analysing?: number;
   maia?: number;
   maiaElo?: number | null;
@@ -887,6 +903,8 @@ export interface RowResult {
   final?: boolean;
   complete?: boolean;
   stopped?: string;
+  /** Stopped on the budget: the explorer requests the next depth would take, about (§5.318). */
+  needs?: number;
 }
 
 /*
@@ -897,7 +915,7 @@ export interface RowResult {
 export function evaluateRow(provider: SearchProvider, rootFen: string, san: string, plies: number, options?: Partial<SearchOptions>): Promise<RowResult> {
   const opts: SearchOptions = { ...PE_DEFAULTS, ...(options || {}) };
   const rootSide = sideToMove(rootFen);
-  const stats: SearchStats = { positions: 0, frontier: 0, switches: [], analysing: 0, maiaMissing: false, failed: null };
+  const stats: SearchStats = { positions: 0, frontier: 0, asks: 0, switches: [], analysing: 0, maiaMissing: false, failed: null };
   let rowFen: string;
   try {
     rowFen = provider.child(rootFen, san);
@@ -917,6 +935,7 @@ export function evaluateRow(provider: SearchProvider, rootFen: string, san: stri
       games: n.games!,
       positions: stats.positions,
       frontier: stats.frontier,
+      asks: stats.asks,
       analysing: stats.analysing,
       maia: n.maia || 0,
       maiaElo: opts.maia ? opts.maiaElo : null,

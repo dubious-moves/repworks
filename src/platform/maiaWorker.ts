@@ -44,6 +44,9 @@ function newBatch() {
       };
     },
     defer: (fn) => setTimeout(fn, 0),
+    // On the processor a position costs the same in a batch of 8 as of 32 (94 and 98 ms, §5.318), and the
+    // next ask waits for 0.8 s, not 3; the graphics processor gains from the larger one.
+    maxBatch: () => (opened?.gpu?.used ? 32 : 8),
   });
 }
 
@@ -136,7 +139,7 @@ async function handle(m: ToMaia, reply: (r: FromMaia) => void): Promise<void> {
         after.play(move);
         if (after.isCheckmate()) scores[san] = 1;
         else if (after.isEnd()) scores[san] = 0.5;
-        else scores[san] = 1 - (await batch.ask(after, m.elo, beforeChild(m.before, m.fen))).value;
+        else scores[san] = 1 - (await batch.ask(after, m.elo, beforeChild(m.before, m.fen), true)).value;
       }),
     );
     reply({ type: 'scores', id: m.id, scores });

@@ -4,7 +4,7 @@
 // the page hands over (`maiaPort`), as q_extension's background asked the tab for Maia.
 import { createExplorerService, type ToWorker } from '../core/explorer/service.ts';
 import type { MaiaMove } from '../core/explorer/search.ts';
-import { CHESSDB_URL, EXPLORER_BASE } from '../core/explorer/providers.ts';
+import { CHESSDB_URL } from '../core/explorer/providers.ts';
 import type { FromMaia } from '../core/maia/protocol.ts';
 import { createExplorerCache } from './explorerCache.ts';
 
@@ -51,16 +51,19 @@ function askMaia(fen: string, elo: number, before?: string[]): Promise<MaiaMove[
 }
 
 // A request that never settles would hold the explorer's single lane for good, and the panel would
-// say "Asking…" from then on: an explorer or ChessDB answer not come in 30 s is given up (the panel
-// then offers Retry). The game exports are left alone: a long one takes its time.
+// say "Asking…" from then on: an explorer answer (Lichess's or a local one's) not come in 30 s is given up
+// (the panel then offers Retry). The game exports are left alone: a long one takes its time.
+// ChessDB answers in a third of a second and is asked twice more, so a lookup that hangs is given up
+// sooner: at 30 s each, one held a whole Practical round for up to a minute and a half (§5.318).
 const TIMEOUT_MS = 30_000;
-const timed = (url: string) => url.startsWith(EXPLORER_BASE) || url.startsWith(CHESSDB_URL);
+const CHESSDB_TIMEOUT_MS = 10_000;
+const timeoutOf = (url: string) => (url.startsWith(CHESSDB_URL) ? CHESSDB_TIMEOUT_MS : url.startsWith('https://lichess.org/') ? undefined : TIMEOUT_MS);
 
 // Offline mode (PLAN.md §5.203), as the page says: nothing is asked, kept answers still serve.
 let offline = false;
 
 const service = createExplorerService({
-  http: (url, init) => (offline ? Promise.reject(new TypeError('Offline mode is on')) : fetch(url, timed(url) ? { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) } : init)),
+  http: (url, init) => (offline ? Promise.reject(new TypeError('Offline mode is on')) : fetch(url, timeoutOf(url) ? { ...init, signal: AbortSignal.timeout(timeoutOf(url)!) } : init)),
   cache: createExplorerCache(),
   now: () => Date.now(),
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -77,3 +80,6 @@ scope.onmessage = (e) => {
   }
   service.handle(m);
 };
+
+// What a running Practical search waits for, said while it waits (§5.318); nothing when none runs.
+setInterval(() => service.handle({ type: 'tick' }), 2000);

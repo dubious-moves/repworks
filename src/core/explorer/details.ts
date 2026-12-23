@@ -3,6 +3,7 @@
 // `prepTooltip`, `filterLabel` in `src/main-world.js` at c26242f, by the same owner), under this
 // repo's GPL-3.0-or-later, Maia's lines (§5.34) and the preview's (`pePreviewTooltip`) included.
 // Lines of text: the desktop shows them as a title, the phone in a box under the table.
+import { LICHESS_RATE } from './limiter.ts';
 import { expectedScore, type RowResult, type Side, type Split } from './search.ts';
 
 export interface DetailOptions {
@@ -13,6 +14,8 @@ export interface DetailOptions {
   filter: string;
   /** Whether ChessDB is asked to analyse what it doesn't know (D9). */
   analyse: boolean;
+  /** What a search still running waits for, in words (`waitText`, §5.318). */
+  waiting?: string;
   /** Maia fills in below this many games (q_extension's maiaUntil, §5.34). */
   maiaUntil?: number;
 }
@@ -52,10 +55,44 @@ function switchLines(r: RowResult, lines: string[]) {
   for (const w of r.switches ?? []) lines.push(`Your move ${w.path.length ? `after ${w.path.join(' ')}` : 'here'}: ${w.to}, not ChessDB’s ${w.from} (+${w.gain.toFixed(1)})`);
 }
 
-export function depthLine(r: RowResult): string {
+/** What the Practical search waits for (§5.318), from the worker; times are ms since the epoch. */
+export interface SearchWait {
+  /** The depth being searched. */
+  depth: number;
+  /** Lichess requests still to go, about; 0 with a local explorer. */
+  left: number;
+  /** When they will be through, about. */
+  until: number;
+  /** ChessDB lookups, local explorer requests and Maia's positions in flight or waiting. */
+  chessdb?: number;
+  local?: number;
+  maia?: number;
+  /** Lichess asked to slow down (429): nothing is asked until then. */
+  lichessPause?: number;
+  /** ChessDB refused for its rate limit: nothing is asked until then. */
+  chessdbPause?: number;
+}
+
+const about = (ms: number): string => (ms < 55_000 ? `${Math.max(10, Math.ceil(ms / 10_000) * 10)} s` : `${Math.round(ms / 30_000) / 2} min`);
+
+/** "depth 5: about 24 Lichess requests to go, about 1.5 min", or the pause it sits out. */
+export function waitText(w: SearchWait, now: number): string {
+  const to = `depth ${w.depth}`;
+  if ((w.chessdbPause ?? 0) > now) return `${to}: ChessDB asked to slow down, on again in about ${about(w.chessdbPause! - now)}`;
+  if ((w.lichessPause ?? 0) > now) return `${to}: Lichess asked to slow down, on again in about ${about(w.lichessPause! - now)}`;
+  if (!w.left) {
+    const on = [w.chessdb && `ChessDB (${w.chessdb})`, w.maia && `Maia (${w.maia})`, w.local && `the local explorer (${w.local})`].filter(Boolean);
+    return on.length ? `${to}: waiting for ${on.join(', ')}` : to;
+  }
+  return `${to}: about ${w.left} Lichess request${w.left === 1 ? '' : 's'} to go, about ${about(w.until - now)}`;
+}
+
+export function depthLine(r: RowResult, waiting?: string): string {
   let depth = `Depth ${r.depth} · ${r.positions} position${r.positions === 1 ? '' : 's'} searched`;
-  if (r.final === false) depth += ' · searching deeper…';
-  else if (r.stopped === 'budget') depth += ' · stopped: request budget for this position used';
+  if (r.final === false) depth += waiting ? ` · searching ${waiting}…` : ' · searching deeper…';
+  else if (r.stopped === 'budget') depth += r.needs
+      ? ` · stopped: depth ${r.depth! + 2} takes about ${r.needs} more Lichess requests (about ${about((r.needs * 60_000) / LICHESS_RATE)}), over this position’s budget (⚙)`
+      : ' · stopped: request budget for this position used';
   else if (r.stopped === 'maxPly') depth += ' · stopped at the depth limit';
   else if (r.stopped === 'error') depth += ' · stopped: a request failed';
   else if (r.complete) depth += ' · complete: nothing deeper to search';
@@ -84,7 +121,7 @@ export function practicalDetails(r: RowResult, o: DetailOptions, preview?: RowRe
   }
   switchLines(r, lines);
   if (preview?.state === 'value') lines.push(`Maia preview: ${Math.round(preview.value!)}% at depth ${preview.depth}, with Maia’s predictions in place of games`);
-  lines.push(depthLine(r));
+  lines.push(depthLine(r, o.waiting));
   return lines;
 }
 

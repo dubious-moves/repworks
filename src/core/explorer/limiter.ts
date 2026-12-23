@@ -208,7 +208,11 @@ export function createRateLimiter(o: { now: Now; sleep: Sleep; ratePerMin?: numb
   };
 }
 
-export type Lane = (<T>(fn: () => T | Promise<T>, isStale?: () => boolean, priority?: number) => Promise<T> & { job: { priority: number } }) ;
+export interface Lane {
+  <T>(fn: () => T | Promise<T>, isStale?: () => boolean, priority?: number): Promise<T> & { job: { priority: number } };
+  /** Jobs in flight or waiting, those gone stale left out (§5.318). */
+  pending(): number;
+}
 
 /*
  * At most `n` jobs in flight; the rest wait, highest priority first, then in call order. The
@@ -246,7 +250,7 @@ export function createLimiter(n: number): Lane {
         });
     }
   }
-  return (<T>(fn: () => T | Promise<T>, isStale?: () => boolean, priority?: number) => {
+  const lane = <T>(fn: () => T | Promise<T>, isStale?: () => boolean, priority?: number) => {
     const job = { fn, isStale, priority: priority || 0, seq: seq++ } as Job<T>;
     const p = new Promise<T>((resolve, reject) => {
       job.resolve = resolve;
@@ -256,5 +260,6 @@ export function createLimiter(n: number): Lane {
     next();
     p.job = job;
     return p;
-  }) as Lane;
+  };
+  return Object.assign(lane, { pending: () => active + queue.filter((j) => !j.isStale?.()).length }) as Lane;
 }

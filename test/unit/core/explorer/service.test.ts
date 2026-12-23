@@ -6,7 +6,7 @@ import { Chess } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import { createMemoryCache, sameEvals, TTL, type HttpResponse } from '../../../../src/core/explorer/providers.ts';
-import { createExplorerService, PANEL_RECHECKS, type ExplorerConfig, type FromWorker } from '../../../../src/core/explorer/service.ts';
+import { createExplorerService, MAIA_IN_FLIGHT, PANEL_RECHECKS, type ExplorerConfig, type FromWorker } from '../../../../src/core/explorer/service.ts';
 import type { ChessdbAnswer, MaiaMove } from '../../../../src/core/explorer/search.ts';
 
 const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
@@ -599,4 +599,32 @@ test('Maia asked with the line that led to each node: the root\'s before, the ro
     assert.ok(a.before!.length >= 4 && a.before!.length <= 7);
     assert.notEqual(a.before!.at(-1), a.fen);
   }
+});
+
+test('the search’s Maia asks: a few at once, those of a position left never sent, and a tick says what it waits for (§5.318)', async () => {
+  const open: { fen: string; go: (m: MaiaMove[] | null) => void }[] = [];
+  const legal = (fen: string) => legalSans(fen, 25).map((m) => m.san);
+  const w = world({
+    explorer: () => json(200, { white: 0, draws: 0, black: 0, moves: [] }),
+    maia: (fen) => new Promise((go) => open.push({ fen, go })),
+    config: { local: 'localhost:9337', options: { maia: true, maiaElo: 1700 } },
+    chessdb: (fen) => ({ status: 'ok', moves: legalSans(fen, 3).map((m, i) => ({ ...m, score: 10 - i })) }),
+  });
+  w.service.handle({ type: 'tick' });
+  assert.equal(w.posts.length, 0, 'nothing to say with no search');
+  const rows = legal(START).slice(0, 20);
+  w.service.handle({ type: 'search', gen: 1, rootFen: START, rows, shares: {} });
+  await settle();
+  assert.equal(open.length, MAIA_IN_FLIGHT);
+  w.service.handle({ type: 'tick' });
+  const last = w.posts.filter((m) => m.type === 'progress').at(-1);
+  assert.ok(last && last.wait.maia === 20 && last.wait.left === 0 && last.gen === 1);
+  const E4 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+  const row = legal(E4)[0]!;
+  w.service.handle({ type: 'search', gen: 2, rootFen: E4, rows: [row], shares: {} });
+  await settle();
+  for (const a of open.splice(0)) a.go(null);
+  await settle();
+  assert.equal(open.length, 1, 'the new position’s alone, not the four left waiting');
+  assert.ok(open[0]!.fen.includes(' b '));
 });

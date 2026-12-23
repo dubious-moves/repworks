@@ -16,6 +16,7 @@
 //   makeProvider(san, isAborted, counts)    a provider for one row; its requests must be dropped
 //                                           once isAborted() is true, and each explorer call must
 //                                           bump counts.hits (cache) or counts.misses (a request)
+//                                           and call counts.onCount
 //   budget: { limit, spent }                the root's explorer budget, if any
 //   onResult(san, res), onError(san, e)     res as from evaluateRow, plus `final`, `complete` and
 //                                           `stopped`
@@ -24,9 +25,14 @@
 //
 // A row is `complete` when a deeper search could not change it (nothing was cut off by depth). The
 // table stops when every row is complete, at maxPly, or on the budget:
-//   - before a round, if the remaining budget can't roughly pay for it. The estimate is the lines
-//     the last round cut off by depth, scaled by that round's cache-miss rate, so a revisit whose
-//     positions are cached still goes deeper.
+//   - before a round, if the remaining budget can't roughly pay for it. The estimate is the explorer
+//     calls the last round says a deeper one adds (`asks`), scaled by the share of its own new
+//     positions the cache didn't have, so a revisit whose positions are cached still goes deeper.
+//   - in a round's first moments (PLAN.md §5.318, not q_extension's): the same sum with the round's
+//     own cache misses, once there are SAMPLE of them. A revisit whose last round is cached and whose
+//     next one isn't is stopped there, not after minutes of requests for a round it can't finish.
+//     Half paid for, a round is carried to its end, up to OVERRUN times the budget, since the
+//     estimate can't know every switch: a round one request short was thrown away after 84 s.
 //   - during a round, if a request is refused. The round is abandoned and every row stays at the
 //     last round they all completed; the abandoned round's responses are cached, so coming back
 //     finishes it cheaply.
@@ -36,16 +42,21 @@
 // goes, and then joins the round in progress. A row removed (a right-click) stops at once, and the
 // round no longer waits for it.
 
-import { evaluateRow, PE_DEFAULTS, type PeError, type RowResult, type SearchOptions, type SearchProvider } from './search.ts';
+import { BudgetOut } from './limiter.ts';
+import { evaluateRow, fenKey, PE_DEFAULTS, type PeError, type RowResult, type SearchOptions, type SearchProvider } from './search.ts';
 
 export interface CacheCounts {
   hits?: number;
   misses?: number;
+  /** Called after each bump of either (§5.318): the round judges its cost as the cache answers. */
+  onCount?(): void;
 }
 
 export interface Budget {
   limit: number;
   spent: number;
+  /** While a round runs: requests are refused from here, not from `limit` (§5.318). */
+  hard?: number;
 }
 
 export interface RootSearchOptions {
@@ -58,10 +69,26 @@ export interface RootSearchOptions {
   isStale?: () => boolean;
 }
 
+/** A round's cost so far (§5.318): what the page says while it waits. */
+export interface RoundProgress {
+  /** The round's depth. */
+  depth: number;
+  /** Explorer requests it has made or queued, and how many it is expected to make in all. */
+  asked: number;
+  expected: number;
+}
+
+/** Cache misses in a round before it is judged by them. */
+const SAMPLE = 6;
+/** How far past the budget a round under way may go to be finished. */
+const OVERRUN = 1.5;
+
 export interface RootSearch {
   add(sans: readonly string[] | undefined): void;
   /** Returns whether the row was still running. */
   remove(san: string): boolean;
+  /** The round in progress, or null before the first and once stopped. */
+  progress(): RoundProgress | null;
   /** Resolves once the rounds, and any rows added after they stopped, have settled. */
   done(): Promise<void>;
 }
@@ -88,6 +115,13 @@ export function createRootSearch(o: RootSearchOptions): RootSearch {
   let finished: string | null = null; // once stopped: the reason ('' when every row is complete)
   let abort = { aborted: false };
   let counts: CacheCounts = { hits: 0, misses: 0 };
+  let running = 0; // the depth of the round in progress, 0 for none
+  let room = Infinity; // the budget left when it began
+  const known = new Set<string>(); // positions the explorer was asked for, in any round
+  let calls = 0; // this round's explorer calls,
+  let settled = 0; // those answered,
+  let fresh = 0; // and those for positions no round had asked for
+  let doomed = false; // it can't be paid for: given up
   let loop: Promise<void> | null = null;
   const tails: Promise<void>[] = [];
 
@@ -108,9 +142,55 @@ export function createRootSearch(o: RootSearchOptions): RootSearch {
     return { final: false };
   }
 
+  /** The share of this round's new positions the cache didn't have; its other calls are asked before them, and cached. */
+  function missRate(): number {
+    const misses = counts.misses || 0;
+    const told = Math.max(misses, (counts.hits || 0) + misses - (calls - fresh));
+    return told ? misses / told : 0;
+  }
+
+  /** The new positions the round after `D` opens, by what its rows said at `D`. */
+  const asksAfter = (D: number) => order.reduce((s, r) => s + (r.failed || (r.complete && r.depth <= D) ? 0 : r.results[D]?.asks || 0), 0);
+
+  /** The requests the round in progress is expected to make in all: those made, and its share of what is still to ask. */
+  function expected(): number {
+    const misses = counts.misses || 0;
+    return misses + Math.ceil(Math.max(0, asksAfter(running - 2) - fresh) * missRate());
+  }
+
+  // Judged once the cache has answered for every call so far, so on a wave of calls, not on its
+  // first few; and no more once half the budget has been waited for.
+  function judge() {
+    const misses = counts.misses || 0;
+    if (running <= 1 || doomed || misses < SAMPLE || (counts.hits || 0) + misses < calls) return;
+    if (misses - (calls - settled) >= room / 2 || expected() <= room) return;
+    doomed = true;
+    abort.aborted = true;
+  }
+
   function iterate(row: Row, d: number): Promise<void> {
     const ab = d === 1 ? NEVER : abort;
-    const provider = o.makeProvider(row.san, () => ab.aborted || !!row.removed, counts);
+    const inner = o.makeProvider(row.san, () => ab.aborted || !!row.removed, counts);
+    const mine = counts;
+    const provider: SearchProvider = {
+      ...inner,
+      explorer(fen, info) {
+        if (doomed && d > 1) return Promise.reject(BudgetOut());
+        if (mine !== counts) return inner.explorer(fen, info);
+        const key = fenKey(fen);
+        calls++;
+        if (!known.has(key)) {
+          known.add(key);
+          fresh++;
+        }
+        const count = () => {
+          if (mine === counts) settled++;
+        };
+        const p = Promise.resolve(inner.explorer(fen, info));
+        p.then(count, count);
+        return p;
+      },
+    };
     return evaluateRow(provider, o.rootFen, row.san, d, opts).then((res) => {
       row.results[d] = res;
       row.depth = d;
@@ -158,34 +238,40 @@ export function createRootSearch(o: RootSearchOptions): RootSearch {
     return 0;
   }
 
-  function stop(reason: string) {
+  function stop(reason: string, needs = 0) {
     finished = reason;
+    running = 0;
+    if (o.budget) delete o.budget.hard;
     for (const r of order) {
       if (r.failed) continue;
       const d = lastAtOrBelow(r, common);
       if (!d || (r.shownFinal && r.complete)) continue;
       if (r.complete && d === r.depth) publish(r, d, { final: true, complete: true });
-      else publish(r, d, reason ? { final: true, stopped: reason } : { final: true });
+      else publish(r, d, reason ? { final: true, stopped: reason, ...(needs ? { needs } : {}) } : { final: true });
     }
   }
 
   function round(D: number): Promise<void> {
     if (isStale()) return Promise.resolve();
     abort = { aborted: false };
-    counts = { hits: 0, misses: 0 };
+    counts = { hits: 0, misses: 0, onCount: judge };
+    calls = settled = fresh = 0;
+    doomed = false;
+    running = D;
+    room = o.budget ? o.budget.limit - o.budget.spent : Infinity;
+    if (o.budget) o.budget.hard = Math.ceil(o.budget.limit * OVERRUN);
     return settle(D).then(() => {
       if (isStale()) return;
       const errs = order.map((r) => r.roundErr).filter((e): e is PeError => !!e);
+      if (doomed) return stop('budget', expected());
       if (errs.length) return stop(errs.some((e) => e.budget) ? 'budget' : 'error');
       common = D;
       const live = order.filter((r) => !r.complete && !r.failed);
       if (!live.length) return stop('');
       if (D + 2 > maxDepth) return stop('maxPly');
       if (o.budget) {
-        const frontier = live.reduce((s, r) => s + ((r.results[D] && r.results[D].frontier) || 0), 0);
-        const seen = (counts.hits || 0) + (counts.misses || 0);
-        const est = seen ? Math.ceil((frontier * (counts.misses || 0)) / seen) : frontier;
-        if (est > o.budget.limit - o.budget.spent) return stop('budget');
+        const est = Math.ceil(asksAfter(D) * missRate());
+        if (est > o.budget.limit - o.budget.spent) return stop('budget', est);
       }
       // The round's values, held back until now. Round 1 went out row by row.
       if (D > 1) for (const r of order) if (r.depth === D) publish(r, D, status(r, D));
@@ -246,6 +332,7 @@ export function createRootSearch(o: RootSearchOptions): RootSearch {
   return {
     add,
     remove,
+    progress: () => (running && finished === null ? { depth: running, asked: counts.misses || 0, expected: expected() } : null),
     // As the original: no extra step after the tails, so the preview's gate sees the same order.
     done: () => (loop || Promise.resolve()).then(() => Promise.all(tails)) as unknown as Promise<void>,
   };
@@ -321,6 +408,7 @@ export function createPreviewedSearch(o: PreviewedSearchOptions): RootSearch {
       if (later) hold(sans);
       else preview.add(sans);
     },
+    progress: () => real.progress(),
     remove(san) {
       const i = held.indexOf(san);
       if (i >= 0) held.splice(i, 1);

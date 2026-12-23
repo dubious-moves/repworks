@@ -27,7 +27,8 @@ export interface MaiaBatchOptions {
   run(tokens: Float32Array, elos: Float32Array, batch: number): Promise<MaiaOutput>;
   /** Calls `fn` once the current turn's requests are in (q_extension's setImmediate). */
   defer(fn: () => void): void;
-  maxBatch?: number;
+  /** The most positions a run, 32 when not given; a function where it is known only once the model is loaded. */
+  maxBatch?: number | (() => number);
   /** Answers kept (q_extension's 20,000). */
   memo?: number;
   /** The model reads the positions before too (the 23M model, §5.188): `run`'s tokens are `[B, 64, 96]`. */
@@ -37,8 +38,12 @@ export interface MaiaBatchOptions {
 }
 
 export interface MaiaBatch {
-  /** `before`: the positions that led here, oldest first (FENs), for a model with history; without, the position stands for them. */
-  ask(pos: Position, elo: number, before?: readonly string[]): Promise<MaiaAnswer>;
+  /**
+   * `before`: the positions that led here, oldest first (FENs), for a model with history; without, the position stands for
+   * them. `later`: run after every other ask, the newest of these first (§5.318: the panel's Ms column asks a position for
+   * each move, some thirty, and those of positions left stood before the search's).
+   */
+  ask(pos: Position, elo: number, before?: readonly string[], later?: boolean): Promise<MaiaAnswer>;
   counts(): { positions: number; batches: number };
 }
 
@@ -52,13 +57,14 @@ interface Queued {
 }
 
 export function createMaiaBatch(o: MaiaBatchOptions): MaiaBatch {
-  const maxBatch = o.maxBatch ?? 32;
+  const maxBatch = () => (typeof o.maxBatch === 'function' ? o.maxBatch() : (o.maxBatch ?? 32));
   const width = o.history ? MAIA_TOKENS * MAIA_HISTORY : MAIA_TOKENS;
   const memoMax = o.memo ?? 20000;
   const depth = Math.max(0, Math.min(MAIA_BEFORE, o.before ?? MAIA_BEFORE));
   const memo = new Map<string, MaiaAnswer>();
   const inflight = new Map<string, Promise<MaiaAnswer>>();
   const queue: Queued[] = [];
+  const laterQueue: Queued[] = [];
   let running = false;
   const c = { positions: 0, batches: 0 };
 
@@ -68,9 +74,11 @@ export function createMaiaBatch(o: MaiaBatchOptions): MaiaBatch {
   };
 
   const pump = (): void => {
-    if (running || !queue.length) return;
+    if (running || !(queue.length || laterQueue.length)) return;
     running = true;
-    const batch = queue.splice(0, maxBatch);
+    const max = maxBatch();
+    const batch = queue.splice(0, max);
+    while (batch.length < max && laterQueue.length) batch.push(laterQueue.pop()!);
     const tokens = new Float32Array(batch.length * width);
     const elos = new Float32Array(batch.length);
     batch.forEach((q, i) => {
@@ -103,7 +111,7 @@ export function createMaiaBatch(o: MaiaBatchOptions): MaiaBatch {
   };
 
   return {
-    ask(pos, elo, before) {
+    ask(pos, elo, before, later = false) {
       const fen = makeFen(pos.toSetup());
       // The positions before, as the model sees them: their boards and sides to move.
       const led = o.history && before?.length && depth > 0 ? before.slice(-depth) : [];
@@ -111,9 +119,14 @@ export function createMaiaBatch(o: MaiaBatchOptions): MaiaBatch {
       const known = memo.get(key);
       if (known) return Promise.resolve(known);
       const flying = inflight.get(key);
-      if (flying) return flying;
+      if (flying) {
+        // Asked for sooner now: moved up.
+        const i = later ? -1 : laterQueue.findIndex((q) => q.key === key);
+        if (i >= 0) queue.push(laterQueue.splice(i, 1)[0]!);
+        return flying;
+      }
       const p = new Promise<MaiaAnswer>((resolve, reject) => {
-        queue.push({ pos: pos.clone(), elo, key, tokens: o.history ? maiaHistoryTokens([...led, fen]) : maiaTokens(fen), resolve, reject });
+        (later ? laterQueue : queue).push({ pos: pos.clone(), elo, key, tokens: o.history ? maiaHistoryTokens([...led, fen]) : maiaTokens(fen), resolve, reject });
       });
       inflight.set(key, p);
       const done = () => void inflight.delete(key);

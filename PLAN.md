@@ -19407,3 +19407,43 @@ Also the move/animation speed is too slow for the actual moves."
 
 Tests: `moveInto.test.ts`, and `lessons.spec.ts` watches every frame of a step on desktop and an emulated phone: only the piece moved
 leaves its square (before the change a2, b2, c2, d4, g2 and h2 did too). Not checked on his devices.
+
+#### 5.318 Practical's long "searching deeper…": what held it, and what it waits for (the owner, 2026-12-23, built)
+
+His words: "I've been experiencing paused/stalling practical eval inside repworks lately. It gets stuck on a specific depth with
+"searching deeper..." message for a long time (over a minute probably).", and: "Keep in mind that I use the local index (not
+lichess) when using repworks on my PC".
+
+**With the local index** (his PC). Simulated on a virtual clock with the app's own service: a stand-in index (15 ms), ChessDB at
+the 320 ms measured live, Maia as measured on the 23M under onnxruntime-web, one thread: 132 ms a position alone, 94 in a batch of 8,
+98 in one of 32. One position alone is final at depth 5 after 15 s. Four things held it, none of them said:
+
+- **Maia's backlog.** The panel's Ms column asks a position for each move, some thirty, and the search asks Maia wherever the index
+  has under 100 games, all in one first-come queue, those of positions already left too. Nine positions stepped through a second
+  apart: depth 3 at 25 s and final at 35 s; with Maia at 250 ms a position (a processor busy with Stockfish) depth 3 stood from 34 to
+  82 s, and 19 asks passed their 30 s and were left out of the values without a word. Now the search asks 16 at a time and drops those
+  of a position left (`MAIA_IN_FLIGHT`, `service.ts`), Ms runs after the search's asks, the newest position first (`later`,
+  `batch.ts`), and a batch on the processor is 8, not 32. The same walks: final after 16 s and 18 s, no ask lost.
+- **A ChessDB lookup that hangs** held its round for 30 s, and up to three times that with its two retries. It is given up after 10 s.
+- **ChessDB's rate limit** (§5.234): a pause of 30 s, doubling to 4 min. Not met here (250 lookups at the app's three in flight,
+  none refused), but it counts the address: an audit batch on the PC beside the app can bring it on. The pause stays, and is said.
+- **The local index's requests** had no time limit and no cap, and those of a position left were still sent. Now four at once
+  (`LOCAL_IN_FLIGHT`, as `scripts/local-gate.ts`), those left dropped, 30 s each.
+
+**With Lichess's explorer** (elsewhere). Measured live, a cold position (1. Nc3 d5 2. d4 Nf6 3. Bf4 e6, three rows): depth 3 stood after
+5 s, "searching deeper…" went on for 83 s, and the table ended on the same depth 3 values, "request budget used": 20 requests go out at
+once and then 16 a minute, and depth 5 took 64 in all against a budget of 60, so the round was thrown away a few short.
+
+- **The estimate** before a round now counts the explorer calls a deeper one adds (`asks`, `search.ts`), scaled by the cache misses among
+  new positions alone. **A revisit**, whose cached last round says nothing of the next, judges the round once the cache has answered its
+  first calls (`judge`, `rounds.ts`). A round half paid for is finished, up to 1.5 times the budget (`Budget.hard`).
+- **What it gives up:** a round given up half way had left its answers in the cache, so a second or third visit finished it. A depth that
+  alone takes more than the budget is now reached only with a higher one (⚙, "Lichess requests per position"); the cell says how many.
+- The same position replayed from the recorded answers, before and after: the first visit final at 84 s and at 4 s, the same values; the
+  second at depth 5 after 4 s and after 90 s.
+
+**It says what it waits for** (`waitText`; the worker's `progress`, every 2 s while a search runs): "searching depth 5: waiting for ChessDB
+(12), Maia (30)", "about 24 Lichess requests to go, about 1.5 min", or that Lichess or ChessDB asked to slow down and until when.
+
+No value at a depth changes, but for Maia's answers no longer lost. The audit's scripts run without a budget and ask Maia 64 at a time.
+Tests: `rounds.test.ts`, `service.test.ts`, `batch.test.ts`. Not checked: his PC, his index and his processor; which of the four he met.

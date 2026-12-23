@@ -366,7 +366,7 @@ export function createRunner(o: RunnerOptions): Runner {
       else if (m.type === 'limiter') o.limiter?.write(m.snapshot);
       else if ('id' in m) answers.get(m.id)?.(m);
     },
-    ...(o.maia ? { maia: o.maia } : {}),
+    ...(o.maia ? { maia: o.maia, maiaInFlight: 64 } : {}),
     ...(chessdbInFlightFromEnv() !== undefined ? { cdbInFlight: chessdbInFlightFromEnv() } : {}),
   });
   const config = configFor(o.settings, o.token, new Date(o.now()));
