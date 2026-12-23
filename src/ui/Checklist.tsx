@@ -25,7 +25,7 @@ import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startP
 import { practiceResults } from '../app/repertoireCheck.ts';
 import { ideaProgressOf, lessonsOfLine, startIdeaCards } from '../app/ideas.ts';
 import { BranchLessons } from './Lessons.tsx';
-import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, leaveOutAt, trainData, type BranchNote } from '../app/train.ts';
+import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, lastTestOf, leaveOutAt, trainData, type BranchNote } from '../app/train.ts';
 import { leaveOutKeys, leftOut, normalLeaveOut } from '../core/games/leaveOut.ts';
 import { completedPresets, linesOf, PRESET_ORDER, PRESETS, presetOpen, presetStats, RANK_SPEEDS, type ChecklistGap, type Preset, type ShownLine } from '../core/games/checklist.ts';
 import type { Color } from '../core/games/record.ts';
@@ -39,6 +39,9 @@ import { MiniBoard } from './CommentOffer.tsx';
 import { MoveBoard, PracticeBoard } from './Practice.tsx';
 import { BoardNote } from './BoardLink.tsx';
 import { winRateColor } from './RepertoireCheck.tsx';
+import { forgetFinished, knownShare, percent } from '../app/finalTest.ts';
+import { passes } from '../core/train/finalTest.ts';
+import { statusOf } from '../core/train/queue.ts';
 import { isoDay } from './day.ts';
 import { Back, Stuck } from './Back.tsx';
 import { BranchStorm } from './ChecklistStorm.tsx';
@@ -203,6 +206,7 @@ function StudyBody(props: { view: ChecklistView }) {
   };
   return (
     <div class="checklist-body">
+      <StudyTest view={v} />
       <div class="games-filters">
         <label>
           Lines{' '}
@@ -451,6 +455,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
               </button>
             );
           })}
+          <TestButton view={view} line={props.line} />
           <button
             type="button"
             class="link"
@@ -465,6 +470,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
             ✕
           </button>
         </div>
+        <LastTest of={{ sid: view.sid, side: view.color, line: v.lineUci }} />
         <LeaveOut view={view} line={props.line} />
         <ItemLessons view={view} line={props.line} />
         <BranchLines view={view} line={props.line} />
@@ -475,6 +481,88 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
         </>
       )}
     </li>
+  );
+}
+
+/**
+ * A line's final test (§5.321), beside its difficulties: open when every line below its end is learned, however
+ * few games they give. Green once its last test passed.
+ */
+function TestButton(props: { view: ChecklistView; line: ShownLine }) {
+  const data = trainData.value;
+  const view = props.view;
+  const lineUci = props.line.v.lineUci;
+  const at = lineUci.join(' ');
+  const p = useMemo(() => (data ? branchProgressOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, view.sid, view.color, at]);
+  const last = useMemo(() => (data ? lastTestOf(data, { sid: view.sid, side: view.color, line: lineUci })?.event : undefined), [data, view.sid, view.color, at]);
+  if (!p || p.lines === 0) return null;
+  const passed = !!last && passes(last);
+  return (
+    <button
+      type="button"
+      class={`preset-chip${passed ? ' done' : ''}`}
+      data-testid="checklist-test"
+      disabled={p.toLearn > 0}
+      style={passed ? { background: winRateColor(1), color: '#fff' } : undefined}
+      title={p.toLearn > 0 ? `Learn its ${p.toLearn === 1 ? 'last line' : `${p.toLearn} lines left`} first` : 'Ten short games from move 1: about half of them come into this line, the rest into others you have learned'}
+      onClick={() => {
+        touch(view.sid, view.color);
+        forgetFinished();
+        open({ name: 'checklistTest', sid: view.sid, side: view.color, line: [...lineUci] });
+      }}
+    >
+      {passed ? '✓ ' : ''}Test
+    </button>
+  );
+}
+
+/** The last final test's day and score (§5.321); nothing before the first. */
+function LastTest(props: { of: { sid: string; side: Color; line?: readonly string[] } }) {
+  const data = trainData.value;
+  const last = data && lastTestOf(data, props.of);
+  if (!last) return null;
+  const { g, ok } = last.event;
+  return (
+    <p class="muted checklist-tested" data-testid="checklist-tested">
+      {passes(last.event) ? 'Final test passed' : 'Last final test'} {isoDay(last.t)}: {ok} of {g} without a miss
+    </p>
+  );
+}
+
+/**
+ * The head of a study's list (§5.321): how much of what its games ask for is known, and one test over
+ * everything learned. Nothing before the first move is learned.
+ */
+function StudyTest(props: { view: ChecklistView }) {
+  const data = trainData.value;
+  const { sid, color } = props.view;
+  const any = useMemo(() => !!data?.index.lines.some((l) => l.sid === sid && l.cards.some((c) => statusOf(data.states.get(c)) !== 'fresh')), [data, sid]);
+  if (!data || !any) return null;
+  const share = knownShare(data, { sid, side: color });
+  return (
+    <div class="checklist-study-test" data-testid="checklist-study-test">
+      {share !== undefined && (
+        <p data-testid="study-known">
+          You know <strong>{percent(share)}</strong> of what you meet in all of {props.view.name}.
+        </p>
+      )}
+      <div class="actions">
+        <button
+          type="button"
+          class="secondary"
+          data-testid="checklist-test-all"
+          title="Ten short games from move 1 over everything you have learned in this study"
+          onClick={() => {
+            touch(sid, color);
+            forgetFinished();
+            open({ name: 'checklistTest', sid, side: color });
+          }}
+        >
+          Test everything learned
+        </button>
+      </div>
+      <LastTest of={{ sid, side: color }} />
+    </div>
   );
 }
 
@@ -596,7 +684,8 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
   const p = useMemo(() => (data ? branchProgressOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, view.sid, view.color, lineUci.join(' ')]);
   const list = view.lines.map((l) => l.v.lineUci.join(' ')).join('|');
   const notes = useMemo(() => (data ? branchNotesOf(data, { sid: view.sid, side: view.color, line: lineUci }, view.lines.map((l) => l.v.lineUci)) : []), [data, view.sid, view.color, lineUci.join(' '), list]);
-  if (!p || p.lines === 0) return null;
+  if (!data || !p || p.lines === 0) return null;
+  const known = knownShare(data, { sid: view.sid, side: view.color, line: lineUci });
   const pct = Math.round((p.learned / p.lines) * 100);
   const chapterName = (sid: string, cid: string) => data?.chapters.get(`${sid}/${cid}`)?.headers.find(([h]) => h === 'ChapterName')?.[1] ?? cid;
   return (
@@ -615,6 +704,11 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
           {p.toLearn ? `${p.toLearn} to learn` : 'all learned'}
           {p.due ? ` · ${p.due} due` : ''}
         </span>
+        {known !== undefined && (
+          <span class="muted checklist-known" data-testid="checklist-known" title="Of the moves you need below this line’s end, those you know, each counted by how often it comes up in games">
+            You know {percent(known)} of what you meet here
+          </span>
+        )}
       </summary>
       {p.chapters.length > 1 && (
         <ul class="checklist-branch-chapters">

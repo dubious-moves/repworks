@@ -1,0 +1,63 @@
+/* The final test and how much is known (PLAN.md §5.321). */
+.final-test .train-feedback-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+.final-test .train-feedback {
+  flex: 1;
+  margin: 0;
+}
+.final-test-misclick {
+  flex: none;
+}
+.final-test-count {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.final-test-moves {
+  min-height: 3em;
+  margin: 4px 0 8px;
+}
+.final-test-done h2 {
+  margin-top: 0;
+}
+.final-test-misses {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.final-test-misses li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--surface);
+}
+.final-test-misses .mini-board {
+  flex: none;
+}
+.final-test-done .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.checklist-tested,
+.known {
+  margin: 4px 0;
+}
+.cv-panel .known {
+  padding: 0 10px;
+}
+.checklist-known {
+  display: block;
+  font-size: 0.9rem;
+}
+.checklist-study-test {
+  margin-bottom: 8px;
+}
+.checklist-study-test p {
+  margin: 4px 0;
+}

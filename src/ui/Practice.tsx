@@ -107,6 +107,7 @@ export function MoveBoard(props: {
   arrows?: { orig: string; dest?: string; brush: string }[];
   badge?: BoardProps['badge'];
   celebrate?: BoardProps['celebrate'];
+  miss?: BoardProps['miss'];
   onMove(uci: string): void;
   premove?: BoardProps['premove'];
   /** The Chessnut Move follows this board (CHESSNUT.md §4.2), with the user's move lit in its brush once judged. */
@@ -152,6 +153,7 @@ export function MoveBoard(props: {
         onMove={onMove}
         badge={props.badge}
         celebrate={props.celebrate}
+        miss={props.miss}
         {...(props.premove ? { premove: props.premove } : {})}
         promotion={
           promotion && {

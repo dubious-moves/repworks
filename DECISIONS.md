@@ -3657,3 +3657,11 @@ The technical calls, each with its reason:
 - **A grade is shown while it is still being checked, marked as so far, and never recorded** (his "dynamic grading"). Was: nothing told
   before the check ended (§5.287, his "We need to make sure that move gradings are trustworthy before presenting them"); the verdict still
   waits for the full depth.
+
+## Revision of 2026-12-23 (the final test: PLAN.md §5.321)
+- **A new data file, `replies/<repertoire study id>.json`, written only by `scripts/replies.ts`, whole, read by the app with the study,
+  never written or merged by it**: each reply's share of Lichess's games at the positions where the opponent moves. It holds shares, not
+  how often a position is met: the app works that out, so a changed move of ours needs no new file.
+- **A test's answers are reviews only for cards due today** (my call), the first answer in the test. Why: a test asks moves long before
+  they are due, and counting those as reviews would push their next dates about.
+- **Nine of ten games without a miss passes** (my call, to change once he has taken a few).

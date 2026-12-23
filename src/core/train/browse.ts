@@ -81,7 +81,7 @@ export interface ChapterRows {
 
 type States = ReadonlyMap<string, CardState>;
 
-function isDue(state: CardState | undefined, settings: TrainSettings, day: Day): boolean {
+export function isDue(state: CardState | undefined, settings: TrainSettings, day: Day): boolean {
   if (!state || state.suspended) return false;
   const at = dueAt(state, settings);
   if (at === undefined) return false;

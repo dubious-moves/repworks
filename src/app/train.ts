@@ -466,7 +466,7 @@ export function leaveOutAt(data: TrainData, sid: string, side: 'white' | 'black'
 }
 
 /** The position a checklist line ends in, and whether a chapter is of its side; none when a move is illegal. */
-function branchEnd(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }) {
+export function branchEnd(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }) {
   const pos = Chess.default();
   for (const uci of of.line) {
     const move = parseUciMove(pos, uci);

@@ -19550,3 +19550,27 @@ wrong moves are our right move from a position that looks alike.
   `#/checklist/<sid>/twins`: places kept for §5.322, empty so far.
 - The `test` event, card `y|<sid>|<w|b>|<moves>`: a final test's games, how many without a miss, and the moves missed. Older builds read
   past it.
+
+**The test** (`core/train/finalTest.ts`, pure; `app/finalTest.ts` its timers and events; `ui/FinalTest.tsx`):
+- **Test** stands beside Easy, Medium and Hard on each checklist line, open once every line below its end is learned. "Test everything
+  learned" stands at the head of the study's list. The page (`#/checklist/<sid>/test?side=…[&line=…]`) never names the branch.
+- **The games:** every way from move 1 through learned moves that are not paused, each as likely as its replies are played; a reply that
+  leads to a move not learned never comes, so a test teaches nothing. Ten are drawn without repeats, four to six of them into the line
+  (its left-out moves are not its own), shuffled. Fewer than ten where there are fewer ways.
+- **A move:** any move the repertoire plays there is right and goes on at once. A wrong one is taken back and ours shown for 2.5 s or
+  the look's pause, whichever is longer; then ours is played and the game counts as missed. Misclick (Backspace) takes it back while it
+  is shown. A saved alternative is taken back for free, a move always played for him is played. The game ends where the line does.
+- **The end:** "9 of 10 without a miss", each move missed with its line from move 1 and what was played, "Learn these" (a session of those
+  moves, nothing graded), and the day and score on the checklist line. Nine of ten passes; with fewer than ten games, all of them.
+- **The schedule:** an answer is a review only for a card due today, its first answer in the test, and never for a route pool's card.
+- A test left half-way goes on where it was, in the same tab; a reload drops it.
+
+**How much is known** (`knownShare`): "You know N% of what you meet here" on each checklist line, counted from the line's end by how often
+each move is met; the whole study's number at the head of the list; the open chapter's and the study's on the study page (`ui/Known.tsx`).
+Nothing without the study's `replies` file.
+
+As built, on his data of 2026-12-23: the lines that can be tested are 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 (with and without
+5... Bxf4) and 4... Bb4 5. Ne2 O-O (27, 16 and 11 ways). He knows 39% of the Jobava chapter and 16% of the study. A percentage can be far
+from the lines' count: 58 of 67 lines after 2... e6 3. Bf4 Bd6 are learned by another move order, but not the first move there. Tests:
+`finalTest.test.ts`, `needed.test.ts`, `finalTest.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy of his study.
+Not checked: his devices, the Chessnut board, whether nine of ten is the right bar.

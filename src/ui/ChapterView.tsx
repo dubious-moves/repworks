@@ -43,6 +43,7 @@ import { ModeSwitch } from './ModeSwitch.tsx';
 import { openChapterSettings, openManageChapters, openNewChapter, openStudySettings } from './StudyDialogs.tsx';
 import { TranspositionList } from './Transpositions.tsx';
 import { ReviewPanel } from './ReviewPanel.tsx';
+import { Known } from './Known.tsx';
 import { LessonsPanel } from './Lessons.tsx';
 import { Explorer, type Look } from './Explorer.tsx';
 import { EnginePanel, EvalBar, useEngineArrows } from './Engine.tsx';
@@ -345,6 +346,7 @@ export function ChapterView() {
                 </div>
               )}
               {!scratch && <ReviewPanel />}
+              {!scratch && <Known sid={s.sid} chapter={c} />}
               {!scratch && <LessonsPanel sid={s.sid} />}
               {!wide && <Explorer chapter={c} path={path} {...(followed ? { look: followed } : {})} />}
               {drawMode && (

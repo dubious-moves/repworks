@@ -4,7 +4,7 @@ import type { PositionKey } from '../src/core/chess/positionKey.ts';
 import type { CompactExplorer } from '../src/core/explorer/providers.ts';
 import type { RepertoireIndex } from '../src/core/repertoire/index.ts';
 import type { Shares } from '../src/core/repertoire/replyFile.ts';
-import { reachOf, sidesOf } from '../src/core/train/needed.ts';
+import { reachOf, sidesOf, studyGraph } from '../src/core/train/needed.ts';
 
 /** Fewer games than this say nothing (the owner, 2026-12-16): the position is left out, its replies split evenly. */
 export const MIN_GAMES = 20;
@@ -38,7 +38,7 @@ export function countReplies(index: RepertoireIndex, sid: string, answer: (key: 
     }
   }
   const reach = new Map<PositionKey, number>();
-  for (const side of sidesOf(index, sid)) for (const [key, r] of reachOf(index, new Map(), { sid, side }, known).reach) reach.set(key, Math.max(reach.get(key) ?? 0, r));
+  for (const side of sidesOf(index, sid)) for (const [key, r] of reachOf(studyGraph(index, new Map(), { sid, side }, known))) reach.set(key, Math.max(reach.get(key) ?? 0, r));
   const byReach = (keys: Iterable<PositionKey>) => [...keys].map((key) => ({ key, reach: reach.get(key) ?? 0 })).filter((p) => p.reach >= FLOOR).sort((a, b) => b.reach - a.reach);
   const met = byReach(known.keys());
   return { positions: new Map(met.map((p) => [p.key, known.get(p.key)!])), missing: byReach(unknown), thin, rare: known.size - met.length };

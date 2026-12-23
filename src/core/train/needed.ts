@@ -49,44 +49,87 @@ function sharesOf(sans: readonly string[], counted: Shares | undefined): number[
 /** The sides a study plays: `w`, `b`, or both, each worked out apart. */
 export const sidesOf = (index: RepertoireIndex, sid: string): Set<string> => new Set(index.lines.flatMap((l) => (l.sid === sid && l.cards[0] ? [turnOf(l.cards[0].split('|')[1]!)] : [])));
 
-export interface Reach {
-  /** How often games reach each position when we play the study: 1 every game, 0 never. */
-  reach: Map<PositionKey, number>;
-  /** The move of ours each of our positions plays. */
-  played: Map<PositionKey, CardId>;
-  /** Where the games start. */
+/** A move of ours in a position of the study, or one of the opponent's with its share of the games. */
+export interface OurMove {
+  uci: string;
+  san: string;
+  card: CardId;
+  /** The position it leads to. */
+  to: PositionKey;
+  learned: boolean;
+  /** Every line it lies on is paused (§5.70). */
+  held: boolean;
+}
+export interface Reply {
+  uci: string;
+  san: string;
+  to: PositionKey;
+  share: number;
+}
+
+/** One side of a study by position, over every chapter and move order. */
+export interface StudyGraph {
+  /** Our moves there, the one played first: a learned one, else the first in the study's order not paused. */
+  ours(key: PositionKey): OurMove[];
+  /** The replies the study has there. */
+  replies(key: PositionKey): Reply[];
+  turn(key: PositionKey): 'ours' | 'theirs';
+  /** Where the games start: the game's start, or, in a study with no chapter from there, each chapter's own. */
   roots: PositionKey[];
 }
 
-/** How often games reach each position of a study's chapters for one side (`w` or `b`). */
-export function reachOf(index: RepertoireIndex, states: States, of: { sid: string; side: string }, replies: ReadonlyMap<PositionKey, Shares>): Reach {
+/** A study's moves for one side (`w` or `b`), each position worked out once. */
+export function studyGraph(index: RepertoireIndex, states: States, of: { sid: string; side: string }, replies: ReadonlyMap<PositionKey, Shares>): StudyGraph {
   const learned = learnedOf(index, states);
   const held = heldCards(index);
   const at = (places: readonly Occurrence[]) => places.find((o) => o.sid === of.sid);
-  // A position's moves in the study: ours where it is our turn, else the replies.
+  const turn = (key: PositionKey) => (turnOf(key) === of.side ? 'ours' : 'theirs');
   const movesAt = (key: PositionKey) => {
     const moves = index.positions.get(key);
-    return [...((turnOf(key) === of.side ? moves?.own : moves?.opponent) ?? [])].flatMap(([uci, places]) => (at(places) ? [{ card: repertoireCard(key, uci), at: at(places)! }] : []));
-  };
-  const played = new Map<PositionKey, CardId>();
-  const onFrom = (key: PositionKey): { to: PositionKey; share: number }[] => {
-    let moves = movesAt(key);
-    let shares = [1];
-    if (turnOf(key) === of.side) {
-      const rank = (card: CardId) => (learned(card) ? 0 : 2) + (held.has(card) ? 1 : 0);
-      moves = moves.sort((a, b) => rank(a.card) - rank(b.card)).slice(0, 1);
-      if (moves[0]) played.set(key, moves[0].card);
-    } else shares = sharesOf(moves.map((m) => m.at.san), replies.get(key));
-    return moves.flatMap((m, i) => {
-      const to = nodeKey(index, m.at.sid, m.at.cid, m.at.path);
-      return to === undefined ? [] : [{ to, share: shares[i]! }];
+    return [...((turn(key) === 'ours' ? moves?.own : moves?.opponent) ?? [])].flatMap(([uci, places]) => {
+      const o = at(places);
+      const to = o && nodeKey(index, o.sid, o.cid, o.path);
+      return o && to !== undefined ? [{ uci, san: o.san, to, at: o }] : [];
     });
   };
-  // From the game's start; in a study with no chapter from there, from each chapter's own.
+  const ourMemo = new Map<PositionKey, OurMove[]>();
+  const replyMemo = new Map<PositionKey, Reply[]>();
+  const ours = (key: PositionKey) => {
+    let out = ourMemo.get(key);
+    if (!out) {
+      const rank = (m: OurMove) => (m.learned ? 0 : 2) + (m.held ? 1 : 0);
+      out = movesAt(key).map(({ uci, san, to }) => {
+        const card = repertoireCard(key, uci);
+        return { uci, san, to, card, learned: learned(card), held: held.has(card) };
+      });
+      ourMemo.set(key, out.sort((a, b) => rank(a) - rank(b)));
+    }
+    return out;
+  };
+  const repliesAt = (key: PositionKey) => {
+    let out = replyMemo.get(key);
+    if (!out) {
+      const moves = movesAt(key);
+      const shares = sharesOf(moves.map((m) => m.san), replies.get(key));
+      replyMemo.set(key, (out = moves.map(({ uci, san, to }, i) => ({ uci, san, to, share: shares[i]! }))));
+    }
+    return out;
+  };
   const roots = movesAt(START).length ? [START] : [...index.positions.keys()].filter((key) => movesAt(key).some((m) => m.at.path.length === 1));
+  return { ours, replies: repliesAt, turn, roots };
+}
+
+/**
+ * How often games reach each position when we play the study (1 every game, 0 never), from its roots; or
+ * from one position on (`from`), every game counted as reaching it. `skip`: replies left out.
+ */
+export function reachOf(graph: StudyGraph, from?: PositionKey, skip: (san: string) => boolean = () => false): Map<PositionKey, number> {
+  const onFrom = (key: PositionKey): { to: PositionKey; share: number }[] =>
+    graph.turn(key) === 'ours' ? graph.ours(key).slice(0, 1).map((m) => ({ to: m.to, share: 1 })) : graph.replies(key).filter((r) => !skip(r.san));
+  const roots = from === undefined ? graph.roots : [from];
   // Every position after those that lead to it, so that its reach is whole when it is passed on.
   const order: PositionKey[] = [];
-  const ways = new Map<PositionKey, ReturnType<typeof onFrom>>();
+  const ways = new Map<PositionKey, { to: PositionKey; share: number }[]>();
   const visit = (key: PositionKey) => {
     if (ways.has(key)) return;
     const on = onFrom(key);
@@ -97,21 +140,27 @@ export function reachOf(index: RepertoireIndex, states: States, of: { sid: strin
   roots.forEach(visit);
   const reach = new Map<PositionKey, number>(roots.map((key) => [key, 1]));
   for (const key of order.reverse()) for (const w of ways.get(key)!) reach.set(w.to, (reach.get(w.to) ?? 0) + (reach.get(key) ?? 0) * w.share);
-  return { reach, played, roots };
+  return reach;
+}
+
+/** Our positions among `reach`, the most met first, each with how often; a study's own start left out. */
+export function neededAt(graph: StudyGraph, reach: ReadonlyMap<PositionKey, number>): NeededMove[] {
+  const out: NeededMove[] = [];
+  for (const [key, r] of reach) {
+    const ours = graph.turn(key) === 'ours' ? graph.ours(key)[0] : undefined;
+    if (ours && r > 0 && !graph.roots.includes(key)) out.push({ key, card: ours.card, reach: r, learned: ours.learned });
+  }
+  return out.sort((a, b) => b.reach - a.reach);
 }
 
 /** Our positions of a study that games reach, the most met first, each with how often. */
 export function neededMoves(index: RepertoireIndex, states: States, sid: string, replies: ReadonlyMap<PositionKey, Shares>): NeededMove[] {
-  const learned = learnedOf(index, states);
-  const out: NeededMove[] = [];
-  for (const side of sidesOf(index, sid)) {
-    const { reach, played, roots } = reachOf(index, states, { sid, side }, replies);
-    for (const [key, r] of reach) {
-      const card = played.get(key);
-      if (card && r > 0 && !roots.includes(key)) out.push({ key, card, reach: r, learned: learned(card) });
-    }
-  }
-  return out.sort((a, b) => b.reach - a.reach);
+  return [...sidesOf(index, sid)]
+    .flatMap((side) => {
+      const graph = studyGraph(index, states, { sid, side }, replies);
+      return neededAt(graph, reachOf(graph));
+    })
+    .sort((a, b) => b.reach - a.reach);
 }
 
 /**

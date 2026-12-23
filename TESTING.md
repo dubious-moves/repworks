@@ -2922,3 +2922,12 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   (30)"). If it stands still for a minute, say what that line reads: it names what holds it.
 - With Lichess's explorer (the phone): the line should give the requests to go and a time that is about right; where the next depth
   costs more than the budget the values should be final within seconds, and say what it would take.
+
+### The final test (PLAN.md §5.321, 2026-12-23)
+
+- On the checklist, press "Test" on 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3: ten games from move 1. Does it take about ten
+  minutes or less, and does what comes feel mixed? Say if a game stops too early or a right move is called wrong.
+- Is 9 of 10 the right bar? Is a wrong move shown long enough before the game goes on?
+- "Learn these" should ask only the moves missed; the day and score should stand on the line on your other device after a sync.
+- "You know N% of what you meet here": does it agree with your own feeling for the branch?
+- With the Chessnut board: does it follow the test, and light our move after a miss?
