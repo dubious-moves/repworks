@@ -1,6 +1,6 @@
 // Idea lessons (PLAN.md §5.311), on a desktop viewport and an emulated phone: a White repertoire chapter, an
 // idea deck of two cards, and a lesson of the repertoire study that names the first card (its "your move" at
-// the card's position). The lesson first: counted on the home by its study, on the study's list and the
+// the card's position). The lesson first: counted on the home on its checklist line (§5.320), on the study's list and the
 // deck's, never due again; its end makes its idea card, then hands over to a session of its own cards, the
 // card's back showing the lesson's summary with the card's long text folded. And the cards first: a new card
 // offers its lesson before the guess, the lesson's end comes back to the card, a miss names the lesson, a
@@ -64,10 +64,10 @@ async function finish(page: Page) {
 
 test('an idea lesson first: counted on the home, listed on the study and the deck, its end makes its card and hands over to it; the card’s back shows the summary, its long text folded', async ({ page }) => {
   await setUp(page);
-  // The home counts it by its study and names no row for it.
+  // The home counts it on its checklist line and names no row for it.
   const home = page.getByTestId('home-lessons');
   await expect(home).toContainText('1 new');
-  await expect(home.getByTestId('home-idea-lessons')).toContainText('1 new idea lesson · Jobava');
+  await expect(home.getByTestId('home-line-lessons').getByRole('link')).toHaveText('1 new lesson on 1. Nc3 d5 2. d4');
   await expect(home.getByTestId('lesson-row')).toHaveCount(0);
 
   // The deck's own page lists the lesson that teaches its card; so does the repertoire study's.

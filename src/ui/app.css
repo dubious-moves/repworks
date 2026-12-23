@@ -5728,6 +5728,13 @@ a.button.disabled {
   padding: 6px 0;
   border-bottom: 1px solid var(--surface);
 }
+/* The line the page was opened at (§5.320). */
+.checklist-lines li.opened-at {
+  scroll-margin-top: 12px;
+  outline: 1px solid var(--due);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .checklist-line {
   font-variant-numeric: tabular-nums;
 }
@@ -8205,6 +8212,16 @@ button.course-group.on {
   font-weight: 600;
 }
 
+/* A chapter's lessons on a study's list (§5.320). */
+.lesson-part {
+  margin: 4px 0 4px 10px;
+}
+
+.lesson-part > summary {
+  cursor: pointer;
+  padding: 4px 0;
+}
+
 .lesson-list {
   margin: 4px 0;
   padding-left: 18px;
@@ -8263,6 +8280,6 @@ button.course-group.on {
   font-size: 0.8rem;
 }
 
-.home-idea-lessons {
+.home-line-lessons {
   margin: 6px 0;
 }

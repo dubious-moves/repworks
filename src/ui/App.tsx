@@ -261,7 +261,7 @@ function Screen() {
       return <StormScreen key={`${m.sid}/${m.side}/${m.line.join(',')}`} where={{ sid: m.sid, branch: { side: m.side, line: m.line } }} {...(m.go ? { go: m.go } : {})} />;
     }
     case 'checklists':
-      return <ChecklistScreen {...(mode.value.sid ? { sid: mode.value.sid } : {})} {...(mode.value.side ? { side: mode.value.side } : {})} />;
+      return <ChecklistScreen {...(mode.value.sid ? { sid: mode.value.sid } : {})} {...(mode.value.side ? { side: mode.value.side } : {})} {...(mode.value.line ? { line: mode.value.line } : {})} />;
     case 'endgames':
       return <EndgamesScreen {...(mode.value.id ? { id: mode.value.id } : {})} />;
     case 'lesson':

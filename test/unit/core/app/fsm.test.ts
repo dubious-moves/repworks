@@ -64,6 +64,7 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
     ['#/checklist', { name: 'checklists' }],
     ['#/checklist?sid=Rep0Najd', { name: 'checklists', sid: 'Rep0Najd' }],
     ['#/checklist?sid=Rep0Najd&side=black', { name: 'checklists', sid: 'Rep0Najd', side: 'black' }],
+    ['#/checklist?sid=Rep0Najd&side=black&line=e2e4,c7c5', { name: 'checklists', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
     ['#/checklist/Rep0Najd?side=black&line=e2e4,c7c5,g1f3&preset=hard', { name: 'checklist', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5', 'g1f3'], preset: 'hard' }],
     ['#/checklist/Rep0Najd?side=black&line=e2e4,c7c5&preset=medium&retry=fl_1_ab', { name: 'checklist', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'], preset: 'medium', retry: 'fl_1_ab' }],
     ['#/checklist/Rep0Najd/train?side=black&line=e2e4,c7c5', { name: 'checklistTrain', sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] }],
@@ -113,6 +114,9 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
   // A checklist drill's old address (its place in a list kept on the device) opens that study's list (§5.130).
   assert.deepEqual(parseHash('#/checklist/Rep0Najd/3?preset=hard'), { name: 'checklists', sid: 'Rep0Najd' });
   assert.deepEqual(parseHash('#/checklist/Rep0Najd?side=black&line=e2e4,e9e5'), { name: 'checklists' });
+  // A line that can't be read, or without its side, opens the study's list.
+  assert.deepEqual(parseHash('#/checklist?sid=Rep0Najd&side=black&line=e2e4,e9e5'), { name: 'checklists', sid: 'Rep0Najd', side: 'black' });
+  assert.deepEqual(parseHash('#/checklist?sid=Rep0Najd&line=e2e4'), { name: 'checklists', sid: 'Rep0Najd' });
 });
 
 test('the analysis board’s checklist line: a position key, or none (§5.273)', () => {

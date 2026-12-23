@@ -19505,3 +19505,27 @@ The depth, the 15 s and the rule for the clear best are unchanged. Also: ← and
 `analyseForGrade`, `dropSearch`, `hashMb` in `src/app/stormEngine.ts`; `judgeRetry`, `dropRetryCheck` in `src/app/practice.ts`; `mistakeMove` in
 `src/app/gameTrainer.ts`; `src/ui/GradeSoFar.tsx`. Tests: `deck.test.ts`, `practice.spec.ts`, `games.spec.ts`, `version.spec.ts`. Checked in
 headless Chromium: every build starts with a 256 MB hash. Not checked: his PC and phone.
+
+#### 5.320 The lesson lists by chapter, and the home's next line with lessons (the owner, 2026-12-23, built)
+
+His words: "I prefer to learn chapter by chapter, branch by branch. My current process is through the checklist items: 1. Learn the
+lessons connected to an item [...]", and: "we should still complete the lessons etc. for the rest of the chapters while we have many
+tokens." Lessons for chapters he won't open for weeks are on their way, about 100 in one study: one flat list would bury the ones he
+works on, and the home would count them all.
+
+- **The study page's Lessons list** stands in parts, one a chapter (`chapter` in a lesson's file), in the study's order, a part's own
+  order as before. A part is folded, its count, new and due ones in its head, "all done" once every lesson in it is done. Open is the
+  part holding the lesson opened last (the latest `start` event); with none opened, the first. Lessons of one chapter only: the flat
+  list as before. A lesson whose chapter is gone stands last, under "Other lessons". A deck's page groups by the lessons' chapters too.
+- **The home** no longer counts new idea lessons by study. For each checklist it names one line: the first in its order that is not
+  finished (won at Easy, Medium and Hard) and has new lessons on it, "2 new lessons on 1. Nc3 e5 2. Nf3". An unfinished line whose
+  lessons are all opened is passed: on his list that day the first line had none left and waited only for a win at Hard, so stopping
+  there would have hidden the next line's. New lessons on no line of the checklist, or on finished lines alone, are only on the study's list.
+- **Lessons made from his misses** are named on the home as before; read now as those that teach a move he has missed at least once,
+  so a chapter's plan that names no idea card isn't shown as made from his misses: it counts with the others, on its line.
+- **The link** opens the checklist at that line, marked: `#/checklist?sid=…&side=white&line=b1c3,e7e5,g1f3`.
+- **The checklist line's own list** is unchanged, and the home counts by the same function (`lessonsOfLine`).
+
+**As built**: `lessonParts`, `nextLessonLine` in `src/core/lessons/lists.ts` (pure); `lessonsWaiting`, `lastOpened` in `progress.ts`;
+`src/app/homeLessons.ts`; `lessonPartsOn` in `src/app/lessons.ts`; `src/ui/Lessons.tsx`. Tests: `lists.test.ts`, `lesson.test.ts`,
+`fsm.test.ts`, `lessonLists.spec.ts` (three chapters, desktop and an emulated phone). Not checked: his devices.

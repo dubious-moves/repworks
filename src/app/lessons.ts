@@ -6,6 +6,7 @@ import { isIdeaLesson, type Lesson } from '../core/lessons/lesson.ts';
 import { cardRef, cardsNotIn, cardsOfLesson, ideaLessonsFirst, lessonsForCard, namesCard } from '../core/lessons/ideas.ts';
 import type { Idea } from '../core/ideas/cards.ts';
 import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, type LessonProgress } from '../core/lessons/progress.ts';
+import { lessonParts, type LessonPart } from '../core/lessons/lists.ts';
 import { keyFen } from '../core/chess/positionKey.ts';
 import { SILENT, type Speaker } from '../core/lessons/speaker.ts';
 import { PACE_FACTOR, type Pace } from '../core/lessons/player.ts';
@@ -133,15 +134,25 @@ export function ideasOfLesson(l: Lesson, deck: readonly Idea[]): { ideas: Idea[]
   return { ideas: cardsOfLesson(l, deck), missing: cardsNotIn(l, deck) };
 }
 
-/** The lessons that teach a move missed in the last 12 hours: a training session's end names them. */
-export function lessonsForMissesNow(): Lesson[] {
+/** The lessons that teach a move missed since `since` (ms). */
+function missedSince(since: number): Lesson[] {
   const data = trainData.value;
   if (!data) return [];
-  return lessonsForMisses(allLessons.value, data.eventsOf, decidingNow() - 12 * 3_600_000, (fen) => keyFen(fen)?.key ?? fen);
+  return lessonsForMisses(allLessons.value, data.eventsOf, since, (fen) => keyFen(fen)?.key ?? fen);
 }
 
-/** The lessons new or due across studies: the home's mark. */
-export const lessonsWaitingNow = computed(() => lessonsWaiting(allLessons.value, progressOf));
+/** The lessons that teach a move missed in the last 12 hours: a training session's end names them. */
+export const lessonsForMissesNow = (): Lesson[] => missedSince(decidingNow() - 12 * 3_600_000);
+
+/** The lessons new or due across studies: the home's card. */
+export const lessonsWaitingNow = computed(() => lessonsWaiting(allLessons.value, progressOf, new Set(missedSince(-Infinity))));
+
+/** A study page's lessons by chapter (§5.320): the study's own chapters in its order, then other studies' (a deck's page). */
+export function lessonPartsOn(sid: string): LessonPart[] {
+  const chapters = [...(trainData.value?.chapters.keys() ?? [])];
+  const own = (k: string) => k.startsWith(`${sid}/`);
+  return lessonParts(lessonsShownOn(sid), [...chapters.filter(own), ...chapters.filter((k) => !own(k))], progressOf);
+}
 
 // ---- The events.
 export function recordLessonStart(l: Lesson): Promise<void> {

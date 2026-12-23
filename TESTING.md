@@ -2882,6 +2882,13 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   mistake, not a line to learn: the red banner "✗ Mistake: 12. h6?" over the text, the board framed red, the move's
   squares red, the step dots red. Say whether it is obvious enough on the phone, where the banner sits under the board.
 
+### Lessons by chapter (§5.320, 2026-12-23)
+
+- Once a second chapter has lessons, the study page's Lessons list should stand in parts by chapter, only the one you work in open.
+- The home's Lessons card should name one line for each checklist, "N new lessons on 1. Nc3 …", and its link should open the
+  checklist at that line, framed. Is that the line you would go on with?
+- **Checked**: unit tests; Playwright on a desktop and an emulated phone with a test study of three chapters.
+
 ### "Rules of thumb" as lessons (§5.315, 2026-12-23)
 
 - In the ideas deck, open "0. Rules of thumb" and "0b. Rules of thumb": the lessons by rule, "Next" starts the first new one,
@@ -2890,8 +2897,7 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 
 ### Idea lessons (PLAN.md §5.311, 2026-12-22)
 
-- After a sync, the home's Lessons card should say "N new idea lessons · 1. Nc3" in one line (not a row a lesson); the
-  study page's Lessons list should show them first, each "· N idea cards", and so should the page of the deck "1. Nc3
+- After a sync, the study page's Lessons list should show them first, each "· N idea cards", and so should the page of the deck "1. Nc3
   Jobava Ideas".
 - On the checklist, the lines holding a lesson's positions should list it under "Lessons", before the idea cards and the
   lines. Open one on the phone: is it easier to follow than the card's text? Say where a step is still too long, says two

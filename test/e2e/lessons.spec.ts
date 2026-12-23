@@ -6,7 +6,8 @@
 // a fake speech port; the `lesson` events synced; and the lesson opened from the checklist line too. A
 // lesson file the app can't read is named on the study's list and never rewritten.
 import { test, expect, type Page } from '@playwright/test';
-import { lineToUci, planPicks, readPickStudy } from '../../scripts/checklist-pick-lib.ts';
+import { lineToUci, nextN, planPicks, readPickStudy } from '../../scripts/checklist-pick-lib.ts';
+import { formatEvent, type KnownEvent } from '../../src/core/progress/events.ts';
 import type { FakeGit } from '../support/fakeGit.ts';
 import { AFTER_E6, LESSON_CID, LESSON_LINE, LESSON_SID, lessonText } from '../support/lessonFixture.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
@@ -65,7 +66,10 @@ async function setUp(page: Page, extra: [string, string][] = []): Promise<FakeGi
   const all = new Map([...git.textsOf(), ...files]);
   const plan = planPicks(all, readPickStudy(all, LESSON_SID), 'white', 'Desktop1', [lineToUci('1. Nc3 d5 2. d4')], '2026-12-19T09:00:00.000Z');
   if (!plan.file || plan.refused.length) throw new Error('the pick was refused');
-  files.set(plan.file[0], plan.file[1]);
+  // Its move missed in training once, 4. e3: a lesson made from his misses is named on the home (§5.320).
+  const n = nextN(new Map([...all, plan.file]), 'Desktop1');
+  const miss = formatEvent({ v: 1, n, t: '2026-12-19T09:05:00.000Z', k: 'review', card: `r|${AFTER_E6}|e2e3`, g: 1 } as KnownEvent);
+  files.set(plan.file[0], `${plan.file[1]}${miss}\n`);
   git.commitIfHead(git.head, 'a Jobava chapter, its lesson and a checklist line', files, []);
   await fakeSpeech(page);
   await serveGithub(page, github);

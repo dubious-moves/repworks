@@ -34,7 +34,9 @@
 //                                       (the side to move when none)
 //   #/repertoire-check                  deviations, gaps and weak spots from the games (§5.58–§5.60)
 //   #/progress                          what the log says of the training: recall, chapters, misses, workload (§5.122)
-//   #/checklist[?sid=<sid>&side=black]  the variation checklists, every study's (§5.130), one unfolded
+//   #/checklist[?sid=<sid>&side=black[&line=e2e4,c7c5]]
+//                                       the variation checklists, every study's (§5.130), one unfolded,
+//                                       at one of its lines (§5.320)
 //   #/checklist/<sid>?side=black&line=e2e4,c7c5&preset=easy
 //                                       a checklist line's drill at a difficulty (§5.62), the line by
 //                                       its moves (§5.130); the old #/checklist/<sid>/<n> opens the list;
@@ -110,8 +112,8 @@ export type Mode =
   | { name: 'repCheck' }
   /** What the log says of the training (§5.122). */
   | { name: 'progress' }
-  /** The variation checklists (§5.130): every repertoire study's, with `sid` (and `side`) unfolded. */
-  | { name: 'checklists'; sid?: string; side?: 'white' | 'black' }
+  /** The variation checklists (§5.130): every repertoire study's, with `sid` (and `side`) unfolded, at a `line` of it (§5.320). */
+  | { name: 'checklists'; sid?: string; side?: 'white' | 'black'; line?: string[] }
   /** A checklist line of a study's side, by its moves from the start (UCI), drilled at a preset (§5.62, §5.130). */
   | { name: 'checklist'; sid: string; side: 'white' | 'black'; line: string[]; preset: 'easy' | 'medium' | 'hard'; retry?: string }
   /** A checklist line's repertoire lines learned and reviewed (§5.267): every line of the study's side through its end. */
@@ -273,14 +275,14 @@ export function parseHash(hash: string): Mode {
   if (parts[0] === 'endgames' && parts.length === 2 && /^[a-z0-9-]{1,40}$/.test(parts[1]!)) return { name: 'endgames', id: parts[1]! };
   if (parts[0] === 'checklist') {
     const side = /(?:^|&)side=(white|black)(?:&|$)/.exec(query)?.[1] as 'white' | 'black' | undefined;
+    const line = /(?:^|&)line=([a-h1-8qrbn,]+)(?:&|$)/.exec(query)?.[1]?.split(',');
+    const lineOk = !!line?.length && line.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m));
     if (parts.length === 1) {
       const sid = /(?:^|&)sid=([^&]+)/.exec(query)?.[1];
-      return sid && isId(sid) ? { name: 'checklists', sid, ...(side ? { side } : {}) } : { name: 'checklists' };
+      return sid && isId(sid) ? { name: 'checklists', sid, ...(side ? { side, ...(lineOk ? { line: line! } : {}) } : {}) } : { name: 'checklists' };
     }
     // A drill's old address named the line by its place in a list kept on the device: the list now.
     if (parts.length === 3 && isId(parts[1]) && /^\d{1,3}$/.test(parts[2]!)) return { name: 'checklists', sid: parts[1] };
-    const line = /(?:^|&)line=([a-h1-8qrbn,]+)(?:&|$)/.exec(query)?.[1]?.split(',');
-    const lineOk = !!line?.length && line.every((m) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(m));
     // `&all=1`: the review of everything, due or not (§5.275).
     const all = /(?:^|&)all=1(?:&|$)/.test(query) ? ({ all: true } as const) : {};
     if (parts.length === 3 && parts[2] === 'train' && isId(parts[1]) && side && lineOk) return { name: 'checklistTrain', sid: parts[1], side, line: line!, ...all };
@@ -428,7 +430,7 @@ export function modeHash(mode: Mode): string {
     case 'endgames':
       return mode.id ? `#/endgames/${mode.id}` : '#/endgames';
     case 'checklists':
-      return mode.sid ? `#/checklist?sid=${mode.sid}${mode.side ? `&side=${mode.side}` : ''}` : '#/checklist';
+      return mode.sid ? `#/checklist?sid=${mode.sid}${mode.side ? `&side=${mode.side}${mode.line ? `&line=${mode.line.join(',')}` : ''}` : ''}` : '#/checklist';
     case 'checklist':
       return `#/checklist/${mode.sid}?side=${mode.side}&line=${mode.line.join(',')}&preset=${mode.preset}${mode.retry ? `&retry=${mode.retry}` : ''}`;
     case 'checklistTrain':

@@ -23,7 +23,7 @@ import { openingNameOf } from '../app/games.ts';
 import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
-import { branchIdeas, ideaProgressOf, ideasReady, startIdeaCards } from '../app/ideas.ts';
+import { ideaProgressOf, lessonsOfLine, startIdeaCards } from '../app/ideas.ts';
 import { BranchLessons } from './Lessons.tsx';
 import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, leaveOutAt, trainData, type BranchNote } from '../app/train.ts';
 import { leaveOutKeys, leftOut, normalLeaveOut } from '../core/games/leaveOut.ts';
@@ -83,15 +83,27 @@ function setUnfolded(k: string, on: boolean): void {
 /** The line previewed: its block and line, and the move (its index in the line) shown. */
 const previewed = signal<{ id: string; ply: number } | undefined>(undefined);
 
-/** `#/checklist`: every study's checklist; `sid` (and `side`) unfolded on arrival. */
-export function ChecklistScreen(props: { sid?: string; side?: Color }) {
+/** The line the page was opened at (§5.320), marked until the page is left. */
+const openedAt = signal<string | undefined>(undefined);
+
+/** `#/checklist`: every study's checklist; `sid` (and `side`) unfolded on arrival, at `line` when given. */
+export function ChecklistScreen(props: { sid?: string; side?: Color; line?: string[] }) {
   const views = checklistViews.value;
+  const at = props.line?.join(' ');
   useEffect(() => {
     if (!props.sid) return;
     const v = views.filter((x) => x.sid === props.sid && (!props.side || x.color === props.side));
     for (const x of v) setUnfolded(`${x.sid}|${x.color}`, true);
-    requestAnimationFrame(() => document.querySelector(`[data-study="${props.sid}"]`)?.scrollIntoView({ block: 'nearest' }));
-  }, [props.sid, props.side, views.length > 0]);
+    openedAt.value = at && `${props.sid}|${props.side}|${at}`;
+    requestAnimationFrame(() => {
+      const line = at && document.querySelector(`[data-study="${props.sid}"][data-side="${props.side}"] [data-line="${at}"]`);
+      if (line) line.scrollIntoView({ block: 'start' });
+      else document.querySelector(`[data-study="${props.sid}"]`)?.scrollIntoView({ block: 'nearest' });
+    });
+    return () => {
+      openedAt.value = undefined;
+    };
+  }, [props.sid, props.side, at, views.length > 0]);
   // A tap anywhere but a line's move ends the preview (a phone has no hover to leave).
   useEffect(() => {
     const off = (e: Event) => {
@@ -381,8 +393,9 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
   const stats = presetStats(props.results);
   const name = openingNameOf(v.leafFen) || chapterNameAt(view.sid, v.leafKey);
   const id = `${view.sid}|${view.color}|${v.leafKey}`;
+  const uci = v.lineUci.join(' ');
   return (
-    <li data-testid="checklist-line" class={gone ? 'gone' : undefined}>
+    <li data-testid="checklist-line" data-line={uci} class={gone ? 'gone' : openedAt.value === `${view.sid}|${view.color}|${uci}` ? 'opened-at' : undefined}>
       <div class="checklist-line-head">
         {name && <strong class="checklist-name">{name}</strong>} {added !== 'only' && <span class="muted">{(v.cumProb * 100).toFixed(1)}%</span>}{' '}
         {added && (
@@ -676,13 +689,7 @@ function BranchNotes(props: { notes: BranchNote[] }) {
  * find theirs), and those that name one of its idea cards (§5.311: a card a session linked to the line too).
  */
 function ItemLessons(props: { view: ChecklistView; line: ShownLine }) {
-  const view = props.view;
-  const lineUci = props.line.v.lineUci;
-  const data = trainData.value;
-  const has = !!data && [...data.lessons.values()].some((l) => l.length > 0);
-  const positions = useMemo(() => (data && has ? branchPositionsOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, has, view.sid, view.color, lineUci.join(' ')]);
-  const ideas = positions && ideasReady.value ? branchIdeas({ sid: view.sid, side: view.color, line: lineUci }, positions).ideas : [];
-  return <BranchLessons sid={view.sid} positions={positions as ReadonlySet<string> | undefined} ideas={ideas} />;
+  return <BranchLessons lessons={lessonsOfLine({ sid: props.view.sid, side: props.view.color, line: props.line.v.lineUci })} />;
 }
 
 /**

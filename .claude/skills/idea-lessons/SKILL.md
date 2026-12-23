@@ -17,7 +17,7 @@ How the app uses an idea lesson (PLAN.md §5.311):
 
 - it shows first on the checklist lines holding one of its anchors or one of its cards, before the line's
   idea cards and lines (his order: ideas, lines, storm and practice), on the repertoire study's Lessons list
-  and on the deck's own page; the home counts the new ones by study;
+  and on the deck's own page; the home counts the new ones of the next checklist line (§5.320);
 - a new card it names offers "Lesson first" before the guess (no title: it would give the answer away), and
   the lesson's end goes back to that card;
 - the card's back shows the lesson's `summary` and a button into it, the card's own explanation folded under

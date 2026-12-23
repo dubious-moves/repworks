@@ -18,7 +18,7 @@ import type { Lesson } from '../core/lessons/lesson.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../core/progress/cards.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { studiesFromFiles, type StudyChapters } from '../core/repertoire/files.ts';
-import { allLessons } from './lessons.ts';
+import { allLessons, lessonsOnPositions } from './lessons.ts';
 import { localStore, recordEvent, recordEvents } from './state.ts';
 import { dataVersion } from './sync.ts';
 import { decidingNow } from './time.ts';
@@ -222,6 +222,14 @@ export function branchIdeas(of: IdeaBranch, known?: ReturnType<typeof branchPosi
   // The cards with a position on the line, and those a session linked to one (§5.276).
   const onLine = ideasOnLine(ideasDeck.value, positions, data.ideaLinks.get(of.sid));
   return { ideas: onLine.map((o) => o.idea), onLine, positions };
+}
+
+/** A checklist line's lessons (§5.304): by its positions, and by its idea cards once they are read. */
+export function lessonsOfLine(of: IdeaBranch): Lesson[] {
+  const data = trainData.value;
+  if (!data || !allLessons.value.length) return [];
+  const positions = branchPositionsOf(data, of);
+  return lessonsOnPositions(of.sid, positions, ideasReady.value ? branchIdeas(of, positions).ideas : []);
 }
 
 /** How far a checklist line's idea cards are learned, now; undefined while the cards are being read. */

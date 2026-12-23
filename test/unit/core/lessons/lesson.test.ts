@@ -297,8 +297,8 @@ test('where lessons show: by an anchor among a line’s positions; the newest fi
   assert.deepEqual(lessonsAt([a, b], new Set(['x'])), []);
   assert.deepEqual(lessonOrder([b, a]).map((l) => l.id), ['bishop-out-first', 'older']);
   const marks = new Map([['bishop-out-first', 'new'], ['older', 'due']]);
-  const w = lessonsWaiting([a, b], (l) => ({ mark: marks.get(l.id) as 'new', finished: 0, answers: new Map() }));
-  assert.deepEqual([w.fresh.map((l) => l.id), w.due.map((l) => l.id)], [['bishop-out-first'], ['older']]);
+  const w = lessonsWaiting([a, b], (l) => ({ mark: marks.get(l.id) as 'new', finished: 0, answers: new Map() }), new Set([a]));
+  assert.deepEqual([w.fresh, w.due, w.later].map((x) => x.map((l) => l.id)), [['bishop-out-first'], ['older'], []]);
 });
 
 test('the player: forward waits at "your move" until right or shown; a dot goes no further; the pass finished at the end', () => {
@@ -369,7 +369,7 @@ const ideaLesson = (over: Record<string, unknown> = {}): Lesson => {
   return r.value;
 };
 
-test('an idea lesson: the cards it names, read and refused; no ladder; its new ones counted apart by study', () => {
+test('an idea lesson: the cards it names, read and refused; no ladder; its new ones not named on the home', () => {
   assert.deepEqual(lesson().cards, []);
   assert.equal(isIdeaLesson(lesson()), false);
   const l = ideaLesson({ cards: [`${DECK_SID}/${CARD_E3}`, `${DECK_SID}/${CARD_D4}`] });
@@ -392,11 +392,12 @@ test('an idea lesson: the cards it names, read and refused; no ladder; its new o
   assert.equal(lessonProgress(eventsAt([[T0, { a: 'start' }]]), T0, false).mark, 'started');
   assert.equal(lessonProgress(once, T0 + 400 * DAY).mark, 'due');
 
-  // The home: a new idea lesson is counted by its study, not named among the new ones.
+  // The home: named are the new ones made from his misses; an idea lesson, and one on moves he never missed, wait for their line.
   const other: Lesson = { ...l, id: 'idea-2', study: 'Rep2Othr' };
-  const w = lessonsWaiting([lesson(), l, { ...l, id: 'idea-1b' }, other], () => ({ mark: 'new', finished: 0, answers: new Map() }));
+  const mine = lesson();
+  const w = lessonsWaiting([mine, l, { ...mine, id: 'a-plan' }, other], () => ({ mark: 'new', finished: 0, answers: new Map() }), new Set([mine, l]));
   assert.deepEqual(w.fresh.map((x) => x.id), ['bishop-out-first']);
-  assert.deepEqual([...w.ideas], [['Rep1Jobv', 2], ['Rep2Othr', 1]]);
+  assert.deepEqual(w.later.map((x) => x.id).sort(), ['a-plan', 'bishop-out-first', 'idea-2'].sort());
 });
 
 test('the idea cards a lesson teaches: by name, or by an anchor at the card’s position; the course’s order', () => {
