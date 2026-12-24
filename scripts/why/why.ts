@@ -180,13 +180,15 @@ async function build(study: WhyStudy): Promise<number> {
       }
     }),
   );
+  // The claims end in any order: the file is the same whichever came first.
+  const inOrder = ({ ours, for: text, others, wrong }: Out): Out => ({ ours, ...(text ? { for: text } : {}), ...(others ? { others } : {}), wrong });
   let written = 0;
   for (const [cid, positions] of files) {
     const path = whyPath(sid!, cid);
     const full = join(dir!, path);
     const keys = Object.keys(positions).filter((k) => positions[k]!.for || positions[k]!.others || Object.keys(positions[k]!.wrong).length).sort();
     const text = keys.length
-      ? `{ "version": ${WHY_FORMAT}, "study": ${JSON.stringify(sid)}, "chapter": ${JSON.stringify(cid)}, "positions": {\n${keys.map((k) => `${JSON.stringify(k)}: ${JSON.stringify(positions[k])}`).join(',\n')}\n} }\n`
+      ? `{ "version": ${WHY_FORMAT}, "study": ${JSON.stringify(sid)}, "chapter": ${JSON.stringify(cid)}, "positions": {\n${keys.map((k) => `${JSON.stringify(k)}: ${JSON.stringify(inOrder(positions[k]!))}`).join(',\n')}\n} }\n`
       : undefined;
     const was = existsSync(full) ? readFileSync(full, 'utf8') : undefined;
     if (text) {
