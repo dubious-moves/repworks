@@ -346,14 +346,21 @@ export async function refreshStormReady(): Promise<void> {
   if (!s) wholeScope.set(data, (s = scopeData(data, {})));
   if (typeof s === 'string') return;
   try {
-    const h = await homeOf(s);
-    if (!h) return;
-    stormSharedWaits.value = h.ready === 0 && (await sharedWaiting(stormStore()));
-    stormReadyAll.value = h.matching;
+    const h = histories(data);
+    const ready = storedInScope(await stormStore().positions(), s).filter((p) => !h.get(p.card)?.done);
+    stormSharedWaits.value = ready.length === 0 && (await sharedWaiting(stormStore()));
+    const { focus, side } = stormPrefs.value;
+    const elo = maiaElo.peek();
+    stormReadyAll.value = ready.filter((p) => dealable(p, focus, elo, side)).length;
   } catch (e) {
     console.error('the storm positions could not be counted', e);
   }
 }
+
+const NO_TAGS: ReadonlySet<Focus> = new Set();
+/** Whether a position is dealt for a focus and a colour, at a rating. Its tags (most of the cost over thousands, §5.331) are worked out only when a focus asks for them. */
+const dealable = (p: StoredPosition, focus: readonly Focus[], elo: number, side: SideChoice): boolean =>
+  onSide(side, p.side) && matchesFocus(focus.length ? positionTags(p, storedList(p), elo, tagConfig()) : NO_TAGS, p.kind, focus) && !tooEasyAt(p.maia, elo, storedList(p), STORM);
 
 async function homeOf(s: StormScopeData): Promise<StormHome | undefined> {
   const data = trainData.value;
@@ -1032,9 +1039,7 @@ async function dealt(s: StormScopeData, focus: readonly Focus[], elo: number, si
   const data = trainData.value;
   if (!data) return [];
   // Too easy (§5.105): left out whatever the focus; the other colour's when one is chosen (§5.195).
-  const all = storedInScope(await stormStore().positions(), s).filter(
-    (p) => onSide(side, p.side) && !tooEasyAt(p.maia, elo, storedList(p), STORM) && matchesFocus(positionTags(p, storedList(p), elo, tagConfig()), p.kind, focus),
-  );
+  const all = storedInScope(await stormStore().positions(), s).filter((p) => dealable(p, focus, elo, side));
   const items = all.map((p) => ({ ...p, deep: judges(p, STORM) }));
   const order = drawOrder(items, histories(data), Math.random, STORM.reachTop);
   if (focus.length) return order;

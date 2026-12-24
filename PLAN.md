@@ -19856,6 +19856,10 @@ in; the cloud's gather did the same on 2026-12-19 and 2026-12-24. 2,461 position
   as `"v": 2`, its fields unchanged: an older version can't read it, takes none of it in, and so drops nothing for it; and a file of its own
   holding one it never rewrites. This version reads 1 and 2. A device's files turn to 2 when it first writes them. An older version
   noted the files it had been through by their blobs, so this one keeps its own note (`shared2`) and reads every file once more.
+- **What it costs**, on an emulated phone (Pixel 7, the processor slowed four times) with all 8,610 positions against 3,541: the first opening
+  of the storm's page after the update 6 s instead of 3.4 s (once), later openings under 0.1 s, a set's start 2.4 s instead of 1.3 s, a sync as before,
+  30 MB of storage instead of 16 MB. The home counts the storm's positions after its first paint, which held the page up; it now reads them a
+  thousand at a time and works out a position's tags only when a focus asks for them (`dealable`), and so does a storm's start.
 - What an older version can still do: gather by hand past its own 4,000. Nothing in the data repo can stop that; an update can.
 
 Tests: `stormStore.test.ts` (4,000 kept, 4,500 merged in and one gathered: 8,501; the taking back), `shared.test.ts` (the line's version, `missingOwn`;

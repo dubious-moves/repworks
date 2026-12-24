@@ -7,6 +7,8 @@ import { mergeShared } from '../core/storm/shared.ts';
 
 const DB_NAME = 'repworks-storm';
 const STORES = ['positions', 'puzzleCandidates', 'puzzleBodies', 'meta'] as const;
+/** Positions read in one request. */
+const READ_AT_ONCE = 1000;
 export type StormStoreName = (typeof STORES)[number];
 
 export interface StormStore {
@@ -103,7 +105,18 @@ export function openStormStore(idb: IDBFactory = indexedDB, name = DB_NAME): Sto
   const read = <T>(req: IDBRequest): Promise<T> => new Promise((resolve, reject) => ((req.onsuccess = () => resolve(req.result as T)), (req.onerror = () => reject(req.error))));
 
   return {
-    positions: () => all<StoredPosition>('positions'),
+    async positions() {
+      // A thousand at a time (their keys are their cards): thousands read at once hold up the page (§5.331).
+      const db = await open();
+      const os = db.transaction('positions').objectStore('positions');
+      const out: StoredPosition[] = [];
+      for (;;) {
+        const last = out.at(-1);
+        const part = await read<StoredPosition[]>(os.getAll(last && IDBKeyRange.lowerBound(last.card, true), READ_AT_ONCE));
+        for (const p of part) out.push(p);
+        if (part.length < READ_AT_ONCE) return out;
+      }
+    },
     async addPositions(list) {
       const have = await all<StoredPosition>('positions');
       const known = new Set(have.map((p) => p.card));
