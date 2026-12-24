@@ -27,6 +27,12 @@ test('the rows in order, the empty ones left out', () => {
   );
   assert.deepEqual(todayRows({}), []);
   assert.deepEqual(todayRows({ storm: { ready: 0 }, endgames: { due: 0 } }), []);
+  // None counted here yet, but other devices' have come (§5.329): said without a number.
+  assert.deepEqual(
+    todayRows({ storm: { ready: 0, waiting: true } }).map((r) => [r.kind, r.detail, r.next]),
+    [['storm', 'positions from your other devices', '#/storm']],
+  );
+  assert.equal(todayRows({ storm: { ready: 7, waiting: true } })[0]!.detail, '7 ready');
 });
 
 test('new cards count as work', () => {

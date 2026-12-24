@@ -12,6 +12,23 @@ import { device, localStore, saveFiles, settings } from './state.ts';
 /** How long changes to the positions (a deepening, Maia's ratings) wait before they are written out. */
 const SOON_MS = 10 * 60 * 1000;
 
+/** The other devices' files: path to blob. */
+const isTheirs = (me: string) => (path: string) => {
+  const where = classifyPath(path);
+  return where.kind === 'storm' && where.dev !== me;
+};
+/** The files read before, with the blob each had (the store's `meta`). */
+const seenFiles = async (store: StormStore) => (await store.get<Record<string, string>>('meta', 'shared')) ?? {};
+
+/** Whether another device's positions have come that this one hasn't read yet (§5.329): by the files' blobs alone, none opened. */
+export async function sharedWaiting(store: StormStore): Promise<boolean> {
+  const ls = localStore();
+  const me = device.value?.id;
+  if (!ls || !me) return false;
+  const seen = await seenFiles(store);
+  return [...(await ls.baseShas(isTheirs(me)))].some(([path, sha]) => seen[path] !== sha);
+}
+
 let importing: Promise<{ added: number; updated: number }> | undefined;
 
 /**
@@ -25,12 +42,8 @@ export function importShared(store: StormStore, max: number, spare: ReadonlySet<
     const ls = localStore();
     const me = device.value?.id;
     if (!ls || !me) return none;
-    const theirs = (path: string) => {
-      const where = classifyPath(path);
-      return where.kind === 'storm' && where.dev !== me;
-    };
-    const shas = await ls.baseShas(theirs);
-    const seen = (await store.get<Record<string, string>>('meta', 'shared')) ?? {};
+    const shas = await ls.baseShas(isTheirs(me));
+    const seen = await seenFiles(store);
     const changed = new Set([...shas].filter(([path, sha]) => seen[path] !== sha).map(([path]) => path));
     const gone = Object.keys(seen).filter((path) => !shas.has(path));
     if (!changed.size && !gone.length) return none;

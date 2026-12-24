@@ -19795,3 +19795,7 @@ can", not his own yes. Each is a commit of its own, so that one can be taken bac
 - **No key hints on a touch screen.** "(Space)" and the grades' numbers on the idea cards' buttons, and "(→)" on "Browse the comments' lines",
   are hidden where the pointer is a finger (`.key-hint`). Show and grade's stay, on a phone too: his Bluetooth ring presses those keys
   (§5.9, §5.114). Test: `ideas.spec.ts`.
+- **Storm in the home's Today.** Other devices' positions are read when a storm's page opens (a few seconds on a phone, so not on the home),
+  and until then the home had no Storm row. It now says "Storm · positions from your other devices", without a number, while files wait that this
+  device hasn't read (`sharedWaiting`, by their blobs alone); after that the count, as before. Cleared positions are not offered again. Tests:
+  `today.test.ts`, `storm.spec.ts`.

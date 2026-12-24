@@ -516,6 +516,8 @@ test('shared (§5.102): positions gathered on one device are dealt on another af
   const context = await browser.newContext();
   const phone = await context.newPage();
   await setUp(phone, { world: shared, name: 'phone' });
+  // Before any storm here, Today says they are there (§5.329).
+  await expect(phone.getByTestId('today-storm')).toHaveText('Storm positions from your other devices');
   // A checklist line's fold, opened before any storm here: it counts the shared positions once they are read (§5.326).
   await phone.evaluate(() => (location.hash = '#/train/Rep0Najd'));
   const list = phone.getByRole('complementary', { name: 'Lines to train' });
@@ -533,6 +535,9 @@ test('shared (§5.102): positions gathered on one device are dealt on another af
   await phone.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: /^Storm/ }).click();
   await expect(phone.getByTestId('storm-count')).toContainText(`${ready} positions ready`);
   await expect(phone.getByTestId('storm-shared')).toContainText(`${ready} positions here came from your other devices`);
+  await phone.evaluate(() => (location.hash = '#/'));
+  await expect(phone.getByTestId('today-storm')).toHaveText(`Storm ${ready} ready`);
+  await phone.evaluate(() => (location.hash = '#/storm'));
   // Only the device that gathered them writes them.
   await phone.locator('.chip').click();
   await expect(phone.locator('.chip')).toHaveText(/^synced/);
@@ -544,6 +549,12 @@ test('shared (§5.102): positions gathered on one device are dealt on another af
   await expect(phone.getByTestId('storm-count')).toContainText('0 positions ready');
   await phone.reload();
   await expect(phone.getByTestId('storm-count')).toContainText('0 positions ready');
+  // Read once and cleared: not offered again.
+  await phone.evaluate(() => (location.hash = '#/'));
+  await expect(phone.getByTestId('today')).toBeVisible();
+  await phone.waitForTimeout(1000);
+  await expect(phone.getByTestId('today-storm')).toHaveCount(0);
+  await phone.evaluate(() => (location.hash = '#/storm'));
   expect([...w.git.textsOf().keys()].filter((p) => p.startsWith('storm/'))).toEqual(files);
   await context.close();
 });

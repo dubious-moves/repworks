@@ -30,7 +30,7 @@ import type { Chapter } from '../core/study/model.ts';
 import { positionAt } from '../core/study/tree.ts';
 import type { Score } from '../core/engine/uci.ts';
 import { openStormStore, type StormStore } from '../platform/stormStore.ts';
-import { importShared, shareOwn, shareSoon } from './stormShare.ts';
+import { importShared, sharedWaiting, shareOwn, shareSoon } from './stormShare.ts';
 import { onWorker, postToWorker } from './explorer.ts';
 import { entryKey, open } from './mode.ts';
 import { recordEvent } from './state.ts';
@@ -336,6 +336,8 @@ export function leaveGather(): void {
 
 /** The positions Start deals over the whole repertoire, for the home (§5.158); undefined until counted. */
 export const stormReadyAll = signal<number | undefined>(undefined);
+/** None ready on this device, but other devices' positions to read (§5.329): the storm's page reads them, a few seconds on a phone. */
+export const stormSharedWaits = signal(false);
 const wholeScope = new WeakMap<TrainData, StormScopeData | string>();
 export async function refreshStormReady(): Promise<void> {
   const data = trainData.peek();
@@ -345,7 +347,9 @@ export async function refreshStormReady(): Promise<void> {
   if (typeof s === 'string') return;
   try {
     const h = await homeOf(s);
-    if (h) stormReadyAll.value = h.matching;
+    if (!h) return;
+    stormSharedWaits.value = h.ready === 0 && (await sharedWaiting(stormStore()));
+    stormReadyAll.value = h.matching;
   } catch (e) {
     console.error('the storm positions could not be counted', e);
   }

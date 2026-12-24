@@ -11,7 +11,7 @@ import { courseNow, courseOnlyDue, courseStandings } from '../app/courseEndgames
 import { repEndgames, repStandings } from '../app/repertoireEndgames.ts';
 import { ENDGAMES, sideOf } from '../core/endgames/endgames.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
-import { refreshStormReady, stormReadyAll } from '../app/storm.ts';
+import { refreshStormReady, stormReadyAll, stormSharedWaits } from '../app/storm.ts';
 import { dataVersion } from '../app/sync.ts';
 import { decidingNow } from '../app/time.ts';
 import { queueOf, trainData } from '../app/train.ts';
@@ -74,7 +74,7 @@ export function TodayCard() {
   input.endgames = endgamesDue(now);
   const line = checklistNext();
   if (line) input.checklist = line;
-  if (ready !== undefined) input.storm = { ready };
+  if (ready !== undefined) input.storm = { ready, waiting: stormSharedWaits.value };
   const rows = todayRows(input);
   return (
     <section class="card today-card" aria-labelledby="today-title" data-testid="today">

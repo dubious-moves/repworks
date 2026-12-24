@@ -13,7 +13,8 @@ export interface TodayInput {
   endgames?: { due: number; first?: string };
   /** The checklist's next line: its name, and the hash of its drill at the first level not won. */
   checklist?: { name: string; href: string };
-  storm?: { ready: number };
+  /** The positions ready here; `waiting`: none, but other devices' have come that the storm's page will read (§5.329). */
+  storm?: { ready: number; waiting?: boolean };
 }
 
 export interface TodayRow {
@@ -40,7 +41,7 @@ export function todayRows(i: TodayInput): TodayRow[] {
   counted('games', 'Game cards', i.games, '#/games/review');
   if (i.endgames && i.endgames.due > 0) rows.push({ kind: 'endgames', label: 'Endgames', detail: `${i.endgames.due} due`, href: '#/endgames', next: i.endgames.first ?? '#/endgames' });
   if (i.checklist) rows.push({ kind: 'checklist', label: 'Checklist', detail: i.checklist.name, href: '#/checklist', next: i.checklist.href });
-  if (i.storm && i.storm.ready > 0) rows.push({ kind: 'storm', label: 'Storm', detail: `${i.storm.ready} ready`, href: '#/storm', next: '#/storm' });
+  if (i.storm && (i.storm.ready > 0 || i.storm.waiting)) rows.push({ kind: 'storm', label: 'Storm', detail: i.storm.ready > 0 ? `${i.storm.ready} ready` : 'positions from your other devices', href: '#/storm', next: '#/storm' });
   return rows;
 }
 
