@@ -19860,7 +19860,11 @@ in; the cloud's gather did the same on 2026-12-19 and 2026-12-24. 2,461 position
   of the storm's page after the update 6 s instead of 3.4 s (once), later openings under 0.1 s, a set's start 2.4 s instead of 1.3 s, a sync as before,
   30 MB of storage instead of 16 MB. The home counts the storm's positions after its first paint, which held the page up; it now reads them a
   thousand at a time and works out a position's tags only when a focus asks for them (`dealable`), and so does a storm's start.
-- What an older version can still do: gather by hand past its own 4,000. Nothing in the data repo can stop that; an update can.
+- **What an older version can still do, in its own store only**: one already over 4,000 (a device's first import went past the cap) cuts itself down
+  to 4,000 at the next changed file, whatever is in it. Its files would have followed, so the data repo's version 1 lines of every device were
+  marked version 2 on 2026-12-24: that version never rewrites them, and after its update the device takes back what they hold. Tried with the
+  build before this one on a copy: its files whole, all 8,610 kept after the update. New positions it gathers by hand can still push out others
+  of the same day's; an update ends that.
 
 Tests: `stormStore.test.ts` (4,000 kept, 4,500 merged in and one gathered: 8,501; the taking back), `shared.test.ts` (the line's version, `missingOwn`;
 two controls in its header), `gather.test.ts` (a full store ends the gather), `stormGather.test.ts`; `storm.spec.ts` (a store that lost all but
