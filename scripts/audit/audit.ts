@@ -77,9 +77,12 @@
 //                  line; [--from j.json] with --check: the Practical files that judge read (PLAN.md §5.238, §5.239)
 //                  THE LIMITS INFORM (PLAN.md §5.316; the owner, 2026-12-23): the hard bar, the mid bar and the width rule are numbers
 //                  on the rows. A reply only one of them speaks against stands as it is, A SESSION'S CALL: drilled it stays and is no
-//                  cut, not drilled it is no miss; --check lists both apart, and what the judge would drill is a proposal for his
-//                  review list, not a miss. audit.json's "limits": "decide", or [--limits decide] for one run, gives the rules below
-//                  and above as they were: they make a reply a clickable line
+//                  cut, not drilled it is no miss; --check lists both apart, and what the judge would drill is no miss.
+//                  LONGER NEEDS NO REVIEW, SHORTER DOES (PLAN.md §5.325; the owner, 2026-12-24): a session drills what it has a good
+//                  reason for (the judge asking is none by itself), the reason in one sentence and the moves added in the report;
+//                  a cut --check asks for goes into his review list first, or the reason it stays is said. audit.json's
+//                  "limits": "decide", or [--limits decide] for one run, gives the rules below and above as they were: they make a
+//                  reply a clickable line
 //                  the bars (PLAN.md §5.240): hard from 1 in 5,000 (audit.json's "bars": { "hard": N }, or [--hard-bar N] for one
 //                  run, any command), mid from 1 in 5,000; the head names them; UNCLEAR, EASY ANSWER: a clickable line, not
 //                  drilled, unless Practical has our move 5+ above every other; UNDER THE HARD BAR where the bar before drilled
@@ -6801,7 +6804,7 @@ async function growCommand(): Promise<number> {
     ...(limits === 'inform' ? [
       `## Drilled, and only a limit on rarity or width speaks against it (${decided?.last.calls?.length ?? 0}; PLAN.md §5.316)`,
       '',
-      'The hard bar, the mid bar and the width rule inform (the owner, 2026-12-23): each of these is a session\'s call, and one it ends has its reason in one sentence. The tree is a proposal: what makes the drilled part longer goes to his review list first.',
+      'The hard bar, the mid bar and the width rule inform (the owner, 2026-12-23): each of these is a session\'s call, with its reason in one sentence. When this tree is written into the study: a line of the study it makes longer for a good reason needs no review (the reason and the moves added go in the report), and one it would end sooner, or make a clickable line, goes into his review list first (the owner, 2026-12-24; PLAN.md §5.325).',
       '',
       ...(decided?.last.calls?.length ? decided.last.calls.map((l) => `- ${l}`) : ['- none']),
       '',

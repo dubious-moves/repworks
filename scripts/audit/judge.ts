@@ -1151,11 +1151,14 @@ export function widthCountText(c: WidthCount, w: WidthRule, from: string): strin
   return `The width rule (${from}: ${widthWords(w)}): ${c.heads} repl${c.heads === 1 ? 'y' : 'ies'} made clickable lines (${c.drilledHeads} drilled in the chapter now), ${c.under} below them ride in those lines (${c.drilledUnder} drilled now)${c.kept ? `, ${c.kept} kept whatever it says (his own, or named)` : ''}; of the chapter's ${c.chapterDrilled} drilled replies it leaves ${c.left}${c.quiet ? ` (${c.chapterDrilled} = ${c.drilledHeads} + ${c.drilledUnder} it takes + ${c.quiet} it takes that the measure cuts anyway, listed under "drilled replies the measure makes a clickable line" or below them + ${c.left} left)` : ''}. The judge drills ${c.drillsAfter} replies (${c.drillsBefore} without the rule).`;
 }
 
+/** What needs his answer and what does not (§5.325; the owner, 2026-12-24), said where the limits inform. */
+export const LONGER_SHORTER = 'Longer needs no review where the reason is good, shorter goes into his review list first (the owner, 2026-12-24; PLAN.md §5.325).';
+
 /** The limits as the judge's head line, where they inform (§5.316). `from`: where that is said. */
 export function limitsText(rows: readonly JudgeRow[], w: WidthRule, from: string): string {
   const drilled = rows.filter((r) => r.limit !== undefined && r.drill && !r.rides).length;
   const out = rows.filter((r) => r.limit !== undefined && !r.drill && !r.rides).length;
-  return `The limits on rarity and width inform, they decide nothing (${from}; the owner, 2026-12-23; PLAN.md §5.316): the hard and mid bars above, and the width rule's numbers (narrow: under ${w.narrow}% at its position, or ${w.narrow}% to under ${w.wide}% and reached less than ${oneIn(1 / w.oneIn)}${w.floor ? `; not where reached ${oneIn(1 / w.floor)} or more, the floor` : ''}). Only such a limit speaks against ${drilled} repl${drilled === 1 ? 'y' : 'ies'} drilled now, which stay${drilled === 1 ? 's' : ''} (never a cut), and leaves out ${out} not drilled now: each A SESSION'S CALL. What makes the drilled part longer goes to his review list first.`;
+  return `The limits on rarity and width inform, they decide nothing (${from}; the owner, 2026-12-23; PLAN.md §5.316): the hard and mid bars above, and the width rule's numbers (narrow: under ${w.narrow}% at its position, or ${w.narrow}% to under ${w.wide}% and reached less than ${oneIn(1 / w.oneIn)}${w.floor ? `; not where reached ${oneIn(1 / w.floor)} or more, the floor` : ''}). Only such a limit speaks against ${drilled} repl${drilled === 1 ? 'y' : 'ies'} drilled now, which stay${drilled === 1 ? 's' : ''} (never a cut), and leaves out ${out} not drilled now: each A SESSION'S CALL. ${LONGER_SHORTER}`;
 }
 
 const pct = (x: number) => (Number.isNaN(x) ? '  ?' : (100 * x).toFixed(0).padStart(3));
@@ -1183,7 +1186,7 @@ export function judgeRowText(r: JudgeRow): string {
   if (r.rides) out.push(`        RIDES IN THE LINE AT ${r.rides.head} (top down, the owner, 2026-11-30): part of that clickable line, not judged alone. Alone: ${r.rides.before}`);
   if (r.carries && r.holds?.length) out.push(`        CARRIES ${r.carries} (top down): drilled, the line up to ${r.carries === 1 ? 'a reply that stays' : `${r.carries} replies that stay`} drilled below: ${r.holds.slice(0, 3).join('; ')}${r.holds.length > 3 ? `; and ${r.holds.length - 3} more` : ''}`);
   if (r.unclear?.length) out.push(`        UNCLEAR, SO DRILLED (the owner, 2026-11-29): ${r.unclear.join('; ')}`);
-  if (r.limit !== undefined && !r.rides) out.push(`        A SESSION'S CALL (PLAN.md §5.316): ${r.limit}. It stands as it is (${r.stand}): the number informs, it neither drills nor cuts; ${r.drill ? 'where the line ends is judged, with its reason in one sentence' : `drilled only through his review list${rareEasy(r) ? '; shown, it is a sentence (the comment rules)' : ''}`}`);
+  if (r.limit !== undefined && !r.rides) out.push(`        A SESSION'S CALL (PLAN.md §5.316): ${r.limit}. It stands as it is (${r.stand}): the number informs, it neither drills nor cuts; ${r.drill ? 'where the line ends is judged, and ending it here goes into his review list first' : `drilled where there is a good reason, said in one sentence in the report, without asking him${rareEasy(r) ? '; shown, it is a sentence (the comment rules)' : ''}`} (PLAN.md §5.325)`);
   if (r.easyUnclear && !r.drill && !r.width?.was && r.limit === undefined) out.push(`        UNCLEAR, EASY ANSWER: A CLICKABLE LINE (the owner, 2026-12-01; drilled before): ${r.easyUnclear.join('; ')}`);
   if (r.belowBar && !r.drill && !r.width?.was) out.push(`        UNDER THE HARD BAR: ${r.belowBar}: a clickable line that shows our move (the owner, 2026-12-01; drilled at the bar of 1 in 20,000 before)`);
   if (r.rarePractical && !r.width?.was) out.push(`        A SESSION'S CALL (PLAN.md §5.313): ${r.rarePractical}. It stands as it is (${r.stand}): this number alone neither drills nor cuts it; where the line ends is judged, with its reason in one sentence`);
@@ -1238,8 +1241,8 @@ export function beyondText(r: JudgeRow): string {
  * - a position with three or more single-move branches (target 0).
  * To say why in the batch's report, not a miss: a reply not in the chapter that the measure would
  * drill if hard or mid (measured? the note gives its numbers), a drilled reply the measure makes a
- * clickable line (a cut it asks for: made, or the reason said; the owner's own lines and replies
- * under a clickable are left out), and a position with two single-move branches.
+ * clickable line (a cut it asks for: into his review list first where the limits inform (§5.325), or the reason it stays
+ * said; the owner's own lines and replies under a clickable are left out), and a position with two single-move branches.
  */
 export interface JudgeCheck {
   inComment: JudgeRow[];
@@ -1255,15 +1258,15 @@ export interface JudgeCheck {
   bars: JudgeRow[];
   /** Drilled replies that only Practical's 5+ on a move met more rarely than 1 in 5,000 speaks for (§5.313): kept, never a cut; where each line ends is a session's judgement. */
   calls: JudgeRow[];
-  /** The limits inform (§5.316): what the judge would drill is a proposal for his review list, not a miss; `limitCalls` and `limitOut` are given. */
+  /** The limits inform (§5.316): what the judge would drill is a session's to drill with a good reason (§5.325), not a miss; `limitCalls` and `limitOut` are given. */
   inform?: true;
   /** Drilled replies only a limit on rarity or width speaks against (§5.316): kept, never a cut; each a session's call. */
   limitCalls?: JudgeRow[];
-  /** Replies not drilled that only such a limit leaves out (§5.316): a session's call; one it wants drilled is a proposal in his list. */
+  /** Replies not drilled that only such a limit leaves out (§5.316): a session's call; one it has a good reason to drill is drilled without asking him (§5.325). */
   limitOut?: JudgeRow[];
   /** Replies drilled in the chapter that the width rule makes clickable lines (§5.238): each cut with everything below it, into the comment's line. */
   narrow: JudgeRow[];
-  /** His deeper lines (§5.241) that the measure or the width rule reads as a clickable line: kept, never cut; a batch may name one that looks unwarranted as a question to him. */
+  /** His deeper lines (§5.241) that the measure or the width rule reads as a clickable line: kept, not cut without his answer; one a clickable line would serve can be a question in his list (§5.325). */
   hisDeep: JudgeRow[];
   /** Drilled replies that ride top down in a clickable line above (§5.242): they go with its cut, in one round. */
   rides: JudgeRow[];
@@ -1285,7 +1288,7 @@ export interface JudgeCheck {
  * A miss: a reply in a comment, or one the study has nowhere, that the judge would drill (a common
  * one under a clickable line is the top-down reading's; a hard or mid one counts either way); a
  * position with three or more single-move branches; the walk not run. Where the limits inform (§5.316) the first two are
- * no miss: what makes the drilled part longer goes to his review list first, so they are proposals.
+ * no miss: the judge asking for a reply is no reason by itself to drill it (§5.325), so a session reads each one.
  */
 /** The floor of the likely replies at a line's last move (§5.242; audit.json `likely.oneIn`): the batches used 1 in 20,000. */
 export const LIKELY_ONE_IN = 20000;
@@ -1334,33 +1337,37 @@ export function judgeCheckText(c: JudgeCheck, chapter: Chapter): string {
     out.push(`${miss ? (list.length ? 'MISS' : 'ok  ') : 'SAY '}  ${name}: ${list.length}${target}`);
     for (const x of list) out.push(x);
   };
+  const addWords = "drill one without asking him where the reason is good, said in one sentence in the report with the moves added; that the judge asks for it is no reason by itself (the owner, 2026-12-24; PLAN.md §5.325)";
+  const cutWords = 'a cut it asks for: it shortens a drilled line, so it goes into his review list first and is made after his answer, or the reason it stays is said in the report (the owner, 2026-12-24; PLAN.md §5.325)';
   out.push('== the judge as a check of the result (judge --check):');
-  if (c.inform) part(false, 'replies in a comment the judge would drill', ': proposals for his review list, never drilled without his word (what makes the drilled part longer goes to him first; PLAN.md §5.316)', c.inComment.map(row));
+  if (c.inform) part(false, 'replies in a comment the judge would drill', `: ${addWords}`, c.inComment.map(row));
   else part(true, 'replies in a comment the judge would drill', ' (target 0; an unclear one counts: drilled; one that rides top down in a clickable line above does not)', c.inComment.map(row));
   if (c.notRun) out.push(`MISS  the walk past the study's moves: NOT RUN (${c.notRun}): the replies the study has nowhere are named by the guide alone and not measured; run audit.ts difficulty with --inventory and --cache, then judge again`);
-  if (c.inform) part(false, 'replies not in the chapter the judge would drill', ': proposals for his review list, each with the move named (measured by the walk past the study\'s moves), never drilled without his word (PLAN.md §5.316)', c.notInChapter.map(row));
+  if (c.inform) part(false, 'replies not in the chapter the judge would drill', `: each with the move named (measured by the walk past the study's moves); ${addWords}`, c.notInChapter.map(row));
   else part(true, 'replies not in the chapter the judge would drill', ' (target 0; measured by the walk past the study\'s moves, through to where our move is easy: drill each with the move named, or explain it)', c.notInChapter.map(row));
   part(true, 'positions with three or more single-move branches', ' (target 0)', c.findings.map((s) => `        ${singlesText(s, chapter)}`));
   part(false, 'replies not in the chapter to measure (drilled if hard or mid)', ': the report gives each one its numbers, or it is measured now', c.toMeasure.map(row));
   part(false, `likely replies (10% or more${c.likelyFloor ? `, reached ${oneIn(1 / c.likelyFloor.oneIn)} or more` : ''}) at a line's last move in no line (or beside the drilled replies at a position, §5.243)`, `${c.likelyFloor?.under ? ` (${c.likelyFloor.under} rarer left out, under audit.json's likely.oneIn)` : ''}: each shown in the comment there with our move (clickables' rule; a plain recapture is a sentence), or the reason said`, c.likely.map((r) => `${row(r)}${r.beyond?.shown ? `; show ${r.beyond.shown}` : ''}${r.noPractical ? `; PRACTICAL NOT ASKED: ${r.noPractical} is the walk's (the engine's) move: audit.ts practical with it and the other candidates named before it is written` : ''}`));
   if (c.sentences?.length) part(false, 'likely replies a sentence of the comment shows', ': the reply and our answer named in one sentence of the comment on our move before it (PLAN.md §5.256), as a clickable line would show them; nothing to do', c.sentences.map((r) => `${row(r)}; with ${r.sentence!.ours}: "${r.sentence!.text}"`));
-  part(false, 'drilled replies the measure makes a clickable line', ': a cut it asks for, made or the reason said in the report (his deeper lines left out; his single-move branches counted)', c.cuts.map(row));
-  if (c.inform) part(false, 'drilled replies unclear with an easy answer', ': a cut it asks for, made or the reason said (the owner, 2026-12-01; no limit on rarity or width): into the comment on our move before it, as a clickable line that shows our move; his deeper lines are kept and not listed', c.bars.map((r) => `${row(r)}; ${(r.easyUnclear ?? []).join('; ')}`));
+  part(false, 'drilled replies the measure makes a clickable line', `: ${c.inform ? cutWords : 'a cut it asks for, made or the reason said in the report'} (his deeper lines left out; his single-move branches counted)`, c.cuts.map(row));
+  if (c.inform) part(false, 'drilled replies unclear with an easy answer', `: ${cutWords}. His rule of 2026-12-01, no limit on rarity or width; once cut it stands in the comment on our move before it, as a clickable line that shows our move; his deeper lines are kept and not listed`, c.bars.map((r) => `${row(r)}; ${(r.easyUnclear ?? []).join('; ')}`));
   else part(false, 'drilled replies the rules of 2026-12-01 make a clickable line (the hard bar, unclear with an easy answer)', `: each cut with everything below it into the comment on our move before it, as a clickable line that shows our move (a sentence where the comment rules make it one); his deeper lines are kept and not listed, his single-move branches are; a reply you find sharp is named in the report's head as his to keep drilled, not drilled by you`, c.bars.map((r) => `${row(r)}; ${r.easyUnclear ? `unclear, easy answer (${r.easyUnclear.join('; ')})` : `under the hard bar (${r.belowBar})`}`));
-  part(false, "drilled replies only Practical's word on a rare move of ours speaks for", `: kept, never a cut (the owner, 2026-12-22; PLAN.md §5.313): our move is 5 or more above every other but met more rarely than ${oneIn(PRACTICAL_REACH)}; where each line ends is the session's judgement, with its reason in one sentence`, c.calls.map((r) => `${row(r)}; ${r.rarePractical}`));
+  part(false, "drilled replies only Practical's word on a rare move of ours speaks for", `: kept, never a cut (the owner, 2026-12-22; PLAN.md §5.313): our move is 5 or more above every other but met more rarely than ${oneIn(PRACTICAL_REACH)}; where each line ends is the session's judgement, with its reason in one sentence${c.inform ? ', and one it would end sooner goes into his review list first (PLAN.md §5.325)' : ''}`, c.calls.map((r) => `${row(r)}; ${r.rarePractical}`));
   if (c.inform) {
-    part(false, 'drilled replies only a limit on rarity or width speaks against', ": kept, never a cut (the owner, 2026-12-23; PLAN.md §5.316): the hard bar, the mid bar and the width rule are numbers; where each line ends is the session's judgement, and one it ends has its reason in one sentence", (c.limitCalls ?? []).map((r) => `${row(r)}; ${r.limit}`));
-    part(false, 'replies not drilled that only a limit on rarity or width leaves out', ": a session's call; one it would drill is a proposal in his review list, with the reason (PLAN.md §5.316)", (c.limitOut ?? []).map((r) => `${row(r)}; ${r.limit}`));
+    part(false, 'drilled replies only a limit on rarity or width speaks against', ": kept, never a cut (the owner, 2026-12-23; PLAN.md §5.316): the hard bar, the mid bar and the width rule are numbers; where each line ends is the session's judgement, and one it would end sooner goes into his review list first, with the reason (PLAN.md §5.325)", (c.limitCalls ?? []).map((r) => `${row(r)}; ${r.limit}`));
+    part(false, 'replies not drilled that only a limit on rarity or width leaves out', ": a session's call; one it has a good reason to drill is drilled without asking him, the reason in one sentence in the report (PLAN.md §5.325)", (c.limitOut ?? []).map((r) => `${row(r)}; ${r.limit}`));
   } else part(false, 'drilled replies the width rule makes a clickable line', ': each cut with everything below it, into the comment on our move before it as a clickable line that shows our move (a natural move that loses marked); a narrow reply you find sharp is named in the report\'s head as his to keep drilled, not drilled by you', c.narrow.map((r) => `${row(r)}${r.width?.rides ? `; ${r.width.rides} drilled below it go with it` : ''}`));
-  part(false, "his deeper lines the measure or the width rule reads as a clickable line", ': kept drilled, never cut (the owner, 2026-12-01: "if I\'ve made somewhat deep continuations, it\'s probably because I think that the position deserves it"); one that looks unwarranted is a question to him in the report\'s head, with audit.ts cost\'s numbers', c.hisDeep.map((r) => `${row(r)}${r.width?.kind === 'kept' ? ' (the width rule)' : ' (the measure)'}`));
-  if (c.hisNotDiscussed?.length) part(false, 'his moves, not discussed, that the judge changes', ': his moves are not absolute unless discussed (the owner, 2026-12-06; PLAN.md §5.258): each change made like a session\'s and put in his review list, of high priority, never applied silently (also listed in the part above that changes it)', c.hisNotDiscussed.map(row));
-  part(false, 'drilled, rides in a clickable line above', ': top down (the owner, 2026-11-30; PLAN.md §5.242): each goes with the cut of the line it rides in (named after it), in the same round; nothing to decide on its own', (c.rides ?? []).map((r) => `${row(r)}; rides in ${r.rides!.head}; alone: ${r.rides!.before}`));
+  part(false, "his deeper lines the measure or the width rule reads as a clickable line", `: kept drilled, never cut${c.inform ? ' without his answer' : ''} (the owner, 2026-12-01: "if I've made somewhat deep continuations, it's probably because I think that the position deserves it"); ${c.inform ? "one a clickable line would serve can be a question in his review list, with the reason and what it saves (audit.ts cost), but not again about a line he decided without something new (PLAN.md §5.325)" : "one that looks unwarranted is a question to him in the report's head, with audit.ts cost's numbers"}`, c.hisDeep.map((r) => `${row(r)}${r.width?.kind === 'kept' ? ' (the width rule)' : ' (the measure)'}`));
+  if (c.hisNotDiscussed?.length) part(false, 'his moves, not discussed, that the judge changes', `: his moves are not absolute unless discussed (the owner, 2026-12-06; PLAN.md §5.258): ${c.inform ? 'each change goes into his review list first, of high priority, and is made after his answer (PLAN.md §5.325)' : "each change made like a session's and put in his review list, of high priority, never applied silently"} (also listed in the part above that changes it)`, c.hisNotDiscussed.map(row));
+  part(false, 'drilled, rides in a clickable line above', ': top down (the owner, 2026-11-30; PLAN.md §5.242): each goes with the cut of the line it rides in (named after it), in the same ' + (c.inform ? 'question to him' : 'round') + '; nothing to decide on its own', (c.rides ?? []).map((r) => `${row(r)}; rides in ${r.rides!.head}; alone: ${r.rides!.before}`));
   part(false, 'kept, not a cut (a note, the end of his deeper line)', ': kept whatever the measure says (PLAN.md §5.242); nothing to do', (c.kept ?? []).map((r) => `${row(r)}${r.kept ? `; kept for a note: ${r.kept}` : ''}`));
   part(false, 'verdicts that rest on a move of ours the walk chose', ': the class comes from the walk\'s (the engine\'s) move at a position the study has without a move of ours; settle that move at Practical (named candidates) before the round, or the verdict can turn once it is chosen (PLAN.md §5.242)', (c.walkMoves ?? []).map((r) => `${row(r)}; from ${r.walkMove}`));
   part(false, 'positions with two single-move branches', ': a judgement, each named in the report with its reason', c.pairs.map((s) => `        ${singlesText(s, chapter)}`));
   const proposed = c.inform ? c.inComment.length + c.notInChapter.length : 0;
-  if (proposed) out.push(`${proposed} repl${proposed === 1 ? 'y' : 'ies'} the judge would add to what is drilled: for his review list.`);
-  out.push(c.ok ? 'Every target of the judge is met.' : c.inform ? 'The judge MISSED a target: end the single-move branches it names or say why each stays (an extension is a proposal for his list), and run the walk where it was not run.' : 'The judge MISSED a target: drill what it names, or explain each one to the owner in the report and the list (high priority).');
+  if (proposed) out.push(`${proposed} repl${proposed === 1 ? 'y' : 'ies'} the judge would add to what is drilled: a session's to drill, each with a good reason of its own (PLAN.md §5.325).`);
+  const cutting = c.inform ? c.cuts.length + c.bars.length : 0;
+  if (cutting) out.push(`${cutting} drilled repl${cutting === 1 ? 'y' : 'ies'} the judge would cut: for his review list, or kept with the reason said (PLAN.md §5.325).`);
+  out.push(c.ok ? 'Every target of the judge is met.' : c.inform ? 'The judge MISSED a target: extend the single-move branches it names where the reason is good (no review needed), put one that should become a clickable line in his review list, or say why each stays, and run the walk where it was not run.' : 'The judge MISSED a target: drill what it names, or explain each one to the owner in the report and the list (high priority).');
   return out.join('\n');
 }
 

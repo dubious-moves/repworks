@@ -19371,7 +19371,7 @@ less than 1 in 5,000; not from the floor, 1 in 2,500). Until then they made a re
   `A SESSION'S CALL` and stands as it is: drilled, it stays and holds the line up to it; not drilled, it is not asked for. A reply
   whose moves are all easy is a clickable line as before: no limit speaks there. His deeper lines, what he named and what is kept
   for a note are no calls: they are kept anyway. A reach not known (past the local index) cuts nothing either.
-- **`judge --check`**: two parts, "drilled replies only a limit on rarity or width speaks against" and "replies not drilled that only
+- **`judge --check`** (whose word each part takes changed on 2026-12-24, §5.325): two parts, "drilled replies only a limit on rarity or width speaks against" and "replies not drilled that only
   a limit ... leaves out", in place of the width rule's and the hard bar's cuts. What it would drill is a proposal for his
   review list (`SAY`), no miss, since what makes the drilled part longer goes to him first; its targets are the single-move
   branches and the walk run. `checkCuts` holds only the measure's cuts and "unclear, easy answer".
@@ -19695,3 +19695,27 @@ wide ("...c5 hits our queen" with the bishop at home is Qd3, but the study plays
 Nxd4 5. Qxd4 d6 6. e4 c5).
 
 Tests: `auditShown.test.ts`, `lessonRule.test.ts`.
+
+#### 5.325 Longer needs no review, shorter does (the owner, 2026-12-24, built)
+
+His words, on the report of the trial that made the limits information (§5.316): "If the judgement leads to a deeper variation than the
+limit (with good reason), I don't need to review it. In case it shortens line(s), I'd like to review it. My own lines are still open to
+suggestions. Sometimes I probably continue too long where a clickable would be fine. You can add to the review list." It turns round
+§5.316's "anything that gets longer would still go to you first".
+
+- **Longer**: a session extends a drilled line, or drills a reply, without asking him. The report gives the reason in one sentence and the
+  moves added. That the judge asks for it, "unclear, so drilled" too, is no reason by itself. The screen of §5.266 holds for the moves.
+- **Shorter**: a drilled line that would end sooner or become a clickable line goes into his review list first, a session's line too,
+  and so does each cut `judge --check` asks for (the measure's, "unclear, easy answer", a single-move branch); or the report says why it
+  stays. He wrote "line(s)" with no limit to his own: that it covers a session's lines is a reading. The ops wait in the batch's
+  `ops-shorter.json` for the batch that merges his answers.
+- **His own lines**: one a clickable line would serve can be a question in the list, with what it saves (`audit.ts cost`), not again about
+  a line he has decided on without something new.
+- **Not a shortening** (readings, his to change): a copy cut to a "transposes to" note (§5.260), as every move of ours stays drilled at
+  its home; and pass 1's changed move, which takes the old move's line with it and is in his list as a change, as before.
+
+**What changed is words**: the skill (SKILL.md rule 9 and its table, all of pass 2, merge.md, systems.md, unattended.md), what `judge` and
+`judge --check` print (`LONGER_SHORTER`, and at the end how many drilled replies it would cut), grow.md's head on the drilled
+replies only a limit speaks against, and the help. No verdict, count, target or exit code changed. A position with three or more
+single-move branches stays a miss of `judge --check` while the question waits; the report names it and the push goes on. A study with
+`"limits": "decide"` gets the words it had. Tests: `auditLimits.test.ts`.

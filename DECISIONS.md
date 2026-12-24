@@ -3678,3 +3678,13 @@ The technical calls, each with its reason:
   opponent takes a move on Lichess at that control. A longer clock would have been bankable, which the opponent's time is not.
 - **The clock stops when the game is off the screen** (my call): a phone call isn't a loss, and he plays nobody.
 - **Out of time counts as a loss on a checklist line** (my call), as it would online.
+
+## Revision of 2026-12-24 (longer needs no review, shorter does: PLAN.md §5.325)
+- **An audit makes a drilled line longer without asking the owner, where the reason is good; what makes one shorter goes to his review list
+  first.** Was, from 2026-12-23: what makes the drilled part longer goes to him first, and a cut the judge asks for is made or the reason
+  said. Why: the owner, 2026-12-24, "If the judgement leads to a deeper variation than the limit (with good reason), I don't need to review
+  it. In case it shortens line(s), I'd like to review it."
+- **A session's lines count as well as his** (a reading of "line(s)"), and the cuts `judge --check` asks for too.
+- **His own lines may get suggestions**, as questions in the list: "Sometimes I probably continue too long where a clickable would be fine."
+- **The judge asking for a reply is no reason by itself to drill it** (my call): the report gives one from the position.
+- **A study with `"limits": "decide"` keeps its practice and its words** (my call).

@@ -11,8 +11,9 @@ under the audit's own rules* (`grow`): our moves by the close-call rules, the re
 (2% or more, down to the lowest bar, which only limits how far it searches), then the judge's reading of what is
 drilled. No reply is cut or left out for a limit on rarity or width alone (the owner, 2026-12-23; PLAN.md §5.316): a narrow
 one is grown like any other, and `grow.md` lists the drilled replies only a limit speaks against, each a session's call.
-**The result is a proposal**: its moves need no second audit, but what makes the drilled part longer goes to him first. Do not
-write a tree builder of your own; a rule `grow` lacks is a fault of the tool, to report.
+**The result is a proposal**: which system is played is his choice, and its moves need no second audit. Where a grown tree is
+written into lines the study has, what it makes longer for a good reason needs no review, and what it would end sooner or make
+a clickable line goes into his review list first (the owner, 2026-12-24; PLAN.md §5.325). Do not write a tree builder of your own; a rule `grow` lacks is a fault of the tool, to report.
 
 ## 1. Define each system
 

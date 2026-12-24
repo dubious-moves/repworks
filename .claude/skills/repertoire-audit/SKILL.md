@@ -1,6 +1,6 @@
 ---
 name: repertoire-audit
-description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended, applied without item-by-item review). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.245 and 5.284.
+description: Audit the owner's opening repertoire (a study in his data repo) in two passes, one batch a session - pass 1, the moves of a whole chapter (every move of ours screened by scripts, only the flagged ones judged by the chapter's rules and ideas, a short review list of moves and questions); pass 2, the structure of a few subtrees (drilled or a clickable line as the judge says, drilled whenever unclear, single-move branches ended; a line made longer for a good reason is applied without review, one made shorter goes into his review list first). Merges his answers and edits first, keeps the lock, pushes the chapter, the list, the ledger and a lean batch folder. The repertoire's own rules and state are in the data repo, notes/<study id>/ (rules.md, ledger.md, audit.json, corrections.md); the tools are scripts/audit/audit.ts. Use when the owner or the audit's coordinator asks to audit, review or continue the repertoire review, to merge his review answers, to run "the next batch", pass 1 or pass 2. PLAN.md sections 5.219 to 5.245, 5.284 and 5.325.
 ---
 
 # Repertoire audit: the core
@@ -18,7 +18,7 @@ cheaply and **drilled whenever it is unclear**. So the audit runs in two passes:
 |---|---|---|
 | Scope | a whole chapter at once | a few small subtrees a batch, in the ledger's order |
 | Who decides | scripts flag (`audit.ts moves`), the session judges only the flagged moves | the tools name and count (`judge` with the walk); where only a limit on rarity or width speaks, the session, in one sentence |
-| What he gets | review lists of moves only, about 25 positions each, every one a change or a real question | the counts before and after and a link to what changed; a list for what would make the drilled part longer, and for a question about his own text or an earlier decision of his |
+| What he gets | review lists of moves only, about 25 positions each, every one a change or a real question | the counts before and after and a link to what changed; a list for what would make a drilled line shorter, for a line of his own that could end sooner, and for a question about his own text or an earlier decision of his |
 | Second reader | yes, before the push | no: the gate is `check`, `judge --check`, the lints |
 | Steps | [pass-1-moves.md](pass-1-moves.md) | [pass-2-structure.md](pass-2-structure.md) |
 
@@ -92,9 +92,18 @@ never, tokens never.
    **The limits on rarity and width inform, they do not decide** (the owner, 2026-12-23; PLAN.md §5.316): the hard bar and
    the mid bar (1 in 5,000 each) and the width rule (5%, 10%, 1 in 5,000, its floor of 1 in 2,500). A reply only one of
    them speaks against reads `A SESSION'S CALL` with the numbers and stands as it is: never cut, left out or refused for
-   the number alone. Going against what a limit says takes one sentence with the reason, in the report.
-   **What makes the drilled part longer goes to him first**, in a review list: what the judge would drill and an unclear
-   reply it asks to add, too. A study whose `audit.json` says `"limits": "decide"` keeps them as rules that cut.
+   the number alone. Going against what a limit says takes one sentence with the reason, in the report. A study whose
+   `audit.json` says `"limits": "decide"` keeps them as rules that cut, with its own practice in place of the next points.
+   **Longer needs no review, shorter does** (the owner, 2026-12-24: "If the judgement leads to a deeper variation than the
+   limit (with good reason), I don't need to review it. In case it shortens line(s), I'd like to review it."; PLAN.md §5.325):
+   - **Longer**: a line that judgement takes deeper, or a reply it drills, is applied without asking him. The report gives
+     the reason in one sentence for each, and the moves added. The reason comes from `rules.md` section 3 ("Where a line
+     ends"); that `judge` or "unclear, so drilled" asks for it is no reason by itself. Rule 13 holds for its moves.
+   - **Shorter**: a drilled line that would end sooner, or become a clickable line, goes into his review list first, a
+     session's line as well as his own, and a cut `judge --check` asks for too. Nothing of it is applied before his answer.
+   - **His own lines may get suggestions** ("My own lines are still open to suggestions. Sometimes I probably continue too
+     long where a clickable would be fine. You can add to the review list."): a question in his list, with the reason and
+     what it saves (`$A cost`). A line he has decided on is not asked about again without something new.
 10. **Alternatives are drilled** (the owner, 2026-12-13; PLAN.md §5.283, §5.284; `rules.md`, "Alternative lines").
     Two moves of ours at one node are one choice in the app: the first variation the main move, the others its
     alternatives, any branch satisfying the review. Every tool reads each branch as drilled and judges its replies by
@@ -156,9 +165,10 @@ medium, a comment low):
   ChessDB or Stockfish, or the system test); a draft of an idea or a rule; anything that removes his lines. A
   question is high unless you rank it: one that can wait is medium or low, given on its note (`lint --list` names a
   question with no level, PLAN.md §5.310). Every question still carries your recommendation.
-- **Medium**: a changed drilled move only one measure carries, or the measures disagree on; a new line drilled.
+- **Medium**: a changed drilled move only one measure carries, or the measures disagree on; a new line drilled; a session's
+  drilled line that would end sooner or become a clickable line (of his own lines: high).
 - **Low**: comments and sentences; a change Practical, ChessDB and Stockfish all agree on by a clear margin; what he
-  already decided in chat (in the list for the record); a cut by a rule he set.
+  already decided in chat (in the list for the record); a comment's line taken out by a rule he set.
 
 When unsure between two levels, the higher. The report's line on the list names the counts by level ("26 positions: 2
 high, 5 medium, 19 low"); `audit.ts status` counts what is open by level.

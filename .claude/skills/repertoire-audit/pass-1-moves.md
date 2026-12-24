@@ -264,7 +264,7 @@ discussed, a change away from the system move or against one of the measures, a 
 points, a ChessDB eval still shallow), a claim the second reader questioned, his lines removed.
 Medium: a change only one measure carries or the measures disagree on, a new line drilled. Low: a
 change Practical, ChessDB and Stockfish all agree on by a clear margin, a comment or sentence, what he
-decided in chat, a cut by his rule. `lint --list` counts the high third over the changes alone.
+decided in chat, a comment's line taken out by his rule. `lint --list` counts the high third over the changes alone.
 
 ```sh
 $A lint --notes $B/notes.json

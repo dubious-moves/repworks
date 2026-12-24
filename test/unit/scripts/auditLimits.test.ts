@@ -1,6 +1,7 @@
 // The limits on rarity and width inform and decide nothing (PLAN.md §5.316; the owner, 2026-12-23): the hard bar, the mid bar
 // and the width rule are numbers on the judge's rows. A reply only one of them speaks against stands as it is, a session's
-// call, never a cut; what the judge would add is a proposal for his review list. `limits: "decide"` keeps the rules as they were.
+// call, never a cut. What a session makes longer for a good reason needs no review, what it would make shorter goes into his
+// review list first (§5.325; the owner, 2026-12-24). `limits: "decide"` keeps the rules, and the words, as they were.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -69,13 +70,15 @@ test('a narrow reply the measure drills stays drilled, with what is below it; no
   assert.equal(f.limit, undefined);
 });
 
-test('what the judge would drill beyond that is a proposal for his list, not a miss; where the limits decide, a miss', () => {
+test('what the judge would drill beyond that is no miss, and drilled without asking him where the reason is good; where the limits decide, a miss', () => {
   const at = (limits: Limits) => judge(limits, [], [move(`${AT} e6 3. Nc3`, 7)], { comments: [row(AT, reply('e6', 0.3, 1 / 3000))] });
   const c = check(at('inform'), 'inform');
   assert.deepEqual([sans(c.inComment), c.ok], [['e6'], true]);
   const t = text(at('inform'), 'inform');
-  assert.ok(t.includes('SAY   replies in a comment the judge would drill: 1: proposals for his review list'), t);
-  assert.ok(t.includes('1 reply the judge would add to what is drilled: for his review list.'), t);
+  assert.ok(t.includes('SAY   replies in a comment the judge would drill: 1: drill one without asking him where the reason is good'), t);
+  assert.ok(t.includes('that the judge asks for it is no reason by itself (the owner, 2026-12-24; PLAN.md §5.325)'), t);
+  assert.ok(t.includes("1 reply the judge would add to what is drilled: a session's to drill, each with a good reason of its own"), t);
+  assert.ok(!t.includes('never drilled without his word') && !t.includes('would cut'), t);
   assert.ok(!t.includes('MISS') && !t.includes('the width rule makes a clickable line') && !t.includes('the rules of 2026-12-01'), t);
   assert.equal(check(at('decide'), 'decide').ok, false);
   assert.ok(text(at('decide'), 'decide').includes('MISS  replies in a comment the judge would drill: 1 (target 0'));
@@ -104,6 +107,33 @@ test('unclear with an easy answer is still a cut asked for: another decision of 
   assert.ok(text(rows, 'inform').includes('SAY   drilled replies unclear with an easy answer: 1'));
 });
 
+test('shorter goes into his review list first: each cut the check asks for, and a line a session would end (§5.325)', () => {
+  // 2... e6 easy (the measure's cut), 2... c6 unclear with an easy answer, 2... Nf6 hard under the bar (a call, no cut).
+  const rows = (limits: Limits) => judge(limits, [row(AT, reply('e6', 0.03, 1 / 9000), reply('c6', 0.3, 1 / 3000), reply('Nf6', 0.3, 1 / 9000))], [move(`${AT} e6 3. Nc3`, 1), move(`${AT} c6 3. Nc3`, 2.5), move(`${AT} Nf6 3. Nc3`, 7)]);
+  const t = text(rows('inform'), 'inform');
+  const line = (name: string) => t.split('\n').find((l) => l.includes(name)) ?? '';
+  for (const name of ['drilled replies the measure makes a clickable line: 1', 'drilled replies unclear with an easy answer: 1']) {
+    assert.ok(line(name).includes('it goes into his review list first and is made after his answer, or the reason it stays is said in the report'), t);
+  }
+  assert.ok(line('drilled replies only a limit on rarity or width speaks against: 1').includes('one it would end sooner goes into his review list first'), t);
+  assert.ok(t.includes('2 drilled replies the judge would cut: for his review list, or kept with the reason said'), t);
+  assert.ok(judgeRowText(by(rows('inform'), 'Nf6')).includes('ending it here goes into his review list first'));
+  // Where the limits decide, the practice and the words of before.
+  const was = text(rows('decide'), 'decide');
+  assert.ok(was.includes('drilled replies the measure makes a clickable line: 1: a cut it asks for, made or the reason said in the report (his'), was);
+  assert.ok(!was.includes('5.325'), was);
+});
+
+test('his own lines: a deeper line can be a question, his undiscussed moves change only after his answer (§5.325)', () => {
+  const lines = [row(AT, reply('e6', 0.3, 1 / 9000, { owner: true })), row(`${AT} e6 3. Nc3`, reply('Nf6', 0.9, 1 / 9900, { owner: true }))];
+  const moves = [move(`${AT} e6 3. Nc3`, 1), move(`${AT} e6 3. Nc3 Nf6 4. Bg5`, 1)];
+  assert.ok(text(judge('inform', lines, moves), 'inform').includes('kept drilled, never cut without his answer'));
+  assert.ok(text(judge('decide', lines, moves), 'decide').includes('kept drilled, never cut (the owner, 2026-12-01'));
+  const open = (limits: Limits) => text(judge(limits, lines, moves, { discussed: () => undefined }), limits);
+  assert.ok(open('inform').includes('each change goes into his review list first, of high priority, and is made after his answer'), open('inform'));
+  assert.ok(open('decide').includes("each change made like a session's and put in his review list"), open('decide'));
+});
+
 test('what is kept anyway stays as it was: his deeper line and what he named are no calls', () => {
   const his = [row(AT, reply('e6', 0.3, 1 / 9000, { owner: true })), row(`${AT} e6 3. Nc3`, reply('Nf6', 0.9, 1 / 9900, { owner: true }))];
   const moves = [move(`${AT} e6 3. Nc3`, 7), move(`${AT} e6 3. Nc3 Nf6 4. Bg5`, 1)];
@@ -129,6 +159,7 @@ test('a closed subtree judged again: a call is not the judge\'s wish, and is cou
 test('the head says it; audit.json\'s "limits" is read strictly', () => {
   const rows = judge('inform', [row(AT, reply('e6', 0.3, 1 / 9000))], [move(`${AT} e6 3. Nc3`, 7)]);
   assert.ok(limitsText(rows, WIDTH, 'the default').includes('Only such a limit speaks against 1 reply drilled now, which stays (never a cut), and leaves out 0 not drilled now'), limitsText(rows, WIDTH, 'x'));
+  assert.ok(limitsText(rows, WIDTH, 'the default').endsWith('Longer needs no review where the reason is good, shorter goes into his review list first (the owner, 2026-12-24; PLAN.md §5.325).'));
   const state = (limits: unknown) => parseAuditState(JSON.stringify({ v: 1, study: 'x', name: 'x', subtrees: [], exceptions: [], flags: [], ...(limits === undefined ? {} : { limits }) }));
   const bad = state('maybe');
   assert.ok(!bad.ok && JSON.stringify(bad).includes('limits must be'), JSON.stringify(bad));

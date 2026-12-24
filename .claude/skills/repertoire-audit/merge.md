@@ -54,5 +54,8 @@ node scripts/chapter-diff.ts $D@<base> $D --study $S --max-lines 0
   first) counts it into `audit.json`'s `batches`. Then `git rm` the list, update `audit.json` (a
   subtree he accepted is `closed`; a chapter whose pass 1 list is merged has `"moves": { "state":
   "done" }`), and commit: `session: <study>, answers merged`.
-- Pass 2 has no lists: his edits to a pass 2 subtree are simply in the chapter, merged by the next
-  `apply` three-way (his field wins), and noted in `corrections.md` when they correct a session.
+- **A pass 2 list holds questions**, most of them a drilled line that would end sooner or become a clickable line (PLAN.md
+  §5.325): nothing of it is in the chapter yet. An OK is his yes to the recommendation: apply that part of the batch's
+  `ops-shorter.json` (made again where the chapter changed since). A No leaves the line drilled, and it is not asked again
+  without something new. His edits to a pass 2 subtree are simply in the chapter, merged by the next `apply` three-way (his
+  field wins), and noted in `corrections.md` when they correct a session.

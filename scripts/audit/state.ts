@@ -43,7 +43,8 @@ export interface SubtreeState {
   /**
    * Pass 2, the structure (PLAN.md §5.231; before 2026-11-29 the whole audit of the subtree):
    * `closed`: audited and accepted (pass 2 is applied without item-by-item review, so it is closed
-   * once pushed). `open`: audited, the owner's review open. `todo`: not audited.
+   * once pushed, unless something of it waits for his answer, as a drilled line to be made shorter does since §5.325).
+   * `open`: audited, the owner's review open. `todo`: not audited.
    */
   state: 'closed' | 'open' | 'todo';
   /** The batch that audited it. */
