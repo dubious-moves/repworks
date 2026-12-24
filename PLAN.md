@@ -19835,3 +19835,29 @@ miss), so that it does not grow back unseen (my call). Test: `auditRulebook.test
   and never remove one. Only words changed, in the skill and in what `check` and `apply` print.
 - **ChessDB explores ahead only where it pays** (since 2026-12-05): a chapter with no review yet, whole, before its pass 1. The skill still
   started an exploration of the next two subtrees after every batch (§5.220, his word of 2026-11-28).
+
+#### 5.331 No storm position is dropped (2026-12-24, built)
+
+A device kept 4,000 storm positions at most (§5.102) and made room by dropping, without a word, the done ones and then the oldest. A device's
+files are written from its store, so what it dropped of its own went out of the data repo too. The data repo's history shows it: the desktop
+reached the cap on 2026-11-19, and each gather since then, and each import of what the cloud had gathered, removed as many old positions as came
+in; the cloud's gather did the same on 2026-12-19 and 2026-12-24. 2,461 positions were gone from every device's files when it was found (batch
+`storm-limit-2026-12-24` in the data repo has the list). The answers were never touched: they are progress events.
+
+- **Nothing makes room any more.** `addPositions` and `mergePositions` (the store, and the cloud's copy of it in `scripts/storm/data.ts`) take
+  no cap: what another device gathered always comes in. Only Clear removes a position.
+- **`storeMax` is 12,000, and is where a gather stops**, with "The store is full: 12,000 positions. Clear some to gather more." It is asked
+  before every walk, so a gather passes it by one walk's positions at most. Done positions count too, since they are kept (before, they didn't).
+- **A device's files are never shortened by a store that has lost positions.** Before it rewrites its files, the device takes back what they
+  hold and its store lacks, or keeps as another device's (`missingOwn`, `takeBackOwn`), but for those cleared there since they were gathered.
+  Clear therefore notes its tombstones before it removes. The cloud's gather reads its files again before each write, for the case that
+  another session gathered as the cloud meanwhile.
+- **An older version of the app can do no harm.** It still has the cap, and a tab or an installed app can stay old for days. So a line is written
+  as `"v": 2`, its fields unchanged: an older version can't read it, takes none of it in, and so drops nothing for it; and a file of its own
+  holding one it never rewrites. This version reads 1 and 2. A device's files turn to 2 when it first writes them. An older version
+  noted the files it had been through by their blobs, so this one keeps its own note (`shared2`) and reads every file once more.
+- What an older version can still do: gather by hand past its own 4,000. Nothing in the data repo can stop that; an update can.
+
+Tests: `stormStore.test.ts` (4,000 kept, 4,500 merged in and one gathered: 8,501; the taking back), `shared.test.ts` (the line's version, `missingOwn`;
+two controls in its header), `gather.test.ts` (a full store ends the gather), `stormGather.test.ts`; `storm.spec.ts` (a store that lost all but
+one position gets them back from its files, which stay as they were).

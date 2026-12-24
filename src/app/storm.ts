@@ -280,7 +280,7 @@ export const sharedTaken = signal(0);
  */
 export async function refreshShared(s: StormScopeData): Promise<void> {
   try {
-    const { added, updated } = await importShared(stormStore(), STORM.storeMax, doneCards());
+    const { added, updated } = await importShared(stormStore());
     if (!added && !updated) return;
     sharedTaken.value++;
     await refreshHome(s);
@@ -405,7 +405,7 @@ export const gatheringKey = signal<string | undefined>(undefined);
 let stopGather = false;
 let stopNow: (() => void) | undefined;
 
-/** The cards answered well lately: the first to make room in the store. */
+/** The cards answered well lately. */
 const doneCards = (): Set<string> => {
   const data = trainData.value;
   if (!data) return new Set();
@@ -434,7 +434,7 @@ export async function gather(s: StormScopeData, overnight = false): Promise<void
     await runGather(s, { source: stormPrefs.value.source, overnight, config: config() }, {
       io: (count, until, strict) => harvestIo(count, guard, until, strict),
       positions: () => stormStore().positions(),
-      add: (fresh, spare) => stormStore().addPositions(fresh, STORM.storeMax, spare),
+      add: (fresh) => stormStore().addPositions(fresh),
       done: doneCards,
       // Focused (§5.105): every position scored before the next pass; else for as long as the pass took.
       score: (passMs) => deepen(s, { gather: true, ...(passMs === undefined || stormPrefs.value.focused ? {} : { untilMs: Date.now() + Math.max(STORM.deepenMs, passMs) }) }),
@@ -479,10 +479,11 @@ export async function clearGathered(s: StormScopeData): Promise<number> {
   const store = stormStore();
   const all = await store.positions();
   const gone = storedInScope(all, s);
+  // Noted before they go, so that nothing written meanwhile takes one back from this device's files (§5.331);
+  // and another device's copy of one is not merged back in, unless that device gathers it again (§5.102).
+  await store.noteCleared(gone.map((p) => p.card), Date.now());
   if (gone.length === all.length) await store.clearPositions();
   else await store.removePositions(gone.map((p) => p.card));
-  // Another device's copy of one is not merged back in, unless that device gathers it again (§5.102).
-  await store.noteCleared(gone.map((p) => p.card), Date.now());
   gathering.value = undefined;
   await refreshHome(s);
   await shareOwn(store);

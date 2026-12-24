@@ -128,9 +128,9 @@ export interface GatherHost {
   io(count: (kind: keyof Spent) => void, until: string | undefined, strict: boolean): HarvestIo;
   /** The positions kept now (the chapters' shares are read from them before every walk, §5.116). */
   positions(): Promise<readonly StoredPosition[]>;
-  /** New positions kept, a position kept already never twice; `spare` goes first to make room. How many were added. */
-  add(fresh: StoredPosition[], spare: ReadonlySet<string>): Promise<number>;
-  /** The cards answered well lately: left out of the shares, the first to make room. */
+  /** New positions kept, a position kept already never twice, and none dropped for them (§5.331). How many were added. */
+  add(fresh: StoredPosition[]): Promise<number>;
+  /** The cards answered well lately: left out of the shares. */
   done(): ReadonlySet<string>;
   /**
    * Overnight, Stockfish over what came in: between passes with `passMs`, how long the pass took
@@ -166,9 +166,9 @@ export interface GatherOptions {
  * one game at every line end, then a second pass over the rest of each one's games. Overnight
  * (§5.102) it goes on: Stockfish scores what came in, then the line ends are walked again over
  * older games (the explorer up to `overnightStepMonths` earlier each pass, only games not walked
- * yet), until `overnightPasses`, the store full, or Stop; a failure is waited out (a minute, then
+ * yet), until `overnightPasses` or Stop; a failure is waited out (a minute, then
  * longer each time in a row, up to 15) instead of ending it. The positions are written out after
- * every pass and at the end. Returns the gather as it ended.
+ * every pass and at the end. A store at `storeMax` ends any gather, said in its note (§5.331). Returns the gather as it ended.
  */
 export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHost): Promise<Gathering> {
   const c = o.config;
@@ -189,10 +189,10 @@ export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHo
   };
   const io = host.io(count, undefined, o.overnight);
   show();
-  let spare = host.done();
+  let done = host.done();
   const keep = async (cands: Parameters<typeof storedPosition>[0][], from: Parameters<typeof storedPosition>[1]) => {
     const fresh = cands.filter(kept).map((x) => storedPosition(x, from, host.now())).filter((p): p is StoredPosition => !!p);
-    g.stored += await host.add(fresh, spare);
+    g.stored += await host.add(fresh);
   };
   // Every line end's games walked in this gather, and how often each is reached (the first pass's count).
   const walkedBy = new Map<string, Set<string>>();
@@ -226,8 +226,15 @@ export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHo
       }
     }
   };
-  // Each chapter's positions not yet answered well per line, read before every walk (§5.116).
-  const shareNow = async () => chapterShare(s.lines, (await host.positions()).filter((p) => !spare.has(p.card)));
+  // Each chapter's positions not yet answered well per line, read before every walk (§5.116); none
+  // once the store holds `storeMax`: the gather ends there, and nothing kept is dropped (§5.331).
+  let full = false;
+  const shareNow = async () => {
+    const all = await host.positions();
+    full = all.length >= c.storeMax;
+    return full ? undefined : chapterShare(s.lines, all.filter((p) => !done.has(p.card)));
+  };
+  const fullNote = () => `The store is full: ${c.storeMax.toLocaleString('en-US')} positions. Clear some to gather more.`;
   const weighted = <T extends { n: number }>(among: T[]): T => drawFrontier(among.slice(), host.rnd)!;
   try {
     let passStart = host.now();
@@ -235,6 +242,7 @@ export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHo
       // Line ends and replies taken in turn, so a gather stopped early has some of each; each from
       // the chapter furthest behind its share, a line end's second pass once its chapter's first is done.
       const share = await shareNow();
+      if (!share) break;
       const endsTurn = (ends.length > 0 || again.length > 0) && (!points.length || g.frontiers % 2 === 0);
       const lowAgain = again.reduce((m, a) => Math.min(m, behind(a, share)), Infinity);
       if (endsTurn && ends.length && ends.some((f) => behind(f, share) <= lowAgain)) {
@@ -267,11 +275,11 @@ export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHo
       show();
       await host.refresh?.();
     }
-    g.note = host.stopped() ? 'Stopped.' : of ? 'Every line end and reply walked.' : g.note;
+    g.note = host.stopped() ? 'Stopped.' : full ? fullNote() : of ? 'Every line end and reply walked.' : g.note;
     const ov = g.overnight;
     if (ov && of) {
       const pool0 = o.source === 'replies' ? [] : s.frontiers;
-      for (let pass = 2; pass <= ov.passes && !host.stopped() && pool0.length; pass++) {
+      for (let pass = 2; pass <= ov.passes && !host.stopped() && !full && pool0.length; pass++) {
         // What the pass found, scored by Stockfish (and written out) before the next goes on.
         await host.share();
         ov.doing = 'scoring';
@@ -284,12 +292,7 @@ export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHo
           break;
         }
         await host.share();
-        const all = await host.positions();
-        spare = host.done();
-        if (all.filter((p) => !spare.has(p.card)).length >= c.storeMax) {
-          g.note = `The store is full: ${c.storeMax} positions not yet answered well.`;
-          break;
-        }
+        done = host.done();
         passStart = host.now();
         ov.pass = pass;
         ov.doing = 'walking';
@@ -300,7 +303,9 @@ export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHo
         g.of = pool.length;
         show();
         while (pool.length && !host.stopped()) {
-          const f = drawBalanced(pool, await shareNow(), weighted)!;
+          const share = await shareNow();
+          if (!share) break;
+          const f = drawBalanced(pool, share, weighted)!;
           await step(async () => {
             // Only games not walked yet: a line end whose window names none is passed for its one request.
             const h = await harvestFrontier(f, s.cont, older, c, c.gatherGamesPerFrontier, walkedBy.get(f.key) ?? new Set());
@@ -311,9 +316,9 @@ export async function runGather(s: GatherScope, o: GatherOptions, host: GatherHo
           show();
           await host.refresh?.();
         }
-        g.note = host.stopped() ? 'Stopped.' : `Pass ${pass} walked: games up to ${until}.`;
+        g.note = host.stopped() ? 'Stopped.' : full ? fullNote() : `Pass ${pass} walked: games up to ${until}.`;
       }
-      if (!host.stopped() && !g.note.startsWith('The store is full')) g.note = `Every pass walked, back to ${explorerUntil(host.now(), (ov.passes - 1) * c.overnightStepMonths)}.`;
+      if (!host.stopped() && !full) g.note = `Every pass walked, back to ${explorerUntil(host.now(), (ov.passes - 1) * c.overnightStepMonths)}.`;
       if (!host.stopped()) {
         ov.doing = 'scoring';
         show();

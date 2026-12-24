@@ -2,9 +2,14 @@
 // positions it gathered itself to `storm/<dev>/<YYYY-MM-DD>.<k>.jsonl` (the UTC day each was
 // gathered, at most `SHARE_PER_FILE` to a file), and reads the other devices' files into its own
 // store. A position merged into one already kept takes the better Stockfish list, the Maia
-// ratings it lacks and the deeper searches after moves (§5.161). Pure.
+// ratings it lacks and the deeper searches after moves (§5.161).
+//
+// A line's version is 2 since §5.331, its fields those of version 1. The versions of the app before it
+// kept 4,000 positions at most, and dropped their oldest (from their own files too) for what came in:
+// they can't read a line of version 2, so nothing this version writes makes them drop anything, and a
+// file holding one they never rewrite. Pure.
 import { positionKeyOf } from '../chess/positionKey.ts';
-import { stormFilePath } from '../data/layout.ts';
+import { classifyPath, stormFilePath } from '../data/layout.ts';
 import { unionAfter, type AfterScore, type StoredPosition } from './harvest.ts';
 import { ratedAsWellAs, type MaiaRating } from './maia.ts';
 import { positionOf } from './walk.ts';
@@ -15,10 +20,13 @@ export const SHARE_PER_FILE = 400;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const utcDayOf = (ms: number) => new Date(Math.floor(ms / DAY_MS) * DAY_MS).toISOString().slice(0, 10);
 
+/** The version a line is written in; version 1 is read too (the head of this file). */
+export const LINE_VERSION = 2;
+
 /** One position as a line of its file: everything kept but the card and key (the FEN gives both) and where it came from. */
 export function positionLine(p: StoredPosition): string {
   const o: Record<string, unknown> = {
-    v: 1,
+    v: LINE_VERSION,
     fen: p.fen,
     side: p.side,
     ply: p.ply,
@@ -53,7 +61,7 @@ export function parsePositionLine(line: string): StoredPosition | null {
   } catch {
     return null;
   }
-  if (!isObj(o) || o['v'] !== 1 || !isStr(o['fen'])) return null;
+  if (!isObj(o) || (o['v'] !== 1 && o['v'] !== LINE_VERSION) || !isStr(o['fen'])) return null;
   const pos = positionOf(o['fen']);
   if (!pos) return null;
   const side = o['side'];
@@ -138,6 +146,24 @@ export function sharedFiles(positions: readonly StoredPosition[], dev: string): 
     }
   }
   return out;
+}
+
+/**
+ * The positions device `dev`'s own files hold that its store lacks, or keeps as another device's
+ * (§5.331): the files rewritten from the store would lose them. `want` are the files as the store
+ * would write them; a file that wouldn't change isn't read.
+ */
+export function missingOwn(files: ReadonlyMap<string, string>, want: ReadonlyMap<string, string>, kept: ReadonlyMap<string, StoredPosition>, dev: string): StoredPosition[] {
+  const out = new Map<string, StoredPosition>();
+  for (const [path, text] of files) {
+    const where = classifyPath(path);
+    if (where.kind !== 'storm' || where.dev !== dev || want.get(path) === text) continue;
+    for (const p of parseSharedFile(text).positions) {
+      const have = kept.get(p.card);
+      if (!have || have.from) out.set(p.card, p);
+    }
+  }
+  return [...out.values()];
 }
 
 /** Whether list `a` judges better than `b`: Stockfish over ChessDB, then the deeper. */

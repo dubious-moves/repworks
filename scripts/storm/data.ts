@@ -13,7 +13,7 @@ import { combineIndex, indexChapter, type ChapterIndexing } from '../../src/core
 import type { StormConfig } from '../../src/core/storm/config.ts';
 import type { StoredPosition } from '../../src/core/storm/harvest.ts';
 import { MAIA_LADDER } from '../../src/core/storm/maia.ts';
-import { mergeShared, parseSharedFile, sharedFiles } from '../../src/core/storm/shared.ts';
+import { mergeShared, missingOwn, parseSharedFile, sharedFiles } from '../../src/core/storm/shared.ts';
 import { decisions, frontiers, inScope, lineInScope, stormLines, type StormLine, type StormScope } from '../../src/core/storm/sources.ts';
 import { stormHistories } from '../../src/core/storm/store.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
@@ -35,7 +35,7 @@ export interface Repertoire {
   lines: StormLine[];
   /** Lines left out as paused. */
   paused: number;
-  /** The cards answered well lately (done, §5.41): left out of the shares, the first to make room. */
+  /** The cards answered well lately (done, §5.41): left out of the shares. */
   done: Set<string>;
 }
 
@@ -207,18 +207,25 @@ export function readShared(files: ReadonlyMap<string, string>, dev: string): Sha
   return { positions, theirs, elsewhere: others.flatMap((o) => o.positions), unread };
 }
 
-/** The positions to drop for `over` too many: those in `spare` first, then the oldest (the app's store's rule). */
-export function victims(have: readonly StoredPosition[], over: number, spare: ReadonlySet<string> | undefined): StoredPosition[] {
-  return over > 0 ? [...have].sort((a, b) => Number(!!spare?.has(b.card)) - Number(!!spare?.has(a.card)) || a.at - b.at).slice(0, over) : [];
-}
-
-/** New positions kept, one kept already never twice, the store capped at `max` (the app's `addPositions`). */
-export function addPositions(store: Map<string, StoredPosition>, list: readonly StoredPosition[], max: number, spare?: ReadonlySet<string>): number {
-  const have = [...store.values()];
+/** New positions kept, one kept already never twice, none dropped for them (the app's `addPositions`, §5.331). */
+export function addPositions(store: Map<string, StoredPosition>, list: readonly StoredPosition[]): number {
   const fresh = list.filter((p, i) => !store.has(p.card) && list.findIndex((q) => q.card === p.card) === i);
   for (const p of fresh) store.set(p.card, p);
-  for (const p of victims(have, have.length + fresh.length - max, spare)) store.delete(p.card);
   return fresh.length;
+}
+
+/**
+ * The positions the cloud's own files hold and the run's store lacks, put into it (§5.331): another
+ * session gathering as the cloud pushed them meanwhile, and the files written next would drop them.
+ * How many.
+ */
+export function takeBackOwn(files: ReadonlyMap<string, string>, store: Map<string, StoredPosition>, dev: string): number {
+  const lost = missingOwn(files, sharedFiles([...store.values()], dev), store, dev);
+  for (const p of lost) {
+    const local = store.get(p.card);
+    store.set(p.card, (local && mergeShared(p, local, '')) ?? p);
+  }
+  return lost.length;
 }
 
 /**

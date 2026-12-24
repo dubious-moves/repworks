@@ -4,7 +4,7 @@
 // the ordinary pull and are merged into this device's store when the storm's page is open. A file
 // is read again only when its blob changed, so a page opened twice costs nothing the second time.
 import { classifyPath, stormDir } from '../core/data/layout.ts';
-import { parseSharedFile, sharedFiles } from '../core/storm/shared.ts';
+import { missingOwn, parseSharedFile, sharedFiles } from '../core/storm/shared.ts';
 import type { StoredPosition } from '../core/storm/harvest.ts';
 import type { StormStore } from '../platform/stormStore.ts';
 import { device, localStore, saveFiles, settings } from './state.ts';
@@ -17,8 +17,13 @@ const isTheirs = (me: string) => (path: string) => {
   const where = classifyPath(path);
   return where.kind === 'storm' && where.dev !== me;
 };
-/** The files read before, with the blob each had (the store's `meta`). */
-const seenFiles = async (store: StormStore) => (await store.get<Record<string, string>>('meta', 'shared')) ?? {};
+/**
+ * The files read before, with the blob each had (the store's `meta`). Under a key of its own since
+ * §5.331: the versions before it noted files under `shared` whose positions they had dropped again,
+ * or whose lines they couldn't read, so every file is read once more.
+ */
+const SEEN = 'shared2';
+const seenFiles = async (store: StormStore) => (await store.get<Record<string, string>>('meta', SEEN)) ?? {};
 
 /** Whether another device's positions have come that this one hasn't read yet (§5.329): by the files' blobs alone, none opened. */
 export async function sharedWaiting(store: StormStore): Promise<boolean> {
@@ -31,11 +36,8 @@ export async function sharedWaiting(store: StormStore): Promise<boolean> {
 
 let importing: Promise<{ added: number; updated: number }> | undefined;
 
-/**
- * The other devices' files whose blob changed since they were last read, merged into `store`.
- * `max` and `spare` are the store's cap and the cards to drop first (the done ones).
- */
-export function importShared(store: StormStore, max: number, spare: ReadonlySet<string>): Promise<{ added: number; updated: number }> {
+/** The other devices' files whose blob changed since they were last read, merged into `store`. */
+export function importShared(store: StormStore): Promise<{ added: number; updated: number }> {
   return (importing ??= run().finally(() => (importing = undefined)));
   async function run() {
     const none = { added: 0, updated: 0 };
@@ -53,8 +55,8 @@ export function importShared(store: StormStore, max: number, spare: ReadonlySet<
       const where = classifyPath(path);
       if (where.kind === 'storm') from.push({ dev: where.dev, positions: parseSharedFile(text).positions });
     }
-    const out = from.length ? await store.mergePositions(from, max, spare) : none;
-    await store.put('meta', 'shared', Object.fromEntries([...shas].filter(([path]) => texts.has(path) || seen[path] === shas.get(path))));
+    const out = from.length ? await store.mergePositions(from) : none;
+    await store.put('meta', SEEN, Object.fromEntries([...shas].filter(([path]) => texts.has(path) || seen[path] === shas.get(path))));
     return out;
   }
 }
@@ -65,8 +67,9 @@ let soon: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * This device's files written from what it gathered (positions with no `from`), those that
- * changed only; a file this version can't read in full is never rewritten (nor removed). True
- * when something was written. Nothing without a data repo.
+ * changed only; a file this version can't read in full is never rewritten (nor removed). A position
+ * its files hold and its store has lost goes back into the store first (§5.331): only Clear takes one
+ * out of a file. True when something was written. Nothing without a data repo.
  */
 export function shareOwn(store: StormStore): Promise<boolean> {
   if (soon !== undefined) clearTimeout(soon);
@@ -86,8 +89,14 @@ export function shareOwn(store: StormStore): Promise<boolean> {
     const ls = localStore();
     const me = device.value?.id;
     if (!ls || !me || !settings.value) return false;
-    const files = sharedFiles(await store.positions(), me);
     const current = await ls.read((path) => path.startsWith(stormDir(me)));
+    let positions = await store.positions();
+    let files = sharedFiles(positions, me);
+    const lost = missingOwn(current, files, new Map(positions.map((p) => [p.card, p])), me);
+    if (await store.takeBackOwn(lost)) {
+      positions = await store.positions();
+      files = sharedFiles(positions, me);
+    }
     const changes = new Map<string, string | null>();
     const readable = (path: string) => {
       const text = current.get(path);

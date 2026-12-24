@@ -199,16 +199,19 @@ test('overnight: a failure is waited out (1 min, then 2), then the walk tried ag
   assert.equal(ended.log.filter((l) => l.startsWith('wait')).length, 0);
 });
 
-test('overnight: the store full of positions not answered well ends the night; done ones don’t count', async () => {
+test('a store at its limit ends the gather and says so, nothing dropped (§5.331); overnight what came in is still scored', async () => {
   const s = scope('1. e4 e5 2. Nf3 Nc6 3. Bb5');
   const f = fake();
   const g = await runGather(s, { source: 'ends', overnight: true, config: { ...ends, storeMax: 1, overnightPasses: 3 } }, f.host);
-  assert.equal(g.note, 'The store is full: 1 positions not yet answered well.');
-  const cards = new Set<string>();
-  const first = fake();
-  await runGather(s, { source: 'ends', overnight: false, config: ends }, first.host);
-  for (const c of first.store.keys()) cards.add(c);
-  const spared = fake({ done: cards });
-  const h = await runGather(s, { source: 'ends', overnight: true, config: { ...ends, storeMax: 1, overnightPasses: 2 } }, spared.host);
-  assert.match(h.note, /^Every pass walked/);
+  assert.equal(g.note, 'The store is full: 1 positions. Clear some to gather more.');
+  assert.ok(f.store.size > 0);
+  assert.ok(f.log.some((l) => l.startsWith('score')));
+  // Full from the start: nothing is walked, and what is kept stays.
+  const kept = new Map(f.store);
+  const again = fake();
+  for (const [k, p] of kept) again.store.set(k, p);
+  const h = await runGather(s, { source: 'ends', overnight: false, config: { ...ends, storeMax: 1 } }, again.host);
+  assert.equal(h.note, g.note);
+  assert.equal(h.frontiers, 0);
+  assert.deepEqual([...again.store.keys()], [...kept.keys()]);
 });

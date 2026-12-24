@@ -1,7 +1,7 @@
 // The cloud gather's data and engines (PLAN.md §5.155, scripts/storm): the repertoire and what is
 // done read from a data repo's checkout as the app reads them, a run's scope (a study, a chapter)
 // found by name, the cloud's device found or made, every device's storm files read and merged, the
-// store's cap, the positions a run scores (the cloud's, or every device's, taken over once scored
+// new positions kept with none dropped (§5.331), the positions a run scores (the cloud's, or every device's, taken over once scored
 // so the devices get the list), the cloud's own files written back (never one it can't read),
 // Maia's ratings taken from the devices', and Stockfish's lanes under Node answering as the app's
 // storm engine does.
@@ -23,7 +23,7 @@ import type { StoredPosition } from '../../../src/core/storm/harvest.ts';
 import { mergeShared, parsePositionLine, parseSharedFile, positionLine } from '../../../src/core/storm/shared.ts';
 import { lineInScope } from '../../../src/core/storm/sources.ts';
 import { readTree } from '../../../scripts/read-tree.ts';
-import { addPositions, cloudDevice, findScope, gatherScope, maiaElos, ownFileChanges, positionsToWork, readRepertoire, readShared, withList } from '../../../scripts/storm/data.ts';
+import { addPositions, cloudDevice, findScope, gatherScope, maiaElos, ownFileChanges, positionsToWork, readRepertoire, readShared, takeBackOwn, withList } from '../../../scripts/storm/data.ts';
 import { startEngines } from '../../../scripts/storm/engine.ts';
 
 const FIXTURE = join(import.meta.dirname, '..', '..', 'fixtures', 'data-repo');
@@ -128,7 +128,7 @@ test('the cloud’s device is found again by its name, the earliest if several; 
 test('the other devices’ positions come in marked with their device; one the cloud has takes the better list and the ratings it lacks', () => {
   const files = new Map<string, string>([
     ['storm/Cloud001/2026-11-05.1.jsonl', positionLine(pos(A, DAY - 86_400_000)) + '\n'],
-    ['storm/Desktop1/2026-11-04.1.jsonl', [pos(A, DAY - 2 * 86_400_000, { src: 'sf', depth: 24, maia: [{ elo: 2150, moves: [['g1f3', 0.6]] }] }), pos(B, DAY - 2 * 86_400_000)].map(positionLine).join('\n') + '\n{"v":2}\n'],
+    ['storm/Desktop1/2026-11-04.1.jsonl', [pos(A, DAY - 2 * 86_400_000, { src: 'sf', depth: 24, maia: [{ elo: 2150, moves: [['g1f3', 0.6]] }] }), pos(B, DAY - 2 * 86_400_000)].map(positionLine).join('\n') + '\n{"v":3}\n'],
   ]);
   const s = readShared(files, 'Cloud001');
   assert.equal(s.positions.size, 2);
@@ -144,16 +144,28 @@ test('the other devices’ positions come in marked with their device; one the c
   assert.deepEqual(s.elsewhere.map((p) => [p.card, p.from, p.maia?.length ?? 0]), [[pos(A, 0).card, undefined, 1], [pos(B, 0).card, undefined, 0]]);
 });
 
-test('the store’s cap: a position kept once; the done first to make room, then the oldest', () => {
+test('new positions: each kept once, none dropped for them (§5.331)', () => {
   const store = new Map<string, StoredPosition>();
   const a = pos(A, 1);
   const b = pos(B, 2);
-  assert.equal(addPositions(store, [a, b, a], 10), 2);
-  assert.equal(addPositions(store, [a], 10), 0);
-  assert.equal(addPositions(store, [pos(C, 3)], 2, new Set([b.card])), 1);
-  assert.deepEqual([...store.keys()].sort(), [a.card, pos(C, 0).card].sort());
-  addPositions(store, [b], 2);
-  assert.ok(!store.has(a.card), 'the oldest goes');
+  assert.equal(addPositions(store, [a, b, a]), 2);
+  assert.equal(addPositions(store, [a]), 0);
+  assert.equal(addPositions(store, [pos(C, 3)]), 1);
+  assert.deepEqual([...store.keys()].sort(), [a.card, b.card, pos(C, 0).card].sort());
+});
+
+test('the files read again before they are written (§5.331): what another session wrote as the cloud meanwhile is kept', () => {
+  const mine = pos(A, DAY);
+  const store = new Map([[mine.card, mine]]);
+  const day = 'storm/Cloud001/2026-11-06.1.jsonl';
+  const files = new Map([
+    [day, [pos(A, DAY), pos(B, DAY + 5)].map(positionLine).join('\n') + '\n'],
+    ['storm/Desktop1/2026-11-06.1.jsonl', positionLine(pos(C, DAY)) + '\n'],
+  ]);
+  assert.equal(takeBackOwn(files, store, 'Cloud001'), 1);
+  assert.deepEqual([...store.keys()].sort(), [mine.card, pos(B, 0).card].sort());
+  assert.equal(ownFileChanges(files, store.values(), 'Cloud001').size, 0);
+  assert.equal(takeBackOwn(files, store, 'Cloud001'), 0);
 });
 
 test('the cloud’s own files written back: by day, those changed only, another device’s never; a file this version can’t read is left as it is', () => {
@@ -165,7 +177,7 @@ test('the cloud’s own files written back: by day, those changed only, another 
   assert.equal(ownFileChanges(files, [...own, theirs], 'Cloud001').size, 0);
   // A file from an earlier day no position is in any more is removed; one with an unknown line stays.
   files.set('storm/Cloud001/2026-11-01.1.jsonl', positionLine(pos(C, DAY - 5 * 86_400_000)) + '\n');
-  files.set('storm/Cloud001/2026-11-02.1.jsonl', '{"v":2,"fen":"later"}\n');
+  files.set('storm/Cloud001/2026-11-02.1.jsonl', '{"v":3,"fen":"later"}\n');
   const changes = ownFileChanges(files, own, 'Cloud001');
   assert.deepEqual([...changes], [['storm/Cloud001/2026-11-01.1.jsonl', null]]);
 });

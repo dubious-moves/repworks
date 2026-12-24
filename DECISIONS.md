@@ -3704,3 +3704,11 @@ The technical calls, each with its reason:
   reports. The project's coordinator chose to build it on the owner's "any significant improvement we can" of that day; the owner hasn't been
   asked. My call over a number in each lesson: one lesson stands under several lines, at another place in each.
 - **Lessons already done are passed over** (my call): some lines hold twenty, most of them watched under another line.
+
+## Revision of 2026-12-24 (no storm position is dropped: PLAN.md §5.331)
+- **The storm's store has no eviction; `storeMax` (12,000, was 4,000) only stops a gather.** It takes back "`storeMax` 4,000, the done positions
+  out first" of 2026-10-12. Why: a device dropped its oldest positions silently and then wrote its shared files without them, so they left the
+  data repo; 2,461 had gone that way before it was noticed.
+- **A storm line is written as version 2, with version 1's fields.** Why: a device still on an older version of the app has the old cap, and
+  would drop its own positions for new ones it reads. One it can't read it leaves alone. The cost: until such a device has the new version, it
+  sees no newly gathered positions. The format number stays 1: nothing else about the data changed.

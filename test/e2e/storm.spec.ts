@@ -559,6 +559,40 @@ test('shared (§5.102): positions gathered on one device are dealt on another af
   await context.close();
 });
 
+test('nothing dropped (§5.331): positions this device’s store has lost come back from its own files, which stay whole', async ({ page }) => {
+  const w = await setUp(page);
+  const ready = await gathered(page, w);
+  await page.locator('.chip').click();
+  await expect.poll(() => [...sharedIn(w.git).values()].reduce((a, b) => a + b, 0), { timeout: 15_000 }).toBe(ready);
+  const files = () => [...w.git.textsOf()].filter(([p]) => p.startsWith('storm/')).sort();
+  const before = files();
+  const fens = (await storedFens(page)).sort();
+  // What a version before did at its cap: the oldest out of the store, its files then rewritten without them.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('repworks-storm');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('positions', 'readwrite');
+          const os = tx.objectStore('positions');
+          const keys = os.getAllKeys();
+          keys.onsuccess = () => keys.result.slice(1).forEach((k) => os.delete(k));
+          tx.oncomplete = () => (open.result.close(), resolve());
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  await page.reload();
+  await expect(page.getByTestId('storm-count')).toContainText('1 position');
+  // Leaving the page writes the device's files.
+  await page.evaluate(() => (location.hash = '#/'));
+  await expect.poll(async () => (await storedFens(page)).sort()).toEqual(fens);
+  await page.locator('.chip').click();
+  await expect(page.locator('.chip')).toHaveText(/^synced/);
+  expect(files()).toEqual(before);
+});
+
 test('the gather: its requests counted as they go out, and Stop at once while one is under way', async ({ page }) => {
   await setUp(page);
   // The game export never answers.

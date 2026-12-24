@@ -12,16 +12,21 @@ export type StormStoreName = (typeof STORES)[number];
 export interface StormStore {
   positions(): Promise<StoredPosition[]>;
   /**
-   * Adds positions not stored yet (by card); keeps at most `max`, those in `spare` out first (the
-   * done ones), then the oldest. Returns how many were new.
+   * Adds positions not stored yet (by card). Returns how many were new. Nothing is ever dropped for
+   * them (§5.331): only Clear removes a position, and a gather stops at `STORM.storeMax`.
    */
-  addPositions(list: readonly StoredPosition[], max: number, spare?: ReadonlySet<string>): Promise<number>;
+  addPositions(list: readonly StoredPosition[]): Promise<number>;
   /**
    * Other devices' shared positions merged in, in one transaction (§5.102): one not kept comes in
    * unless it was cleared here since it was gathered (`cleared`: card → when); one kept takes a
-   * better list and the Maia ratings it lacks. The cap as for `addPositions`.
+   * better list and the Maia ratings it lacks. All of them come in, however many are kept.
    */
-  mergePositions(from: readonly { dev: string; positions: readonly StoredPosition[] }[], max: number, spare?: ReadonlySet<string>): Promise<{ added: number; updated: number }>;
+  mergePositions(from: readonly { dev: string; positions: readonly StoredPosition[] }[]): Promise<{ added: number; updated: number }>;
+  /**
+   * Positions this device's own files hold and its store has lost (or keeps as another device's)
+   * kept as its own again (§5.331), but for those cleared here since they were gathered. How many.
+   */
+  takeBackOwn(list: readonly StoredPosition[]): Promise<number>;
   putPosition(p: StoredPosition): Promise<void>;
   /**
    * Changes a stored position in one transaction, from what is stored now (the deepening and
@@ -95,13 +100,11 @@ export function openStormStore(idb: IDBFactory = indexedDB, name = DB_NAME): Sto
     return done(tx);
   }
 
-  /** The kept positions to drop for `over` too many: those in `spare` first, then the oldest. */
-  const victims = (have: readonly StoredPosition[], over: number, spare: ReadonlySet<string> | undefined) =>
-    over > 0 ? [...have].sort((a, b) => Number(!!spare?.has(b.card)) - Number(!!spare?.has(a.card)) || a.at - b.at).slice(0, over) : [];
+  const read = <T>(req: IDBRequest): Promise<T> => new Promise((resolve, reject) => ((req.onsuccess = () => resolve(req.result as T)), (req.onerror = () => reject(req.error))));
 
   return {
     positions: () => all<StoredPosition>('positions'),
-    async addPositions(list, max, spare) {
+    async addPositions(list) {
       const have = await all<StoredPosition>('positions');
       const known = new Set(have.map((p) => p.card));
       const fresh = list.filter((p, i) => !known.has(p.card) && list.findIndex((q) => q.card === p.card) === i);
@@ -109,15 +112,13 @@ export function openStormStore(idb: IDBFactory = indexedDB, name = DB_NAME): Sto
       const tx = db.transaction('positions', 'readwrite');
       const os = tx.objectStore('positions');
       for (const p of fresh) os.put(p, p.card);
-      for (const p of victims(have, have.length + fresh.length - max, spare)) os.delete(p.card);
       await done(tx);
       return fresh.length;
     },
-    async mergePositions(from, max, spare) {
+    async mergePositions(from) {
       const db = await open();
       const tx = db.transaction(['positions', 'meta'], 'readwrite');
       const os = tx.objectStore('positions');
-      const read = <T>(req: IDBRequest): Promise<T> => new Promise((resolve, reject) => ((req.onsuccess = () => resolve(req.result as T)), (req.onerror = () => reject(req.error))));
       const [have, cleared] = await Promise.all([read<StoredPosition[]>(os.getAll()), read<Record<string, number> | undefined>(tx.objectStore('meta').get('cleared'))]);
       const byCard = new Map(have.map((p) => [p.card, p]));
       let added = 0;
@@ -134,13 +135,28 @@ export function openStormStore(idb: IDBFactory = indexedDB, name = DB_NAME): Sto
           else added++;
         }
       }
-      const before = new Set(have.map((p) => p.card));
-      const fresh = new Set([...byCard.keys()].filter((c) => !before.has(c)));
-      // What came in now is never what goes out to make room for it.
-      const kept = [...byCard.values()];
-      for (const p of victims(kept.filter((p) => !fresh.has(p.card)), kept.length - max, spare)) os.delete(p.card);
       await done(tx);
       return { added, updated };
+    },
+    async takeBackOwn(list) {
+      if (!list.length) return 0;
+      const db = await open();
+      const tx = db.transaction(['positions', 'meta'], 'readwrite');
+      const os = tx.objectStore('positions');
+      const [have, cleared] = await Promise.all([read<StoredPosition[]>(os.getAll()), read<Record<string, number> | undefined>(tx.objectStore('meta').get('cleared'))]);
+      const byCard = new Map(have.map((p) => [p.card, p]));
+      let n = 0;
+      for (const p of list) {
+        const local = byCard.get(p.card);
+        if ((local && !local.from) || (cleared?.[p.card] ?? -1) >= p.at) continue;
+        // Another device's copy may carry a better list or more ratings: merged in, the position its own.
+        const own = (local && mergeShared(p, local, '')) ?? p;
+        byCard.set(p.card, own);
+        os.put(own, p.card);
+        n++;
+      }
+      await done(tx);
+      return n;
     },
     putPosition: (p) => put('positions', p.card, p),
     async updatePosition(card, change) {

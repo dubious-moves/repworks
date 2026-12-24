@@ -8,14 +8,16 @@
 // - `explorerUntil` counting months from 1 (`% 12` without the + 1) → "the explorer's window".
 // Controls run on the searches after moves (§5.161, 2026-11-10), each failing exactly the named
 // assertions: `positionLine` leaving `after` out → "searches after moves"; `unionAfter` keeping
-// ours whatever the depth → "searches after moves merged"; the line's version raised to 2 → "searches
-// after moves" (a build before them would no longer read the line).
+// ours whatever the depth → "searches after moves merged".
+// Controls run on §5.331 (2026-12-24), each failing exactly the named assertions: `positionLine` writing
+// version 1 → "a version the older app can't read"; `missingOwn` passing over a position kept as another
+// device's → "the positions a rewrite would lose".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { positionKey } from '../../../../src/core/chess/positionKey.ts';
 import { classifyPath } from '../../../../src/core/data/layout.ts';
 import { explorerUntil, type StoredPosition } from '../../../../src/core/storm/harvest.ts';
-import { mergeShared, parsePositionLine, parseSharedFile, positionLine, SHARE_PER_FILE, sharedFiles } from '../../../../src/core/storm/shared.ts';
+import { mergeShared, missingOwn, parsePositionLine, parseSharedFile, positionLine, SHARE_PER_FILE, sharedFiles } from '../../../../src/core/storm/shared.ts';
 
 const FEN = 'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
 const FEN2 = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
@@ -54,8 +56,8 @@ test('a position as a line and back: everything but where it came from; a line t
   assert.ok(!line.includes('"card"'));
   assert.deepEqual(parsePositionLine(line), p);
   // The key comes from the FEN, never from the line.
-  assert.equal(parsePositionLine(line.replace('"v":1', '"v":1,"key":"x"'))!.key, p.key);
-  const { positions, unread } = parseSharedFile([line, '', '{"v":2,"fen":"x"}', 'not json', line.replace('"src":"cdb"', '"src":"lc0"')].join('\n'));
+  assert.equal(parsePositionLine(line.replace('"v":2', '"v":2,"key":"x"'))!.key, p.key);
+  const { positions, unread } = parseSharedFile([line, '', '{"v":3,"fen":"x"}', 'not json', line.replace('"src":"cdb"', '"src":"lc0"')].join('\n'));
   assert.equal(positions.length, 1);
   assert.equal(unread, 3);
   assert.equal(parsePositionLine(line.replace(FEN, '8/8/8/8/8/8/8/8 w - - 0 1')), null);
@@ -75,6 +77,25 @@ test("the device's files: its own positions only, by the UTC day each was gather
   for (const path of files.keys()) assert.deepEqual(classifyPath(path).kind, 'storm');
   // The same positions, the same text: nothing to push when nothing changed.
   assert.deepEqual(sharedFiles([pos(FEN, T0 + 10), pos(FEN2, T0 + 1000)], 'Dev12345').get('storm/Dev12345/2026-10-11.1.jsonl'), files.get('storm/Dev12345/2026-10-11.1.jsonl'));
+});
+
+test("a line's version (§5.331): written as a version the older app can't read, so it takes none in and drops none for them; version 1 read as before", () => {
+  const p = pos(FEN, T0);
+  const line = positionLine(p);
+  assert.equal(JSON.parse(line).v, 2);
+  assert.deepEqual(parsePositionLine(line.replace('"v":2', '"v":1')), p);
+});
+
+test('the positions a rewrite would lose (§5.331): those in the device’s own files its store lacks, or keeps as another device’s', () => {
+  const [a, b] = [pos(FEN, T0), pos(FEN2, T0 + 1)];
+  const files = new Map([...sharedFiles([a, b], 'Dev12345'), ...sharedFiles([pos(FEN2, T0)], 'Other123')]);
+  const lost = (kept: StoredPosition[]) => missingOwn(files, sharedFiles(kept, 'Dev12345'), new Map(kept.map((p) => [p.card, p])), 'Dev12345').map((p) => p.card);
+  assert.deepEqual(lost([a, b]), []);
+  assert.deepEqual(lost([a]), [b.card]);
+  assert.deepEqual(lost([a, { ...b, from: 'Other123' }]), [b.card]);
+  assert.deepEqual(lost([]), [a.card, b.card]);
+  // A better list of the same positions changes the text and loses none.
+  assert.deepEqual(lost([a, { ...b, src: 'sf', depth: 24 }]), []);
 });
 
 test('a merge: one not kept comes in marked; one kept takes a better list and the Maia ratings it lacks, and stays its own', () => {
@@ -105,7 +126,7 @@ test("the explorer's window: months back from now, across a year's turn; none fo
   assert.equal(explorerUntil(Date.UTC(2026, 9, 12), 48), '2022-10');
 });
 
-test('searches after moves (§5.161): written and read back in the same version of the line; a line without them reads as before; a malformed one is not guessed', () => {
+test('searches after moves (§5.161): written and read back; a line without them reads as before; a malformed one is not guessed', () => {
   const after = [
     { u: 'h7h6', s: 35, d: 20 },
     { u: 'a7a5', s: -12, d: 22 },
@@ -113,8 +134,6 @@ test('searches after moves (§5.161): written and read back in the same version 
   const p = pos(FEN, T0, { src: 'sf', depth: 24, after });
   const line = positionLine(p);
   assert.deepEqual(parsePositionLine(line), p);
-  // Still version 1: a build that doesn't know the field reads every other field as before.
-  assert.equal(JSON.parse(line).v, 1);
   const { after: _, ...without } = p;
   assert.deepEqual(parsePositionLine(positionLine(without)), without);
   assert.ok(!positionLine(without).includes('"after"'));

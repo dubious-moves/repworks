@@ -44,7 +44,7 @@ import { afterOf, deepenedPosition, engineList, judges, needsDeepening, storedLi
 import { keptPolicy, likelyToSearch, missingRatings, ratingModelOf } from '../src/core/storm/maia.ts';
 import { fenAfterUci, positionOf } from '../src/core/storm/walk.ts';
 import { readTree } from './read-tree.ts';
-import { addPositions, CLOUD_DEVICE, cloudDevice, findScope, gatherScope, maiaElos, ownFileChanges, positionsToWork, readRepertoire, readShared, withList } from './storm/data.ts';
+import { addPositions, CLOUD_DEVICE, cloudDevice, findScope, gatherScope, maiaElos, ownFileChanges, positionsToWork, readRepertoire, readShared, takeBackOwn, withList } from './storm/data.ts';
 import { startEngines } from './storm/engine.ts';
 import { maiaPolicies, useMaiaModel } from './storm/maia.ts';
 import { storedBefore } from '../src/core/storm/history.ts';
@@ -291,6 +291,10 @@ async function main(): Promise<void> {
   let deviceWritten = !device.file;
   let pushed = 0;
   const share = async (): Promise<number> => {
+    // Read again: the last push's pull may have brought positions another session gathered as the cloud.
+    files = readTree(o.dir);
+    const back = takeBackOwn(files, store, device.id);
+    if (back) say(`${back} positions another session wrote to the cloud's files, kept`);
     const changes = ownFileChanges(files, store.values(), device.id);
     if (!deviceWritten && device.file && [...store.values()].some(isOwn)) changes.set(device.file[0], device.file[1]);
     if (!changes.size) return 0;
@@ -435,7 +439,7 @@ async function main(): Promise<void> {
     const g = await runGather(scope, { source: o.source, overnight: o.overnight, config: c }, {
       io: (count, until, strict) => serviceIo(ask, engines.analyse, count, guard, STORM, Math.random, until, strict),
       positions: async () => [...store.values()],
-      add: async (fresh, spare) => addPositions(store, fresh, c.storeMax, spare),
+      add: async (fresh) => addPositions(store, fresh),
       done: () => rep.done,
       // Between passes the cloud scores everything that came in (focused, §5.105): it has the cores.
       score: async () => {

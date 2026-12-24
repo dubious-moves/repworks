@@ -78,6 +78,7 @@ export interface StormConfig {
   /** Answers that retire a position, and for how long (§14.11, §14.16). */
   storeDropOn: readonly Band[];
   goneDays: number;
+  /** A gather stops at this many positions kept (§5.331). Never a reason to drop one: what other devices gathered comes in past it. */
   storeMax: number;
   /** Cards kept ready while the user thinks (§8.3). */
   queueTarget: number;
@@ -199,7 +200,7 @@ export const STORM: StormConfig = {
   setCleanOn: ['great', 'good'],
   storeDropOn: ['great', 'good'],
   goneDays: 60,
-  storeMax: 4000,
+  storeMax: 12_000,
   queueTarget: 3,
   reachTop: 4,
   recentLines: 24,

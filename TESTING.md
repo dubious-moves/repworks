@@ -2983,3 +2983,8 @@ Checked in headless Chromium at a phone's size and a desktop's; not on your phon
 
 - "Bf4, f3 or e4?" and "Moves 2 and 3 against everything" should be gone from every checklist line, and stand first in the study
   page's Lessons list, under "Across chapters", with their marks as before. A line's own lessons should all still be there.
+
+### Storm positions no longer dropped (PLAN.md §5.331)
+
+- On each device, once the new version is there: the storm's page should count more positions than before, and still open quickly. The first
+  opening reads every device's file again and may take some seconds on a phone.
