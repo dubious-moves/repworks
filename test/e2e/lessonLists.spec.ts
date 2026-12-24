@@ -158,3 +158,28 @@ test('a lesson across chapters: first on the study’s list, in a part of its ow
   await go(page, '#/');
   await expect(page.getByTestId('home-line-lessons').getByRole('link')).toHaveText(`2 new lessons on ${LINE_E5}`);
 });
+
+test('from a long checklist and back (§5.326): a lesson opens at its top, and the list comes back where it was left', async ({ page, isMobile }) => {
+  await setUp(page);
+  // A window lower than the list, its middle line well down the page and more below it; its other lesson keeps its fold open.
+  await page.setViewportSize({ width: isMobile ? 412 : 1100, height: 420 });
+  await go(page, `#/checklist?sid=${LESSON_SID}&side=white`);
+  const line = page.locator(`[data-line="${lineToUci(LINE_E5).join(' ')}"]`);
+  const link = line.getByRole('link', { name: 'The knight before the d-pawn' });
+  await expect(link).toBeVisible();
+  await line.evaluate((e) => e.scrollIntoView());
+  const scrolled = () => page.evaluate(() => Math.round(window.scrollY));
+  const left = await scrolled();
+  expect(left).toBeGreaterThan(200);
+  const top = async () => Math.round((await line.boundingBox())!.y);
+  const was = await top();
+  // A finger's height for the lesson's link on a touch screen.
+  if (isMobile) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(30);
+  // Tapped by script: a click would scroll the link into view first, and the place with it.
+  await link.evaluate((e) => (e as HTMLElement).click());
+  await expect(page.getByTestId('lesson')).toBeVisible();
+  expect(await scrolled()).toBe(0);
+  await page.locator('a.back').first().click();
+  await expect(line).toBeVisible();
+  await expect.poll(async () => Math.abs((await top()) - was)).toBeLessThanOrEqual(2);
+});

@@ -30,7 +30,7 @@ export interface LineMistakes {
   toLearn: number;
   /** Reviewed cards due today. */
   due: number;
-  /** The cards by the level they were saved from (`easy`, `medium`, `hard`; `other` for none). */
+  /** The cards by the level they were saved from (`easy`, `medium`, `hard`, `storm`; `other` for none). */
   byPreset: Record<string, number>;
 }
 

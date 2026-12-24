@@ -31,7 +31,7 @@ interface ItemBase {
   from?: string;
   /**
    * The checklist line a game it was saved from was drilled for (§5.273): the line's leaf key, and the level
-   * (`easy`, `medium`, `hard`). The checklist reviews these cards apart.
+   * (`easy`, `medium`, `hard`; `storm` for one saved from the line's storm, §5.326). The checklist reviews these cards apart.
    */
   checklist?: string;
   preset?: string;

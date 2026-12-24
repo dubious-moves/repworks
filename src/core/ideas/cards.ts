@@ -19,6 +19,7 @@ import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import type { Move } from 'chessops/types';
+import { positionKey, type PositionKey } from '../chess/positionKey.ts';
 import { gameQueue, type QueueDay } from '../games/deck.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
@@ -124,6 +125,14 @@ export interface Idea {
   at?: number;
   /** A pool position's way in: the moves from the pool chapter's start to it (from move 1 when it has no FEN). */
   way?: readonly string[];
+}
+
+const keysCache = new WeakMap<Idea, readonly PositionKey[]>();
+/** The keys of a card's positions, a rule's pool all of them. Kept per card: a checklist asks them for each of its lines (§5.326). */
+export function ideaKeys(idea: Idea): readonly PositionKey[] {
+  let keys = keysCache.get(idea);
+  if (!keys) keysCache.set(idea, (keys = (idea.pool ?? [idea]).map((i) => positionKey(i.fen))));
+  return keys;
 }
 
 const marked = (node: MoveNode, nags: readonly number[]) => node.nags.some((n) => nags.includes(n));

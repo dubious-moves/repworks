@@ -29,7 +29,7 @@ export const PRACTICE_MISTAKE_WP = 2;
 
 export type SavedItem = MistakeItem | TacticItem;
 
-/** The checklist line a practice game was drilled for (§5.273): its leaf key and level. */
+/** The checklist line a practice game was drilled for (§5.273): its leaf key and level (`storm`: saved from the line's storm, §5.326). */
 export interface ChecklistLink {
   leaf: string;
   preset?: string | undefined;

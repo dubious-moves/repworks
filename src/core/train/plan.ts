@@ -326,16 +326,47 @@ export function withoutAnswered(plan: SessionPlan, answered: ReadonlySet<string>
 }
 
 /**
- * With a ply limit (§5.194): how many of the plan's asks not answered yet lie at or past it on
- * their line, so that the walks stop short of them and they stay due. 0 without a limit.
+ * The reviews a planned line still holds, as the home counts them (§5.326): each due move not answered
+ * yet, and a pool's way once, whatever its number of moves (its answers are the pool's one review,
+ * §5.260). Each review as the plies of its moves left, in no order that matters.
+ */
+function reviewsLeft(p: PlannedLine, answered: ReadonlySet<string>): number[][] {
+  const wayOf = new Map<CardId, number>();
+  p.ways?.forEach((w, i) => w.cards.forEach((c) => wayOf.set(c, i)));
+  const asked = new Set<CardId>(p.ask);
+  const single: number[][] = [];
+  const ways = new Map<number, number[]>();
+  p.line.cards.forEach((card, i) => {
+    if (!asked.has(card) || answered.has(card)) return;
+    const way = wayOf.get(card);
+    if (way === undefined) single.push([p.line.plies[i]!]);
+    else ways.set(way, [...(ways.get(way) ?? []), p.line.plies[i]!]);
+  });
+  return [...single, ...ways.values()];
+}
+
+/** How many reviews the plan has left, counted as the home counts what is due (`reviewsLeft`). */
+export function dueLeft(plan: SessionPlan, answered: ReadonlySet<string>): number {
+  return plan.lines.reduce((n, p) => n + reviewsLeft(p, answered).length, 0);
+}
+
+/**
+ * With a ply limit (§5.194): how many of the reviews left lie at or past it on their line, so that the
+ * walks stop short of them and they stay due. 0 without a limit.
  */
 export function pastLimit(plan: SessionPlan, answered: ReadonlySet<string>, limit: number): number {
   if (!(limit > 0)) return 0;
+  return plan.lines.reduce((n, p) => n + reviewsLeft(p, answered).filter((plies) => plies.some((ply) => ply >= limit)).length, 0);
+}
+
+/** The same for the moves to learn (§5.326): how many of those left the walks stop short of, so that they stay new. */
+export function newPastLimit(plan: SessionPlan, answered: ReadonlySet<string>, limit: number): number {
+  if (!(limit > 0)) return 0;
   let n = 0;
   for (const p of plan.lines) {
-    const asked = new Set<CardId>(p.ask);
+    const taught = new Set<CardId>(p.teach);
     p.line.cards.forEach((card, i) => {
-      if (asked.has(card) && !answered.has(card) && p.line.plies[i]! >= limit) n++;
+      if (taught.has(card) && !answered.has(card) && p.line.plies[i]! >= limit) n++;
     });
   }
   return n;

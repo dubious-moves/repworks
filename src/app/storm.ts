@@ -21,7 +21,7 @@ import type { Verdict } from '../core/storm/verdict.ts';
 import { selfBand, showable, showPress, type ShowState } from '../core/storm/show.ts';
 import { continuedCard, followUps, maiaReply, rootCard, type FollowUp } from '../core/storm/after.ts';
 import { gameCard } from '../core/progress/cards.ts';
-import { practiceMistakeOf, practiceMistakeSaved, stormMistakeItem } from '../core/games/saved.ts';
+import { linkOf, practiceMistakeOf, practiceMistakeSaved, stormMistakeItem } from '../core/games/saved.ts';
 import { leaveOutKeys } from '../core/games/leaveOut.ts';
 import { recordSaved, savedDeck } from './games.ts';
 import type { CardRank } from '../core/progress/events.ts';
@@ -271,6 +271,9 @@ export interface StormHome {
 }
 export const stormHome = signal<StormHome | undefined>(undefined);
 
+/** Counts up when other devices' positions were merged in: what was counted before is out of date. */
+export const sharedTaken = signal(0);
+
 /**
  * The other devices' positions that came with the last pull merged in, then the home refreshed
  * (§5.102): on opening the storm's page and after every sync that changed the data.
@@ -278,7 +281,9 @@ export const stormHome = signal<StormHome | undefined>(undefined);
 export async function refreshShared(s: StormScopeData): Promise<void> {
   try {
     const { added, updated } = await importShared(stormStore(), STORM.storeMax, doneCards());
-    if (added || updated) await refreshHome(s);
+    if (!added && !updated) return;
+    sharedTaken.value++;
+    await refreshHome(s);
   } catch (e) {
     console.error('the shared storm positions could not be read', e);
   }
@@ -293,7 +298,7 @@ export async function refreshHome(s: StormScopeData): Promise<void> {
 export interface LineStorm {
   home: StormHome;
   progress: ScopeProgress;
-  /** Its puzzles (§5.274): how they have been answered, and how many are ready to deal. */
+  /** Its puzzles (§5.274): how they have been answered, and how many are ready to deal of the colour chosen. */
   puzzles: ScopeProgress;
   puzzlesReady: number;
 }
@@ -313,7 +318,7 @@ export async function lineStorm(s: StormScopeData): Promise<LineStorm | undefine
     home,
     progress: scopeProgress(cards, data.eventsOf, now, STORM, LINE_WEEK_MS),
     puzzles: scopeProgress(await puzzleCardsInScope(s), data.eventsOf, now, STORM, LINE_WEEK_MS, 'puzzles'),
-    puzzlesReady: (await readyPuzzles(s)).length,
+    puzzlesReady: (await readyPuzzles(s)).filter((p) => onSide(stormPrefs.value.side, p.solver)).length,
   };
 }
 
@@ -909,6 +914,8 @@ export interface StormSession {
   mode: SessionMode;
   /** The scope's key (`StormScopeData.key`). */
   scopeKey: string;
+  /** A checklist line's storm (§5.272): the line's leaf key, which its saved mistakes carry (§5.326). */
+  leaf?: string;
   title: string;
   phase: Phase;
   item: StormItem | undefined;
@@ -1079,7 +1086,7 @@ export async function startStorm(s: StormScopeData, mode: SessionMode, o: { focu
   secondPass = [];
   lookTried.clear();
   childTried.clear();
-  stormSession.value = { mode, scopeKey: s.key, title: s.title, phase: 'solving', item: undefined, history: [], points: 0, streak: 0, left: STORM.sessionMs, endsAt: undefined, pass: 1, revealed: false, note: '', total, disguise: puzzleQueue.length > 0, elo, ...(focus.length ? { focus } : {}), ...(side !== 'both' ? { side } : {}) };
+  stormSession.value = { mode, scopeKey: s.key, ...(s.route.name === 'checklistStorm' && s.scope.kind === 'position' ? { leaf: s.scope.key } : {}), title: s.title, phase: 'solving', item: undefined, history: [], points: 0, streak: 0, left: STORM.sessionMs, endsAt: undefined, pass: 1, revealed: false, note: '', total, disguise: puzzleQueue.length > 0, elo, ...(focus.length ? { focus } : {}), ...(side !== 'both' ? { side } : {}) };
   if (mode === 'storm') {
     tick = setInterval(() => {
       const st = stormSession.value;
@@ -1825,9 +1832,11 @@ export async function saveStormMistake(item: StormItem, rank: CardRank = 'normal
   if (!m.item || practiceMistakeSaved(savedDeck.value, m.fen, m.item.san)) return false;
   // The position's Stockfish list, deep already (§5.288): kept with the mistake, its card judged from it.
   const c = item.card;
+  // From a checklist line's storm: with that line's saved mistakes, as a game drilled for it (§5.326).
+  const leaf = stormSession.peek()?.leaf;
   const list = !item.puzzle && c.src === 'sf' && c.depth >= STORM.judgeDepth ? [...c.scored].sort((a, b) => b.s - a.s) : [];
   const deep = list.length ? { d: c.depth, e: 'storm', l: list.map((x) => ({ u: x.u, s: x.s, pv: [x.u] })) } : undefined;
-  await recordSaved(gameCard(m.item.pid), { ...m.item, ...(deep ? { deep } : {}) }, rank);
+  await recordSaved(gameCard(m.item.pid), { ...m.item, ...(leaf ? linkOf({ leaf, preset: 'storm' }) : {}), ...(deep ? { deep } : {}) }, rank);
   return true;
 }
 

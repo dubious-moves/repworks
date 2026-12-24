@@ -8,7 +8,7 @@ import { positionKey, positionKeyOf, type PositionKey } from '../chess/positionK
 import type { CardState } from '../progress/replay.ts';
 import { leavesThrough } from '../games/leaveOut.ts';
 import type { Occurrence, RepertoireIndex } from '../repertoire/index.ts';
-import { drawOrder, ideaQueue, type Idea } from './cards.ts';
+import { drawOrder, ideaKeys, ideaQueue, type Idea } from './cards.ts';
 import type { IdeaLink } from './links.ts';
 import type { QueueDay } from '../games/deck.ts';
 
@@ -36,12 +36,11 @@ export function branchPositions(index: RepertoireIndex, sid: string, end: Positi
   return out;
 }
 
-const keysOf = (idea: Idea) => (idea.pool ?? [idea]).map((i) => positionKey(i.fen));
 
 /** The deck's cards that have a position among `positions`, in the deck's order. */
 export function ideasOn(deck: readonly Idea[], positions: ReadonlySet<PositionKey>): Idea[] {
   if (!positions.size) return [];
-  return deck.filter((idea) => keysOf(idea).some((k) => positions.has(k)));
+  return deck.filter((idea) => ideaKeys(idea).some((k) => positions.has(k)));
 }
 
 /** A card on a checklist line, and how: by a position of its own, or linked to one by a session (§5.276). */
@@ -60,7 +59,7 @@ export function ideasOnLine(deck: readonly Idea[], positions: ReadonlySet<Positi
   if (!positions.size) return [];
   const out: OnLine[] = [];
   for (const idea of deck) {
-    if (keysOf(idea).some((k) => positions.has(k))) {
+    if (ideaKeys(idea).some((k) => positions.has(k))) {
       out.push({ idea, via: 'position' });
       continue;
     }

@@ -104,6 +104,16 @@ test('mined puzzles: ready with the study, dealt and solved, retired; Black’s 
   expect(w.dataset).toEqual([]);
 });
 
+test('a checklist line with puzzles and no positions (§5.326): the storm says what it starts with, and starts', async ({ page }) => {
+  await setUp(page);
+  await page.goto(`${site.url}#/checklist/Rep1Jobv/storm?side=white&line=b1c3`);
+  // Black's threat is not dealt with the setting off, so it is not counted either.
+  await expect(page.getByTestId('storm-puzzles-only')).toContainText('1 puzzle to start with');
+  await expect(page.getByRole('button', { name: 'Start storm' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Start storm' }).click();
+  await expect(page.locator('.storm-card')).toHaveAttribute('data-card', `z|${WHITE.id}`);
+});
+
 test('mined puzzles: a file the app cannot read is skipped with a note, the storm still opens', async ({ page }) => {
   const { git, github } = world();
   git.commitIfHead(

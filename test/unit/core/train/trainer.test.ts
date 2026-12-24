@@ -13,7 +13,7 @@ import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { choiceGroups } from '../../../../src/core/repertoire/choices.ts';
 import { indexStudies, type Line, type RepertoireIndex } from '../../../../src/core/repertoire/index.ts';
-import { interactivePlan, pastLimit, planSession, type PlannedLine, type SessionPlan } from '../../../../src/core/train/plan.ts';
+import { dueLeft, interactivePlan, newPastLimit, pastLimit, planSession, type PlannedLine, type SessionPlan } from '../../../../src/core/train/plan.ts';
 import { statusOf, todaysQueue, type Day } from '../../../../src/core/train/queue.ts';
 import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
 import { quizLinesOf } from '../../../../src/core/train/commentQuiz.ts';
@@ -1410,6 +1410,30 @@ test('the asks past the ply limit are counted, less those answered; none without
   assert.equal(pastLimit(plan, new Set([card('e4 e5 Nf3 Nc6 Bb5 Nf6 O-O')]), 4), 1);
   assert.equal(pastLimit(plan, new Set(), 2), 3);
   assert.equal(pastLimit(plan, new Set(), 0), 0);
+});
+
+test('the moves to learn past the ply limit are counted apart (§5.326), less those learned; none without a limit', () => {
+  const w = world(chapter('Chapter1', 'white', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4'));
+  const plan = planOf(w, new Map(), 10);
+  assert.equal(newPastLimit(plan, new Set(), 4), 2);
+  assert.equal(newPastLimit(plan, new Set([card('e4 e5 Nf3 Nc6 Bb5')]), 4), 1);
+  assert.equal(newPastLimit(plan, new Set(), 0), 0);
+  assert.equal(pastLimit(plan, new Set(), 4), 0);
+});
+
+test('a pool’s way is one review in the count of what is due, as the home counts it (§5.326), until its last move is answered', () => {
+  const { w, states } = limitWorld();
+  const plan = planOf(w, states);
+  assert.equal(dueLeft(plan, new Set()), 3);
+  // Two of the first line's moves asked as one way into a pool.
+  const first = plan.lines[0]!;
+  const way = first.line.cards.filter((_, i) => first.line.plies[i]! >= 2 && first.line.plies[i]! < 6);
+  assert.equal(way.length, 2);
+  const pooled: SessionPlan = { lines: [{ ...first, ask: way, ways: [{ card: 'q|pool' as (typeof way)[number], route: 1, routes: 2, cards: way }] }] };
+  assert.equal(dueLeft(pooled, new Set()), 1);
+  assert.equal(dueLeft(pooled, new Set([way[0]!])), 1);
+  assert.equal(dueLeft(pooled, new Set(way)), 0);
+  assert.equal(pastLimit(pooled, new Set(), 4), 1);
 });
 
 // "Again" at a line's end (§5.199): the line once more from its start, every own move asked, nothing graded.

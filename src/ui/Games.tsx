@@ -53,7 +53,7 @@ const SPEEDS = ['bullet', 'blitz', 'rapid', 'classical', 'correspondence'];
 export function GamesScreen(props: { id?: string; ply?: number; review?: boolean; checklist?: ChecklistScope }) {
   useEffect(() => startGames(), []);
   // A checklist line's saved mistakes (§5.273) go back to the checklist, its study unfolded.
-  const parent: Mode = props.checklist ? { name: 'checklists', sid: props.checklist.sid, side: props.checklist.side } : props.id || props.review ? { name: 'games' } : { name: 'list' };
+  const parent: Mode = props.checklist ? { name: 'checklists', ...props.checklist } : props.id || props.review ? { name: 'games' } : { name: 'list' };
   return (
     <div class="games">
       <div class="chapter-head">
@@ -633,7 +633,7 @@ function Done(props: { s: GameSession }) {
       </p>
       {props.s.message && <p class="muted">{props.s.message}</p>}
       {props.s.checklist ? (
-        <a class="button" data-testid="back-to-checklist" href={modeHash({ name: 'checklists', sid: props.s.checklist.sid, side: props.s.checklist.side })}>
+        <a class="button" data-testid="back-to-checklist" href={modeHash({ name: 'checklists', ...props.s.checklist })}>
           Back to the checklist
         </a>
       ) : (

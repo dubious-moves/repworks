@@ -96,7 +96,7 @@ test('an idea lesson first: counted on the home, listed on the study and the dec
   await expect(page.getByTestId('lesson-to-cards')).toHaveCount(0);
   await page.getByTestId('lesson-make-cards').click();
   await expect(page.getByTestId('lesson-make-cards')).toHaveCount(0);
-  await expect(page.getByTestId('lesson-cards')).toContainText('Its 1 idea card keep it fresh: they come back on their own schedule (1 new).');
+  await expect(page.getByTestId('lesson-cards')).toContainText('Its 1 idea card keeps it fresh: it comes back on its own schedule (1 new).');
   await page.getByTestId('lesson-to-cards').click();
   await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}/cards$`));
 
@@ -124,7 +124,7 @@ test('an idea lesson first: counted on the home, listed on the study and the dec
   await page.getByTestId('back-to-lesson').click();
   await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}$`));
   // Opened again, with its card reviewed and not due: the line offers practice.
-  await expect(page.getByTestId('lesson-cards-line')).toHaveText('Teaches 1 idea card: practise them.');
+  await expect(page.getByTestId('lesson-cards-line')).toHaveText('Teaches 1 idea card: practise it.');
 
   // Done for good: gone from the home, "done" on the list.
   await page.evaluate(() => (location.hash = '#/'));

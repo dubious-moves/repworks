@@ -62,8 +62,18 @@ addEventListener('hashchange', () => {
   if (!stamp) history.replaceState(here, '', location.href);
   const next = parseHash(location.hash);
   mark(here.rw, next, !stamp);
+  if (!stamp) fromTheTop(next);
   mode.value = next;
 });
+
+/**
+ * Another page opened: shown from its top. The window kept the scroll of the page left, as far as the new page
+ * reached: a lesson opened from far down the checklist hid its ← and its title (PLAN.md §5.326). Gone back to,
+ * a page is where the browser, or the page itself, puts it.
+ */
+function fromTheTop(next: Mode): void {
+  if (pageOf(next) !== pageOf(mode.peek())) scrollTo(0, 0);
+}
 
 export function dispatch(event: ModeEvent): void {
   // Read without subscribing: an effect that dispatches must not re-run on the mode it sets.
@@ -82,6 +92,7 @@ export function dispatch(event: ModeEvent): void {
     here = { rw: here.rw + 1, key: newKey() };
     history.pushState(here, '', location.pathname + location.search + hash);
     mark(here.rw, next, true);
+    fromTheTop(next);
   }
   mode.value = next;
 }

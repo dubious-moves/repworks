@@ -106,7 +106,7 @@ test('a checklist line’s idea cards: the enrolled cards on its lines folded on
   const done = page.getByTestId('ideas-done');
   await expect(done).toContainText('2 cards answered');
   await done.getByTestId('back-to-checklist').click();
-  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black&line=e2e4,c7c5,c2c3,g8f6$/);
   await expect(ideas.getByTestId('checklist-ideas-count')).toHaveText('2/2');
   await expect(ideas.getByTestId('checklist-ideas-left')).toHaveText('all learned');
 
@@ -126,7 +126,7 @@ test('a checklist line’s idea cards: the enrolled cards on its lines folded on
   await expect(done).toContainText('2 cards answered');
   await expect(done).toContainText('The ones not due were practice');
   await done.getByTestId('back-to-checklist').click();
-  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black&line=e2e4,c7c5,c2c3,g8f6$/);
 });
 
 test('a card a session linked to a position on the line is on the line, listed as linked with its reason', async ({ page }) => {

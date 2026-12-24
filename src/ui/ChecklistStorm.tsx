@@ -12,7 +12,7 @@ import { touch, type ChecklistView } from '../app/checklist.ts';
 import { dataVersion } from '../app/sync.ts';
 import { trainData } from '../app/train.ts';
 import { puzzlePrefs, setPuzzlePrefs, SHARES, puzzleState } from '../app/puzzles.ts';
-import { deepenTarget, gather, gathering, gatheringKey, leaveGather, lineStorm, refreshShared, scopeData, stopGathering, stormPrefs, stormSession, type LineStorm, type StormScopeData } from '../app/storm.ts';
+import { deepenTarget, gather, gathering, gatheringKey, leaveGather, lineStorm, refreshShared, scopeData, sharedTaken, stopGathering, stormPrefs, stormSession, type LineStorm, type StormScopeData } from '../app/storm.ts';
 import { STORM } from '../core/storm/config.ts';
 import { averageWp, foundShare, type RecordRow, type ScopeProgress } from '../core/storm/record.ts';
 import { formatWp } from '../core/storm/verdict.ts';
@@ -109,7 +109,7 @@ export function PuzzleProgress(props: { p: ScopeProgress; ready: number }) {
 
 /**
  * A checklist line's counts and progress (§5.272), read while `on` (a fold open) and again when the
- * log changed, a gather ran or a session ended; undefined until read.
+ * log changed, a gather ran, a session ended or other devices' positions were merged in; undefined until read.
  */
 export function useLineStorm(scope: StormScopeData | undefined, on: boolean): LineStorm | undefined {
   const [state, setState] = useState<LineStorm>();
@@ -117,6 +117,7 @@ export function useLineStorm(scope: StormScopeData | undefined, on: boolean): Li
   const g = gatheringKey.value === scope?.key ? gathering.value : undefined;
   const phase = stormSession.value?.phase;
   const pz = puzzleState.value;
+  const taken = sharedTaken.value;
   useEffect(() => {
     if (!scope || !on) return;
     let live = true;
@@ -126,7 +127,7 @@ export function useLineStorm(scope: StormScopeData | undefined, on: boolean): Li
     return () => {
       live = false;
     };
-  }, [scope, on, version, g?.running, g?.stored, phase, pz?.ready, pz?.running]);
+  }, [scope, on, version, g?.running, g?.stored, phase, pz?.ready, pz?.running, taken]);
   return state;
 }
 
@@ -172,14 +173,16 @@ export function BranchStorm(props: { view: ChecklistView; line: ShownLine }) {
     open({ name: 'checklistStorm', sid: view.sid, side: view.color, line: [...lineUci], go: mode });
   };
   const ends = scope.frontiers.length;
-  const canStart = !!home?.matching && !busy;
+  // The puzzles alone start a session too, as on the storm's page (§5.326).
+  const puzzles = ls && puzzlePrefs.value.share > 0 && (!prefs.focus.length || prefs.focusPuzzles) ? ls.puzzlesReady : 0;
+  const canStart = (!!home?.matching || puzzles > 0) && !busy;
   const p = ls?.progress;
   return (
     <details class="checklist-branch checklist-storm" data-testid="checklist-storm" onToggle={(e) => setOpened((e.currentTarget as HTMLDetailsElement).open)}>
       <summary>
         <span>Storm</span>{' '}
         <span class="muted" data-testid="checklist-storm-left">
-          {home ? `${home.matching} ready${p && p.all.answered ? ` · ${percent(p.all)} found` : ''}` : 'gather positions past this line and drill them'}
+          {home ? `${home.matching || !puzzles ? `${home.matching} ready` : `${plural(puzzles, 'puzzle')} ready`}${p && p.all.answered ? ` · ${percent(p.all)} found` : ''}` : 'gather positions past this line and drill them'}
         </span>
       </summary>
       {opened && (
@@ -242,7 +245,7 @@ export function BranchStorm(props: { view: ChecklistView; line: ShownLine }) {
               {ls ? `${plural(ls.puzzlesReady, 'puzzle')} ready${puzzlePrefs.value.share === 0 ? ', none dealt at 0%' : ''}` : '…'}
             </span>
           </div>
-          {home && !home.matching && !busy && <p class="muted" data-testid="checklist-storm-empty">{home.ready ? 'Nothing ready for the focus and colour set on the storm’s page.' : 'Gather positions first.'}</p>}
+          {home && !home.matching && !busy && <p class="muted" data-testid="checklist-storm-empty">{home.ready ? 'Nothing ready for the focus and colour set on the storm’s page.' : puzzles ? 'No positions here yet, so a storm deals its puzzles alone. Gather positions finds some.' : 'Gather positions first.'}</p>}
           {g && (
             <>
               {g.running && g.of > 0 && (

@@ -75,7 +75,7 @@ export function IdeasScreen(props: { sid?: string; branch?: IdeaBranch; lesson?:
   return (
     <div class="train ideas">
       <div class="chapter-head">
-        <Back parent={props.lesson ? { name: 'lesson', ...props.lesson } : branch ? { name: 'checklists', sid: branch.sid, side: branch.side } : sid ? { name: 'chapter', sid } : { name: 'list' }} />
+        <Back parent={props.lesson ? { name: 'lesson', ...props.lesson } : branch ? { name: 'checklists', sid: branch.sid, side: branch.side, line: [...branch.line] } : sid ? { name: 'chapter', sid } : { name: 'list' }} />
         <div class="titles">
           <span class="study-title">{props.lesson ? `Lesson idea cards${lesson ? ` · ${lesson.title}` : ''}` : `${branch ? 'Checklist idea cards' : 'Ideas'}${name ? ` · ${name}` : ''}`}</span>
         </div>
@@ -160,7 +160,7 @@ function Done(props: { s: IdeaSession; sid?: string | undefined; from?: From }) 
       )}
       <div class="actions">
         {branch ? (
-          <a class="button" data-testid="back-to-checklist" href={modeHash({ name: 'checklists', sid: branch.sid, side: branch.side })}>
+          <a class="button" data-testid="back-to-checklist" href={modeHash({ name: 'checklists', sid: branch.sid, side: branch.side, line: [...branch.line] })}>
             Back to the checklist
           </a>
         ) : lesson ? (

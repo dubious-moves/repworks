@@ -539,12 +539,11 @@ Attributes of a kept node:
   changed them differently, both versions are kept in one comment with git-style markers:
 
   ```
-  <<<<<<< phone 2026-10-04
+    the desktop's text
+  
+
   the phone's text
-  =======
-  the desktop's text
-  >>>>>>> desktop 2026-10-05
-  ```
+    ```
 
 - **Shapes**: a set merge. An arrow added on either side stays, and one removed on either
   side goes. This needs no flag.
@@ -19719,6 +19718,33 @@ suggestions. Sometimes I probably continue too long where a clickable would be f
 replies only a limit speaks against, and the help. No verdict, count, target or exit code changed. A position with three or more
 single-move branches stays a miss of `judge --check` while the question waits; the report names it and the push goes on. A study with
 `"limits": "decide"` gets the words it had. Tests: `auditLimits.test.ts`.
+
+#### 5.326 The app walked as he uses it: what was in the way (2026-12-24, built)
+
+The built app on a copy of his data, at a phone's size and a desktop's, in his order (lessons, idea cards, lines, practice, storm, saved
+mistakes, puzzles, final test) for two checklist lines, every step's page opened for the other 21, and all 229 lessons played to their end
+by script. Nobody had used the new material on a screen. What was a fault is mended; what would change a screen is in the batch's report.
+
+- **The place in the checklist.** A page opened from it came up scrolled as far as the page before it, and ← or "Back to the checklist"
+  landed at the list's head, 36,000 px long on a phone. A page of another kind now opens at its top (`fromTheTop`, `mode.ts`), the list comes
+  back where it was left (`leftAt`, `Checklist.tsx`, by the history's entry), and every "Back to the checklist" names its line.
+- **The checklist's speed.** Each of its lines read every card's and lesson's FENs again, worked out every line's end over the whole index
+  and wrote out every storm line's name. The keys are kept per card (`ideaKeys`), the ends per index (`chapterRows` takes them), and
+  `inScope` looks the position up first. Coming back to the list with the processor slowed four times: 6.0 s before, 1.8 s after.
+- **A lesson's ▶** moved from step to step with the text's length: three lines are kept for it (`.lesson-words`). The dot of the step on the
+  board was the faintest of them: ringed.
+- **A line's storm.** Its fold said "0 positions" until the storm's own page had read the other devices' positions (`sharedTaken`); one with
+  puzzles and no positions said "Gather first" while Start worked; and puzzles of the side not chosen were counted.
+- **A mistake saved in a line's storm** was among the game cards only: it is now one of the line's saved mistakes too (`checklist` and
+  `preset: "storm"` on the saved item, both optional and there before).
+- **An idea deck's explanation** on the study page: its lines are told from move 1, so each was folded to "(1. Nc3)". They stand whole.
+- **Counts.** A session's "due" counts a pool's way as the one review it is, as the home does (`dueLeft`); the new moves past the ply limit
+  are said beside the new (`newPastLimit`), as the due ones were.
+- **Small.** No request for `pieces/undefined.css` at a start with no piece set picked; a study card's buttons in its corner, clear of a long
+  name; "Endgames · 119 due" on one line; a lesson's link a finger high on a touch screen; the two test pages' links on the home only;
+  "Its 1 idea card keeps it fresh".
+
+Tests: `lessonLists`, `lessons`, `storm`, `minedPuzzles`, `ideas`, `shell` and `ideaLessons` specs, `trainer.test.ts`.
 
 #### 5.327 A lesson across chapters is on no checklist line (the owner, 2026-12-24, built)
 

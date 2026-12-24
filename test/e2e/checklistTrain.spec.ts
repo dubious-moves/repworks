@@ -70,7 +70,7 @@ test('a checklist line’s repertoire lines: their progress folded on the line, 
   await expect(done).toContainText('1 move reviewed, 1 right first time · 1 new');
   await done.getByTestId('back-to-checklist').click();
 
-  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black&line=e2e4,c7c5,c2c3,g8f6$/);
   await expect(branch.getByTestId('checklist-branch-count')).toHaveText('1/1');
   await expect(branch.getByTestId('checklist-branch-left')).toHaveText('all learned');
 
@@ -90,7 +90,7 @@ test('a checklist line’s repertoire lines: their progress folded on the line, 
   const again = page.getByRole('region', { name: 'Session done' });
   await expect(again).toContainText('2 moves reviewed, 2 right first time');
   await again.getByTestId('back-to-checklist').click();
-  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black&line=e2e4,c7c5,c2c3,g8f6$/);
 });
 
 test('Auto-next variation in a checklist line’s session (§5.281): the line’s end does not wait for its lines from the comments; they are quizzed by themselves, then the next line', async ({ page }) => {

@@ -450,6 +450,11 @@ label.check input {
   margin: 0 0 12px;
 }
 
+/* The space before its dot, which a flex button would drop. */
+.home-tool-count {
+  white-space: pre;
+}
+
 @media (max-width: 599px) {
   .home-tools {
     display: grid;
@@ -458,6 +463,9 @@ label.check input {
 
   .home-tools .button {
     justify-content: center;
+    /* "Endgames · 119 due" on one line in half a phone's width (§5.326). */
+    padding-inline: 6px;
+    white-space: nowrap;
   }
 }
 
@@ -521,7 +529,8 @@ label.check input {
   font-weight: 600;
   text-decoration: none;
   overflow-wrap: anywhere;
-  padding-right: 80px;
+  /* Clear of the card's three buttons (36px each, 6px in; 16px is the card's own padding). */
+  padding-right: 100px;
 }
 
 /* The whole card opens the study; its buttons sit above that link. */
@@ -575,6 +584,11 @@ label.check input {
 
 .study-card-meta {
   grid-column: 1;
+}
+
+/* In the card's own corner: a grid column would hold it inside the card's padding, over the title (§5.326). */
+.study-card > .study-card-actions {
+  grid-column: auto;
 }
 
 .study-card-train {
@@ -655,6 +669,10 @@ button.icon:focus-visible {
   button.icon {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  .study-card-title {
+    padding-right: 124px;
   }
 }
 
@@ -8136,6 +8154,12 @@ button.course-group.on {
   font-size: 0.85rem;
 }
 
+/* Three lines of a step's text, whatever it says: the ▶ under it stays where it was tapped (§5.326). A "your
+   move" answered right fits in them too. */
+.lesson-words {
+  min-height: calc(3 * 1.15rem * 1.45 + 8px);
+}
+
 .lesson-text {
   font-size: 1.15rem;
   line-height: 1.45;
@@ -8195,7 +8219,8 @@ button.course-group.on {
 
 .lesson-dot.at {
   background: var(--accent);
-  border-color: var(--accent);
+  border-color: rgb(var(--ink));
+  box-shadow: 0 0 0 1px rgb(var(--ink));
 }
 
 .lesson-dot.ask {
@@ -8308,6 +8333,14 @@ button.course-group.on {
 
 .lesson-row {
   margin: 4px 0;
+}
+
+/* A finger's height on a touch screen, the row's own spacing taken up by it (§5.326). */
+@media (pointer: coarse) {
+  .lesson-row-link {
+    display: inline-block;
+    padding: 7px 0;
+  }
 }
 
 /* A deck's overview as its lessons, rule by rule (§5.315). */

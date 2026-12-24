@@ -38,7 +38,7 @@ import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
 import { branchAllPlan, branchPlan, branchProgress, checklistLines, difficultPlan, findLine, learnPlan, notedPositions, pickedPlan, repliesBelow, type BranchProgress, type ChecklistLines } from '../core/train/browse.ts';
 import { Chess } from 'chessops/chess';
 import { parseUciMove } from '../core/chess/uci.ts';
-import { interactivePlan, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
+import { dueLeft, interactivePlan, newPastLimit, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
 import { ShowGrade, type Press, type ShowGradeEffect } from '../core/train/showGrade.ts';
 import { todaysQueue, type DailyQueue, type Day } from '../core/train/queue.ts';
 import { SETTINGS_FILE, trainSettings, type TrainSettings } from '../core/train/settings.ts';
@@ -385,6 +385,8 @@ export interface SessionView {
   newLeft: number;
   /** With a ply limit (§5.194): of `dueLeft`, the moves past it on their lines, which the walks stop short of. */
   pastLimit?: number;
+  /** The same of `newLeft` (§5.326): the new moves the walks stop short of, which stay new. */
+  newPastLimit?: number;
   /** The last card suspended, for its undo. */
   suspended?: { card: CardId; san: string };
   /** The last move answered wrong, or in retry and drill the mistake on the board, which can be pinned (§5.8). */
@@ -1211,10 +1213,14 @@ function apply(t: Trainer, effects: readonly ShowGradeEffect[], always = false):
     if (v[k]) (next as unknown as Record<string, unknown>)[k] = v[k];
     else delete next[k];
   }
-  next.dueLeft = s.plan.lines.flatMap((l) => l.ask).filter((c) => !answered.has(c)).length;
-  const past = pastLimit(s.plan, answered, optionsFor(s.of, trainPrefs.peek()).plyLimit ?? 0);
+  next.dueLeft = dueLeft(s.plan, answered);
+  const limit = optionsFor(s.of, trainPrefs.peek()).plyLimit ?? 0;
+  const past = pastLimit(s.plan, answered, limit);
   if (past > 0) next.pastLimit = past;
   else delete next.pastLimit;
+  const newPast = newPastLimit(s.plan, answered, limit);
+  if (newPast > 0) next.newPastLimit = newPast;
+  else delete next.newPastLimit;
   next.newLeft = s.plan.lines.flatMap((l) => l.teach).filter((c) => !answered.has(c)).length;
   session.value = next;
 }

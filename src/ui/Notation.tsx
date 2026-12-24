@@ -112,6 +112,12 @@ function positionsOf(path: Path) {
   return c && after ? { after, before: path.length ? positionAt(c, path.slice(0, -1)) : explanationOrigin(c) } : undefined;
 }
 
+/** Whether the chapter shown is an idea deck's, its text before the first move an explanation. */
+const explained = () => {
+  const c = chapter.peek();
+  return !!c && explanationOrigin(c) !== undefined;
+};
+
 function Comment(props: { text: string; path: Path; row?: boolean }) {
   const conflict = hasMarker(props.text);
   const Tag = props.row ? 'div' : 'span';
@@ -122,7 +128,8 @@ function Comment(props: { text: string; path: Path; row?: boolean }) {
       ) : (
         <CommentText text={props.text} owner="chapter" id={commentId(pathKey(props.path), props.text)} positions={() => positionsOf(props.path)}
           onOpen={() => goTo(props.path)}
-          fold
+          // An idea deck's explanation, before the first move, tells its lines from move 1: folded, each would read "(1. Nc3)" (§5.326).
+          fold={props.path.length > 0 || !explained()}
           onMenu={doc.value ? (line, move, e) => openLineMenu(props.path, props.text, line, move, e) : undefined}
         />
       )}

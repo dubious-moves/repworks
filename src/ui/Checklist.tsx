@@ -90,16 +90,31 @@ const previewed = signal<{ id: string; ply: number } | undefined>(undefined);
 /** The line the page was opened at (§5.320), marked until the page is left. */
 const openedAt = signal<string | undefined>(undefined);
 
+/**
+ * The line last tapped on this page and how far down the screen it stood: coming back from what it opened (a
+ * lesson, its cards, a game) finds it there again (§5.326). By the line, not the page's scroll: a lesson watched
+ * or a fold closed since changes the page's length above it.
+ */
+let leftAt: { entry: string; line: string; top: number } | undefined;
+
 /** `#/checklist`: every study's checklist; `sid` (and `side`) unfolded on arrival, at `line` when given. */
 export function ChecklistScreen(props: { sid?: string; side?: Color; line?: string[] }) {
   const views = checklistViews.value;
   const at = props.line?.join(' ');
   useEffect(() => {
-    if (!props.sid) return;
+    // Back at the page he left: its line where it was.
+    const kept = leftAt?.entry === entryKey() ? leftAt : undefined;
+    const back = () => {
+      const line = kept && document.querySelector(`.checklist-block [data-place="${kept.line}"]`);
+      if (line) scrollBy(0, line.getBoundingClientRect().top - kept.top);
+      return !!line;
+    };
+    if (!props.sid) return void requestAnimationFrame(back);
     const v = views.filter((x) => x.sid === props.sid && (!props.side || x.color === props.side));
     for (const x of v) setUnfolded(`${x.sid}|${x.color}`, true);
     openedAt.value = at && `${props.sid}|${props.side}|${at}`;
     requestAnimationFrame(() => {
+      if (back()) return;
       const line = at && document.querySelector(`[data-study="${props.sid}"][data-side="${props.side}"] [data-line="${at}"]`);
       if (line) line.scrollIntoView({ block: 'start' });
       else document.querySelector(`[data-study="${props.sid}"]`)?.scrollIntoView({ block: 'nearest' });
@@ -120,7 +135,13 @@ export function ChecklistScreen(props: { sid?: string; side?: Color; line?: stri
     };
   }, []);
   return (
-    <div class="games checklists">
+    <div
+      class="games checklists"
+      onClickCapture={(e) => {
+        const line = (e.target as Element).closest<HTMLElement>('[data-place]');
+        if (line) leftAt = { entry: entryKey(), line: line.dataset['place']!, top: line.getBoundingClientRect().top };
+      }}
+    >
       <div class="chapter-head">
         <Back parent={{ name: 'list' }} />
         <div class="titles">
@@ -400,7 +421,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
   const id = `${view.sid}|${view.color}|${v.leafKey}`;
   const uci = v.lineUci.join(' ');
   return (
-    <li data-testid="checklist-line" data-line={uci} class={gone ? 'gone' : openedAt.value === `${view.sid}|${view.color}|${uci}` ? 'opened-at' : undefined}>
+    <li data-testid="checklist-line" data-line={uci} data-place={id} class={gone ? 'gone' : openedAt.value === `${view.sid}|${view.color}|${uci}` ? 'opened-at' : undefined}>
       <div class="checklist-line-head">
         {name && <strong class="checklist-name">{name}</strong>} {added !== 'only' && <span class="muted">{(v.cumProb * 100).toFixed(1)}%</span>}{' '}
         {added && (
@@ -892,7 +913,9 @@ function savedMove(item: { fenBefore: string; kind: string; san?: string }): str
   return item.kind === 'mistake' && item.san ? `${at} ${item.san}` : item.kind === 'mistake' ? `from ${at}` : `tactic from ${at}`;
 }
 
-const LEVELS = ['easy', 'medium', 'hard'] as const;
+const LEVELS = ['easy', 'medium', 'hard', 'storm'] as const;
+/** A level's name on the page: a drill's, or the line's storm (§5.326). */
+const levelName = (l: string): string => (l === 'storm' ? 'Storm' : (PRESETS[l as Preset]?.label ?? l));
 
 /**
  * A checklist line's saved mistakes (§5.273), folded: the game cards saved from games drilled for it
@@ -912,7 +935,7 @@ function BranchMistakes(props: { view: ChecklistView; line: ShownLine }) {
     <details class="checklist-branch checklist-mistakes" data-testid="checklist-mistakes">
       <summary>
         <span>Saved mistakes</span>{' '}
-        <span class="checklist-progress" title={`${p.learned} of ${p.cards} saved cards from this line’s drills learned`}>
+        <span class="checklist-progress" title={`${p.learned} of ${p.cards} saved cards from this line’s drills and storm learned`}>
           <span class="checklist-bar">
             <span style={{ width: `${pct}%`, background: winRateColor(pct / 100) }} />
           </span>
@@ -926,13 +949,13 @@ function BranchMistakes(props: { view: ChecklistView; line: ShownLine }) {
         </span>
       </summary>
       <p class="muted" data-testid="checklist-mistakes-levels">
-        Saved from a review of this line’s drills:{' '}
-        {LEVELS.filter((l) => p.byPreset[l]).map((l) => `${PRESETS[l].label} ${p.byPreset[l]}`).concat(p.byPreset['other'] ? [`other ${p.byPreset['other']}`] : []).join(' · ')}.
+        Saved from this line’s drills and its storm:{' '}
+        {LEVELS.filter((l) => p.byPreset[l]).map((l) => `${levelName(l)} ${p.byPreset[l]}`).concat(p.byPreset['other'] ? [`other ${p.byPreset['other']}`] : []).join(' · ')}.
       </p>
       <ul class="checklist-branch-chapters" data-testid="checklist-mistakes-list">
         {cards.map((c) => (
           <li key={c.card}>
-            {savedMove(c.item)} <span class="muted">{'preset' in c.item && c.item.preset ? (PRESETS[c.item.preset as Preset]?.label ?? c.item.preset) : ''}</span>
+            {savedMove(c.item)} <span class="muted">{'preset' in c.item && c.item.preset ? levelName(c.item.preset) : ''}</span>
           </li>
         ))}
       </ul>
@@ -941,7 +964,7 @@ function BranchMistakes(props: { view: ChecklistView; line: ShownLine }) {
         toLearn={p.toLearn}
         due={p.due}
         learned={p.learned}
-        title="The mistakes saved from this line’s drills, apart from your other game cards: the due ones, then the new; its end comes back here"
+        title="The mistakes saved from this line’s drills and its storm, apart from your other game cards: the due ones, then the new; its end comes back here"
         go={(all) => {
           touch(view.sid, view.color);
           if (leafKeyOfLine(lineUci)) open({ name: 'checklistMistakes', sid: view.sid, side: view.color, line: [...lineUci], ...(all ? { all: true as const } : {}) });
@@ -1118,7 +1141,7 @@ export function ChecklistDrill(props: { sid: string; side: Color; line: string[]
   if (!v) return <Stuck parent={{ name: 'checklists', sid: props.sid }}>That checklist line can’t be played from the start.</Stuck>;
   const back = (
     <div class="chapter-head">
-      <Back parent={{ name: 'checklists', sid: props.sid, side: props.side }} />
+      <Back parent={{ name: 'checklists', sid: props.sid, side: props.side, line: props.line }} />
       <div class="titles">
         <span class="study-title">
           Checklist · {PRESETS[props.preset].label}
@@ -1135,7 +1158,7 @@ export function ChecklistDrill(props: { sid: string; side: Color; line: string[]
       </div>
     );
   if (props.retry && !failed)
-    return trainData.value ? <Stuck parent={{ name: 'checklists', sid: props.sid, side: props.side }}>That failed line is cleared (or not synced here yet).</Stuck> : <p class="muted">Reading the repertoire…</p>;
+    return trainData.value ? <Stuck parent={{ name: 'checklists', sid: props.sid, side: props.side, line: props.line }}>That failed line is cleared (or not synced here yet).</Stuck> : <p class="muted">Reading the repertoire…</p>;
   const onMove = (uci: string) => {
     if (turn !== color) return;
     if (uci !== v.lineUci[k]) {

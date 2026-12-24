@@ -309,3 +309,34 @@ test('a move played as faded pieces come back (§5.317): only the piece moved is
   await expect(page.locator('cg-board piece')).toHaveCount(32);
   expect(start.off).toEqual([]);
 });
+
+test('▶ stays where it was tapped (§5.326): a step of one line, of three, and a mistake’s; the step on the board is the ringed dot', async ({ page }) => {
+  const id = 'long-and-short';
+  const text = lessonText({
+    id,
+    title: 'Long and short',
+    steps: [
+      { moves: '1. Nc3 d5 2. d4 Nf6 3. Bf4 e6', text: 'Short.' },
+      { text: 'A text that goes on for longer than the first, so that on a phone it takes three lines in all.' },
+      { text: 'Short again.' },
+      { move: 'g4', text: 'A pawn gone.', mistake: true },
+      // The last step has the end's words over the buttons: not tapped through.
+      { fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', text: 'The end.' },
+    ],
+  });
+  await setUp(page, [[`lessons/${LESSON_SID}/${id}.json`, text]]);
+  await page.evaluate((h) => (location.hash = h), `#/lesson/${LESSON_SID}/${id}`);
+  const lesson = page.getByTestId('lesson');
+  const next = page.getByTestId('lesson-next');
+  await expect(lesson).toHaveAttribute('data-step', '0');
+  await expect(next).toBeVisible();
+  const at = (await next.boundingBox())!.y;
+  for (const step of ['1', '2', '3']) {
+    await next.click();
+    await expect(lesson).toHaveAttribute('data-step', step);
+    // A mistake's banner over its words may take a few pixels more: still under the finger (the button is 44 high).
+    expect(Math.abs((await next.boundingBox())!.y - at)).toBeLessThanOrEqual(step === '3' ? 10 : 1);
+  }
+  await expect(page.locator('.lesson-dot.at')).toHaveCount(1);
+  await expect(page.locator('.lesson-dot.at')).not.toHaveCSS('box-shadow', 'none');
+});

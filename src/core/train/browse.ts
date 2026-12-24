@@ -27,7 +27,7 @@ import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { choiceGroups, optionalLines } from '../repertoire/choices.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
-import { cardSide, homeLine, joinWalk, lineEnds, linesBelow, nodeKey, noteHomes, routeToWalk, trainedWay, waysIn, type RoutePool } from './pools.ts';
+import { cardSide, homeLine, joinWalk, lineEnds, linesBelow, nodeKey, noteHomes, routeToWalk, trainedWay, waysIn, type LineEnd, type RoutePool } from './pools.ts';
 import { dueAt, knownCardsOf, statusOf, todaysQueue, type DailyQueue, type Day } from './queue.ts';
 import type { RankOf } from '../repertoire/priorityFile.ts';
 import type { TrainSettings } from './settings.ts';
@@ -91,7 +91,7 @@ export function isDue(state: CardState | undefined, settings: TrainSettings, day
 const fresh = (state: CardState | undefined) => statusOf(state) === 'fresh' && !state?.suspended;
 
 /** The lines of every chapter in `scope` (one study, or all), grouped by chapter, in order. */
-export function chapterRows(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, scope?: string): ChapterRows[] {
+export function chapterRows(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, scope?: string, ends: ReadonlyMap<Line, LineEnd> = lineEnds(index)): ChapterRows[] {
   const known = knownCardsOf(index);
   const out: ChapterRows[] = [];
   // Each pool's next review walks a way: its line (§5.260, §5.262).
@@ -104,7 +104,6 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
     }
     return homes.get(pool.card);
   };
-  const ends = lineEnds(index);
   const optional = optionalLines(index, (card) => statusOf(states.get(card)) !== 'fresh', (card) => states.get(card)?.suspended === true);
   // Each chapter's unique ends: whether every line ending there is learned (§5.264).
   let endKeys = new Map<PositionKey, boolean>();
@@ -541,7 +540,7 @@ export interface BranchProgress {
 
 export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string | undefined): BranchProgress {
   const out: BranchProgress = { lines: 0, toLearn: 0, due: 0, learned: 0, paused: 0, optional: 0, chapters: [] };
-  for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope)) {
+  for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope, lineEnds(index))) {
     const active = c.lines.filter((r) => r.state !== 'paused' && !r.alternative);
     const toLearn = active.filter((r) => r.state === 'new').length;
     // A learned alternative due today is reviewed with the rest (§5.292).

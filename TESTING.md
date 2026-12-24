@@ -2902,6 +2902,15 @@ For the next batch on your PC (Windows): the session reports these, you need do 
   mistake, not a line to learn: the red banner "✗ Mistake: 12. h6?" over the text, the board framed red, the move's
   squares red, the step dots red. Say whether it is obvious enough on the phone, where the banner sits under the board.
 
+### From the checklist and back (PLAN.md §5.326, 2026-12-24)
+
+Checked in headless Chromium at a phone's size and a desktop's on a copy of the data; not on your phone.
+
+- [ ] On the phone, open a lesson from a line far down the checklist, then ←: the list comes back where you left it, and without a long
+  wait. The same after the line's idea cards, its lines and its storm.
+- [ ] Tap ▶ through a lesson: the button stays under your thumb.
+- [ ] Save a position as a mistake in a line's storm: it is under that line's "Saved mistakes" on the checklist.
+
 ### Lessons by chapter (§5.320, 2026-12-23)
 
 - Once a second chapter has lessons, the study page's Lessons list should stand in parts by chapter, only the one you work in open.

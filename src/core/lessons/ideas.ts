@@ -2,8 +2,7 @@
 // (`cards`, an idea lesson made from the deck), or when one of its anchors is the card's position (a lesson
 // made from his misses at that position teaches the card's move too). The app offers the lesson before a
 // new card is asked and on the card's back, and a lesson's end hands over to its cards. Pure.
-import { positionKey } from '../chess/positionKey.ts';
-import type { Idea } from '../ideas/cards.ts';
+import { ideaKeys, type Idea } from '../ideas/cards.ts';
 import { parseIdeaCard } from '../progress/cards.ts';
 import { isIdeaLesson, type Lesson } from './lesson.ts';
 
@@ -17,7 +16,7 @@ export interface CardRef {
 /** An idea as a lesson finds it: the card scheduled (a rule's, whichever of its positions is in front). */
 export function cardRef(idea: Idea): CardRef {
   const cid = parseIdeaCard(idea.card)?.cid ?? idea.cid;
-  return { sid: idea.sid, cid, keys: (idea.pool ?? [idea]).map((i) => positionKey(i.fen)) };
+  return { sid: idea.sid, cid, keys: ideaKeys(idea) };
 }
 
 /** The lesson names the card. */

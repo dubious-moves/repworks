@@ -212,9 +212,9 @@ export function StormScreen(props: { where: StormWhere; go?: 'storm' | 'set' | '
   const version = dataVersion.value;
   const key = JSON.stringify(props.where);
   const scope = useMemo(() => (data ? scopeData(data, props.where) : undefined), [data, key]);
-  const branch = props.where.branch && props.where.sid ? { sid: props.where.sid, side: props.where.branch.side } : undefined;
+  const branch = props.where.branch && props.where.sid ? { sid: props.where.sid, side: props.where.branch.side, line: [...props.where.branch.line] } : undefined;
   // Where ← goes when nothing is under way: the checklist with the line's study unfolded, else the page it came from.
-  const parent: Mode = branch ? { name: 'checklists', sid: branch.sid, side: branch.side } : { name: 'list' };
+  const parent: Mode = branch ? { name: 'checklists', ...branch } : { name: 'list' };
   useEffect(() => {
     // A session from another scope, or started on another entry (left, then the storm opened anew),
     // isn't this one's; coming back to its entry by ← finds it (the owner's request, 2026-10-08).
@@ -341,6 +341,11 @@ function Home(props: { scope: StormScopeData; where: StormWhere }) {
               '…'
             )}
           </p>
+          {home && home.ready === 0 && puzzlesReady > 0 && (
+            <p class="muted storm-spread" data-testid="storm-puzzles-only">
+              {plural(puzzlesReady, 'puzzle')} to start with; Gather positions, below, finds more.
+            </p>
+          )}
           {home && home.ready > 0 && (
             <p class="muted storm-spread" data-testid="storm-spread">
               from {plural(home.lines, 'line end')}
@@ -1660,7 +1665,7 @@ function Review(props: { s: StormSession; scope: StormScopeData }) {
             Done
           </button>
           {props.scope.route.name === 'checklistStorm' && (
-            <a class="button secondary" data-testid="storm-back-to-checklist" href={modeHash({ name: 'checklists', sid: props.scope.route.sid, side: props.scope.route.side })}>
+            <a class="button secondary" data-testid="storm-back-to-checklist" href={modeHash({ name: 'checklists', sid: props.scope.route.sid, side: props.scope.route.side, line: props.scope.route.line })}>
               Back to the checklist
             </a>
           )}

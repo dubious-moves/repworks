@@ -26,7 +26,9 @@ function LessonRow(props: { lesson: Lesson; short?: boolean }) {
   const p = progressOf(l);
   return (
     <li class={`lesson-row mark-${p.mark}`} data-testid="lesson-row" data-lesson={l.id} data-mark={p.mark}>
-      <a href={modeHash({ name: 'lesson', sid: l.study, id: l.id })}>{l.title}</a>{' '}
+      <a class="lesson-row-link" href={modeHash({ name: 'lesson', sid: l.study, id: l.id })}>
+        {l.title}
+      </a>{' '}
       <span class={`lesson-mark mark-${p.mark}`} data-testid="lesson-mark">
         {markWords(p, decidingNow())}
       </span>

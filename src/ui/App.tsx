@@ -104,8 +104,14 @@ export function App() {
       <footer class="footer">
         <span>
           build {__BUILD_ID__}
-          {shellVersion.value && <> · shell {shellVersion.value.slice(0, 8)}</>} · <a href={`${import.meta.env.BASE_URL}spike.html`}>remote spike</a> ·{' '}
-          <a href={`${import.meta.env.BASE_URL}board.html`}>board spike</a>
+          {shellVersion.value && <> · shell {shellVersion.value.slice(0, 8)}</>}
+          {/* The test pages: one tap from the home and the set-up, not under every board (§5.326). */}
+          {(mode.value.name === 'list' || !device.value) && (
+            <>
+              {' '}
+              · <a href={`${import.meta.env.BASE_URL}spike.html`}>remote spike</a> · <a href={`${import.meta.env.BASE_URL}board.html`}>board spike</a>
+            </>
+          )}
         </span>
         {wide.value && (
           <span class="footer-status">

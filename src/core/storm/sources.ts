@@ -295,10 +295,13 @@ export function lineInScope(l: StormLine, s: StormScope): boolean {
  */
 export function inScope<T extends { lines: LineRef[]; key: PositionKey }>(items: readonly T[], lines: readonly StormLine[], s: StormScope): T[] {
   if (s.kind === 'all') return items.slice();
+  const after = scopeAfter(lines, s);
+  // By its position first: a set look-up, where a line's name is written out (the checklist asks this for each of its lines, §5.326).
+  const near = after ? items.filter((it) => after.has(it.key)) : items;
+  if (!near.length) return [];
   const keep = new Set<string>();
   for (const l of lines) if (lineInScope(l, s)) keep.add(l.sid + '/' + l.cid + '/' + l.path.join(' '));
-  const after = scopeAfter(lines, s);
-  return items.filter((it) => it.lines.some((r) => keep.has(r.sid + '/' + r.cid + '/' + r.path.join(' '))) && (!after || after.has(it.key)));
+  return near.filter((it) => it.lines.some((r) => keep.has(r.sid + '/' + r.cid + '/' + r.path.join(' '))));
 }
 
 /**

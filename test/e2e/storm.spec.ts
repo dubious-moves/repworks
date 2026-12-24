@@ -516,6 +516,20 @@ test('shared (§5.102): positions gathered on one device are dealt on another af
   const context = await browser.newContext();
   const phone = await context.newPage();
   await setUp(phone, { world: shared, name: 'phone' });
+  // A checklist line's fold, opened before any storm here: it counts the shared positions once they are read (§5.326).
+  await phone.evaluate(() => (location.hash = '#/train/Rep0Najd'));
+  const list = phone.getByRole('complementary', { name: 'Lines to train' });
+  await list.getByRole('button', { name: /Show lines/ }).click();
+  await list.getByRole('button', { name: 'Alapin', exact: true }).click();
+  const row = list.locator('.line-list-row').filter({ hasText: 'Nf6' });
+  await row.getByRole('button', { name: 'Line menu' }).click();
+  await row.getByRole('button', { name: 'Add to the checklist' }).click();
+  await phone.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+  const fold = phone.getByTestId('checklist-storm');
+  await fold.locator(':scope > summary').click();
+  await expect(fold.getByTestId('checklist-storm-count').locator('strong')).toHaveText(/^[1-9]/);
+  await expect(fold.getByTestId('checklist-storm-start')).toBeEnabled();
+  await phone.evaluate(() => (location.hash = '#/'));
   await phone.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: /^Storm/ }).click();
   await expect(phone.getByTestId('storm-count')).toContainText(`${ready} positions ready`);
   await expect(phone.getByTestId('storm-shared')).toContainText(`${ready} positions here came from your other devices`);
@@ -1435,12 +1449,19 @@ test('a checklist line’s storm (§5.272): folded on the line, gathered and sta
   await expect(page.locator('.storm-card')).toBeVisible();
   expect(await cardFen(page)).toBe(first);
   await expect(page.getByTestId('storm-verdict')).toContainText('Best move!');
+  // Saved from here, a position is one of the line's own saved mistakes (§5.326).
+  await page.getByTestId('storm-save-mistake').click();
+  await expect(page.getByTestId('storm-save-mistake')).toHaveText('Saved as a mistake');
   await page.getByRole('button', { name: /^End/ }).click();
   await expect(page.getByTestId('storm-summary')).toContainText('answered');
   await page.getByTestId('storm-back-to-checklist').click();
 
-  // Back on the checklist, the line's study unfolded; the progress counts the one answer.
-  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  // Back on the checklist at the line (§5.326), its study unfolded; the progress counts the one answer.
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black&line=e2e4,c7c5,c2c3,g8f6$/);
+  const mistakes = section.getByTestId('checklist-mistakes');
+  await expect(mistakes.getByTestId('checklist-mistakes-left')).toHaveText('1 to learn');
+  await mistakes.locator(':scope > summary').click();
+  await expect(mistakes.getByTestId('checklist-mistakes-levels')).toHaveText('Saved from this line’s drills and its storm: Storm 1.');
   await storm.locator(':scope > summary').click();
   await expect(storm.getByTestId('checklist-storm-progress-left')).toHaveText('100% found · 1 answer');
   await progress.locator(':scope > summary').click();
@@ -1454,5 +1475,5 @@ test('a checklist line’s storm (§5.272): folded on the line, gathered and sta
   await expect(page.getByTestId('storm-branch')).toContainText('A checklist line’s storm');
   await expect(page.getByTestId('storm-line-record').getByTestId('storm-line-accuracy')).toContainText('100% found · 1 answer');
   await page.locator('.chapter-head .back').click();
-  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black$/);
+  await expect(page).toHaveURL(/#\/checklist\?sid=Rep0Najd&side=black&line=e2e4,c7c5,c2c3,g8f6$/);
 });

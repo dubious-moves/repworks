@@ -267,51 +267,53 @@ function Player(props: { lesson: Lesson }) {
             {step.ask ? ' · your move' : step.mistake ? ' · a mistake' : ''}
           </p>
           <Dots lesson={lesson} s={s} onPick={(i) => setS((x) => goTo(lesson, x, i))} />
-          {step.mistake && (
-            <p class="lesson-mistake-banner" role="note" data-testid="lesson-mistake">
-              <span class="lesson-mistake-x" aria-hidden="true">✗</span> Mistake: <strong>{step.mistake.label}?</strong> Not the repertoire’s move: here is what it leads to.
+          <div class="lesson-words">
+            {step.mistake && (
+              <p class="lesson-mistake-banner" role="note" data-testid="lesson-mistake">
+                <span class="lesson-mistake-x" aria-hidden="true">✗</span> Mistake: <strong>{step.mistake.label}?</strong> Not the repertoire’s move: here is what it leads to.
+              </p>
+            )}
+            <p class={`lesson-text${step.ask ? ' lesson-ask' : ''}${step.mistake ? ' lesson-text-mistake' : ''}`} data-testid="lesson-text">
+              {step.text}
             </p>
-          )}
-          <p class={`lesson-text${step.ask ? ' lesson-ask' : ''}${step.mistake ? ' lesson-text-mistake' : ''}`} data-testid="lesson-text">
-            {step.text}
-          </p>
-          {step.ask && (
-            <div class="lesson-answer" role="status" data-testid="lesson-feedback">
-              {askState?.solved ? (
-                <p class="lesson-right">
-                  <strong>{feedback?.verdict.kind === 'right' && feedback.at === s.at ? feedback.verdict.move.san : step.ask.moves[0]!.san}</strong> is right{askState.firstOk ? '.' : ', on another try.'}
-                  {step.ask.moves.length > 1 && ` ${step.ask.moves.map((m) => m.san).join(' and ')} are both good here.`}
-                </p>
-              ) : askState?.shown ? (
-                <p>
-                  The move: <strong>{step.ask.moves.map((m) => m.san).join(' or ')}</strong>.
-                </p>
-              ) : wrong ? (
-                <p class="lesson-wrong">
-                  <strong>{wrong.verdict.kind === 'wrong' && wrong.verdict.san}</strong> isn’t it. {wrong.verdict.kind === 'wrong' && wrong.verdict.text ? wrong.verdict.text : 'Try again.'}
-                </p>
-              ) : (
-                <p class="muted">{pos?.turn === 'white' ? 'White' : 'Black'} to move: play it on the board.</p>
-              )}
-              {hint && step.ask.hint && !askState?.solved && !askState?.shown && (
-                <p class="lesson-hint" data-testid="lesson-hint">
-                  Hint: {step.ask.hint}
-                </p>
-              )}
-              {!askState?.solved && !askState?.shown && (
-                <div class="actions">
-                  {step.ask.hint && !hint && (
-                    <button type="button" class="secondary" onClick={() => setHint(true)}>
-                      Hint
+            {step.ask && (
+              <div class="lesson-answer" role="status" data-testid="lesson-feedback">
+                {askState?.solved ? (
+                  <p class="lesson-right">
+                    <strong>{feedback?.verdict.kind === 'right' && feedback.at === s.at ? feedback.verdict.move.san : step.ask.moves[0]!.san}</strong> is right{askState.firstOk ? '.' : ', on another try.'}
+                    {step.ask.moves.length > 1 && ` ${step.ask.moves.map((m) => m.san).join(' and ')} are both good here.`}
+                  </p>
+                ) : askState?.shown ? (
+                  <p>
+                    The move: <strong>{step.ask.moves.map((m) => m.san).join(' or ')}</strong>.
+                  </p>
+                ) : wrong ? (
+                  <p class="lesson-wrong">
+                    <strong>{wrong.verdict.kind === 'wrong' && wrong.verdict.san}</strong> isn’t it. {wrong.verdict.kind === 'wrong' && wrong.verdict.text ? wrong.verdict.text : 'Try again.'}
+                  </p>
+                ) : (
+                  <p class="muted">{pos?.turn === 'white' ? 'White' : 'Black'} to move: play it on the board.</p>
+                )}
+                {hint && step.ask.hint && !askState?.solved && !askState?.shown && (
+                  <p class="lesson-hint" data-testid="lesson-hint">
+                    Hint: {step.ask.hint}
+                  </p>
+                )}
+                {!askState?.solved && !askState?.shown && (
+                  <div class="actions">
+                    {step.ask.hint && !hint && (
+                      <button type="button" class="secondary" onClick={() => setHint(true)}>
+                        Hint
+                      </button>
+                    )}
+                    <button type="button" class="secondary" data-testid="lesson-show" onClick={showAnswer}>
+                      Show
                     </button>
-                  )}
-                  <button type="button" class="secondary" data-testid="lesson-show" onClick={showAnswer}>
-                    Show
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
           {isDone && !doneShown && progress && (
             <div class="lesson-done" role="status" data-testid="lesson-done">
               <p>
@@ -402,7 +404,7 @@ function LessonCards(props: { lesson: Lesson; done?: boolean }) {
         Teaches {cards(ideas.length + makeable.length)}
         {ideas.length > 0 && (
           <>
-            : <a href={hash}>{waiting ? `${waiting} to learn or review` : 'practise them'}</a>
+            : <a href={hash}>{waiting ? `${waiting} to learn or review` : ideas.length === 1 ? 'practise it' : 'practise them'}</a>
           </>
         )}
         .
@@ -416,7 +418,7 @@ function LessonCards(props: { lesson: Lesson; done?: boolean }) {
         <p>
           {isIdeaLesson(lesson) ? 'Its ' : 'It teaches '}
           {cards(ideas.length)}
-          {isIdeaLesson(lesson) ? ' keep it fresh: they come back on their own schedule' : ''}
+          {isIdeaLesson(lesson) ? (ideas.length === 1 ? ' keeps it fresh: it comes back on its own schedule' : ' keep it fresh: they come back on their own schedule') : ''}
           {waiting ? ` (${[p.toLearn ? `${p.toLearn} new` : '', p.due ? `${p.due} due` : ''].filter(Boolean).join(', ')})` : ''}.
         </p>
       )}

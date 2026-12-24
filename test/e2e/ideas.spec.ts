@@ -208,12 +208,28 @@ test('Guess first, the default, asks a new card at once; Show first shows it fir
 });
 
 test('a rule card: its rule, and lines from move 1 to where it holds and gives way; a card that names it shows the rule; Read keeps the explanation', async ({ page, isMobile }) => {
-  const { github, sid, cids } = deckWorld(RULES, 'French rule ideas');
+  // A name long enough to reach its card's buttons on the home (§5.326).
+  const { github, sid, cids } = deckWorld(RULES, 'French rule ideas for the Advance, main lines and sidelines');
   await serveGithub(page, github);
   await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
   await expect(page.locator('button.chip')).toHaveText(/^synced/);
+  // On the home its name keeps clear of the card's buttons, which stand in the card's corner (§5.326).
+  const home = page.locator('.study-card').filter({ hasText: 'French rule ideas' });
+  await expect(home).toBeVisible();
+  const under = await home.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el.querySelector('.study-card-title')!);
+    const buttons = el.querySelector('.study-card-actions')!.getBoundingClientRect();
+    return [...range.getClientRects()].some((r) => r.right > buttons.left && r.top < buttons.bottom && r.bottom > buttons.top);
+  });
+  expect(under).toBe(false);
+  await expect(page.getByRole('link', { name: 'remote spike' })).toBeVisible();
   await page.evaluate((h) => (location.hash = h), `#/study/${sid}/${cids[0]}`);
   await expect(page.locator('.cg-wrap')).toBeVisible();
+  // The test pages' links are the home's, not under every board; the deck's explanation tells its lines whole, where a
+  // comment's lines are folded to their first move: from move 1, each would read "(1. e4)" (§5.326).
+  await expect(page.getByRole('link', { name: 'remote spike' })).toHaveCount(0);
+  await expect(page.locator('.comment', { hasText: 'The chain' }).first()).toContainText('(1. e4 e6 2. d4 d5 3. e5 c5 4. c3 Nc6 5. Nf3 Qb6)');
   await studyMenu(page, 'Make idea cards');
   await expect(page.getByText('2 idea cards made')).toBeVisible();
   await page.evaluate((h) => (location.hash = h), `#/ideas/${sid}`);

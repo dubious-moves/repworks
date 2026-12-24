@@ -106,3 +106,20 @@ test('the remote spike is one tap from the app, set up or not (the installed PWA
     await site.close();
   }
 });
+
+test('the first start asks for nothing that is not there (§5.326): no piece set was picked yet', async ({ page }) => {
+  // The shell spec's own site was closed by an earlier test.
+  const site = await serveSite();
+  const missing: string[] = [];
+  page.on('response', (r) => {
+    if (r.status() >= 400) missing.push(new URL(r.url()).pathname);
+  });
+  try {
+    await page.goto(site.url);
+    await expect(page.getByRole('heading', { name: 'Repworks' })).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(missing).toEqual([]);
+  } finally {
+    await site.close();
+  }
+});
