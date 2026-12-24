@@ -61,7 +61,7 @@ export function differenceWords(here: string, there: string, side: 'white' | 'bl
   const isOurs = (piece: string) => (piece === piece.toUpperCase()) === (side === 'white');
   const them = side === 'white' ? 'Black' : 'White';
   const out: string[] = [];
-  const pieces = [...new Set([...come.keys(), ...gone.keys()])].sort((x, y) => Number(isOurs(x)) - Number(isOurs(y)));
+  const pieces = [...new Set([...come.keys(), ...gone.keys()])].sort((x, y) => Number(isOurs(x)) - Number(isOurs(y)) || 'pnbrqk'.indexOf(x.toLowerCase()) - 'pnbrqk'.indexOf(y.toLowerCase()));
   for (const piece of pieces) {
     // Each piece that came paired with the nearest one gone: a pawn with the pawn of its own file.
     const left = [...(gone.get(piece) ?? [])];

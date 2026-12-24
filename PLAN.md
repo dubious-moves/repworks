@@ -19547,7 +19547,7 @@ wrong moves are our right move from a position that looks alike.
   added since) split what is left evenly, one part kept for any other move. Two moves of ours in one position are one decision, played by
   the one learned. A paused position still counts as one not learned.
 - `why/<study id>/<chapter id>.json`, `core/train/why.ts`, `core/train/twins.ts`, `ui/AfterMiss.tsx` and the address
-  `#/checklist/<sid>/twins`: places kept for §5.322, empty so far.
+  `#/checklist/<sid>/twins`: places kept for §5.322, filled there.
 - The `test` event, card `y|<sid>|<w|b>|<moves>`: a final test's games, how many without a miss, and the moves missed. Older builds read
   past it.
 
@@ -19610,5 +19610,18 @@ false one. A sentence with no claim, one that names our move at once, or one wit
 first 162 sentences, all with true claims, it found 13 false or misleading (a pawn "hangs" to a pinned knight; "costs a pawn" that had just been
 won). After a change of the repertoire run `why.ts check`.
 
-Tests: `why.test.ts` (the file; the scripts), `nearby.test.ts`, `why.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy
+**The look-alike beside the miss** (`app/twinAsk.ts`): a wrong move that is ours in a look-alike he has learned, once put right, is asked
+for in both positions one after the other: first the one where it was right, then the one missed. The squares that differ are circled and named
+("Now Black's pawn on c6, not c5"). The session waits meanwhile, nothing is graded, Skip (Escape) goes on with the line, and a pair is asked
+once a session. A look-alike not learned yet is only named.
+
+**Look-alikes on a checklist line** (`core/train/twins.ts`, `#/checklist/<sid>/twins`): a button under its lines, once they are all learned.
+A pair counts when its two positions have our pieces alike, are at most one move of the opponent's apart, want different moves of ours (each
+possible in the other), are both learned, and one of them is below the line's end. A position with several look-alikes makes a set, each
+position asked once, what he has lapsed on most first; a session is about ten positions in whole sets, and the next one goes on from there (the
+device remembers how far). Nothing is graded.
+
+The final test's list of misses (§5.321) says why each was wrong in the same words.
+
+Tests: `why.test.ts` (the file; the scripts), `nearby.test.ts`, `twins.test.ts`, `why.spec.ts` and `twins.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy
 of his study. Not checked: his devices.

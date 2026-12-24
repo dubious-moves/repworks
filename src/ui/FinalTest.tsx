@@ -10,6 +10,7 @@ import { parseSan } from 'chessops/san';
 import type { NormalMove } from 'chessops/types';
 import { finalTest, leaveFinalTest, openFinalTest, startFinalTest, testMisclick, testMove, type RunningTest, type TestOf } from '../app/finalTest.ts';
 import { open } from '../app/mode.ts';
+import { whyWrong } from '../app/afterMiss.ts';
 import { trainData } from '../app/train.ts';
 import { standardUci } from '../core/chess/uci.ts';
 import { numberedMoves } from '../core/storm/sources.ts';
@@ -134,7 +135,7 @@ function Result(props: { t: RunningTest; of: TestOf; parent: Mode }) {
           <h3>{missed === 1 ? 'The move missed' : `The ${missed} moves missed`}</h3>
           <ul class="final-test-misses">
             {r.missed.map((m) => (
-              <Miss key={m.card} miss={m} side={of.side} />
+              <Miss key={m.card} miss={m} of={of} />
             ))}
           </ul>
         </>
@@ -157,22 +158,25 @@ function Result(props: { t: RunningTest; of: TestOf; parent: Mode }) {
 }
 
 /** A move missed: its position, its line from move 1, ours and the one played. */
-function Miss(props: { miss: TestMiss; side: 'white' | 'black' }) {
-  const { miss: m } = props;
+function Miss(props: { miss: TestMiss; of: TestOf }) {
+  const { miss: m, of } = props;
+  const data = trainData.value;
   const { position, arrow } = useMemo(() => {
     const pos = Chess.default();
     for (const san of m.path) pos.play(parseSan(pos, san)!);
     return { position: pos, arrow: standardUci(pos, parseSan(pos, m.ours) as NormalMove) };
   }, [m.card]);
+  // Why it was wrong (§5.322), as training says it.
+  const why = useMemo(() => (data ? whyWrong(data, of, position, m.played, m.ours) : ''), [data, m.card, m.played]);
   return (
     <li data-testid="final-test-miss">
-      <MiniBoard position={position} orientation={props.side} arrow={arrow} />
+      <MiniBoard position={position} orientation={of.side} arrow={arrow} />
       <span>
         {numberedMoves([...m.path, m.ours])}
         <br />
         <span class="muted">
           You played {m.played}
-          {m.games.length > 1 ? `, in ${m.games.length} games` : ''}.
+          {m.games.length > 1 ? `, in ${m.games.length} games` : ''}.{why ? ` ${why}` : ''}
         </span>
       </span>
     </li>

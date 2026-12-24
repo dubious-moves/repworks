@@ -17,7 +17,8 @@ import { beginTraining } from '../app/state.ts';
 import { dataVersion } from '../app/sync.ts';
 import { decidingNow, timeOffset } from '../app/time.ts';
 import { goOnMs, moveMs, PACE_NAMES, paceSettings } from '../app/pace.ts';
-import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setAutoNext, setSelfGrade, setSpeech, speech, trainData, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
+import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setAutoNext, setSelfGrade, setSpeech, speech, trainData, twinMarkAt, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
+import { endTwin, hintTwin, playTwin, twinAsk } from '../app/twinAsk.ts';
 import { browsedComment, browseStep, canBrowse, endBrowse, playTrainMove, pressKey } from '../app/trainLines.ts';
 import { plyLimitMove, saveTrainPrefs, trainPrefs } from '../app/trainPrefs.ts';
 import type { Line, RepertoireIndex } from '../core/repertoire/index.ts';
@@ -197,6 +198,13 @@ export function TrainScreen(props: { of: SessionKind }) {
       // ← → at a line's end outside show and grade browse the comments' lines (§5.200), at the session's end too.
       if (!showing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') && browseStep(e.key === 'ArrowLeft' ? -1 : 1)) return e.preventDefault();
       if (!runningNow.current) return;
+      // A look-alike asked beside a miss (§5.322): Space shows its move, Escape goes on with the line.
+      if (twinAsk.peek()) {
+        if (e.key === 'Escape') endTwin();
+        else if (e.key === ' ' && !(target && target.tagName === 'BUTTON')) hintTwin();
+        else return;
+        return e.preventDefault();
+      }
       if (e.key === 'Escape') command('stop');
       else if (showing && !e.repeat && pressOf(e.key)) pressKey(pressOf(e.key)!);
       // "1" switches a session to show and grade, as in Chessable (§5.16).
@@ -470,14 +478,18 @@ function Session(props: { s: SessionView }) {
   const s = props.s;
   const [promotion, setPromotion] = useState<{ orig: Key; dest: Key } | undefined>(undefined);
   const show = s.selfGrade;
-  const asking = ASKING.has(s.phase) && !show;
-  const pos = s.position;
+  // A look-alike asked beside a miss (§5.322) has the board until it is answered or skipped.
+  const twin = twinAsk.value;
+  const asking = twin ? twin.state !== 'right' : ASKING.has(s.phase) && !show;
+  const pos = twin ? twin.position : s.position;
+  const playHere = twin ? playTwin : playTrainMove;
+  const miss = twin ? twin.miss : s.miss;
   const board = useMemo(() => {
     if (!pos) return undefined;
     let lastMove: [Key, Key] | undefined;
     // The last move as the Chessnut Move lights it: castling as the king's two squares.
     let lastUci: string | undefined;
-    if (s.chapter && s.path.length) {
+    if (!twin && s.chapter && s.path.length) {
       const start = startPosition(s.chapter);
       if (start) {
         for (const san of s.path.slice(0, -1)) start.play(parseSan(start, san)!);
@@ -489,7 +501,7 @@ function Session(props: { s: SessionView }) {
       }
     }
     // A line from the comments (§5.98): its own last move, once one is played.
-    if (s.aside && s.aside.ply > 0) {
+    if (!twin && s.aside && s.aside.ply > 0) {
       lastMove = asideLastMove(s);
       lastUci = lastMove?.join('');
     }
@@ -501,19 +513,19 @@ function Session(props: { s: SessionView }) {
     if (!pos) return;
     const piece = pos.board.get(parseSquare(orig)!);
     if (piece?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1')) return setPromotion({ orig, dest });
-    playTrainMove(makeUci(normalizeMove(pos, { from: parseSquare(orig)!, to: parseSquare(dest)! })));
+    playHere(makeUci(normalizeMove(pos, { from: parseSquare(orig)!, to: parseSquare(dest)! })));
   };
   const promote = (role: Role) => {
     if (!promotion) return;
-    playTrainMove(makeUci({ from: parseSquare(promotion.orig)!, to: parseSquare(promotion.dest)!, promotion: role }));
+    playHere(makeUci({ from: parseSquare(promotion.orig)!, to: parseSquare(promotion.dest)!, promotion: role }));
     setPromotion(undefined);
   };
 
-  const shownLine = previewBoard('train');
-  // Show and grade's lines mode at a line's end (§5.198).
+  const shownLine = previewBoard('train');  // Show and grade's lines mode at a line's end (§5.198).
   const lines = linesMode.value;
   const stepping = show && lines === 'on' && !s.done && s.phase === 'lineDone';
-  const arrow = s.arrow && !shownLine ? parseUci(s.arrow) : undefined;
+  const arrowUci = twin ? (twin.state === 'wrong' ? twin.ours.uci : undefined) : s.arrow;
+  const arrow = arrowUci && !shownLine ? parseUci(arrowUci) : undefined;
   const sq = (n: number) => `${'abcdefgh'[n & 7]}${(n >> 3) + 1}` as SquareName;
   // A walk by another way (§5.262) finds each stretch's node in its own chapter.
   const nodeOf = (path: readonly string[]) => {
@@ -525,11 +537,14 @@ function Session(props: { s: SessionView }) {
   // 2026-10-09); before it they could give a move away.
   const atEnd = !!s.done || s.phase === 'lineDone';
   // Show and grade's Space (§5.114): the alternatives saved here, in blue.
-  const alts = shownLine ? [] : (s.alts ?? []).flatMap((a) => {
+  const alts = shownLine || twin ? [] : (s.alts ?? []).flatMap((a) => {
     const m = parseUci(a.uci);
     return m && 'from' in m ? [{ brush: 'blue' as const, orig: sq(m.from), dest: sq(m.to) }] : [];
   });
-  const shapes = [...(arrow && 'from' in arrow ? [{ brush: 'green' as const, orig: sq(arrow.from), dest: sq(arrow.to) }] : []), ...alts, ...(atEnd && !shownLine ? (node?.shapes ?? []) : [])];
+  // What sets a look-alike apart from the position before it, circled while it is asked.
+  const mark = twin ? twin.mark : s.phase === 'ask' || s.phase === 'wrong' ? twinMarkAt(s) : undefined;
+  const different = shownLine || !mark || twin?.state === 'right' ? [] : mark.squares.map((x) => ({ brush: 'yellow' as const, orig: x as SquareName }));
+  const shapes = [...(arrow && 'from' in arrow ? [{ brush: 'green' as const, orig: sq(arrow.from), dest: sq(arrow.to) }] : []), ...alts, ...(atEnd && !shownLine && !twin ? (node?.shapes ?? []) : []), ...different];
   // The Chessnut Move follows the session's board (PLAN.md §5.192): its position driven, a move
   // made by hand played as one made here, the arrows lit as they are drawn, the user's own move
   // green once it is taken and a wrong one red until the move asked is played. A comment's line
@@ -542,11 +557,11 @@ function Session(props: { s: SessionView }) {
           fen: board.fen,
           movable: asking && !shownLine,
           orientation: s.side,
-          onMove: playTrainMove,
+          onMove: playHere,
           marks: {
             lastUci,
             arrows: shapes,
-            played: shownLine ? undefined : s.miss ? { uci: s.miss.uci, brush: 'red' } : s.lastBy === 'user' && !show && lastUci ? { uci: lastUci, brush: 'green' } : undefined,
+            played: shownLine ? undefined : miss ? { uci: miss.uci, brush: 'red' } : !twin && s.lastBy === 'user' && !show && lastUci ? { uci: lastUci, brush: 'green' } : undefined,
           },
           ...(s.phase === 'previewed' ? { delayMs: BOARD_STEP_MS } : {}),
         }
@@ -606,7 +621,7 @@ function Session(props: { s: SessionView }) {
   const of = s.of;
   const doneNext = phone.value && s.done && of.kind === 'line' ? nextLine(trainData.value ?? s.data, s.scope, { sid: of.sid, cid: of.cid, path: of.at }) : undefined;
   const hint = (
-    <button type="button" disabled={s.phase !== 'ask' && s.phase !== 'wrong'} onClick={() => command('hint')}>
+    <button type="button" disabled={twin ? twin.state !== 'ask' : s.phase !== 'ask' && s.phase !== 'wrong'} onClick={() => (twin ? hintTwin() : command('hint'))}>
       Hint
     </button>
   );
@@ -625,7 +640,7 @@ function Session(props: { s: SessionView }) {
             drawMode={false}
             brush="green"
             onMove={onMove}
-            miss={s.miss && !shownLine ? { uci: s.miss.uci, key: String(s.miss.n) } : undefined}
+            miss={miss && !shownLine ? { uci: miss.uci, key: `${twin ? 'twin' : ''}${miss.n}` } : undefined}
             promotion={promotion && { dest: promotion.dest, onPick: (role) => (role ? promote(role) : setPromotion(undefined)) }}
           />
         )}
@@ -633,10 +648,15 @@ function Session(props: { s: SessionView }) {
         {/* One line, always its height, so the board never moves (§5.17). */}
         <div class="train-feedback-row">
         <p class={`feedback train-feedback note-${holding ? 'next' : (s.note?.kind ?? 'none')}${s.note?.kind === 'aside' && s.note.important ? ' important' : ''}${s.retry && !holding ? ' retrying' : ''}`} role="status">
-          {s.done ? '' : browsing ? `The comments’ lines${browsedMove ? ` · ${browsedMove}` : ''}: → the next move, ← the one before, Escape back to the line’s end` : stepping ? 'The comments’ lines: 2 the next move, 4 the one before; on from the last, back to the line’s end' : holding ? `${lines === 'armed' && show ? '4 again: step through the comments’ lines by 2 and 4 · ' : ''}${limit ? `Ply limit: ${limit.past} more move${limit.past === 1 ? '' : 's'} in this line` : 'Line done'}${upcoming ? ` · Next: ${upcoming}` : ''}` : s.alts ? (s.alts.length ? `Alternatives: ${s.alts.map((m) => m.san).join(', ')}` : 'No alternatives saved here') : noteText(s.note, show && !!s.retry)}
+          {s.done ? '' : twin ? `Look-alike ${twin.step} of 2: ${twin.state === 'right' ? 'right' : twin.state === 'wrong' ? 'play our move' : 'what do we play here?'}` : browsing ? `The comments’ lines${browsedMove ? ` · ${browsedMove}` : ''}: → the next move, ← the one before, Escape back to the line’s end` : stepping ? 'The comments’ lines: 2 the next move, 4 the one before; on from the last, back to the line’s end' : holding ? `${lines === 'armed' && show ? '4 again: step through the comments’ lines by 2 and 4 · ' : ''}${limit ? `Ply limit: ${limit.past} more move${limit.past === 1 ? '' : 's'} in this line` : 'Line done'}${upcoming ? ` · Next: ${upcoming}` : ''}` : s.alts ? (s.alts.length ? `Alternatives: ${s.alts.map((m) => m.san).join(', ')}` : 'No alternatives saved here') : noteText(s.note, show && !!s.retry)}
         </p>
         {/* On a phone the panel's buttons are below the fold: a misclick is taken back beside the note. */}
-        {!s.done && s.wrongMove && !show && (
+        {twin && (
+          <button type="button" class="secondary train-misclick-near" data-testid="twin-skip-near" onClick={endTwin} title="On with the line; nothing here is graded">
+            Skip
+          </button>
+        )}
+        {!s.done && !twin && s.wrongMove && !show && (
           <button type="button" class="secondary train-misclick-near" onClick={() => command('misclick')} title={`A slip of the hand: ${s.wrongMove} isn’t counted as wrong`}>
             Misclick
           </button>
@@ -779,12 +799,17 @@ function Session(props: { s: SessionView }) {
           )}
           {show && !nextNear && continueButton}
           {show && waits && s.canReplay && <AgainButton />}
-          {s.wrongMove && !show && (
+          {twin && (
+            <button type="button" class="secondary train-misclick-panel" data-testid="twin-skip" onClick={endTwin} title="On with the line; nothing here is graded (Escape)">
+              Skip the look-alike
+            </button>
+          )}
+          {s.wrongMove && !show && !twin && (
             <button type="button" class="secondary train-misclick-panel" onClick={() => command('misclick')} title={`A slip of the hand: ${s.wrongMove} isn’t counted as wrong (Backspace)`}>
               Misclick: take {s.wrongMove} back
             </button>
           )}
-          {s.wrongMove && !show && (
+          {s.wrongMove && !show && !twin && (
             <button type="button" class="secondary" onClick={() => command('saveAlt')} title={`${s.wrongMove} is good too: never counted as wrong here again`}>
               Save {s.wrongMove} as alternative
             </button>

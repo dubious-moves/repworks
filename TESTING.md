@@ -718,8 +718,11 @@ led to the one asked about. The first model ignores them, so nothing changes the
 - A move nobody wrote about says "Stockfish is looking…" for about three seconds on your phone, then how much weaker it is. Does it slow
   the training down?
 - On a phone three lines are kept free under the board all the time, so the buttons stay where they are. Fine?
+- Miss a move that is right in a position you know: after our move, both positions are asked one after the other. Helpful, or does it break
+  up the line too much? Skip (Escape on a computer) goes on at once.
+- On a checklist line whose lines are all learned: "Look-alikes", about ten positions at a time. Are they the ones you mix up?
 
-**Checked:** the unit tests, `why.spec.ts` on a desktop and an emulated phone, and a copy of your study in headless Chromium.
+**Checked:** the unit tests, `why.spec.ts` and `twins.spec.ts` on a desktop and an emulated phone, and a copy of your study in headless Chromium.
 
 ### A wrong move refuted in a comment (PLAN.md §5.295, 2026-12-17)
 

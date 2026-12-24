@@ -12,7 +12,8 @@ import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import { measuredReason, reasonFor, whyAt, type Reason } from '../core/train/reason.ts';
 import { sizeOf, winOf, type WhySize } from '../core/train/why.ts';
 import { analyseForGrade, endStormEngine } from './stormEngine.ts';
-import { session, type SessionView } from './train.ts';
+import { session, type SessionView, type TrainData } from './train.ts';
+import { offerTwin } from './twinAsk.ts';
 
 export interface MissReason {
   /** The miss it answers (`SessionView.miss.n`); none for a move taught. */
@@ -26,6 +27,8 @@ export interface MissReason {
   uci: string;
   san: string;
   reason: Reason;
+  /** Ours there; none for a move taught. */
+  ours?: string;
   /** `now`: our move is asked again; `then`: it is on the board. */
   stage: 'now' | 'then';
   /** Stockfish on this device is measuring it. */
@@ -47,11 +50,18 @@ export function oursHere(s: SessionView): { uci: string; san: string } | undefin
 }
 
 /** The files of reasons of the study trained, the line's own chapter first. */
-const whyOf = (s: SessionView) => {
-  const { sid, cid } = s.line!;
-  const own = s.data.why.get(`${sid}/${cid}`);
-  return [...(own ? [own] : []), ...[...s.data.why].filter(([k]) => k.startsWith(`${sid}/`) && k !== `${sid}/${cid}`).map(([, f]) => f)];
+const whyIn = (data: TrainData, sid: string, cid?: string) => {
+  const own = data.why.get(`${sid}/${cid}`);
+  return [...(own ? [own] : []), ...[...data.why].filter(([k]) => k.startsWith(`${sid}/`) && k !== `${sid}/${cid}`).map(([, f]) => f)];
 };
+const whyOf = (s: SessionView) => whyIn(s.data, s.line!.sid, s.line!.cid);
+
+/** Why `played` was wrong at `pos`, where ours is `ours` (both SAN), for a list of misses read afterwards; empty when nothing is known. */
+export function whyWrong(data: TrainData, of: { sid: string; side: 'white' | 'black' }, pos: Position, played: string, ours: string): string {
+  const [wrong, right] = [parseSan(pos, played), parseSan(pos, ours)];
+  if (!wrong || !right || !isNormal(wrong) || !isNormal(right)) return '';
+  return reasonFor({ index: data.index, ...of, key: positionKeyOf(pos), moveNo: pos.fullmoves, uci: standardUci(pos, wrong), ours: { uci: standardUci(pos, right), san: ours }, why: whyIn(data, of.sid), lessons: data.lessons.get(of.sid) ?? [] }).text;
+}
 
 function reasonOfMiss(s: SessionView): MissReason | undefined {
   const pos = s.position;
@@ -61,7 +71,7 @@ function reasonOfMiss(s: SessionView): MissReason | undefined {
   const uci = standardUci(pos, move);
   const key = positionKeyOf(pos);
   const reason = reasonFor({ index: s.data.index, sid: s.line.sid, side: s.side, key, moveNo: pos.fullmoves, uci, ours, why: whyOf(s), lessons: s.data.lessons.get(s.line.sid) ?? [] });
-  return { n: s.miss!.n, key, ply: s.path.length, side: s.side, position: pos, uci, san: makeSan(pos, move), reason, stage: 'now' };
+  return { n: s.miss!.n, key, ply: s.path.length, side: s.side, position: pos, uci, san: makeSan(pos, move), reason, ours: ours.uci, stage: 'now' };
 }
 
 /** What our move at the position on the board is for, once it is shown to be learned. */
@@ -100,7 +110,10 @@ effect(() => {
   const past = s.path.length - was.ply;
   // Taken back as a misclick, another line, or walked from its start again; or our next move is on the board.
   if (lineOn !== s.line || past < 0 || past > 2 || (past === 0 && was.stage === 'now' && !s.miss && !s.wrongMove)) missReason.value = undefined;
-  else if (was.stage === 'now' && past > 0) missReason.value = was.reason.then ? { ...was, stage: 'then' } : undefined;
+  else if (was.stage === 'now' && past > 0) {
+    missReason.value = was.reason.then ? { ...was, stage: 'then' } : undefined;
+    if (past === 1 && was.ours) offerTwin(was, was.ours, s);
+  }
 });
 
 /** What this device measured, by position and move: a mistake repeated is not searched again. */

@@ -25,13 +25,14 @@ import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startP
 import { practiceResults } from '../app/repertoireCheck.ts';
 import { ideaProgressOf, lessonsOfLine, startIdeaCards } from '../app/ideas.ts';
 import { BranchLessons } from './Lessons.tsx';
-import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, lastTestOf, leaveOutAt, trainData, type BranchNote } from '../app/train.ts';
+import { branchNotesOf, branchPositionsOf, branchProgressOf, branchReplies, lastTestOf, leaveOutAt, trainData, twinsOf, type BranchNote } from '../app/train.ts';
 import { leaveOutKeys, leftOut, normalLeaveOut } from '../core/games/leaveOut.ts';
 import { completedPresets, linesOf, PRESET_ORDER, PRESETS, presetOpen, presetStats, RANK_SPEEDS, type ChecklistGap, type Preset, type ShownLine } from '../core/games/checklist.ts';
 import type { Color } from '../core/games/record.ts';
 import { parseUciMove } from '../core/chess/uci.ts';
 import { keyFen, positionKeyOf } from '../core/chess/positionKey.ts';
 import { checklistCard } from '../core/progress/cards.ts';
+import { ROUND_POSITIONS } from '../core/train/twins.ts';
 import { numberedSan, type FailedLine } from '../core/games/failedLines.ts';
 import { positionOf } from '../core/storm/walk.ts';
 import type { BoardProps } from './Board.tsx';
@@ -474,6 +475,7 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
         <LeaveOut view={view} line={props.line} />
         <ItemLessons view={view} line={props.line} />
         <BranchLines view={view} line={props.line} />
+        <LookAlikes view={view} line={props.line} />
         <BranchIdeas view={view} line={props.line} />
         <BranchStorm view={view} line={props.line} />
         <BranchMistakes view={view} line={props.line} />
@@ -746,6 +748,41 @@ function BranchLines(props: { view: ChecklistView; line: ShownLine }) {
         }}
       />
     </details>
+  );
+}
+
+/**
+ * A checklist line's look-alikes (§5.322), once its lines are learned: its positions that differ from another he
+ * knows by one move of the opponent's and want a different answer, asked one after the other, ten or so at a time.
+ */
+function LookAlikes(props: { view: ChecklistView; line: ShownLine }) {
+  const data = trainData.value;
+  const view = props.view;
+  const lineUci = props.line.v.lineUci;
+  const of = { sid: view.sid, side: view.color, line: lineUci };
+  const at = lineUci.join(' ');
+  const n = useMemo(() => {
+    const p = data && branchProgressOf(data, of);
+    return data && p && p.lines > 0 && p.toLearn === 0 ? twinsOf(data, of) : 0;
+  }, [data, view.sid, view.color, at]);
+  if (!n) return null;
+  return (
+    <p class="checklist-twins" data-testid="checklist-twins">
+      <button
+        type="button"
+        class="secondary"
+        title="Positions that look alike and want different moves, one after the other, what differs circled; nothing is graded"
+        onClick={() => {
+          touch(view.sid, view.color);
+          open({ name: 'checklistTwins', sid: view.sid, side: view.color, line: [...lineUci] });
+        }}
+      >
+        Look-alikes
+      </button>{' '}
+      <span class="muted">
+        {n} positions{n > ROUND_POSITIONS ? `, about ${ROUND_POSITIONS} at a time` : ''}
+      </span>
+    </p>
   );
 }
 

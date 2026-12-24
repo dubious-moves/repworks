@@ -16,7 +16,7 @@ import { Replay, toDeviceEvents, type CardState, type DeviceEvent } from '../cor
 import { combineIndex, indexChapter, type ChapterIndexing, type Line, type RepertoireIndex } from '../core/repertoire/index.ts';
 import { lineRanks, parsePriorityFile, type PriorityFile, type RankOf } from '../core/repertoire/priorityFile.ts';
 import { parseReplyFile } from '../core/repertoire/replyFile.ts';
-import { twinsPlan } from '../core/train/twins.ts';
+import { twinPairs, twinsPlan, type TwinMark, type TwinsPlan } from '../core/train/twins.ts';
 import { parseWhyFile, type WhyFile } from '../core/train/why.ts';
 import { header, type Chapter, type StudyKind } from '../core/study/model.ts';
 import { lineTail } from '../core/storm/sources.ts';
@@ -551,6 +551,32 @@ export function branchProgressOf(data: TrainData, of: { sid: string; side: 'whit
   return branchProgress(data.index, data.states, data.settings, dayOf(decidingNow()), cl?.lines ?? [], branchStudyScope(cl, of.sid));
 }
 
+/** How many positions of a checklist line have a look-alike he has learned too (§5.322). */
+export function twinsOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): number {
+  const pairs = twinPairs(data.index, data.states, { sid: of.sid, side: of.side, lines: branchOf(data, of)?.lines ?? [], from: of.line.length });
+  return new Set(pairs.flatMap((p) => [p.a.card, p.b.card])).size;
+}
+/** Which of a checklist line's look-alike sessions comes next, on this device: each done, the next one. */
+const twinRoundKey = (of: { sid: string; side: string; line: readonly string[] }) => `repworks.twins.${of.sid}.${of.side}.${of.line.join('')}`;
+function twinRound(of: Extract<SessionKind, { kind: 'twins' }>): number {
+  try {
+    return Number(localStorage.getItem(twinRoundKey(of))) || 0;
+  } catch {
+    return 0;
+  }
+}
+function twinRoundDone(of: Extract<SessionKind, { kind: 'twins' }>): void {
+  try {
+    localStorage.setItem(twinRoundKey(of), String(twinRound(of) + 1));
+  } catch {
+    // The same ones again next time.
+  }
+}
+/** In a look-alike session: what sets the position on the board apart from the one asked before it. */
+export function twinMarkAt(s: SessionView): TwinMark | undefined {
+  return s.of.kind === 'twins' && s.position ? (s.plan as TwinsPlan).marks?.get(positionKeyOf(s.position)) : undefined;
+}
+
 /** The latest final test of a checklist line, or of everything learned (§5.321), from every device's log. */
 export function lastTestOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line?: readonly string[] }): { event: TestEvent; t: number } | undefined {
   let last: { event: TestEvent; t: number } | undefined;
@@ -574,6 +600,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
   session.value = undefined;
   sessionProblem.value = undefined;
   readingAt.value = undefined;
+  twinHold.value = false;
   recordEvent = record;
   // Taken up again from the study (§5.15), or a new session: either way nothing is left waiting.
   const key = JSON.stringify(of);
@@ -615,7 +642,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     // A paused line is practised (§5.70): nothing graded or taught on record.
     if (line.paused) pausedPick = true;
   } else if (of.kind === 'learn') plan = learnPlan(data.index, data.states, of.sid, of.cid);
-  else if (of.kind === 'twins') plan = twinsPlan(data.index, data.states, branchOf(data, of)?.lines ?? []);
+  else if (of.kind === 'twins') plan = twinsPlan(data.index, data.states, { sid: of.sid, side: of.side, lines: branchOf(data, of)?.lines ?? [], from: of.line.length }, twinRound(of));
   else if (of.kind === 'branch') {
     const cl = branchOf(data, of);
     if (!cl?.lines.length) {
@@ -814,7 +841,7 @@ let boardWait = 0;
  * set doesn't have): the session never waits on a board that needs the user.
  */
 function tickDue(id: number, waited = false): void {
-  if (readingAt.peek() !== undefined || away || linesMode.peek() === 'on' || linesMode.peek() === 'browse') {
+  if (readingAt.peek() !== undefined || away || twinHold.peek() || linesMode.peek() === 'on' || linesMode.peek() === 'browse') {
     held = id;
     return;
   }
@@ -950,7 +977,7 @@ export function resumeSession(of: SessionKind, entry: string): boolean {
     if (was) endSession();
     return false;
   }
-  if (held !== undefined && readingAt.peek() === undefined) {
+  if (held !== undefined && readingAt.peek() === undefined && !twinHold.peek()) {
     const id = held;
     held = undefined;
     send({ type: 'tick', id, now: Date.now() });
@@ -965,6 +992,7 @@ export function endSession(): void {
   stopTimer();
   readingAt.value = undefined;
   linesMode.value = undefined;
+  twinHold.value = false;
   trainer = undefined;
   shower = undefined;
   stopSpeaking();
@@ -1012,9 +1040,12 @@ export function quizzedLater(s: SessionView): (l: PlayedLine) => boolean {
   };
 }
 
-/** The tick held while the lines mode was on, played now that it is left (§5.198). */
+/** A look-alike is asked beside the miss (§5.322, `twinAsk.ts`): the session waits until it is answered or skipped. */
+export const twinHold = signal(false);
+
+/** The tick held while the lines mode was on, played now that it is left (§5.198); while a look-alike was asked, too. */
 export function releaseHeld(): void {
-  if (held === undefined || !trainer || linesMode.peek() === 'on' || linesMode.peek() === 'browse') return;
+  if (held === undefined || !trainer || twinHold.peek() || linesMode.peek() === 'on' || linesMode.peek() === 'browse') return;
   const id = held;
   held = undefined;
   send({ type: 'tick', id, now: Date.now() });
@@ -1119,6 +1150,7 @@ function apply(t: Trainer, effects: readonly ShowGradeEffect[], always = false):
       case 'done':
         stopTimer();
         next.done = e.summary;
+        if (s.of.kind === 'twins' && s.plan.lines.length) twinRoundDone(s.of);
         break;
       case 'say':
         if (speech.peek()) say(e.text);

@@ -4,16 +4,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { WhySize } from '../core/train/why.ts';
 import { endMissEngine, missReason } from '../app/afterMiss.ts';
-import type { SessionView } from '../app/train.ts';
+import { twinMarkAt, type SessionView } from '../app/train.ts';
+import { twinAsk, type TwinAsk } from '../app/twinAsk.ts';
 
 export function AfterMiss(props: { s: SessionView }) {
   useEffect(() => endMissEngine, []);
-  return (
-    <>
-      <WhyNote s={props.s} />
-      <TwinNote s={props.s} />
-    </>
-  );
+  return twinAsk.value ? <TwinNote at={twinAsk.value} /> : <WhyNote s={props.s} />;
 }
 
 const SIZE_WORDS: Record<WhySize, string> = { good: 'About as good.', playable: 'Playable.', weaker: 'Weaker.', mistake: 'A mistake.' };
@@ -27,6 +23,8 @@ function WhyNote(props: { s: SessionView }) {
   const shown = r && !props.s.aside ? r : undefined;
   const now = shown?.stage === 'now';
   const text = !shown ? '' : now ? shown.reason.text : (shown.reason.then ?? '');
+  // The checklist's look-alikes: what sets this position apart from the one before it.
+  const mark = shown ? undefined : twinMarkAt(props.s);
   const size = now && shown.reason.size ? SIZE_WORDS[shown.reason.size] : '';
   return (
     <div class={`why-note${open ? ' open' : ''}`} data-testid="why-note" data-stage={shown?.stage ?? 'none'} data-from={now ? shown.reason.from : undefined} aria-live="polite" onClick={() => shown && setOpen(!open)}>
@@ -36,11 +34,27 @@ function WhyNote(props: { s: SessionView }) {
           {now && shown.measuring && !text && <span class="muted">Stockfish is looking…</span>}
         </p>
       )}
+      {mark && (props.s.phase === 'ask' || props.s.phase === 'wrong') && <p data-testid="twin-mark">Now {mark.words}.</p>}
     </div>
   );
 }
 
-/** The position that looks like this one, where the move played is right. */
-function TwinNote(_props: { s: SessionView }) {
-  return null;
+/** What sets the look-alike asked apart from the position just before it, and what a wrong move there was. */
+function TwinNote(props: { at: TwinAsk }) {
+  const { state, miss, mark, other, ours } = props.at;
+  return (
+    <div class="why-note" data-testid="twin-note" aria-live="polite">
+      <p>
+        {state === 'right' ? (
+          <strong class="why-size good">{ours.san}, with {mark.words}.</strong>
+        ) : miss ? (
+          <>
+            <strong class="why-size weaker">{miss.san}:</strong> {miss.uci === other ? 'right in the other position.' : 'not our move.'} Here: {mark.words}.
+          </>
+        ) : (
+          <>Now {mark.words}.</>
+        )}
+      </p>
+    </div>
+  );
 }
