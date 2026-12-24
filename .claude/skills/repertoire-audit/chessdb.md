@@ -23,9 +23,10 @@ then Practical again (the commands drop every ChessDB answer cached before an ex
 
 ## Ahead (a session of its own)
 
-It runs ahead (the owner, 2026-11-28, `rules.md` section 2). **After a batch is pushed**, for the
-first two subtrees of the ledger's "What is next" that pass 2 will take (after pass 1, the chapter's
-first two; for a chapter that has had no review at all, the whole chapter before its pass 1):
+It runs ahead (the owner, 2026-11-28), since 2026-12-05 only where it pays (`rules.md` sections 2 and 8): **a chapter
+that has had no review at all is explored whole before its pass 1**, because pass 1 reads ChessDB's eval at every move
+of ours. No exploration is started after a batch, and none for a chapter the audit has been through: its positions are
+explored on demand (above).
 
 ```sh
 $A explore-start $D --study $S --chapter <cid> [--line "<a subtree's moves>"] --cache ~/cache/a
@@ -51,7 +52,7 @@ filled in; name its link in the report:
 > `NOT PUSHED` or an error: `git status`, `git pull --rebase`, again; the same error three times:
 > reply with it and stop. Stop after 30 hours in all. Never print a token.
 
-`status` shows each next part's exploration (finished, positions left, started with no report). A
-pass 2 batch waits up to 24 hours for its first subtree's exploration; pass 1 waits only for an
-exploration of the whole chapter. A move of ours an exploration's report lists 0.30 or more behind
+`status` shows each next part's exploration (finished, positions left, started with no report); "not started" is no
+reason to start one. A pass 2 batch waits up to 24 hours for an exploration of its first subtree that is running; pass 1
+waits only for an exploration of the whole chapter. A move of ours an exploration's report lists 0.30 or more behind
 is a flag `audit.ts moves` reads from the cache (`CDB`).

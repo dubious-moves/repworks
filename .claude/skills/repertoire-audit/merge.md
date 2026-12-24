@@ -49,7 +49,10 @@ node scripts/chapter-diff.ts $D@<base> $D --study $S --max-lines 0
   equal eval given as a reason`: the same words as an earlier entry when the reason is the same).
   A kind written for the second time with no rule in `rules.md` saying it: write the rule's
   wording and ask him in the next list (a question, high priority); note it under "Rules proposed" so it
-  is asked once. His OK puts it into `rules.md` with the date.
+  is asked once. His OK puts it into `rules.md` as a rule of its own number, under its section: one or two lines, what
+  holds now, with the date and his deciding words. A rule for one chapter goes into its file in `chapters/`, one of the
+  deck as `deck-rules.md` says, where the study has them. A rule it replaces is taken out, not struck through, and how
+  it came about goes to `archive/`: `rules.md` is read whole by every batch (`check` names it when it grows too long).
 - **Before a list is removed**: `$A tally $D --study $S --list <name>` (`--dry-run` to read it
   first) counts it into `audit.json`'s `batches`. Then `git rm` the list, update `audit.json` (a
   subtree he accepted is `closed`; a chapter whose pass 1 list is merged has `"moves": { "state":

@@ -19810,3 +19810,28 @@ can", not his own yes. Each is a commit of its own, so that one can be taken bac
     error. No file: every line as before.
   - `src/core/lessons/order.ts`, `lessonsOfLine` and `nextLessonOnLine` in `src/app/ideas.ts`, `NextOnLine` in `src/ui/Lesson.tsx`. Tests:
     `order.test.ts`, `lessonLists.spec.ts`.
+
+#### 5.330 The audit reads a shorter rulebook (2026-12-24, built)
+
+The data repo's `notes/JX3v8kXM/rules.md` had grown to 185 KB, over a third of it history, and every batch read it whole. It is now
+51 KB of numbered rules that hold today (batch `rulebook-2026-12-24` there: every old sentence mapped, a second reader's own list
+compared, ten past decisions reached again from the new files alone), with, beside it:
+
+- `chapters/<name>.md`: what holds in one chapter only; a batch reads the file of its own chapter and no other;
+- `deck-rules.md`: the idea deck's rules, copied from its overview chapters;
+- `archive/`: the old file, for a question about the past.
+
+`rules.md` keeps its path, its section numbers 1 to 9 and the headings the tools and the skill name, and no code reads it, so nothing here
+depended on the order of the two pushes. In this repo: the skill `repertoire-audit` says which of the files to read and where a new rule goes
+(`merge.md`), pass 1's second reader gets the chapter's file too, and the three lesson and card skills name the deck's file. A study
+without `chapters/` or `deck-rules.md` works as before. `audit.ts check` says when a `rules.md` is over 60 KB (`rulesTooLong`; said, never a
+miss), so that it does not grow back unseen (my call). Test: `auditRulebook.test.ts`.
+
+**Two faults of the skill mended with it**, both older than the rule they missed:
+
+- **Alternatives are not scheduled for drilling** (the owner, 2026-12-21: "alternative lines are not meant to be scheduled for drilling.").
+  The skill said "Alternatives are drilled" (§5.284's words). The app was right already (§5.292, §5.293: the main move's lines come up, an
+  alternative's when he chooses it), and what the tools do is unchanged: they walk an alternative and judge its replies by the main move's rules,
+  and never remove one. Only words changed, in the skill and in what `check` and `apply` print.
+- **ChessDB explores ahead only where it pays** (since 2026-12-05): a chapter with no review yet, whole, before its pass 1. The skill still
+  started an exploration of the next two subtrees after every batch (§5.220, his word of 2026-11-28).

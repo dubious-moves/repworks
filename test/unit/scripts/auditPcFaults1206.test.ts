@@ -178,7 +178,7 @@ exitWhenWritten(0, async () => undefined);
 
 /* ------------------------------------------------------------------ 2. storms */
 
-// His Pirc with 4. Be3 (rules.md section 9): our king on c1, Black's b-pawn run to b4. Lines of his own repertoire.
+// His Pirc with 4. Be3 (the data repo's chapters/g6-d6.md): our king on c1, Black's b-pawn run to b4. Lines of his own repertoire.
 const P = '1. Nc3 Nf6 2. d4 g6 3. e4 d6 4. Be3 Bg7 5. Qd2 O-O 6. O-O-O c6 7. Bh6 b5 8. f3 b4';
 // 9. h4 leaves the knight on c3 hit by ...b4: contact at the end. One comment line takes it back and leaves nothing in
 // contact, the other leaves the knight where it is.

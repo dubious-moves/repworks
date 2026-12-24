@@ -24,4 +24,4 @@ he turned on again), it runs the batch as the core says, with these differences:
 3. **The notification is yours**: when the batch is pushed and the lock released, one line with the
    `PushNotification` tool, the report's first line; when the run stopped for something he must do,
    that. Your last message starts with the same line. A run with nothing to do sends none.
-4. Start no other session than the exploring one ([chessdb.md](chessdb.md), "Ahead").
+4. Start no other session than the exploring one, where [chessdb.md](chessdb.md), "Ahead" asks for it.

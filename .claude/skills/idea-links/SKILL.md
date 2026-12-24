@@ -16,7 +16,7 @@ checklist shows the card there with "linked: <why>".
 ## The work
 
 1. **Clone the data repo** (the private one, as the audit does) on `main`, pull, and read the study's
-   `notes/<study id>/` if it exists (`rules.md`, `coordination.md`): the lock applies if the owner is
+   `notes/<study id>/` if it exists (`rules.md`, `deck-rules.md`, `coordination.md`): the lock applies if the owner is
    editing the study (`audit.ts gate`); a links file is a file of its own, written by no device.
 2. **Scan**: `node scripts/ideas/links.ts scan ../repworks-data --study <repertoire study id or name>
    [--side white|black] [--deck <deck study id>]`. It lists every card of every idea deck (enrolled or

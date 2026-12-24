@@ -366,6 +366,17 @@ export function parseAuditState(text: string): ReadState {
 export const auditStateText = (state: AuditState): string => `${JSON.stringify(state, null, 2)}\n`;
 
 export const auditStatePath = (sid: string) => `notes/${sid}/audit.json`;
+
+/** How long a study's rules.md may grow before `check` says so, in bytes (PLAN.md §5.330): every batch reads it whole. */
+export const RULES_MAX = 60_000;
+
+/** What `check` says of a rules.md over RULES_MAX; undefined when it is not. */
+export function rulesTooLong(sid: string, text: string): string | undefined {
+  const bytes = new TextEncoder().encode(text).length;
+  if (bytes <= RULES_MAX) return undefined;
+  return `notes/${sid}/rules.md is ${Math.round(bytes / 1000)} KB, and every batch reads it whole (over ${RULES_MAX / 1000} KB is said, no miss): one or two lines a rule, what holds in one chapter only into chapters/, how a rule came about into archive/ (the skill's merge.md)`;
+}
+
 export const ledgerPath = (sid: string) => `notes/${sid}/ledger.md`;
 
 /**

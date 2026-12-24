@@ -68,7 +68,8 @@ Anything the app can't read refuses the whole lesson (it is not shown), so run t
 ## The work
 
 1. **Clone and read.** The data repo on `main`, pulled (`git pull --rebase`; another batch may be pushing:
-   never force). Read `notes/<study id>/` first: `rules.md` (the repertoire's rules), `corrections.md`,
+   never force). Read `notes/<study id>/` first: `rules.md` (the repertoire's rules), the
+   chapter's file in `chapters/` and `deck-rules.md` where they are there, `corrections.md`,
    `coordination.md`. Lessons are files of their own and take no lock. Never edit the study here.
 2. **His misses.** `node scripts/audit/audit.ts misses ../repworks-data --study <id> --chapter <cid>
    [--since YYYY-MM-DD] [--all]` lists the moves of ours he gets wrong in training: missed/reviews,

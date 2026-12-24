@@ -57,7 +57,8 @@ repertoire's, its `chapter` the chapter holding most of its positions, its `side
 
 ## The work
 
-1. **Clone and read.** The data repo on `main`, pulled. `notes/<study id>/rules.md`, `corrections.md` and the
+1. **Clone and read.** The data repo on `main`, pulled. `notes/<study id>/rules.md`, and where they are there
+   `deck-rules.md` (the deck's rules as they stand) and the chapter's file in `chapters/`; `corrections.md` and the
    newest entries of `coordination.md` (a deck's card may be waiting for a patch: leave such a card alone and
    say so). Lessons are files of their own and take no lock.
 2. **What is missing.** `node scripts/lessons/check.ts ../repworks-data --cover <deck study id>` lists every

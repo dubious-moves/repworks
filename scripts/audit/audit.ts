@@ -543,7 +543,7 @@ import { combineIndex, indexChapter } from '../../src/core/repertoire/index.ts';
 import { Replay } from '../../src/core/progress/replay.ts';
 import { DEFAULT_PARAMS } from '../../src/core/progress/fsrs.ts';
 import { copyRef, copyText, sourcePath, withCopy, type CopyRecord, type CopySpec } from './copied.ts';
-import { auditStatePath, auditStateText, isArchive, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, type AuditState } from './state.ts';
+import { auditStatePath, auditStateText, isArchive, deckStand, resultsText, type Result, ledgerPath, parseAuditState, practicalArgs, rulesTooLong, type AuditState } from './state.ts';
 import { notesOf, whoseReader, type CopySource, type Opened } from './whose.ts';
 import { gateOf, gatePaths, gateWords, hisWordNote, withHisWord, type Gate, type GateCommit, type HisWord } from './gate.ts';
 import { listStand, statusOf, statusText, type Next } from './status.ts';
@@ -1066,8 +1066,8 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const two = twoMovesNotChoice(alts.chapters);
   const choices = studyChoices(alts.chapters);
   const twoTarget = state.targets.twoMoves ?? 0;
-  add('one move a position', two.two.length <= twoTarget, `${two.positions} positions with a move of ours, ${two.two.length} with two that are no choice (by two chapters or two move orders; target at most ${twoTarget}); ${choices.length} choice(s) of two moves or more at one node, each branch drilled (PLAN.md §5.283, §5.284), listed under "alternatives"${alts.left.length ? `; his ${alts.left.length} line(s) marked "[ALTERNATIVE]" left out of the count (PLAN.md §5.255), listed below` : ''}`, two.two.map((t) => `after ${t.line || 'the start'} (${t.chapter}): ${t.moves.join(' / ')}`));
-  if (choices.length) results.push({ name: 'alternatives', ok: true, text: `${choices.length} choice(s): two moves of ours or more at one node, the first variation the main move, the others its alternatives (PLAN.md §5.283); every branch drilled, never removed or merged into a comment by a batch (§5.284)`, details: choices.map((c) => `after ${c.line || 'the start'} (${c.chapter}): ${c.main}, alternative${c.alternatives.length > 1 ? 's' : ''} ${c.alternatives.join(', ')}`) });
+  add('one move a position', two.two.length <= twoTarget, `${two.positions} positions with a move of ours, ${two.two.length} with two that are no choice (by two chapters or two move orders; target at most ${twoTarget}); ${choices.length} choice(s) of two moves or more at one node, each branch judged by the same rules (PLAN.md §5.283, §5.284), listed under "alternatives"${alts.left.length ? `; his ${alts.left.length} line(s) marked "[ALTERNATIVE]" left out of the count (PLAN.md §5.255), listed below` : ''}`, two.two.map((t) => `after ${t.line || 'the start'} (${t.chapter}): ${t.moves.join(' / ')}`));
+  if (choices.length) results.push({ name: 'alternatives', ok: true, text: `${choices.length} choice(s): two moves of ours or more at one node, the first variation the main move, the others its alternatives (PLAN.md §5.283); an alternative's replies are judged as the main move's, its lines are not scheduled for drilling, and it is never removed or merged into a comment by a batch (§5.284)`, details: choices.map((c) => `after ${c.line || 'the start'} (${c.chapter}): ${c.main}, alternative${c.alternatives.length > 1 ? 's' : ''} ${c.alternatives.join(', ')}`) });
   if (alts.left.length) results.push({ name: 'his alternatives', ok: true, text: `${alts.left.length} line(s) of his marked "[ALTERNATIVE]" at their first move: not drilled, not counted as a second move (PLAN.md §5.255, §5.269); each stays until he chooses`, details: alts.left.map((a) => alternativeWhere(a, chapters)) });
 
   const reading = readingNotes(chapters, o.study.notes);
@@ -1141,6 +1141,10 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   // audit.json written with Windows line ends (a session's own script on his PC, 2026-12-01): read either, kept LF (§5.243).
   const crlf = (notesOf(o).read(auditStatePath(o.sid)) ?? '').includes('\r\n');
   add("audit.json's line ends", !crlf, crlf ? `${auditStatePath(o.sid)} has CRLF line ends: node scripts/audit/audit.ts lf <checkout> --study ${o.sid} writes it with LF (nothing else changed)` : 'LF');
+
+  // The rulebook is read whole by every batch (§5.330): said when it has grown long, no miss.
+  const long = rulesTooLong(o.sid, notesOf(o).read(`notes/${o.sid}/rules.md`) ?? '');
+  if (long) results.push({ name: "rules.md's length", ok: true, text: long });
 
   for (const f of ownerFiles(o, state)) {
     const now = chapters.find((c) => c.id === f.cid);
@@ -4045,11 +4049,11 @@ function apply(): number {
     say('Grow the later decision with --after the earlier one (it moves such a subtree whole to that line), or give the line its subtree in the ops; --drop-notes leaves them ending there.');
     return 1;
   }
-  // A branch of a choice the ops take out while its position stays (§5.284): alternatives are drilled, and a batch never
+  // A branch of a choice the ops take out while its position stays (§5.284): alternatives are the owner's, and a batch never
   // removes one or merges it into a comment. Refused unless his word is behind it (--drop-alternatives).
   const branches = lostBranches(theirs.chapters, all);
   if (branches.length && !flags.has('drop-alternatives')) {
-    say(`\nNOTHING WRITTEN: the ops take ${branches.length} branch(es) out of a choice (two moves of ours at one node, PLAN.md §5.283) while the position stays; alternatives are drilled, never removed or merged into a comment by a batch (§5.284):`);
+    say(`\nNOTHING WRITTEN: the ops take ${branches.length} branch(es) out of a choice (two moves of ours at one node, PLAN.md §5.283) while the position stays; an alternative is never removed or merged into a comment by a batch (§5.284):`);
     for (const b of branches) say(`  ${b.move} (${b.main ? 'the main move' : 'an alternative'}) after ${b.line || 'the start'} (${b.chapter})`);
     say('Keep the branch in the ops; --drop-alternatives takes it out where the owner decided so (his word in the batch\'s report).');
     return 1;

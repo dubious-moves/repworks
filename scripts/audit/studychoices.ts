@@ -1,5 +1,6 @@
 // The app's choices (PLAN.md §5.283) as the audit reads them (§5.284): two moves of ours or more at one node of a chapter's
-// tree are one choice, the first variation the main move and the others its alternatives, every branch drilled. What a choice
+// tree are one choice, the first variation the main move and the others its alternatives, every branch judged by the same rules (an
+// alternative's lines are not scheduled for drilling, §5.293). What a choice
 // is comes from src/core/repertoire/choices.ts alone (the app's index of the chapters and `choiceGroups`), never a second
 // definition here. Two moves of ours at one position that are not a choice (two chapters, or two move orders of one chapter,
 // each playing its own move there, D3) stay what `check`'s "one move a position" counts. Pure.

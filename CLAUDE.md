@@ -269,7 +269,8 @@ walked and scored: `--study "Scandi Gambit" --chapter "Accepted - Main lines"`.
 The repertoire audit's tools: `node scripts/audit/audit.ts <command> ../repworks-data --study <id>`. `--help` has every command and
 flag as they are now; the skill says when each is used; how each came about, version by version, is in
 [docs/audit-tools-history.md](docs/audit-tools-history.md), read only for a question about the past. The rules the tools apply, with
-the owner's words and dates, are in the data repo's `notes/<study id>/rules.md`, the numbers in its `audit.json`. A new command or flag
+the owner's words and dates, are in the data repo's `notes/<study id>/rules.md` (what holds in one chapter only in `chapters/` beside it, the idea deck's in
+`deck-rules.md`, where the study has them), the numbers in its `audit.json`. A new command or flag
 goes into `--help` and PLAN.md; here only its name, or what a session must know before it looks.
 
 - **State and writing**: `status` (is there work, which pass), `gate`, `lock`/`unlock`, `base`, `scratch --to DIR` (a clone with no

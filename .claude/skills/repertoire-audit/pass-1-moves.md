@@ -184,10 +184,10 @@ Before a change:
   $W/alt-notes.json`, then `chapter-diff --review … --notes` with the batch's own notes), `HIS MISS` first (he played it
   in training); nothing is added before his OK. An alternative he accepts is added as a variation after the main move
   (the line `add:` prints, its replies the chapter's, a "transposes to" note where it meets the main line), and every
-  tool drills it from then on. A `NO:` needs no word in the list unless he asked about that move.
+  tool judges its replies from then on; its lines are not scheduled for drilling (SKILL.md rule 10). A `NO:` needs no word in the list unless he asked about that move.
 - **A pattern is a proposal.** Where several flagged moves point the same way (the same idea
   played or missed, the same set-up answered differently), propose the rule or idea to adjust or
-  add, as a question (high priority): its wording for `rules.md` or the card, the moves it
+  add, as a question (high priority): its wording for `rules.md`, the chapter's file or the card, the moves it
   would change, and what it changes in the idea deck (which card, or a new one). Change those moves
   only when he says yes.
 
@@ -272,10 +272,11 @@ node scripts/chapter-diff.ts $D@$(cat $B/base.txt) $D --study $S --max-lines 0 -
 ```
 
 **The second reader**: a fresh subagent (the Agent tool, general-purpose, not a fork) with only the
-rules and the result:
+rules and the result (leave out of the prompt what the study does not have: `chapters/`, `deck-rules.md`):
 
 > You are the second reader of pass 1 (the moves) of an opening repertoire audit. Read
-> `<path>/rules.md` sections 1 and 2, then `<path>/diff.md` (what changed, every line in full),
+> `<path>/rules.md` sections 1 and 2 and `<path>/chapters/<the chapter's file>` (and `<path>/deck-rules.md` for a
+> chapter the idea deck covers), then `<path>/diff.md` (what changed, every line in full),
 > `<path>/notes.json` (the words the owner will read) and `<path>/moves.md` (the flagged moves with
 > their numbers). For each changed move and each question: does the note give a reason section 2
 > accepts (Practical at depth 7, the system test, an idea card), with its numbers, and do the

@@ -353,7 +353,7 @@ Then the verdict, and his corrections (notes/JX3v8kXM/coordination.md, "His corr
 As pass 1: one list, the decision a high position with the table's deciding rows and your recommendation;
 the ops of each system kept in the batch folder for the batch that applies his choice (`apply --ops
 <file> --base <the base>`), with the `width.keep` lines, the `audit.json` entries of what is cut, and the
-rule's wording for `rules.md` and the deck.
+rule's wording for `rules.md`, the chapter's file and the deck.
 
 ## The live check: what the first PC batch found, and what the next batch checks
 

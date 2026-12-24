@@ -39,7 +39,8 @@ depth, and a report ticks systems.md's "Before a verdict" list, §5.308);
 | The tools | `scripts/audit/audit.ts` in repworks (`--help`) |
 | The chapters | `studies/<sid>/<cid>.pgn` in the data repo (written by the app and by `audit.ts apply`) |
 | The review lists | `review/<sid>/<name>.json` (`scripts/chapter-diff.ts --review`); each position high, medium or low (below) |
-| **The rules**: his word, with his corrections | `notes/<sid>/rules.md`; it holds where this skill disagrees |
+| **The rules**: his word, one rule a number | `notes/<sid>/rules.md`; it holds where this skill disagrees. Where the study has them: `notes/<sid>/chapters/` (what holds in one chapter only, a file each) and `notes/<sid>/deck-rules.md` (the idea deck's rules) |
+| How a rule came about | `notes/<sid>/archive/`: only for a question about the past |
 | **The state** | `notes/<sid>/audit.json` (by hand: each chapter's `moves` pass, each subtree's state, targets, exceptions) and `ledger.md` (its tables by `audit.ts ledger`) |
 | His corrections, by kind | `notes/<sid>/corrections.md` |
 | His decisions with dates, the sessions, what is next | `notes/<sid>/coordination.md` (the coordinator's; read, never write) |
@@ -51,7 +52,10 @@ never, tokens never.
 
 ## The rules that hold always
 
-1. **Read first**: `rules.md`, `corrections.md`, and in `coordination.md` the owner's decisions.
+1. **Read first**: `rules.md`; the file in `chapters/` of the chapter you work on, and no other (the head of `rules.md`
+   says which); `deck-rules.md` when a move of a chapter the deck covers (`audit.json`'s `deck.chapters`), or the deck,
+   changes; `corrections.md`; and in `coordination.md` the owner's decisions. A study without `chapters/` or
+   `deck-rules.md` has it all in `rules.md`.
    Grep the rest (`ledger.md`, old batches, evidence files) for what you need; don't read them whole.
 2. **Every claim rests on a tool's output**: Practical, Stockfish, Maia, the measure, or the line
    played out. A comment's claim carries its proof as a clickable line Stockfish agrees with; an
@@ -104,10 +108,12 @@ never, tokens never.
    - **His own lines may get suggestions** ("My own lines are still open to suggestions. Sometimes I probably continue too
      long where a clickable would be fine. You can add to the review list."): a question in his list, with the reason and
      what it saves (`$A cost`). A line he has decided on is not asked about again without something new.
-10. **Alternatives are drilled** (the owner, 2026-12-13; PLAN.md §5.283, §5.284; `rules.md`, "Alternative lines").
+10. **Alternatives stay, and are not scheduled for drilling** (the owner, 2026-12-13, and 2026-12-21: "alternative lines
+    are not meant to be scheduled for drilling."; PLAN.md §5.283, §5.284, §5.293; `rules.md`, "Alternative lines").
     Two moves of ours at one node are one choice in the app: the first variation the main move, the others its
-    alternatives, any branch satisfying the review. Every tool reads each branch as drilled and judges its replies by
-    the same rules as the main move's; a second move of ours is never a fault (`check` lists the choices under
+    alternatives, any branch satisfying the review: the main move's lines come up, an alternative's only when he chooses
+    it, so shortening one saves no reviews. The tools judge an alternative's replies by the same rules as the main
+    move's (they walk every branch); a second move of ours is never a fault (`check` lists the choices under
     "alternatives" and counts only two moves at one position that no one choice holds; `moves` puts no `TWO` on a
     choice's branches). **A batch never removes an alternative or merges it into a comment**: `apply` refuses
     (`--drop-alternatives` only at his word). Where to add one: `$A alternatives $D --study $S --chapter C --cache DIR`
@@ -274,8 +280,8 @@ t() { local n=$1; shift; step begin "$n"; "$@"; local s=$?; step end "$n"; retur
   `git -C $D pull --rebase` then `git -C $D push`, never force. Rejected because he pushed: pull; if
   a chapter conflicts, take his and `apply` again with the same `--base` (it merges his edits).
   Then `$A ledger $D --study $S` (and `--check`), `$A unlock $D --study $S` last.
-- **ChessDB ahead**: the next two subtrees' exploration started, unless one runs
-  ([chessdb.md](chessdb.md), "Ahead").
+- **ChessDB ahead**: only for a chapter that has had no review, before its pass 1 ([chessdb.md](chessdb.md), "Ahead");
+  nothing is started after a batch.
 - **The caches for the next session**: `$A cache-push --store ../<testing repo>/audit-cache --cache
   ~/cache/a --sf-cache ~/cache/sf` (comma lists for several folders), commit (`session: audit
   cache`) and push that repo. Rejected: `git fetch`, `git reset --hard origin/main`, `cache-push`

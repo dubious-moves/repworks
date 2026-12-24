@@ -88,7 +88,7 @@ export function alternativesText(a: Alternatives, chapter: Chapter, prefix: read
   const words: string[] = [];
   if (a.left.length) {
     words.push(
-      `ALTERNATIVES (PLAN.md §5.255): ${a.left.length} line(s) of his marked "[ALTERNATIVE]" at their first move read as not drilled, as his options (the older mark; §5.283's alternatives, a second move of ours with no mark, are drilled): no reply there is a gap or a reply to judge, a reply answered only there is not covered elsewhere, no reach flows through them, and no move of them is screened.${here.length ? ` Here: ${here.map((x) => `${x.line}${x.ours ? '' : " (the opponent's move)"}`).join('; ')}.` : ' None at or below this line.'}${elsewhere ? ` ${elsewhere} more elsewhere in the study.` : ''}`,
+      `ALTERNATIVES (PLAN.md §5.255): ${a.left.length} line(s) of his marked "[ALTERNATIVE]" at their first move read as not drilled, as his options (the older mark; §5.283's alternatives, a second move of ours with no mark, are walked and judged as the main move is): no reply there is a gap or a reply to judge, a reply answered only there is not covered elsewhere, no reach flows through them, and no move of them is screened.${here.length ? ` Here: ${here.map((x) => `${x.line}${x.ours ? '' : " (the opponent's move)"}`).join('; ')}.` : ' None at or below this line.'}${elsewhere ? ` ${elsewhere} more elsewhere in the study.` : ''}`,
     );
   }
   if (a.kept) words.push(`ALTERNATIVE READ AS DRILLED: the line asked about lies in his alternative ${a.kept.line} (${a.kept.chapter}), so that one is read as drilled for this run.`);
