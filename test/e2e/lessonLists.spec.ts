@@ -2,7 +2,8 @@
 // of three chapters with lessons in each, and a checklist of three lines, the first won at every level. The home counts
 // the new lessons of the first line not finished that has any, and its link opens the checklist at that line. The study
 // page's Lessons list stands in parts by chapter, the study's order: folded but for the one holding the lesson opened
-// last, each with its count and what is new, "all done" once they are.
+// last, each with its count and what is new, "all done" once they are. A lesson across chapters (§5.327) stands in a
+// part of its own, first, and on no checklist line, though it has a position on each and names a card.
 import { test, expect, type Page } from '@playwright/test';
 import { makeFen } from 'chessops/fen';
 import { lineToUci, nextN, planPicks, readPickStudy } from '../../scripts/checklist-pick-lib.ts';
@@ -35,12 +36,12 @@ const keyAt = (line: string) => {
   return positionKey(makeFen(pos.toSetup()));
 };
 const chapter = (name: string, line: string) => `[Event "1. Nc3: ${name}"]\n[StudyName "1. Nc3 test"]\n[ChapterName "${name}"]\n[Orientation "white"]\n\n${line} *\n`;
-const lesson = (id: string, cid: string, title: string, anchor: string): [string, string] => [
+const lesson = (id: string, cid: string, title: string, anchor: string, over: Record<string, unknown> = {}): [string, string] => [
   `lessons/${LESSON_SID}/${id}.json`,
-  lessonText({ id, chapter: cid, title, anchors: [anchor], cards: ['Deck1Ide/Card1Ide'], source: 'a test deck', steps: [{ moves: '1. Nc3', text: 'The first move.' }, { text: 'And that is all.' }] }),
+  lessonText({ id, chapter: cid, title, anchors: [anchor], cards: ['Deck1Ide/Card1Ide'], source: 'a test deck', steps: [{ moves: '1. Nc3', text: 'The first move.' }, { text: 'And that is all.' }], ...over }),
 ];
 
-async function setUp(page: Page) {
+async function setUp(page: Page, more: [string, string][] = []) {
   const { git, github } = world();
   const files = new Map([
     [`studies/${LESSON_SID}/study.json`, JSON.stringify({ format: 1, id: LESSON_SID, name: '1. Nc3 test', kind: 'repertoire', chapters: [LESSON_CID, E5, C5] }, null, 2) + '\n'],
@@ -52,6 +53,7 @@ async function setUp(page: Page) {
     lesson('idea-32-e6', LESSON_CID, 'e3 once the bishop is out', AFTER_E6),
     lesson('idea-33-e5', E5, 'The knight before the d-pawn', keyAt(LINE_E5)),
     lesson('idea-34-e5', E5, 'Then d4 at once', keyAt(LINE_E5)),
+    ...more,
   ]);
   const all = new Map([...git.textsOf(), ...files]);
   const plan = planPicks(all, readPickStudy(all, LESSON_SID), 'white', 'Desktop1', [WON, LINE_E5, LINE_C5].map(lineToUci), '2026-12-19T09:00:00.000Z');
@@ -123,4 +125,36 @@ test('the home counts the next line’s new lessons and opens it; the study’s 
   await go(page, `#/study/${LESSON_SID}/${LESSON_CID}`);
   await panel.locator('summary').first().click();
   await expect(parts.getByTestId('lesson-part-state')).toHaveText(['1 new', 'all done', '1 new']);
+});
+
+test('a lesson across chapters: first on the study’s list, in a part of its own; on no checklist line, and not on the home', async ({ page }) => {
+  const title = 'Moves 2 and 3 against everything';
+  await setUp(page, [lesson('idea-00-all', LESSON_CID, title, AFTER_E6, { general: true, anchors: [AFTER_E6, keyAt(LINE_E5), keyAt(LINE_C5)] })]);
+  // The home counts the line's own two, as without it.
+  await expect(page.getByTestId('home-line-lessons').getByRole('link')).toHaveText(`2 new lessons on ${LINE_E5}`);
+
+  // On the checklist: each line's own lessons, never this one.
+  await go(page, `#/checklist?sid=${LESSON_SID}&side=white&line=b1c3,e7e5,g1f3`);
+  const line = page.locator('.checklist-lines li.opened-at');
+  await expect(line.getByTestId('lesson-row')).toHaveCount(2);
+  await expect(page.locator('.checklist-lines [data-lesson="idea-00-all"]')).toHaveCount(0);
+
+  // On the study page: its own part, first, open while no lesson has been opened.
+  await go(page, `#/study/${LESSON_SID}/${LESSON_CID}`);
+  const panel = page.getByTestId('lessons-panel');
+  await panel.locator('summary').first().click();
+  const parts = panel.getByTestId('lesson-part');
+  await expect(parts.getByTestId('lesson-part-name')).toHaveText(['Across chapters', 'Jobava simplified', '1... e5', '1... c5']);
+  await expect(parts.first()).toHaveAttribute('open', '');
+  await noSideScroll(page);
+
+  // Watched there, it is done, and the checklist line still has its own two new.
+  await parts.first().getByRole('link', { name: title }).click();
+  await page.getByTestId('lesson-next').click();
+  await expect(page.getByTestId('lesson-done')).toBeVisible();
+  await go(page, `#/study/${LESSON_SID}/${LESSON_CID}`);
+  await panel.locator('summary').first().click();
+  await expect(parts.getByTestId('lesson-part-state').first()).toHaveText('all done');
+  await go(page, '#/');
+  await expect(page.getByTestId('home-line-lessons').getByRole('link')).toHaveText(`2 new lessons on ${LINE_E5}`);
 });

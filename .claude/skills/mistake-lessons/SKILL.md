@@ -110,6 +110,7 @@ Anything the app can't read refuses the whole lesson (it is not shown), so run t
    - Text: short and plain, one idea a step, moves in SAN with their numbers ("8. g5", "9...Ne8"), at most
      280 characters (a phone's screen). Clearer and more direct than an idea card: say what to do and
      why, no hedging. Give `speech` where the text would read badly aloud (a list of moves, symbols).
+   - `general`: `true` only on a lesson across chapters, which belongs to no checklist line (PLAN.md §5.327);
    - `anchors`: the position keys of every position he missed that the lesson teaches (they place it
      under the checklist lines), all positions of the lesson's chapter.
    - `source`: what it was made from, in his words ("your misses at 8. g5, 3 of 14 reviews, …").

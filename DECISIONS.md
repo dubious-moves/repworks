@@ -3688,3 +3688,10 @@ The technical calls, each with its reason:
 - **His own lines may get suggestions**, as questions in the list: "Sometimes I probably continue too long where a clickable would be fine."
 - **The judge asking for a reply is no reason by itself to drill it** (my call): the report gives one from the position.
 - **A study with `"limits": "decide"` keeps its practice and its words** (my call).
+
+## Revision of 2026-12-24 (a lesson across chapters: PLAN.md §5.327)
+- **A lesson may be marked `"general": true`: it belongs to no branch.** It is on no checklist line, and stands first on the study's Lessons
+  list, under "Across chapters". Why: the owner, 2026-12-24: "I noticed earlier that move 2/3 lessons that covered all chapters were connected
+  to checklist items (a specific branch), this shouldn't be the case." The format stays `version: 1` (an added, optional field, as `cards`),
+  the code deployed before a lesson has it. My call over working it out from the positions alone: the lessons on ...g6 lie in two chapters
+  and teach one branch, so a session marks it and the check says when a mark is missing.

@@ -57,6 +57,19 @@ test('the parser’s refusals are errors; the anchors against the study; the siz
   ]);
 });
 
+test('a lesson over three chapters is marked general; one that a chapter has whole is not (§5.327)', () => {
+  const key = (line: string) => [...chapterKeys(chapter('Ch0Whole', line))].at(-1)!;
+  const [d5, e5, c5] = ['1. Nc3 d5 2. d4', '1. Nc3 e5 2. Nf3', '1. Nc3 c5 2. d4'].map(key);
+  const chapters = [own, chapter('Ch3KnigE', '1. Nc3 e5 2. Nf3 Nc6'), chapter('Ch4SiciC', '1. Nc3 c5 2. d4 cxd4')];
+  const across = (over: Record<string, unknown>, of = chapters) => staticFindings(lesson(over), of).filter((f) => /ACROSS|"general"/.test(f.text)).map((f) => `${f.level}: ${f.text}`);
+  assert.deepEqual(across({ anchors: [d5, e5, c5] }), ['error: ACROSS CHAPTERS: its anchors lie in 3 chapters (Ch1Jobav, Ch3KnigE, Ch4SiciC) and no one chapter has them all: mark it "general": true, or it stands under the checklist lines of every branch']);
+  assert.deepEqual(across({ anchors: [d5, e5, c5], general: true }), []);
+  // Two chapters are often one branch in two; a chapter that has every anchor makes it that chapter's, however many share some.
+  assert.deepEqual(across({ anchors: [d5, e5] }), []);
+  assert.deepEqual(across({ anchors: [d5, e5, c5] }, [...chapters, chapter('Ch5AllOf', '1. Nc3 d5 (1... e5 2. Nf3) (1... c5 2. d4) 2. d4')]), []);
+  assert.deepEqual(across({ anchors: [d5], general: true }), ['error: "general", but chapter "Ch1Jobav" has all its anchors: it is a branch\'s lesson, and marked it is on no checklist line']);
+});
+
 /** An engine that gives each first move its score (centipawns from White's side). */
 function fake(scores: Record<string, number>): Search {
   const line = (uci: string) => ({ pv: [uci], score: { cp: scores[uci]! } as Score });

@@ -1,15 +1,16 @@
-// The lesson lists by chapter and the home's next line with lessons (PLAN.md §5.320).
+// The lesson lists by chapter and the home's next line with lessons (PLAN.md §5.320), and the lessons across chapters:
+// in a part of their own, on no branch (§5.327).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLesson, type Lesson } from '../../../../src/core/lessons/lesson.ts';
-import { lessonParts, nextLessonLine } from '../../../../src/core/lessons/lists.ts';
+import { branchLessons, lessonParts, nextLessonLine } from '../../../../src/core/lessons/lists.ts';
 import { lessonProgress, type LessonProgress } from '../../../../src/core/lessons/progress.ts';
 import { formatEvent, parseLog, type KnownEvent } from '../../../../src/core/progress/events.ts';
 import { toDeviceEvents } from '../../../../src/core/progress/replay.ts';
 import { LESSON_SID, lessonText } from '../../../support/lessonFixture.ts';
 
-const make = (id: string, chapter: string): Lesson => {
-  const r = parseLesson(lessonText({ id, chapter }));
+const make = (id: string, chapter: string, over: Record<string, unknown> = {}): Lesson => {
+  const r = parseLesson(lessonText({ id, chapter, ...over }));
   if (!r.ok) throw new Error(r.errors.join('; '));
   return r.value;
 };
@@ -41,6 +42,20 @@ test('none opened yet: the first part open; a chapter without lessons takes no r
   const parts = lessonParts([make('x', 'GoneChap'), make('y', 'GoneToo1'), make('b1', B)], [key(A), key(B)], progress({}));
   assert.deepEqual(parts.map((p) => [p.chapter, p.lessons.length, p.open]), [[key(B), 1, true], [undefined, 2, false]]);
   assert.deepEqual(lessonParts([], [key(A)], progress({})), []);
+});
+
+test('across chapters: a part of its own, first, whatever its chapter; no branch has it', () => {
+  const [a1, all, b1, moves] = [make('a1', A), make('all', A, { general: true }), make('b1', B), make('moves', 'GoneChap', { general: true })];
+  const parts = lessonParts([a1, all, b1, moves], [key(A), key(B)], progress({ all: ['done', 3], b1: ['started', 5] }));
+  assert.deepEqual(parts.map((p) => [p.general, p.chapter, p.lessons.map((l) => l.id), p.fresh, p.open]), [
+    [true, undefined, ['all', 'moves'], 1, false],
+    [undefined, key(A), ['a1'], 1, false],
+    [undefined, key(B), ['b1'], 0, true],
+  ]);
+  // Opened last, or nothing opened yet: its part is the open one.
+  assert.deepEqual(lessonParts([a1, all], [key(A)], progress({ a1: ['done', 3], all: ['done', 8] })).map((p) => p.open), [true, false]);
+  assert.deepEqual(lessonParts([a1, all], [key(A)], progress({})).map((p) => p.open), [true, false]);
+  assert.deepEqual(branchLessons([a1, all, b1, moves]).map((l) => l.id), ['a1', 'b1']);
 });
 
 test('opened last: the latest start, whatever was answered or finished after it', () => {

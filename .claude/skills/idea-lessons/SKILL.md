@@ -49,6 +49,8 @@ repertoire's, its `chapter` the chapter holding most of its positions, its `side
 - **`summary`**: one plain sentence holding the whole rule. It stands on the back of every card the lesson
   names, in place of the card's long text, so it must be true for each of them and read without the lesson.
 - **`source`**: the cards it was made from ("idea cards 1, 1b, 2 and 2b of 1. Nc3 Jobava Ideas").
+- **`general`**: `true` on a lesson across chapters ("Moves 2 and 3 against everything"), left out on every other: it is then
+  on no checklist line, since a line is one branch, and stands first on the study's list (PLAN.md §5.327). The check asks for it.
 - **`anchors`**: the position key (a FEN's first four fields) of every "your move" position that is a position
   of the repertoire study; and, for a card a session linked to a line (`idea-links/<study id>.json`), nothing
   more: the app finds the lesson by the card.

@@ -99,6 +99,9 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   validate-data and `audit.ts scan`. A wrong move of ours is shown only as a mistake line (`"mistake": true`, a red banner in the app) and only
   when he played it twice or more (§5.306); the check refuses the rest.
 
+- A lesson across chapters (moves 2 and 3 against everything) has `"general": true` (PLAN.md §5.327): it is on no checklist line, which is
+  one branch, and first on the study's list. `check.ts` names one without the mark (ACROSS CHAPTERS).
+
 - A lesson's rule against the study (PLAN.md §5.324): where it can be said in the form at the head of `scripts/lessons/rule-check.ts`, write it to
   `notes/<study id>/lesson-rules/<lesson id>.txt` in the data repo; `check.ts` then names every position where the study plays something else
   (WIDER THAN THE MOVES, an error: narrow the summary or name the exception).

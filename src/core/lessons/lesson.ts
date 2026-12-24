@@ -9,6 +9,7 @@
 //     "title": "…", "summary": "one line", "side": "white" | "black",
 //     "anchors": ["<position key>", …], "source": "your misses at …", "created": "YYYY-MM-DD",
 //     "cards": ["<deck study id>/<chapter id>", …]?,   an idea lesson (PLAN.md §5.311): the idea cards it teaches
+//     "general": true?,       a lesson across chapters (PLAN.md §5.327): on no checklist line, first on the study's list
 //     "steps": [ {
 //        "fen": "<FEN>"?,            the position set afresh; else the previous step's end (the start for the first)
 //        "moves": "5. Bf4 Nh5"?,     SAN played on from there without animation (move numbers may be written)
@@ -136,6 +137,8 @@ export interface Lesson {
   created: string;
   /** The idea cards it teaches (§5.311): none for a lesson made from his misses. */
   cards: LessonCard[];
+  /** It covers several chapters (§5.327): no branch's lesson, so on no checklist line; first on the study's list, in a part of its own. */
+  general?: true;
   steps: LessonStep[];
 }
 
@@ -144,7 +147,7 @@ export const isIdeaLesson = (lesson: Lesson): boolean => lesson.cards.length > 0
 /** The most cards a lesson names. */
 export const MAX_CARDS = 12;
 
-const KEYS = new Set(['version', 'id', 'study', 'chapter', 'title', 'summary', 'side', 'anchors', 'source', 'created', 'cards', 'steps']);
+const KEYS = new Set(['version', 'id', 'study', 'chapter', 'title', 'summary', 'side', 'anchors', 'source', 'created', 'cards', 'general', 'steps']);
 const STEP_KEYS = new Set(['fen', 'moves', 'move', 'arrows', 'circles', 'highlight', 'dim', 'focus', 'hide', 'text', 'speech', 'ask', 'mistake']);
 const ASK_KEYS = new Set(['moves', 'hint', 'wrong']);
 const BRUSH: Record<string, Brush> = { G: 'green', R: 'red', B: 'blue', Y: 'yellow' };
@@ -401,6 +404,7 @@ export function parseLesson(text: string, where?: { sid: string; id: string }): 
   if (!Array.isArray(o['anchors']) || !o['anchors'].length || !o['anchors'].every((a) => typeof a === 'string' && KEY.test(a) && positionOf(`${a} 0 1`))) errors.push('anchors must be a list of position keys (a FEN\'s first four fields), at least one');
   if (!isText(o['source'], 300)) errors.push('source must be a text of 1 to 300 characters');
   if (typeof o['created'] !== 'string' || !DAY.test(o['created'])) errors.push('created must be a day, YYYY-MM-DD');
+  if (o['general'] !== undefined && o['general'] !== true) errors.push('general must be true (or left out)');
   const cards: LessonCard[] = [];
   if (o['cards'] !== undefined) {
     const list = o['cards'];
@@ -445,6 +449,7 @@ export function parseLesson(text: string, where?: { sid: string; id: string }): 
       source: o['source'] as string,
       created: o['created'] as string,
       cards,
+      ...(o['general'] === true ? { general: true as const } : {}),
       steps,
     },
   };

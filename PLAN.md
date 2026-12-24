@@ -19719,3 +19719,26 @@ suggestions. Sometimes I probably continue too long where a clickable would be f
 replies only a limit speaks against, and the help. No verdict, count, target or exit code changed. A position with three or more
 single-move branches stays a miss of `judge --check` while the question waits; the report names it and the push goes on. A study with
 `"limits": "decide"` gets the words it had. Tests: `auditLimits.test.ts`.
+
+#### 5.327 A lesson across chapters is on no checklist line (the owner, 2026-12-24, built)
+
+His words: "I noticed earlier that move 2/3 lessons that covered all chapters were connected to checklist items (a specific branch), this
+shouldn't be the case." A checklist line shows every lesson with an anchor on its lines, the lead-up included, or naming one of its idea
+cards. A lesson about moves 2 and 3 has an anchor in many branches: "Bf4, f3 or e4?" stood under 16 of his 22 lines, "Moves 2 and 3
+against everything" under 7.
+
+- **The mark**: `"general": true` in the lesson's file (optional; only a session writes it). An app from before this refuses a lesson with a
+  field it does not know, so the code is deployed before a lesson is marked.
+- **Where it shows**: first in the study page's Lessons list, in a part of its own, "Across chapters", its count and what is new in the
+  part's head as a chapter's; that part is the open one while no lesson has been opened, or after one of it was opened last. On no checklist
+  line, so not in a line's count nor on the home as the next line's, and not on the home as a lesson made from his misses. An idea card it
+  names still offers it, and a session's end still names it for a move missed.
+- **His progress** is by the lesson's id, which stays. The checklist's lines and ticks are not touched.
+- **The check** (`scripts/lessons/check.ts`, ACROSS CHAPTERS, an error): a lesson whose anchors lie in 3 chapters or more, no one chapter
+  having them all, is marked. A mark on a lesson one chapter has whole is an error too: it would be missing from its branch. Two chapters are
+  no sign: the lessons on ...g6 have anchors in two and teach one branch. A chapter's own plan ("The plan against 1...c5") stays on the
+  chapter's lines, though some of its positions are met in other chapters too.
+
+**As built**: `general` in `src/core/lessons/lesson.ts`; `branchLessons`, `lessonParts` in `lists.ts`; `lessonsWaiting` in `progress.ts`;
+`lessonsOnPositions` in `src/app/lessons.ts`; `src/ui/Lessons.tsx`; `staticFindings` in `scripts/lessons/check-lib.ts`. Tests: `lists.test.ts`,
+`lesson.test.ts`, `lessonsCheck.test.ts`, `lessonLists.spec.ts` (desktop and an emulated phone). Not checked: his devices.

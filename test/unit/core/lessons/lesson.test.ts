@@ -443,3 +443,15 @@ test('validate-data: an idea lesson’s card the repo lacks is a warning', () =>
     "idea card Deck9Non/Card1Ide isn't in the repo: the lesson is offered on no card for it",
   ]);
 });
+
+test('a lesson across chapters (§5.327): read, refused when not true, and not named on the home as one of his misses', () => {
+  assert.equal(lesson().general, undefined);
+  const marked = read({ general: true });
+  assert.ok(marked.ok);
+  const general = marked.value;
+  assert.equal(general.general, true);
+  assert.deepEqual(errorsOf(read({ general: false })), ['general must be true (or left out)']);
+  const branch = lesson();
+  const waiting = lessonsWaiting([general, branch], () => ({ mark: 'new', finished: 0, answers: new Map() }), new Set([general, branch]));
+  assert.deepEqual([waiting.fresh, waiting.later, waiting.due], [[branch], [general], []]);
+});

@@ -67,6 +67,8 @@ export function chapterKeys(chapter: Chapter): Set<string> {
 export const STEPS_MIN = 6;
 export const STEPS_MAX = 15;
 export const TEXT_LONG = 280;
+/** In how many chapters a lesson's anchors lie, no one having them all, before it is one across chapters: two are often one branch in two chapters. */
+export const SPANS = 3;
 
 /** What the parser doesn't refuse but a session should look at: the anchors against the study, the sizes. */
 export function staticFindings(lesson: Lesson, chapters: readonly Chapter[]): Finding[] {
@@ -81,6 +83,12 @@ export function staticFindings(lesson: Lesson, chapters: readonly Chapter[]): Fi
     if (elsewhere) out.push({ level: 'warning', text: `anchor ${a} is a position of chapter "${chapterName(elsewhere.c)}", not of the lesson's own` });
     else out.push({ level: 'error', text: `anchor ${a} is no position of study ${lesson.study}: the lesson would show under no checklist line` });
   }
+  // Across chapters or of one branch (§5.327): a checklist line shows every lesson with a position on it, so one over several chapters is marked.
+  const all = [...(own ? [{ c: own, keys: ownKeys }] : []), ...others];
+  const holding = all.filter((o) => lesson.anchors.some((a) => o.keys.has(a)));
+  const whole = all.find((o) => lesson.anchors.every((a) => o.keys.has(a)));
+  if (!lesson.general && !whole && holding.length >= SPANS) out.push({ level: 'error', text: `ACROSS CHAPTERS: its anchors lie in ${holding.length} chapters (${holding.map((o) => chapterName(o.c)).join(', ')}) and no one chapter has them all: mark it "general": true, or it stands under the checklist lines of every branch` });
+  if (lesson.general && whole) out.push({ level: 'error', text: `"general", but chapter "${chapterName(whole.c)}" has all its anchors: it is a branch's lesson, and marked it is on no checklist line` });
   if (lesson.steps.length < STEPS_MIN || lesson.steps.length > STEPS_MAX) out.push({ level: 'warning', text: `${lesson.steps.length} steps: a lesson has ${STEPS_MIN} to ${STEPS_MAX}` });
   if (!lesson.steps.some((s) => s.ask)) out.push({ level: 'warning', text: 'no "your move" step: a lesson ends with the positions he missed, asked' });
   lesson.steps.forEach((s, i) => {

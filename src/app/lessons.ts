@@ -6,7 +6,7 @@ import { isIdeaLesson, type Lesson } from '../core/lessons/lesson.ts';
 import { cardRef, cardsNotIn, cardsOfLesson, ideaLessonsFirst, lessonsForCard, namesCard } from '../core/lessons/ideas.ts';
 import type { Idea } from '../core/ideas/cards.ts';
 import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, type LessonProgress } from '../core/lessons/progress.ts';
-import { lessonParts, type LessonPart } from '../core/lessons/lists.ts';
+import { branchLessons, lessonParts, type LessonPart } from '../core/lessons/lists.ts';
 import { keyFen } from '../core/chess/positionKey.ts';
 import { SILENT, type Speaker } from '../core/lessons/speaker.ts';
 import { PACE_FACTOR, type Pace } from '../core/lessons/player.ts';
@@ -116,12 +116,13 @@ export function lessonsShownOn(sid: string): Lesson[] {
 
 /**
  * A checklist line's lessons: those with an anchor among its positions, and those that name one of its
- * idea cards (a card a session linked to the line has no position on it, §5.276). The idea lessons first.
+ * idea cards (a card a session linked to the line has no position on it, §5.276). The idea lessons first. A lesson
+ * across chapters is none of them (§5.327): a line is one branch.
  */
 export function lessonsOnPositions(sid: string, positions: ReadonlySet<string>, ideas: readonly Idea[] = []): Lesson[] {
   const at = lessonsAt(lessonsOf(sid), positions);
   const named = allLessons.value.filter((l) => !at.includes(l) && ideas.some((i) => namesCard(l, cardRef(i))));
-  return ideaLessonsFirst([...at, ...named]);
+  return branchLessons(ideaLessonsFirst([...at, ...named]));
 }
 
 /** The lessons that teach an idea card (§5.311): those naming it first, then those anchored at its position. */
@@ -147,7 +148,7 @@ export const lessonsForMissesNow = (): Lesson[] => missedSince(decidingNow() - 1
 /** The lessons new or due across studies: the home's card. */
 export const lessonsWaitingNow = computed(() => lessonsWaiting(allLessons.value, progressOf, new Set(missedSince(-Infinity))));
 
-/** A study page's lessons by chapter (§5.320): the study's own chapters in its order, then other studies' (a deck's page). */
+/** A study page's lessons by chapter (§5.320), those across chapters first (§5.327): the study's own chapters in its order, then other studies' (a deck's page). */
 export function lessonPartsOn(sid: string): LessonPart[] {
   const chapters = [...(trainData.value?.chapters.keys() ?? [])];
   const own = (k: string) => k.startsWith(`${sid}/`);

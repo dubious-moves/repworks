@@ -1,5 +1,6 @@
 // Where lessons show (PLAN.md §5.304): the study page's Lessons list (folded, its new ones counted, in
-// parts by chapter with the one he works in open, §5.320), a
+// parts by chapter with the one he works in open, §5.320, the lessons across chapters first, which are on no
+// checklist line, §5.327), a
 // checklist line's lessons (those whose anchor is on its lines, before its idea cards: his order is
 // ideas, then lines, then storm and practice, and a lesson teaches the ideas he missed), and the home's
 // card of the lessons new or due again, until opened. Each row opens the lesson. Idea lessons (§5.311,
@@ -65,9 +66,9 @@ function ChapterLessons(props: { part: LessonPart }) {
   const chapter = part.chapter && trainData.value?.chapters.get(part.chapter);
   const words = part.done ? 'all done' : waitingWords(part.fresh, part.due);
   return (
-    <details class="lesson-part" data-testid="lesson-part" data-chapter={part.chapter} open={part.open}>
+    <details class="lesson-part" data-testid="lesson-part" data-chapter={part.chapter} data-general={part.general} open={part.open}>
       <summary>
-        <span data-testid="lesson-part-name">{(chapter && header(chapter, 'ChapterName')) || 'Other lessons'}</span> <span class="muted">{part.lessons.length}</span>
+        <span data-testid="lesson-part-name">{part.general ? 'Across chapters' : (chapter && header(chapter, 'ChapterName')) || 'Other lessons'}</span> <span class="muted">{part.lessons.length}</span>
         {words && (
           <>
             <span class="muted"> · </span>
@@ -100,7 +101,7 @@ export function LessonsPanel(props: { sid: string }) {
           </span>
         )}
       </summary>
-      {parts.length === 1 ? <LessonRows lessons={parts[0]!.lessons} /> : parts.map((p) => <ChapterLessons key={p.chapter ?? ''} part={p} />)}
+      {parts.length === 1 ? <LessonRows lessons={parts[0]!.lessons} /> : parts.map((p) => <ChapterLessons key={p.general ? 'general' : (p.chapter ?? '')} part={p} />)}
       {notes.map((n) => (
         <p key={n} class="muted lesson-note" data-testid="lesson-note">
           {n}

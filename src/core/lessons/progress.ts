@@ -127,7 +127,8 @@ export function lessonOrder(lessons: readonly Lesson[]): Lesson[] {
 /**
  * The lessons that want him now, across studies: those made from his misses (`missed`: they teach a move he has
  * missed) that are new, and those due again. The other new ones are `later`: idea lessons (§5.311), and lessons of
- * a chapter he hasn't trained yet. They are learned line by line, so the home doesn't name them (§5.320).
+ * a chapter he hasn't trained yet. They are learned line by line, so the home doesn't name them (§5.320); nor a
+ * lesson across chapters (§5.327), whose place is the study's list.
  */
 export function lessonsWaiting(lessons: readonly Lesson[], progressOf: (l: Lesson) => LessonProgress, missed: ReadonlySet<Lesson>): { fresh: Lesson[]; due: Lesson[]; later: Lesson[] } {
   const fresh: Lesson[] = [];
@@ -135,7 +136,7 @@ export function lessonsWaiting(lessons: readonly Lesson[], progressOf: (l: Lesso
   const later: Lesson[] = [];
   for (const l of lessonOrder(lessons)) {
     const mark = progressOf(l).mark;
-    if (mark === 'new') (!isIdeaLesson(l) && missed.has(l) ? fresh : later).push(l);
+    if (mark === 'new') (!isIdeaLesson(l) && !l.general && missed.has(l) ? fresh : later).push(l);
     else if (mark === 'due') due.push(l);
   }
   return { fresh, due, later };

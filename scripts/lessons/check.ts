@@ -15,6 +15,10 @@
 // why not), a named wrong move less than 5 under the answer (NOT WORSE). Exit 1 with an error, 0 otherwise
 // (warnings are read, not obeyed blindly); 2 when the command itself can't run.
 //
+// Lessons across chapters (PLAN.md §5.327): one whose anchors lie in 3 chapters or more, no one chapter having them all, is marked
+// `"general": true` (ACROSS CHAPTERS, an error without it): it is on no checklist line, and first on the study's list. The mark on a
+// lesson one chapter has whole is an error too: it would be missing from its branch.
+//
 // Mistake lines (PLAN.md §5.306): a move of ours in a step not marked `mistake` that is not the repertoire's
 // move there (NOT THE REPERTOIRE), a mistake line whose move is the repertoire's, a step that goes on from a
 // mistake line's position unmarked and without a fen, and a mistake line whose wrong move he played in fewer

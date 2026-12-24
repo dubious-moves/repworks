@@ -2951,3 +2951,8 @@ For the next batch on your PC (Windows): the session reports these, you need do 
 - "Learn these" should ask only the moves missed; the day and score should stand on the line on your other device after a sync.
 - "You know N% of what you meet here": does it agree with your own feeling for the branch?
 - With the Chessnut board: does it follow the test, and light our move after a miss?
+
+### Lessons across chapters (PLAN.md §5.327)
+
+- "Bf4, f3 or e4?" and "Moves 2 and 3 against everything" should be gone from every checklist line, and stand first in the study
+  page's Lessons list, under "Across chapters", with their marks as before. A line's own lessons should all still be there.
