@@ -53,9 +53,26 @@ test('each other move of ours at a position has its own words', () => {
 });
 
 test('a text names our move by its SAN, not by the opponent’s move to the same square', () => {
-  assert.equal(namesMove('Then 7...Nxe5 wins it.', 'Nxe5'), false);
-  assert.equal(namesMove('Better is Nxe5+ now.', 'Ne5'), true);
-  assert.equal(namesMove('The knight on e5 is loose.', 'Ne5'), false);
+  assert.equal(namesMove('Then 7...Nxe5 wins it.', 'Nxe5', 'white'), false);
+  assert.equal(namesMove('Better is Nxe5+ now.', 'Ne5', 'white'), true);
+  assert.equal(namesMove('The knight on e5 is loose.', 'Ne5', 'white'), false);
+});
+
+test('with Black, a move with its number and one dot is White’s, and one with three is ours', () => {
+  assert.equal(namesMove('Then 7. Nxe5 wins it.', 'Nxe5', 'black'), false);
+  assert.equal(namesMove('Then 7. Nxe5 wins it.', 'Nxe5', 'white'), true);
+  assert.equal(namesMove('Better is 7...Nxe5 now.', 'Nxe5', 'black'), true);
+  assert.equal(namesMove('Better is ...e5 now.', 'e5', 'black'), true);
+  assert.equal(namesMove('After 7. d4 Nxe5 it is lost.', 'Nxe5', 'black'), true);
+  // After 1. a3: ours is 1...e5; 1...h6 was played.
+  const key = 'rnbqkbnr/pppppppp/8/8/8/P7/1PPPPPPP/RNBQKBNR b KQkq -';
+  const said = (text: string) => {
+    const r = read({ ...file({}), positions: { [key]: { ours: 'e7e5', wrong: { h7h6: { text } } } } });
+    assert.ok(r.ok);
+    return r.value.problems.join('\n');
+  };
+  assert.match(said('1...e5 takes the centre.'), /names our move e5/);
+  assert.equal(said('It lets White play 2. e4 and 3. e5.'), '');
 });
 
 test('how much weaker is a word from the win% lost', () => {

@@ -281,3 +281,25 @@ test('no games: done at once; nine of ten passes, and all of fewer than ten', ()
   assert.ok(!passes({ g: 10, ok: 8 }));
   assert.ok(!passes({ g: 7, ok: 6 }));
 });
+
+test('a study of Black’s: a game starts with White’s move, and our answers are asked', () => {
+  const black = parseChapterFile('[Orientation "black"]\n\n1. a3 (1. h3 d5) 1... e5 2. h3 (2. b3 d5) 2... d5 *\n', 'Chapter1');
+  if (!black.ok) throw new Error(black.reason);
+  const index = indexStudies([{ sid: SID, kind: 'repertoire', chapters: [black.chapter] }]);
+  const states = new Map<string, CardState>(index.lines.flatMap((l) => l.cards).map((c) => [c, taught]));
+  const start = positionKeyOf(Chess.default());
+  const graph = studyGraph(index, states, { sid: SID, side: 'b' }, new Map([[start, new Map([['a3', 0.6], ['h3', 0.2]])]]));
+  const ways = testWays(graph, { key: after('a3 e5'), leavesOut: () => false });
+  assert.deepEqual(ways.map((w) => [text(w), w.inBranch]).sort(), [[ucis('a3 e5 b3 d5').join(' '), true], [ucis('a3 e5 h3 d5').join(' '), true], [ucis('h3 d5').join(' '), false]]);
+  const games = drawGames(graph, undefined, seeded(3));
+  assert.equal(games.length, 3);
+  const run = new FinalTestRun({ graph, games: [{ moves: ucis('h3 d5'), inBranch: false }], random: seeded(1), due: () => false, alternatives: new Set(), suspended: () => false });
+  let effects = run.send({ type: 'start', now });
+  assert.equal(run.view.phase, 'wait');
+  const wait = effects.find((e) => e.type === 'wait')!;
+  effects = run.send({ type: 'tick', id: (wait as { id: number }).id, now });
+  assert.deepEqual([run.view.phase, run.view.last?.by, run.view.position.turn], ['ask', 'other', 'black']);
+  run.send({ type: 'move', uci: ucis('h3 d5')[1]!, now });
+  assert.equal(run.view.clean, 1);
+  assert.equal(neededShare(neededAt(graph, reachOf(graph))), 1);
+});

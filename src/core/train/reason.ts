@@ -107,7 +107,7 @@ export function reasonFor(of: ReasonOf): Reason {
   const known = at?.wrong.get(of.uci);
   const line = known?.line ?? [];
   const lesson = lessonSays(of.lessons, of.key, of.uci);
-  const lessonNames = lesson !== undefined && namesMove(lesson, of.ours.san);
+  const lessonNames = lesson !== undefined && namesMove(lesson, of.ours.san, of.side);
   const look = lookFor(of, known?.twin);
   const reply = replyWords(line, known?.size, of.moveNo, of.side);
   const withReply = (text: string) => (reply ? `${text} ${reply}` : text);

@@ -340,7 +340,7 @@ export function entryProblems(st: WhyStudy, e: Entry): string[] {
     if (own.some((m) => bare(m.san) === bare(w.san))) out.push(`x ${w.san}: the study plays it there`);
     const bad = pos.clone();
     bad.play(move);
-    if (w.now && namesMove(w.now.text, e.ours)) out.push(`x ${w.san}: it names our move ${e.ours}`);
+    if (w.now && namesMove(w.now.text, e.ours, st.side)) out.push(`x ${w.san}: it names our move ${e.ours}`);
     say(`x ${w.san}`, w.now, [bad, pos]);
     say(`x ${w.san}, then`, w.then, [pos, after, bad]);
     if (w.twin) {

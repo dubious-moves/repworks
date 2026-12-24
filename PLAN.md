@@ -19629,6 +19629,11 @@ not, or dropped, is left alone. Of the first 68 the second reader objected to 14
 
 The final test's list of misses (§5.321) says why each was wrong in the same words.
 
+**A study of Black's** (2026-12-25): the first reasons for one. One place read them as White's: the check that no sentence names our move
+left out every move written "6...e5" as the opponent's, and read White's "7. Nxe5" as ours. `namesMove` takes the side now, in the scripts,
+in the file's reading and where a lesson's answer waits for our move. `why.ts`, `replies.ts`, the final test and the lesson order needed no change;
+each has a test with a Black study.
+
 Tests: `why.test.ts` (the file; the scripts), `whySaved.test.ts`, `nearby.test.ts`, `twins.test.ts`, `why.spec.ts` and `twins.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy
 of his study. Not checked: his devices.
 

@@ -73,3 +73,12 @@ test('a Black study counts White’s moves from the start', () => {
   const counted = countReplies(indexOf('1. e4 c5 (1... e5) *', 'black'), SID, (key) => answers.get(key));
   assert.deepEqual([...counted.positions].map(([key, shares]) => [key, Object.fromEntries(shares)]), [[start, { e4: 0.6 }]]);
 });
+
+test('with Black the start is a position of White’s: its first moves are counted', () => {
+  const index = indexOf('1. a3 (1. h3 d5) 1... e5 2. h3 d5', 'black');
+  const start = positionKeyOf(Chess.default());
+  const answers = new Map([[start, games(1000, { a3: 100, h3: 50, e4: 850 })]]);
+  const counted = countReplies(index, SID, (key) => answers.get(key));
+  assert.deepEqual([...counted.positions].map(([key, shares]) => [key, Object.fromEntries(shares)]), [[start, { a3: 0.1, h3: 0.05 }]]);
+  assert.deepEqual(counted.missing, [{ key: after('a3 e5'), reach: 0.1 }]);
+});

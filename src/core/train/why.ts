@@ -62,15 +62,19 @@ export const sizeOf = (lost: number): WhySize => (lost <= 2 ? 'good' : lost <= 5
 /** Win% for the side a score is seen from (Lichess's curve). */
 export const winOf = (s: { cp?: number | null; mate?: number | null }): number => (s.mate != null ? (s.mate > 0 ? 100 : 0) : 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * Math.max(-1000, Math.min(1000, s.cp ?? 0)))) - 1));
 
+/** A move written with its number: Black's "6...e5" (or "...e5"), White's "7. d4". */
+const BLACKS = /\d+\.\.\.\s*\S+|\.\.\.\s*\S+/g;
+const WHITES = /\d+\.(?!\.)\s*\S+/g;
+
 /**
- * Whether a text names a move (its SAN without x, + and #), the opponent's moves written with "..." left out.
- * A pawn move is named by its square alone only where it stands as a move ("8. d4", "play d4"), which this reads as naming too.
+ * Whether a text names a move of ours (its SAN without x, + and #), the opponent's moves left out: with White those
+ * written with "...", with Black those with a number and one dot. A pawn move is named by its square alone only where it stands as a move ("8. d4", "play d4"), which this reads as naming too.
  */
-export function namesMove(text: string, san: string): boolean {
+export function namesMove(text: string, san: string, side: 'white' | 'black'): boolean {
   const bare = (s: string) => s.replace(/[x+#!?=.,;:]/g, '');
   const want = bare(san);
   return text
-    .replace(/\d+\.\.\.\s*\S+|\.\.\.\s*\S+/g, ' ')
+    .replace(side === 'white' ? BLACKS : WHITES, ' ')
     .split(/[^A-Za-z0-9+#=x-]+/)
     .some((w) => bare(w) === want);
 }
@@ -175,7 +179,7 @@ export function parseWhyFile(text: string, sid: string, cid: string): Parsed<Why
         else bad(`${where}line must be legal moves after it`);
       }
       const now = words(w, 'text', where);
-      if (now && namesMove(now, oursSan)) bad(`${where}text names our move ${oursSan}`);
+      if (now && namesMove(now, oursSan, pos.turn)) bad(`${where}text names our move ${oursSan}`);
       else if (now) item.text = now;
       const then = words(w, 'then', where);
       if (then) item.then = then;
