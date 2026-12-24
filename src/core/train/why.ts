@@ -4,6 +4,7 @@
 //     "<position key>": {
 //       "ours": "e1c1",             our move the entry was made for: when the study plays another now, it is skipped
 //       "for": "…"?,                what our move is for: shown once it is on the board (a miss answered, a move taught)
+//       "others": { "h2h4": "…" }?, the same for each other move of ours the study has there (an alternative, §5.283)
 //       "wrong": { "g2g4": {
 //         "size": "good" | "playable" | "weaker" | "mistake" ?,   how much weaker, worked out by the script (win% at fixed nodes)
 //         "line": "e5 dxe5 Nxe5"?,  what the board can play after the wrong move, the opponent's best reply first
@@ -43,6 +44,8 @@ export interface WhyPosition {
   /** Standard UCI. */
   ours: string;
   for?: string;
+  /** What each other move of ours there is for, by its standard UCI. */
+  others: Map<string, string>;
   wrong: Map<string, WhyWrong>;
 }
 export interface WhyFile {
@@ -134,9 +137,16 @@ export function parseWhyFile(text: string, sid: string, cid: string): Parsed<Why
       bad('ours must be a legal move in standard UCI');
       continue;
     }
-    const at: WhyPosition = { key: key as PositionKey, ours, wrong: new Map() };
+    const at: WhyPosition = { key: key as PositionKey, ours, others: new Map(), wrong: new Map() };
     const forWords = words(entry, 'for');
     if (forWords) at.for = forWords;
+    const others = entry['others'];
+    if (others !== undefined && !isObject(others)) bad('others must be an object');
+    for (const uci of Object.keys(isObject(others) ? others : {})) {
+      const said = words(others as Record<string, unknown>, uci, 'others ');
+      if (uciOf(uci) !== uci || uci === ours) bad(`others ${uci}: not a legal move other than ours`);
+      else if (said) at.others.set(uci, said);
+    }
     const oursSan = makeSan(pos, parseUciMove(pos, ours)!);
     const wrong = entry['wrong'];
     if (wrong !== undefined && !isObject(wrong)) bad('wrong must be an object');
@@ -178,7 +188,7 @@ export function parseWhyFile(text: string, sid: string, cid: string): Parsed<Why
       }
       at.wrong.set(uci, item);
     }
-    if (at.for || at.wrong.size) out.positions.set(at.key, at);
+    if (at.for || at.others.size || at.wrong.size) out.positions.set(at.key, at);
   }
   return { ok: true, value: out };
 }

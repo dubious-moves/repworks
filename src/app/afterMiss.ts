@@ -9,7 +9,7 @@ import { isNormal } from 'chessops/types';
 import type { Position } from 'chessops/chess';
 import { positionKeyOf, type PositionKey } from '../core/chess/positionKey.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
-import { measuredReason, reasonFor, whyAt, type Reason } from '../core/train/reason.ts';
+import { measuredReason, reasonFor, whyFor, type Reason } from '../core/train/reason.ts';
 import { sizeOf, winOf, type WhySize } from '../core/train/why.ts';
 import { analyseForGrade, endStormEngine } from './stormEngine.ts';
 import { session, type SessionView, type TrainData } from './train.ts';
@@ -80,7 +80,7 @@ function reasonOfTaught(s: SessionView): MissReason | undefined {
   const ours = oursHere(s);
   if (!pos || !ours || !s.line) return undefined;
   const key = positionKeyOf(pos);
-  const text = whyAt(whyOf(s), key, ours.uci)?.for;
+  const text = whyFor(whyOf(s), key, ours.uci);
   return text ? { key, ply: s.path.length, side: s.side, position: pos, uci: ours.uci, san: ours.san, reason: { from: 'written', text: '', then: text, line: [] }, stage: 'then' } : undefined;
 }
 
@@ -88,8 +88,15 @@ let lineOn: SessionView['line'];
 effect(() => {
   const s = session.value;
   const was = missReason.peek();
-  if (!s || s.done || !s.line) {
+  if (!s || !s.line) {
     if (was) missReason.value = undefined;
+    return;
+  }
+  // The line's last move ended the session: what it was for is still said, under the position it made.
+  if (s.done) {
+    const past = was && lineOn === s.line ? s.path.length - was.ply : 0;
+    if (was && (past < 1 || past > 2 || !was.reason.then)) missReason.value = undefined;
+    else if (was?.stage === 'now') missReason.value = { ...was, stage: 'then' };
     return;
   }
   // A line from the comments on the board (§5.98): the reason waits, unseen.

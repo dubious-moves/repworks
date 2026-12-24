@@ -19601,7 +19601,9 @@ can say what went wrong, and a session can write the rest.
 
 **The file**, `why/<sid>/<cid>.json` (`core/train/why.ts` says its form), written only by a session: by position, our move, what it is for,
 and by wrong move its size, the line played, the sentence, what is said after, and the look-alike. An entry made for another move of ours
-than the study plays now is not said, so a changed repertoire can't be explained with an old reason.
+than the study plays now is not said, so a changed repertoire can't be explained with an old reason. Where the study has two moves of ours
+(§5.283) each has its own words of what it is for (`others`, 2026-12-24: seven sentences had been said at the other move). At the last
+move of a line that ends the session, what it is for stays under the board beside "Line played".
 
 **Its making** (`scripts/why/`): the sentences are written in `notes/<sid>/why/*.txt` in the data repo, each with its claims under it, and
 `why.ts build` tests every claim on the board, the study and Stockfish 19 before it writes the file: of forty first drafts twelve had held a

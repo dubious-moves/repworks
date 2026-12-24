@@ -60,6 +60,12 @@ export function whyAt(why: readonly WhyFile[], key: PositionKey, ours: string): 
   return undefined;
 }
 
+/** What our move there is for: the study's first move's words, or another's of ours. */
+export function whyFor(why: readonly WhyFile[], key: PositionKey, ours: string): string | undefined {
+  const main = whyAt(why, key, ours)?.for;
+  return main ?? why.map((f) => f.positions.get(key)?.others.get(ours)).find((t) => t !== undefined);
+}
+
 /** A FEN's position key without its en passant square: a lesson's FEN may name one no pawn can take on. */
 const placeOf = (fen: string) => fen.split(' ').slice(0, 3).join(' ');
 
@@ -119,7 +125,7 @@ export function reasonFor(of: ReasonOf): Reason {
             : reply
               ? { from: 'reply', text: reply }
               : { from: 'none', text: '' };
-  const then = known?.then ?? (lessonNames ? lesson : undefined) ?? at?.for;
+  const then = known?.then ?? (lessonNames ? lesson : undefined) ?? whyFor(of.why, of.key, of.ours.uci);
   return { ...said, line, ...(known?.size ? { size: known.size } : {}), ...(then ? { then } : {}), ...(look ? { look } : {}) };
 }
 

@@ -19,8 +19,8 @@ function WhyNote(props: { s: SessionView }) {
   const r = missReason.value;
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [r?.n, r?.stage, r?.key]);
-  if (props.s.done) return null;
   const shown = r && !props.s.aside ? r : undefined;
+  if (props.s.done && !shown) return null;
   const now = shown?.stage === 'now';
   const text = !shown ? '' : now ? shown.reason.text : (shown.reason.then ?? '');
   // The checklist's look-alikes: what sets this position apart from the one before it.

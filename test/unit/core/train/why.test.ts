@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { namesMove, parseWhyFile, sizeOf, winOf } from '../../../../src/core/train/why.ts';
+import { whyFor } from '../../../../src/core/train/reason.ts';
 
 // After 1. Nc3 d5: ours is 2. d4; 2. e3 was played.
 const KEY = 'rnbqkbnr/ppp1pppp/8/3p4/8/2N5/PPPPPPPP/R1BQKBNR w KQkq -';
@@ -37,6 +38,18 @@ test('what cannot be read of an entry is left out and named, the rest kept', () 
   const kept = read(file({ ours: 'd2d4', wrong: { e2e3: { size: 'weaker', line: 'e4 e5' } } }));
   assert.ok(kept.ok);
   assert.equal(kept.value.positions.get(KEY as never)!.wrong.get('e2e3')!.size, 'weaker');
+});
+
+test('each other move of ours at a position has its own words', () => {
+  const r = read(file({ ours: 'd2d4', for: 'It takes the centre.', others: { e2e4: 'It opens the bishop’s way.', d2d4: 'x', e2e5: 'x' } }));
+  assert.ok(r.ok);
+  const why = [r.value];
+  assert.equal(whyFor(why, KEY as never, 'd2d4'), 'It takes the centre.');
+  assert.equal(whyFor(why, KEY as never, 'e2e4'), 'It opens the bishop’s way.');
+  assert.equal(whyFor(why, KEY as never, 'g2g3'), undefined);
+  assert.match(r.value.problems.join('\n'), /others d2d4: not a legal move other than ours[\s\S]*others e2e5/);
+  const alone = read(file({ ours: 'd2d4', others: { e2e4: 'It opens the bishop’s way.' } }));
+  assert.equal(alone.ok && alone.value.positions.size, 1);
 });
 
 test('a text names our move by its SAN, not by the opponent’s move to the same square', () => {

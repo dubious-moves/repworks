@@ -12,6 +12,7 @@ import { serveSite, type SiteServer } from './server.ts';
 
 const DAY = new Date('2026-12-01T10:00:00Z');
 const E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -';
+const LAST = 'rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq -';
 const AFTER_D6 = 'rnbqkbnr/ppp1pppp/3p4/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -';
 const AFTER_C5 = 'rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -';
 
@@ -27,7 +28,7 @@ const WHY = {
   version: 1,
   study: 'Rep0Najd',
   chapter: 'Ch1Najdf',
-  positions: { [E4]: { ours: 'c7c5', for: 'The c-pawn takes aim at d4.', wrong: { e7e5: { size: 'playable', line: 'Nf3 Nc6', text: '2. Nf3 hits the e5-pawn at once.' } } } },
+  positions: { [E4]: { ours: 'c7c5', for: 'The c-pawn takes aim at d4.', wrong: { e7e5: { size: 'playable', line: 'Nf3 Nc6', text: '2. Nf3 hits the e5-pawn at once.' } } }, [LAST]: { ours: 'c5d4', for: 'The c-pawn goes for a centre pawn.', wrong: { e7e5: { size: 'weaker', line: 'dxe5', text: 'It gives White the d-file.' } } } },
 };
 
 async function setUp(page: Page): Promise<void> {
@@ -74,4 +75,17 @@ test('a wrong move nobody wrote about: the repertoire’s own words, measured on
   await play(page, 'd7', 'd6');
   await expect(note(page)).toHaveText('d6: Weaker. Our move, but too early. White’s best reply is 2. d4.', { timeout: 10_000 });
   await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'wrong');
+});
+
+test('the last move of a line: what it is for stays under the board when the line is done', async ({ page }) => {
+  await walkOnce(page);
+  await setUp(page);
+  await page.goto(`${site.url}#/play/Rep0Najd/Ch1Najdf?at=e4,c5,Nf3,d6,d4,cxd4&from=5`);
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'ask');
+  await play(page, 'e7', 'e5');
+  await expect(note(page)).toHaveText('e5: Weaker. It gives White the d-file.');
+  await page.locator('.train-board cg-board').click({ position: { x: 5, y: 5 } });
+  await play(page, 'c5', 'd4');
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'done');
+  await expect(note(page)).toHaveText('The c-pawn goes for a centre pawn.');
 });

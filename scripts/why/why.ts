@@ -121,7 +121,7 @@ async function build(study: WhyStudy): Promise<number> {
     if (has('no-engine')) throw new Error('NO ENGINE');
     return engines.search({ fen, nodes: CLAIM_NODES, ...o });
   };
-  type Out = { ours: string; for?: string; wrong: Record<string, Record<string, unknown>> };
+  type Out = { ours: string; for?: string; others?: Record<string, string>; wrong: Record<string, Record<string, unknown>> };
   const files = new Map<string, Record<string, Out>>(study.chapters.map((c) => [c.id, {}]));
   // A position is in the file of the chapter that reaches it first.
   const place = (key: string): Out | undefined => {
@@ -148,7 +148,7 @@ async function build(study: WhyStudy): Promise<number> {
       const tested = !only || e.at.includes(only) || `${e.before} ${e.ours}`.includes(only);
       const good = async (s: Said | undefined, what: string, w?: Entry['wrong'][number]): Promise<string | undefined> => {
         if (!s || (!s.text && !s.claims.length)) return undefined;
-        const id = `${key}|${what}`;
+        const id = `${key}|${uciIn(key, e.ours)}|${what}`;
         if (seen.has(id)) return void bad(`${e.at}  ${what}: said twice for one position`);
         seen.add(id);
         sentences++;
@@ -166,7 +166,9 @@ async function build(study: WhyStudy): Promise<number> {
         return ok ? s.text : undefined;
       };
       const forWords = await good(e.for, 'for');
-      if (forWords) at.for = forWords;
+      const mine = uciIn(key, e.ours)!;
+      if (forWords && mine === at.ours) at.for = forWords;
+      else if (forWords) at.others = { ...at.others, [mine]: forWords };
       for (const w of e.wrong) {
         const uci = uciIn(key, w.san)!;
         const now = await good(w.now, `x ${w.san}`, w);
@@ -182,7 +184,7 @@ async function build(study: WhyStudy): Promise<number> {
   for (const [cid, positions] of files) {
     const path = whyPath(sid!, cid);
     const full = join(dir!, path);
-    const keys = Object.keys(positions).filter((k) => positions[k]!.for || Object.keys(positions[k]!.wrong).length).sort();
+    const keys = Object.keys(positions).filter((k) => positions[k]!.for || positions[k]!.others || Object.keys(positions[k]!.wrong).length).sort();
     const text = keys.length
       ? `{ "version": ${WHY_FORMAT}, "study": ${JSON.stringify(sid)}, "chapter": ${JSON.stringify(cid)}, "positions": {\n${keys.map((k) => `${JSON.stringify(k)}: ${JSON.stringify(positions[k])}`).join(',\n')}\n} }\n`
       : undefined;
