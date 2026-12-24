@@ -853,7 +853,7 @@ function Session(props: { s: SessionView }) {
             </>
           ) : (
             <button type="button" class="secondary train-browse" onClick={() => browseStep(1)} title={trainPrefs.value.commentsAt === 'end' ? "Step through every clickable move in the comments at this line’s end (its whole line’s where its end has none), those still to quiz too, by ← and →; nothing is quizzed" : "Step through every clickable move in the comments of this line, those still to quiz too, by ← and →; nothing is quizzed"}>
-              Browse the comments’ lines <span class="muted">(→)</span>
+              Browse the comments’ lines <span class="muted key-hint">(→)</span>
             </button>
           )}
         </div>

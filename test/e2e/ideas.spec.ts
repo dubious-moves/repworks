@@ -76,7 +76,7 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   await expect(card.getByText('A pawn chain is weakest at its base')).toHaveCount(1);
   await expect(card.locator('.read-side-lines')).toContainText('(3... b6) Playable');
   await expect(card.locator('.cg-wrap')).toHaveClass(/orientation-black/);
-  await page.getByRole('button', { name: 'Ask me (Space)' }).click();
+  await page.getByRole('button', { name: /^Ask me( \(Space\))?$/ }).click();
   await expect(card).toHaveAttribute('data-phase', 'asking');
   await expect(page.getByTestId('idea-question')).toHaveText("White's pawns on d4 and e5 cramp you. Which pawn break attacks them?");
   await expect(card).not.toContainText('A pawn chain is weakest');
@@ -103,25 +103,27 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   await expect(card.locator('.read-comments')).toContainText('A second piece on d4.');
   await expect(explanation).toContainText('A pawn chain is weakest at its base');
   // On a phone Next is under the board's controls, seen without a scroll; beside the board, in the panel.
-  await expect(card.locator(isMobile ? '.train-board' : '.train-panel').getByRole('button', { name: 'Next (Space)' })).toBeInViewport();
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await expect(card.locator(isMobile ? '.train-board' : '.train-panel').getByRole('button', { name: /^Next( \(Space\))?$/ })).toBeInViewport();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
 
   // A first move marked ! beside the main one is right too: Good.
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[2]}`);
-  await page.getByRole('button', { name: 'Ask me (Space)' }).click();
+  await page.getByRole('button', { name: /^Ask me( \(Space\))?$/ }).click();
   await play(page, 'c8', 'd7');
   await expect(page.getByTestId('idea-result')).toHaveText('Bd7: right. Recorded: Good.');
   // The back goes through the move played; the main line is one of the other moves at the start.
   await expect(card.locator('.read-move')).toContainText('5... Bd7');
   await page.getByRole('button', { name: 'Start' }).click();
   await expect(card.locator('.read-side-lines')).toContainText('(5... Qb6 6. a3 c4)');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
 
   // Show, then the owner's grade.
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[3]}`);
-  await page.getByRole('button', { name: 'Ask me (Space)' }).click();
-  await page.getByRole('button', { name: 'Show (Space)' }).click();
+  await page.getByRole('button', { name: /^Ask me( \(Space\))?$/ }).click();
+  await page.getByRole('button', { name: /^Show( \(Space\))?$/ }).click();
   await expect(page.getByTestId('idea-result')).toHaveText('Shown. The answer: Bd7.');
+  // A key's hint beside a button's words, but not where a finger presses it (§5.329).
+  await expect(page.locator('.key-hint').first()).toBeVisible({ visible: !isMobile });
   // Shown: the back at the start, the explanation there too, and still there along the line.
   await expect(explanation).toContainText('Not yet: after ...Nxd4 Nxd4 Qxd4');
   await page.getByRole('button', { name: 'Next move' }).click();
@@ -137,14 +139,14 @@ test('idea cards made for a study, asked from its Train button, and removed', as
   await expect(card).toContainText('again, not graded');
   await play(page, 'c7', 'c5');
   await expect(page.getByTestId('idea-result')).toHaveText('c5: right.');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(page.getByTestId('ideas-done')).toContainText('3 cards answered: 0 easy, 1 good, 1 hard, 1 again');
 
   // Train again: every card, due or not; none is due today, so all are practice, nothing recorded.
   await page.getByRole('button', { name: 'Train again' }).click();
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
   await expect(card).toContainText('practice, not recorded');
-  await page.getByRole('button', { name: 'Show (Space)' }).click();
+  await page.getByRole('button', { name: /^Show( \(Space\))?$/ }).click();
   await page.getByRole('button', { name: /^Good/ }).click();
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[2]}`);
   await expect(card).toContainText('practice, not recorded');
@@ -189,7 +191,7 @@ test('Guess first, the default, asks a new card at once; Show first shows it fir
   await play(page, 'c7', 'c5');
   await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Recorded: Good.');
   await expect(card.getByTestId('idea-explanation')).toContainText('A pawn chain is weakest at its base');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[2]}`);
   await expect(card).toHaveAttribute('data-phase', 'asking');
   await expect(card).toContainText('new');
@@ -255,11 +257,11 @@ test('a rule card: its rule, and lines from move 1 to where it holds and gives w
   await expect(page.locator('.preview-bar')).toContainText('Bd7');
   await page.locator('.preview-bar').getByRole('button', { name: 'Back' }).click();
   await expect(page.locator('.preview-bar')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
 
   // The card that names rule 1 shows it on its back, with a way to the rule's card.
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
-  await page.getByRole('button', { name: 'Show (Space)' }).click();
+  await page.getByRole('button', { name: /^Show( \(Space\))?$/ }).click();
   await expect(page.getByTestId('idea-rule')).toContainText('The rule 1: Against the d4-e5 chain');
   await expect(page.getByTestId('idea-rule').getByRole('link', { name: 'Its card' })).toHaveAttribute('href', `#/study/${sid}/${cids[0]}`);
   await expect(card.getByTestId('idea-explanation')).toContainText('Take on d4 first');
@@ -299,7 +301,7 @@ test('a rule’s pool: one card, a position drawn each review, All positions in 
   await expect(card.locator('.train-counters')).toContainText('All positions · 1 of 4');
   await play(page, 'c7', 'c5');
   await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Practice: Good, not recorded.');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   // A position of the pool chapter: its question, its way in, its explanation on the back.
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
   await expect(page.getByTestId('idea-question')).toHaveText('White has just played 5. Nf3. What do we play, and why?');
@@ -307,30 +309,30 @@ test('a rule’s pool: one card, a position drawn each review, All positions in 
   await play(page, 'd8', 'b6');
   await expect(card.getByTestId('idea-explanation')).toContainText('The queen is the third piece on d4.');
   await expect(page.getByTestId('idea-rule')).toContainText('Rule of thumb 1: Against the d4-e5 chain');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   // The near-miss: the mistake beside it answered with its comment, then asked again at the end.
   await expect(page.getByTestId('idea-question')).toHaveText('White has just played 7. cxd4. What do we play, and why?');
   await play(page, 'c6', 'd4');
   await expect(page.getByTestId('idea-feedback')).toContainText('Qxd4 takes our queen');
   await play(page, 'c8', 'd7');
   await expect(card.getByTestId('idea-explanation')).toContainText('Here the rule gives way');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(page.getByTestId('idea-question')).toHaveText('White has just played 4. Nf3. What do we play, and why?');
   await play(page, 'b8', 'c6');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(card.locator('.train-counters')).toContainText('All positions · 5 of 5');
   await play(page, 'c8', 'd7');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(page.getByTestId('ideas-positions-done')).toContainText('4 positions answered: 0 easy, 3 good, 0 hard, 1 again.');
 
   // Back to the cards where they were left: the rule's back, then the card that names the rule, a card of its own.
   await page.getByRole('button', { name: 'Back to the cards' }).click();
   await expect(page.getByTestId('idea-result')).toHaveText('c5: right. Recorded: Good.');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(card).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
   await expect(card.locator('.train-counters')).not.toContainText('position');
   await play(page, 'c5', 'd4');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(page.getByTestId('ideas-done')).toContainText('2 cards answered');
 
   // The next review draws another of the rule's positions (Train again draws as a review would).

@@ -349,7 +349,7 @@ function Asking(props: { s: IdeaSession; run: IdeaRun; counter: ComponentChildre
         )}
         <div class="actions">
           <button type="button" onClick={showIdeaNow}>
-            Show <span class="muted">(Space)</span>
+            Show <span class="muted key-hint">(Space)</span>
           </button>
         </div>
         <div class="actions train-actions">{props.actions}</div>
@@ -454,19 +454,19 @@ function Answer(props: { run: IdeaRun; grading: boolean; counter: ComponentChild
       primary={
         run.phase === 'learn' ? (
           <button type="button" onClick={askIdeaNow}>
-            Ask me <span class="muted">(Space)</span>
+            Ask me <span class="muted key-hint">(Space)</span>
           </button>
         ) : grading ? (
           <div class="actions grade-row" role="group" aria-label="Grade">
             {([1, 2, 3, 4] as const).map((g) => (
               <button key={g} type="button" class={g === 1 ? 'secondary' : ''} onClick={() => gradeIdeaNow(g)}>
-                {GRADE_WORD[g]} <span class="muted">({g})</span>
+                {GRADE_WORD[g]} <span class="muted key-hint">({g})</span>
               </button>
             ))}
           </div>
         ) : (
           <button type="button" onClick={nextIdeaNow}>
-            Next <span class="muted">(Space)</span>
+            Next <span class="muted key-hint">(Space)</span>
           </button>
         )
       }

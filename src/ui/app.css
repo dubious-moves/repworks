@@ -4769,6 +4769,14 @@ a.button.primary {
   font-weight: 600;
 }
 
+/* A button's key, said beside its words: not where a finger presses it (§5.329). Show and grade's stay, on a phone
+   too: a Bluetooth ring presses them there (§5.133). */
+@media (pointer: coarse) {
+  .key-hint {
+    display: none;
+  }
+}
+
 .storm kbd {
   margin-left: 6px;
   padding: 1px 4px;

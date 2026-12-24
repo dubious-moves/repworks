@@ -19792,3 +19792,6 @@ can", not his own yes. Each is a commit of its own, so that one can be taken bac
 - **A storm's buttons on a phone.** On a narrow screen a storm's or a set's card has its verdict right under the board and its buttons right
   under that; where the card is, the best line and the rest come below them. Before, "Try again" and "Next position" stood under the screen's
   foot. CSS alone (`order` in `app.css`); Show and grade had its buttons under the board already (§5.152). Test: `storm.spec.ts`.
+- **No key hints on a touch screen.** "(Space)" and the grades' numbers on the idea cards' buttons, and "(→)" on "Browse the comments' lines",
+  are hidden where the pointer is a finger (`.key-hint`). Show and grade's stay, on a phone too: his Bluetooth ring presses those keys
+  (§5.9, §5.114). Test: `ideas.spec.ts`.

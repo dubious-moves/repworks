@@ -96,11 +96,11 @@ test('a checklist line’s idea cards: the enrolled cards on its lines folded on
   await expect(cardEl.locator('.train-counters')).toContainText('1 of 2');
   await play(page, 'c7', 'c5');
   await expect(page.getByTestId('idea-result')).toContainText('c5: right');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
   await expect(cardEl.locator('.train-counters')).toContainText('2 of 2');
   await play(page, 'g8', 'f6');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
 
   // Done: the third card was never asked. Back to the checklist, where the line's count stands as the session left it.
   const done = page.getByTestId('ideas-done');
@@ -119,10 +119,10 @@ test('a checklist line’s idea cards: the enrolled cards on its lines folded on
   await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
   await expect(cardEl.locator('.train-counters')).toContainText('1 of 2');
   await play(page, 'c7', 'c5');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
   await play(page, 'g8', 'f6');
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(done).toContainText('2 cards answered');
   await expect(done).toContainText('The ones not due were practice');
   await done.getByTestId('back-to-checklist').click();

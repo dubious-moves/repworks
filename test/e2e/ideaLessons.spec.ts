@@ -119,7 +119,7 @@ test('an idea lesson first: counted on the home, listed on the study and the dec
   await page.getByTestId('idea-explanation-fold').locator('summary').click();
   await expect(explanation).toContainText('The dark-squared bishop is out, so e3 no longer shuts it in');
   // Its end: back to the lesson it came from.
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(page.getByTestId('ideas-done')).toContainText('1 card answered: 0 easy, 1 good');
   await page.getByTestId('back-to-lesson').click();
   await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}$`));
@@ -180,7 +180,7 @@ test('the cards first: a new card offers its lesson before the guess, the lesson
   await expect(page.getByTestId('idea-explanation')).toBeHidden();
 
   // The second card: no lesson teaches it, so no offer, and its explanation is shown as ever.
-  await page.getByRole('button', { name: 'Next (Space)' }).click();
+  await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(card).toHaveAttribute('data-card', `i|${DECK_SID}|${CARD_D4}`);
   await expect(page.getByTestId('idea-lesson-offer')).toHaveCount(0);
   await clickSquare(page, 'd2', 'white');
