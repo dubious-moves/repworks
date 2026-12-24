@@ -19783,3 +19783,12 @@ it, give `BranchLessons` `open={fresh > 0 || due > 0}` again.
 
 **As built**: `currentLessonLines` in `src/app/homeLessons.ts` (`linesWithLessons` by every waiting lesson), `BranchLessons` in
 `src/ui/Lessons.tsx`, `lessonFolds` and `ItemLessons` in `src/ui/Checklist.tsx`. Tests: `lessonLists.spec.ts`.
+
+#### 5.329 Four small things from the app walk (2026-12-24, built)
+
+The other four proposals of the walk (§5.326), built by the project's coordinator's choice on the owner's "any significant improvement we
+can", not his own yes. Each is a commit of its own, so that one can be taken back alone.
+
+- **A storm's buttons on a phone.** On a narrow screen a storm's or a set's card has its verdict right under the board and its buttons right
+  under that; where the card is, the best line and the rest come below them. Before, "Try again" and "Next position" stood under the screen's
+  foot. CSS alone (`order` in `app.css`); Show and grade had its buttons under the board already (§5.152). Test: `storm.spec.ts`.

@@ -5227,6 +5227,20 @@ a.button.primary {
     min-height: 64px;
   }
 
+  /* A storm or a set (§5.329): the verdict right under the board and its buttons right under that, so that the
+     next position is a tap away without a scroll; where the card is, and what is told after, below them. */
+  .storm-card:not([data-mode='show']) > .storm-panel > * {
+    order: 1;
+  }
+
+  .storm-card:not([data-mode='show']) > .storm-panel > .storm-hud {
+    order: -1;
+  }
+
+  .storm-card:not([data-mode='show']) > .storm-panel > :is(.storm-strip, .storm-status, .train-actions) {
+    order: 0;
+  }
+
   /* Show and grade (§5.152): its buttons right under the board, as §5.133's, where a thumb
      presses them card after card; what they answer (the status, the twelve moves) below. */
   .storm-card[data-mode='show'] > .storm-panel > * {

@@ -810,6 +810,7 @@ test('after a verdict (§5.154): a mistake’s refutation, a great move’s line
 test('the set: a mistake held, tried again, shown, and the second pass', async ({ page, isMobile }) => {
   const w = await setUp(page);
   await gathered(page, w);
+  await page.getByRole('button', { name: 'Dismiss' }).first().click();
   await page.getByRole('button', { name: /^Set of/ }).click();
   await expect(page.locator('.storm-card')).toBeVisible();
   await expect(page.getByTestId('storm-set')).toContainText('1 of 6');
@@ -819,6 +820,16 @@ test('the set: a mistake held, tried again, shown, and the second pass', async (
   const moves = ranked(fen);
   await play(page, moves[Math.min(moves.length, LADDER.length) - 1]!);
   await expect(page.getByTestId('storm-verdict')).toContainText('Mistake');
+  // On a phone the buttons stand right under the verdict (§5.329): Try again here, Next position below, with no scroll.
+  const inView = async (name: RegExp) => {
+    if (!isMobile) return;
+    const b = (await page.getByRole('button', { name }).boundingBox())!;
+    const v = (await page.getByTestId('storm-verdict').boundingBox())!;
+    expect(b.y).toBeGreaterThanOrEqual(v.y + v.height);
+    expect(b.y + b.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+  };
+  await inView(/^Try again/);
   // Held: the best move not shown, the move played still on the board; Try again sets it back.
   await expect(page.locator('.storm-best')).toHaveCount(0);
   const worst = moves[Math.min(moves.length, LADDER.length) - 1]!;
@@ -842,6 +853,7 @@ test('the set: a mistake held, tried again, shown, and the second pass', async (
     const f = await cardFen(page);
     await play(page, ranked(f)[0]!);
     await expect(page.getByTestId('storm-verdict')).toContainText('Best move!');
+    await inView(/^Next position/);
     await page.getByRole('button', { name: /^Next position/ }).click();
   }
   await expect(page.getByTestId('storm-summary')).toContainText('5 of 6 found first time · 1 of 1 in the second pass');
