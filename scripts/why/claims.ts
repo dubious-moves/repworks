@@ -27,7 +27,7 @@
 //   mateafter P             the engine sees a mate for the side that moved last
 //   same P P2               one position
 import { attacks, between } from 'chessops/attacks';
-import type { Position } from 'chessops/chess';
+import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import type { Color, Role } from 'chessops/types';
@@ -50,6 +50,8 @@ export interface WrongSaid {
 export interface Entry {
   /** Where it is written: "file:line". */
   at: string;
+  /** A saved mistake's position (saved.ts), in place of a line from the start. */
+  start?: Position;
   before: string;
   ours: string;
   for?: Said;
@@ -157,9 +159,10 @@ export async function testClaims(st: WhyStudy, e: Entry, w: WrongSaid | undefine
   const side = st.side;
   const at = (p: string): Position => {
     const [base, moves = ''] = p.split('>');
-    const root = base === '~' ? '' : base === 'B' ? e.before : base === 'O' ? `${e.before} ${e.ours}` : base === 'W' && w ? `${e.before} ${w.san}` : base === 'T' && w?.twin ? w.twin.line : undefined;
+    const before = e.start ?? (base === '~' ? Chess.default() : play(e.before));
+    const root = base === '~' ? Chess.default() : base === 'B' ? before : base === 'O' ? play(e.ours, before) : base === 'W' && w ? play(w.san, before) : base === 'T' && w?.twin ? play(w.twin.line) : undefined;
     if (root === undefined) throw new Error(`${p}: no such position here`);
-    return play(moves, play(root));
+    return play(moves, root);
   };
   const ownAt = (p: Position): string[] => (st.own.get(positionKeyOf(p)) ?? []).map((m) => bare(m.san));
   const uciOf = (pos: Position, san: string): string => {
@@ -292,6 +295,23 @@ export async function testClaims(st: WhyStudy, e: Entry, w: WrongSaid | undefine
   return out;
 }
 
+/** What is wrong with a text by its own words: its length, a claim under it, engine numbers, and each run of moves played from one of `places` (or, with no jump, from one `earlier`). */
+export function textProblems(what: string, s: Said, places: readonly Position[], earlier: readonly Position[] = []): string[] {
+  const out: string[] = [];
+  if (s.text.length > WHY_MAX) out.push(`${what}: ${s.text.length} characters, ${WHY_MAX} at most`);
+  if (!s.claims.length) out.push(`${what}: no claim under it`);
+  if (/[+-]\d\.\d|\d+(\.\d+)?%/.test(s.text)) out.push(`${what}: a number that is no move`);
+  if (/[—–]|->/.test(s.text)) out.push(`${what}: a dash or an arrow`);
+  // From one of its places, from what the opponent could have played just before ("3...c6"), or on from a run written before it.
+  const from = [...places];
+  for (const run of runsIn(s.text)) {
+    const to = [...from.map((p) => playedFrom(p, run)), ...earlier.map((p) => playedFrom(p, run, 0))].find((p) => p);
+    if (to) from.push(to);
+    else out.push(`${what}: "${run.text}" is not played from here`);
+  }
+  return out;
+}
+
 /** What is wrong with an entry before any claim is tested: its lines, its moves, the words' own rules. */
 export function entryProblems(st: WhyStudy, e: Entry): string[] {
   const out: string[] = [];
@@ -304,18 +324,7 @@ export function entryProblems(st: WhyStudy, e: Entry): string[] {
   const own = st.own.get(positionKeyOf(pos)) ?? [];
   if (!own.some((m) => bare(m.san) === bare(e.ours))) return [`the study plays ${own.map((m) => m.san).join(' or ') || 'nothing'} there, not ${e.ours}`];
   const say = (what: string, s: Said | undefined, places: Position[]) => {
-    if (!s || !s.text) return;
-    if (s.text.length > WHY_MAX) out.push(`${what}: ${s.text.length} characters, ${WHY_MAX} at most`);
-    if (!s.claims.length) out.push(`${what}: no claim under it`);
-    if (/[+-]\d\.\d|\d+(\.\d+)?%/.test(s.text)) out.push(`${what}: a number that is no move`);
-    if (/[—–]|->/.test(s.text)) out.push(`${what}: a dash or an arrow`);
-    // From one of its places, from what the opponent could have played just before ("3...c6"), or on from a run written before it.
-    const from = [...places];
-    for (const run of runsIn(s.text)) {
-      const to = [...from.map((p) => playedFrom(p, run)), ...earlier.map((p) => playedFrom(p, run, 0))].find((p) => p);
-      if (to) from.push(to);
-      else out.push(`${what}: "${run.text}" is not played from here`);
-    }
+    if (s?.text) out.push(...textProblems(what, s, places, earlier));
   };
   const after = pos.clone();
   after.play(parseSan(pos, e.ours)!);

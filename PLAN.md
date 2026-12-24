@@ -19621,9 +19621,14 @@ possible in the other), are both learned, and one of them is below the line's en
 position asked once, what he has lapsed on most first; a session is about ten positions in whole sets, and the next one goes on from there (the
 device remembers how far). Nothing is graded.
 
+**Notes on saved mistakes** (`scripts/why/saved.ts`): a card he saved from a practice game with no note of his gets one sentence and an arrow
+or two, as he writes his own (§5.91), shown once the card is answered. They are written in `notes/<sid>/why/saved/*.txt` with their claims, tested
+from the card's own position, read by a second reader, and added as `note` events of the device `cloud`. A card with a note, cleared or
+not, or dropped, is left alone. Of the first 68 the second reader objected to 14 (a reason as true of his own move; a threat called a mate).
+
 The final test's list of misses (§5.321) says why each was wrong in the same words.
 
-Tests: `why.test.ts` (the file; the scripts), `nearby.test.ts`, `twins.test.ts`, `why.spec.ts` and `twins.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy
+Tests: `why.test.ts` (the file; the scripts), `whySaved.test.ts`, `nearby.test.ts`, `twins.test.ts`, `why.spec.ts` and `twins.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy
 of his study. Not checked: his devices.
 
 #### 5.323 The user's clock in a practice game (the owner, 2026-12-24)

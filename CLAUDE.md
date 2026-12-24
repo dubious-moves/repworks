@@ -117,6 +117,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   `node scripts/why/why.ts build <data repo> --study <id> [--sf-cache DIR]` from the sentences and claims in `notes/<study id>/why/*.txt` (the format is
   the head of `scripts/why/claims.ts`) and `numbers.json` there (`why.ts measure`). `why.ts check` writes nothing and names what is false now: run it
   after a change of the repertoire, and correct the sentences. Every claim is tested, and a second reader who did not write them reads each batch.
+  Notes on his saved mistakes: `scripts/why/saved.ts check|write` from `notes/<sid>/why/saved/*.txt` (never over a note of his).
 
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
