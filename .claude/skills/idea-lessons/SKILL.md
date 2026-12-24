@@ -130,5 +130,8 @@ repertoire's, its `chapter` the chapter holding most of its positions, its `side
   batch, a deck patch), the lessons naming it are checked again (`check.ts --study <id>`) and corrected in
   place, under their ids: a lesson that teaches a move the repertoire no longer plays is worse than a changed
   one. Say so in the report.
+- The order to watch a checklist line's lessons in goes into `lesson-order/<repertoire study id>.json` in the data repo
+  (PLAN.md §5.329; the format at the head of `src/core/lessons/order.ts`): the line's list and "Next lesson" follow it. Write
+  a new line's order there, not only in the report; `validate-data` names a lesson that is gone.
 - A lesson made from his misses (`mistake-lessons`) is another kind: it has no `cards`, comes back on its
   ladder, and shows his own wrong moves. Both kinds may teach the same position.

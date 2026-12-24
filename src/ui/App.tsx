@@ -278,7 +278,7 @@ function Screen() {
     case 'endgames':
       return <EndgamesScreen {...(mode.value.id ? { id: mode.value.id } : {})} />;
     case 'lesson':
-      return <LessonScreen key={`${mode.value.sid}/${mode.value.id}`} sid={mode.value.sid} id={mode.value.id} />;
+      return <LessonScreen key={`${mode.value.sid}/${mode.value.id}`} sid={mode.value.sid} id={mode.value.id} {...(mode.value.on ? { on: mode.value.on } : {})} />;
     case 'lessonIdeas':
       return <IdeasScreen key={`lesson/${mode.value.sid}/${mode.value.id}${mode.value.all ? '/all' : ''}`} lesson={{ sid: mode.value.sid, id: mode.value.id }} {...(mode.value.all ? { all: true } : {})} />;
     case 'list':

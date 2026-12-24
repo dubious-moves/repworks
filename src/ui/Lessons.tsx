@@ -8,7 +8,7 @@
 // lists the lessons that teach its cards, and its overview shows them rule by rule in place of its text (§5.315); the home counts the new ones of one checklist line, the first not
 // finished that has any (§5.320), and doesn't name each.
 import { useState } from 'preact/hooks';
-import { modeHash } from '../core/app/fsm.ts';
+import { modeHash, type LessonLine } from '../core/app/fsm.ts';
 import { isIdeaLesson, type Lesson } from '../core/lessons/lesson.ts';
 import { markWords } from '../core/lessons/progress.ts';
 import type { LessonPart } from '../core/lessons/lists.ts';
@@ -20,13 +20,13 @@ import type { RuleLessons } from '../core/lessons/overview.ts';
 import { decidingNow } from '../app/time.ts';
 import { trainData } from '../app/train.ts';
 
-/** A lesson as a row: its title (the link), its mark, and its summary (left out by `short`). */
-function LessonRow(props: { lesson: Lesson; short?: boolean }) {
+/** A lesson as a row: its title (the link), its mark, and its summary (left out by `short`). `on`: the checklist line it stands under. */
+function LessonRow(props: { lesson: Lesson; short?: boolean; on?: LessonLine }) {
   const l = props.lesson;
   const p = progressOf(l);
   return (
     <li class={`lesson-row mark-${p.mark}`} data-testid="lesson-row" data-lesson={l.id} data-mark={p.mark}>
-      <a class="lesson-row-link" href={modeHash({ name: 'lesson', sid: l.study, id: l.id })}>
+      <a class="lesson-row-link" href={modeHash({ name: 'lesson', sid: l.study, id: l.id, ...(props.on ? { on: props.on } : {}) })}>
         {l.title}
       </a>{' '}
       <span class={`lesson-mark mark-${p.mark}`} data-testid="lesson-mark">
@@ -52,11 +52,11 @@ const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 /** "3 new · 1 due again"; empty with neither. */
 const waitingWords = (fresh: number, due: number) => [fresh ? `${fresh} new` : '', due ? `${due} due again` : ''].filter(Boolean).join(' · ');
 
-function LessonRows(props: { lessons: readonly Lesson[] }) {
+function LessonRows(props: { lessons: readonly Lesson[]; on?: LessonLine }) {
   return (
     <ul class="lesson-list">
       {props.lessons.map((l) => (
-        <LessonRow key={`${l.study}/${l.id}`} lesson={l} />
+        <LessonRow key={`${l.study}/${l.id}`} lesson={l} {...(props.on ? { on: props.on } : {})} />
       ))}
     </ul>
   );
@@ -157,7 +157,7 @@ export function OverviewLessons(props: { rules: readonly RuleLessons[] }) {
  * A checklist line's lessons (§5.304); nothing when there are none. Open on the line he is at while any waits there
  * (§5.328), else folded; one he opened or closed himself (`kept`) stays so.
  */
-export function BranchLessons(props: { lessons: readonly Lesson[]; current: boolean; kept: () => boolean | undefined; onKeep: (open: boolean) => void }) {
+export function BranchLessons(props: { lessons: readonly Lesson[]; on: LessonLine; current: boolean; kept: () => boolean | undefined; onKeep: (open: boolean) => void }) {
   const lessons = props.lessons;
   if (!lessons.length) return null;
   const fresh = lessons.filter((l) => progressOf(l).mark === 'new').length;
@@ -184,7 +184,7 @@ export function BranchLessons(props: { lessons: readonly Lesson[]; current: bool
         )}
       </summary>
       <p class="muted">{lessons.some(isIdeaLesson) ? 'Lessons on this line’s ideas, and on your misses in it: watch them before its idea cards and lines.' : 'Lessons made from your misses at positions of this line’s lines: watch them before its idea cards and lines.'}</p>
-      <LessonRows lessons={lessons} />
+      <LessonRows lessons={lessons} on={props.on} />
     </details>
   );
 }

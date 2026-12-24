@@ -29,6 +29,8 @@
 //   lessons/<sid>/<id>.json            a lesson made by a session from the owner's training misses (§5.304):
 //                                      written only by a session, checked by scripts/lessons/check.ts,
 //                                      read by the app, never written by it
+//   lesson-order/<sid>.json            the order to watch each checklist line's lessons in (§5.329): written
+//                                      only by a session, read by the app, never written by it
 //   notes/<sid>/…                      a reviewing session's own notes on a study (§5.219: its
 //                                      rules, ledger, audit state and each batch's evidence), in
 //                                      any form and depth: never read or written by the app, which
@@ -102,6 +104,7 @@ export type DataPath =
   | { kind: 'replies'; sid: string }
   | { kind: 'why'; sid: string; cid: string }
   | { kind: 'lesson'; sid: string; id: string }
+  | { kind: 'lesson-order'; sid: string }
   | { kind: 'other' };
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
@@ -163,6 +166,10 @@ export function classifyPath(path: string): DataPath {
   if (parts.length === 3 && top === 'lessons' && isId(a) && b !== undefined) {
     const m = /^([a-z0-9][a-z0-9-]{0,59})\.json$/.exec(b);
     if (m) return { kind: 'lesson', sid: a, id: m[1]! };
+  }
+  if (parts.length === 2 && top === 'lesson-order' && a !== undefined) {
+    const m = /^([A-Za-z0-9]{8})\.json$/.exec(a);
+    if (m) return { kind: 'lesson-order', sid: m[1]! };
   }
   return { kind: 'other' };
 }

@@ -40,13 +40,13 @@ export function createStudy(s: NewStudy): Edit<FileChange> {
 /**
  * Deleting a study: every file under its folder (study.json, its chapters, any conflict copies), and
  * its review order (§5.251), its idea links (§5.276), its mined puzzles (§5.299), its reply shares (§5.321),
- * its reasons (§5.322) and its lessons (§5.304), in one change. A device that edited it meanwhile gets it back by the merge (§4.7).
+ * its reasons (§5.322) and its lessons (§5.304) with their order (§5.329), in one change. A device that edited it meanwhile gets it back by the merge (§4.7).
  */
 export function deleteStudy(sid: string, paths: Iterable<string>): FileChange {
   const out: FileChange = new Map();
   for (const path of paths) {
     const where = classifyPath(path);
-    if ((where.kind === 'study' || where.kind === 'chapter' || where.kind === 'conflict-copy' || where.kind === 'priority' || where.kind === 'idea-links' || where.kind === 'puzzles' || where.kind === 'replies' || where.kind === 'why' || where.kind === 'lesson') && where.sid === sid) out.set(path, null);
+    if ((where.kind === 'study' || where.kind === 'chapter' || where.kind === 'conflict-copy' || where.kind === 'priority' || where.kind === 'idea-links' || where.kind === 'puzzles' || where.kind === 'replies' || where.kind === 'why' || where.kind === 'lesson' || where.kind === 'lesson-order') && where.sid === sid) out.set(path, null);
   }
   return out;
 }

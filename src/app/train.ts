@@ -30,6 +30,7 @@ import { leaveOutKeys } from '../core/games/leaveOut.ts';
 import { parseIdeaLinks, type IdeaLink } from '../core/ideas/links.ts';
 import { parseMinedPuzzles, type MinedPuzzle } from '../core/puzzles/mined.ts';
 import { parseLesson, type Lesson } from '../core/lessons/lesson.ts';
+import { parseLessonOrder, type LineOrder } from '../core/lessons/order.ts';
 import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
@@ -98,6 +99,8 @@ export interface TrainData {
   why: Map<string, WhyFile>;
   /** The lessons a session made for each study (§5.304), from `lessons/<sid>/<id>.json`. */
   lessons: Map<string, Lesson[]>;
+  /** The order to watch a line's lessons in (§5.329), from `lesson-order/<sid>.json`. */
+  lessonOrders: Map<string, LineOrder[]>;
   /** The lesson files that can't be read, each with its first problem (the study's Lessons list says it). */
   lessonNotes: Map<string, string[]>;
 }
@@ -114,7 +117,7 @@ const whyRead = new Map<string, { text: string; read: ReturnType<typeof parseWhy
 const lessonRead = new Map<string, { text: string; read: ReturnType<typeof parseLesson> }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
-  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p.startsWith('replies/') || p.startsWith('why/') || p.startsWith('lessons/') || p === SETTINGS_FILE);
+  const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p.startsWith('replies/') || p.startsWith('why/') || p.startsWith('lessons/') || p.startsWith('lesson-order/') || p === SETTINGS_FILE);
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
   const began = performance.now();
@@ -127,6 +130,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const replies: TrainData['replies'] = new Map();
   const why: TrainData['why'] = new Map();
   const lessons = new Map<string, Lesson[]>();
+  const lessonOrders = new Map<string, LineOrder[]>();
   const lessonNotes = new Map<string, string[]>();
   for (const [path, text] of files) {
     const where = classifyPath(path);
@@ -158,6 +162,10 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
       let kept = whyRead.get(path);
       if (kept?.text !== text) whyRead.set(path, (kept = { text, read: parseWhyFile(text, where.sid, where.cid) }));
       if (kept.read.ok) why.set(`${where.sid}/${where.cid}`, kept.read.value);
+    } else if (where.kind === 'lesson-order') {
+      // One that can't be read orders nothing (§5.329).
+      const read = parseLessonOrder(text);
+      if (read.ok) lessonOrders.set(where.sid, read.value.lines);
     } else if (where.kind === 'lesson') {
       // One that can't be read is left out, named on its study's Lessons list, and never rewritten (§5.304).
       let kept = lessonRead.get(path);
@@ -216,7 +224,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const pooled = withPools(marked.index, settings.routePoolMoves);
   const index = wayWeights ? wayWeights.kept(pooled) : pooled;
   const states = withPoolStates(replay.states, index.pools, eventsOf, params);
-  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks, minedPuzzles, minedNotes, replies, why, lessons, lessonNotes };
+  return { index, states, settings, chapters, studyNames, archived, indexMs, eventsOf, pins: pinsOf(replay.states.keys(), eventsOf), alternatives: alternativesOf(replay.states.keys(), eventsOf), orphanMarks: orphans, rankOf: lineRanks(priorities), ranked: new Set(priorities.keys()), ideaLinks, minedPuzzles, minedNotes, replies, why, lessons, lessonOrders, lessonNotes };
 }
 
 /** The training data of the working view, read again whenever it changes (home, chapter view, debug). */

@@ -220,3 +220,47 @@ test('the checklist opened at a line (§5.328): its lessons open, not the first 
   await expect(fold(LINE_E5)).toHaveJSProperty('open', false);
   await expect(fold(WON)).toHaveJSProperty('open', false);
 });
+
+test('the next lesson at a lesson’s end (§5.329): the checklist line’s own, in its playing order, to the last; one page for ←', async ({ page }) => {
+  await setUp(page, [
+    lesson('idea-35-e5', E5, 'The bishop looks at f7', keyAt(LINE_E5)),
+    [`lesson-order/${LESSON_SID}.json`, JSON.stringify({ format: 1, lines: [{ line: '1. Nc3 e5', lessons: ['idea-34-e5', 'idea-33-e5'] }] })],
+  ]);
+  const at = `#/checklist?sid=${LESSON_SID}&side=white&line=${lineToUci(LINE_E5).join(',')}`;
+  await go(page, at);
+  const line = page.locator('.checklist-lines li.opened-at');
+  // The order's first, then the ones it doesn't name.
+  await expect(line.locator('[data-lesson] a')).toHaveText(['Then d4 at once', 'The knight before the d-pawn', 'The bishop looks at f7']);
+  await line.getByRole('link', { name: 'Then d4 at once' }).click();
+  const next = page.getByTestId('lesson-next-on-line');
+  const finish = async (id: string) => {
+    await expect(page.getByTestId('lesson')).toHaveAttribute('data-lesson', id);
+    await expect(next).toHaveCount(0);
+    await page.getByTestId('lesson-next').click();
+    await expect(page.getByTestId('lesson-done')).toBeVisible();
+  };
+  await finish('idea-34-e5');
+  await expect(next).toHaveText('Next lesson: The knight before the d-pawn');
+  await noSideScroll(page);
+  await next.click();
+  await finish('idea-33-e5');
+  await expect(next).toHaveText('Next lesson: The bishop looks at f7');
+  await next.click();
+  await finish('idea-35-e5');
+  // The last: no other line's lesson, though 1... c5 has one new.
+  await expect(page.getByTestId('lesson-last-on-line')).toBeVisible();
+  await expect(next).toHaveCount(0);
+  // ← goes back to the checklist at once, not through the lessons watched.
+  await page.locator('a.back').first().click();
+  await expect(page).toHaveURL(new RegExp(`${at.replace('?', '\\?')}$`));
+  await expect(line.getByTestId('lesson-mark')).toHaveText(['done', 'done', 'done']);
+
+  // Opened again, those done are passed over: none is left. From the study's list there is no line, so no next.
+  await line.locator('summary', { hasText: 'Lessons' }).click();
+  await line.getByRole('link', { name: 'Then d4 at once' }).click();
+  await finish('idea-34-e5');
+  await expect(page.getByTestId('lesson-last-on-line')).toBeVisible();
+  await go(page, `#/lesson/${LESSON_SID}/idea-31-c5`);
+  await finish('idea-31-c5');
+  await expect(page.getByTestId('lesson-last-on-line')).toHaveCount(0);
+});

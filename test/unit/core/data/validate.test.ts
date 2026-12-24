@@ -90,6 +90,17 @@ test('other problems: unknown format, unlisted chapter, missing device, a clashi
   ]);
 });
 
+test('an order of lessons (§5.329): one that can’t be read, a bad entry and a lesson not here are errors, since only a session writes it', () => {
+  const files = fixture();
+  files.set('lesson-order/Rep0Najd.json', JSON.stringify({ format: 1, lines: [{ line: '1. e4 c5', lessons: ['not-here'] }, { line: '1. e4 e4', lessons: ['x'] }] }));
+  files.set('lesson-order/Rep0Othr.json', '{ "format": 3 }');
+  assert.deepEqual(messages(validateDataRepo(files).errors), [
+    'lesson-order/Rep0Najd.json: lines[1]: line must be moves from the start, each legal: the app leaves the entry out',
+    "lesson-order/Rep0Othr.json: this version can't read it as an order of lessons (format must be 1, found 3): the lessons stand as without it, and the file is never rewritten",
+    "lesson-order/Rep0Najd.json: names the lesson not-here, which isn't in the repo",
+  ]);
+});
+
 test('reply shares (§5.321): one that can’t be read is an error, since only a script writes them; one for no study here is named', () => {
   const files = fixture();
   const good = (study: string) => writeReplyFile({ study, made: '2026-12-23T20:00:00.000Z', ratings: [1800], speeds: ['blitz'], positions: new Map() });

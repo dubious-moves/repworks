@@ -15,6 +15,7 @@ test('hashes parse to modes, and modes write back to the same hash', () => {
     ['#/conflicts', { name: 'conflicts' }],
     ['#/archive', { name: 'archive' }],
     ['#/lesson/Rep0Najd/bishop-out-first', { name: 'lesson', sid: 'Rep0Najd', id: 'bishop-out-first' }],
+    ['#/lesson/Rep0Najd/bishop-out-first?of=Rep0Najd&side=black&line=e2e4,c7c5', { name: 'lesson', sid: 'Rep0Najd', id: 'bishop-out-first', on: { sid: 'Rep0Najd', side: 'black', line: ['e2e4', 'c7c5'] } }],
     ['#/lesson/Rep0Najd/bishop-out-first/cards', { name: 'lessonIdeas', sid: 'Rep0Najd', id: 'bishop-out-first' }],
     ['#/lesson/Rep0Najd/bishop-out-first/cards?all=1', { name: 'lessonIdeas', sid: 'Rep0Najd', id: 'bishop-out-first', all: true }],
     ['#/train', { name: 'train' }],

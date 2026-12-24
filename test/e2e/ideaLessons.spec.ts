@@ -85,7 +85,7 @@ test('an idea lesson first: counted on the home, listed on the study and the dec
   const box = page.locator('[data-testid="checklist-study"][data-study="Rep1Jobv"][data-side="white"]').getByTestId('checklist-line').first().getByTestId('checklist-lessons');
   await expect(box).toContainText('Lessons on this line’s ideas');
   await box.getByRole('link', { name: 'e3 once the bishop is out' }).click();
-  await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}$`));
+  await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}\\?of=Rep1Jobv&side=white&line=`));
 
   // Before its end: one line names what it teaches (no idea card made yet, so no link).
   await expect(page.getByTestId('lesson-cards-line')).toHaveText('Teaches 1 idea card.');
@@ -122,7 +122,7 @@ test('an idea lesson first: counted on the home, listed on the study and the dec
   await page.getByRole('button', { name: /^Next( \(Space\))?$/ }).click();
   await expect(page.getByTestId('ideas-done')).toContainText('1 card answered: 0 easy, 1 good');
   await page.getByTestId('back-to-lesson').click();
-  await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}$`));
+  await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}\\?of=Rep1Jobv&side=white&line=`));
   // Opened again, with its card reviewed and not due: the line offers practice.
   await expect(page.getByTestId('lesson-cards-line')).toHaveText('Teaches 1 idea card: practise it.');
 

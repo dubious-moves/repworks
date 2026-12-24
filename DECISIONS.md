@@ -3695,3 +3695,10 @@ The technical calls, each with its reason:
   to checklist items (a specific branch), this shouldn't be the case." The format stays `version: 1` (an added, optional field, as `cards`),
   the code deployed before a lesson has it. My call over working it out from the positions alone: the lessons on ...g6 lie in two chapters
   and teach one branch, so a session marks it and the check says when a mark is missing.
+
+## Revision of 2026-12-24 (the order of a line's lessons: PLAN.md §5.329)
+- **A new data file, `lesson-order/<repertoire study id>.json`, written only by a session, read by the app, never written by it**: by line, the
+  lesson ids in the order to watch them. Why: "Next lesson" at a lesson's end has to follow the playing order, which stood only in the batches'
+  reports. The project's coordinator chose to build it on the owner's "any significant improvement we can" of that day; the owner hasn't been
+  asked. My call over a number in each lesson: one lesson stands under several lines, at another place in each.
+- **Lessons already done are passed over** (my call): some lines hold twenty, most of them watched under another line.

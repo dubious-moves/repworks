@@ -51,6 +51,7 @@
 //   #/endgames/<id>                     one endgame, played for its goal (a repertoire one: r-<hash>, §5.149)
 //   #/migrate                           the migration from mistake-lab (§5.64)
 //   #/lesson/<sid>/<lesson id>          a lesson a session made from the training misses (§5.304)
+//                                         [?of=<sid>&side=white&line=b1c3,d7d5]  opened from that checklist line (§5.329)
 //   #/lesson/<sid>/<lesson id>/cards    the idea cards that lesson teaches, learned and reviewed (§5.311; `?all=1` every one, due or not)
 // A setup link (#setup?…) is read and removed before any of this (src/app/setup.ts).
 import { isId } from '../study/ids.ts';
@@ -139,10 +140,17 @@ export type Mode =
   | { name: 'search'; q?: string }
   /** The archived studies: the only list that has them, to open, bring back or delete. */
   | { name: 'archive' }
-  /** A lesson (§5.304), by its study and id. */
-  | { name: 'lesson'; sid: string; id: string }
+  /** A lesson (§5.304), by its study and id; `on`, the checklist line it was opened from, whose next lesson its end offers (§5.329). */
+  | { name: 'lesson'; sid: string; id: string; on?: LessonLine }
   /** A lesson's idea cards (§5.311): the due and new ones; `all`, every one, the ones not due as practice. */
   | { name: 'lessonIdeas'; sid: string; id: string; all?: true };
+
+/** A checklist line: its study, side and moves. */
+export interface LessonLine {
+  sid: string;
+  side: 'white' | 'black';
+  line: string[];
+}
 
 /** A page the analysis board was opened from and goes back to: any but the board itself. */
 export type BackMode = Exclude<Mode, { name: 'analysis' }>;
@@ -166,7 +174,7 @@ export type ModeEvent =
  * Which page a mode is, for the app's ← (the owner's request, 2026-10-08): it goes back to the page
  * before, past the entries of this one. A study's chapters are one page, and so are training's
  * sessions and lines, the storm's scopes, the analysis board's positions and a chapter's line read
- * or played from any move.
+ * or played from any move. The lessons watched one after another from a checklist line are one page too (§5.329).
  */
 export function pageOf(mode: Mode): string {
   switch (mode.name) {
@@ -189,7 +197,7 @@ export function pageOf(mode: Mode): string {
     case 'coverage':
       return `coverage ${mode.sid}`;
     case 'lesson':
-      return `lesson ${mode.sid}/${mode.id}`;
+      return mode.on ? `lessons ${mode.on.sid}/${mode.on.side}/${mode.on.line.join(',')}` : `lesson ${mode.sid}/${mode.id}`;
     case 'lessonIdeas':
       return `lessonIdeas ${mode.sid}/${mode.id}`;
     default:
@@ -361,7 +369,13 @@ export function parseHash(hash: string): Mode {
     return mode;
   }
   if (parts[0] === 'difficult' && parts.length === 1) return { name: 'difficult' };
-  if (parts[0] === 'lesson' && parts.length === 3 && isId(parts[1]) && /^[a-z0-9][a-z0-9-]{0,59}$/.test(parts[2]!)) return { name: 'lesson', sid: parts[1], id: parts[2]! };
+  if (parts[0] === 'lesson' && parts.length === 3 && isId(parts[1]) && /^[a-z0-9][a-z0-9-]{0,59}$/.test(parts[2]!)) {
+    const of = /(?:^|&)of=([A-Za-z0-9]{8})(?:&|$)/.exec(query)?.[1];
+    const side = /(?:^|&)side=(white|black)(?:&|$)/.exec(query)?.[1] as 'white' | 'black' | undefined;
+    const line = /(?:^|&)line=([a-h1-8qrbn,]+)(?:&|$)/.exec(query)?.[1]?.split(',');
+    const on = of && side && line?.every((u) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(u)) ? { sid: of, side, line } : undefined;
+    return { name: 'lesson', sid: parts[1], id: parts[2]!, ...(on ? { on } : {}) };
+  }
   if (parts[0] === 'lesson' && parts.length === 4 && parts[3] === 'cards' && isId(parts[1]) && /^[a-z0-9][a-z0-9-]{0,59}$/.test(parts[2]!)) return { name: 'lessonIdeas', sid: parts[1], id: parts[2]!, ...(/(?:^|&)all=1(?:&|$)/.test(query) ? { all: true as const } : {}) };
   if (parts[0] === 'ideas' && parts.length === 1) return { name: 'ideas' };
   if (parts[0] === 'ideas' && parts.length === 2 && isId(parts[1])) return { name: 'ideas', sid: parts[1] };
@@ -398,7 +412,7 @@ export function modeHash(mode: Mode): string {
     case 'archive':
       return '#/archive';
     case 'lesson':
-      return `#/lesson/${mode.sid}/${mode.id}`;
+      return `#/lesson/${mode.sid}/${mode.id}${mode.on ? `?of=${mode.on.sid}&side=${mode.on.side}&line=${mode.on.line.join(',')}` : ''}`;
     case 'lessonIdeas':
       return `#/lesson/${mode.sid}/${mode.id}/cards${mode.all ? '?all=1' : ''}`;
     case 'train':

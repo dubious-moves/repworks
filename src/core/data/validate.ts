@@ -15,6 +15,7 @@ import { parseWhyFile } from '../train/why.ts';
 import { parseIdeaLinks } from '../ideas/links.ts';
 import { parseMinedPuzzles } from '../puzzles/mined.ts';
 import { parseLesson } from '../lessons/lesson.ts';
+import { parseLessonOrder } from '../lessons/order.ts';
 import { classifyPath, DATA_FORMAT, FORMAT_FILE, isNotesPath, utcDay, utcMonth } from './layout.ts';
 
 export interface Issue {
@@ -78,6 +79,7 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
   const minedChapters: { path: string; sid: string; cids: Set<string> }[] = [];
   const replyStudies: { path: string; sid: string }[] = [];
   const whyChapters: { path: string; sid: string; cid: string }[] = [];
+  const lessonOrders: { path: string; sid: string; ids: Set<string> }[] = [];
   const lessonChapters: { path: string; sid: string; cid: string; cards: { sid: string; cid: string }[] }[] = [];
   const study = (sid: string) => {
     let s = studies.get(sid);
@@ -212,6 +214,16 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
         else lessonChapters.push({ path, sid: where.sid, cid: read.value.chapter, cards: read.value.cards });
         break;
       }
+      case 'lesson-order': {
+        // Written only by a session (§5.329): one that doesn't read is the session's fault, so an error here.
+        const read = parseLessonOrder(text);
+        if (!read.ok) error(path, `this version can't read it as an order of lessons (${read.errors.join('; ')}): the lessons stand as without it, and the file is never rewritten`);
+        else {
+          for (const problem of read.value.problems) error(path, `${problem}: the app leaves the entry out`);
+          lessonOrders.push({ path, sid: where.sid, ids: new Set(read.value.lines.flatMap((l) => l.lessons)) });
+        }
+        break;
+      }
       case 'other':
         // A session's notes on a study (notes/<sid>/…, §5.219) are meant to be there, and are nothing to the app.
         if (!ROOT_FILES_ALLOWED.has(path) && !isNotesPath(path)) warn(path, 'not part of format 1: the app ignores it');
@@ -240,6 +252,9 @@ export function validateDataRepo(files: ReadonlyMap<string, string>, options: Va
 
   for (const w of whyChapters) if (!studies.get(w.sid)?.chapters.has(w.cid)) warn(w.path, `chapter ${w.cid} isn't in study ${w.sid}: its reasons are never shown`);
 
+  for (const o of lessonOrders) {
+    for (const id of o.ids) if (!files.has(`lessons/${o.sid}/${id}.json`)) error(o.path, `names the lesson ${id}, which isn't in the repo`);
+  }
   for (const l of lessonChapters) {
     const s = studies.get(l.sid);
     if (!s) warn(l.path, `study ${l.sid} isn't in the repo: the lesson is never shown`);

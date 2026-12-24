@@ -115,6 +115,7 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   what tempts (a card's side line, a move he played twice, or Maia 15%+ with `--maia`). A deck's overview chapter
   (`IdeaKind "overview"`) opens as the list of its rules' lessons, its text folded (§5.315). When a card's answer or a
   repertoire move changes, check the lessons naming it again and correct them under their ids.
+  The order to watch a line's lessons in is `lesson-order/<repertoire study id>.json` there (§5.329), written only by a session.
 
 - Reasons for wrong moves (PLAN.md §5.322): what training says after a miss is `why/<study id>/<chapter id>.json` in the data repo, written only by
   `node scripts/why/why.ts build <data repo> --study <id> [--sf-cache DIR]` from the sentences and claims in `notes/<study id>/why/*.txt` (the format is

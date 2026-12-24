@@ -15,10 +15,11 @@ import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, pract
 import { cardRef, cardsOfLesson } from '../core/lessons/ideas.ts';
 import { overviewLessons, type RuleLessons } from '../core/lessons/overview.ts';
 import type { Lesson } from '../core/lessons/lesson.ts';
+import { inOrder, nextOnLine, orderAlong, positionsAlong } from '../core/lessons/order.ts';
 import { ideaCard, parseIdeaCard, type CardId } from '../core/progress/cards.ts';
 import type { Grade } from '../core/progress/events.ts';
 import { studiesFromFiles, type StudyChapters } from '../core/repertoire/files.ts';
-import { allLessons, lessonsOnPositions } from './lessons.ts';
+import { allLessons, lessonsOnPositions, progressOf } from './lessons.ts';
 import { localStore, recordEvent, recordEvents } from './state.ts';
 import { dataVersion } from './sync.ts';
 import { decidingNow } from './time.ts';
@@ -224,13 +225,18 @@ export function branchIdeas(of: IdeaBranch, known?: ReturnType<typeof branchPosi
   return { ideas: onLine.map((o) => o.idea), onLine, positions };
 }
 
-/** A checklist line's lessons (§5.304): by its positions, and by its idea cards once they are read. */
+/** A checklist line's lessons (§5.304): by its positions, and by its idea cards once they are read; in the order to watch them where a session wrote one (§5.329). */
 export function lessonsOfLine(of: IdeaBranch): Lesson[] {
   const data = trainData.value;
   if (!data || !allLessons.value.length) return [];
   const positions = branchPositionsOf(data, of);
-  return lessonsOnPositions(of.sid, positions, ideasReady.value ? branchIdeas(of, positions).ideas : []);
+  const lessons = lessonsOnPositions(of.sid, positions, ideasReady.value ? branchIdeas(of, positions).ideas : []);
+  const orders = data.lessonOrders.get(of.sid);
+  return orders ? inOrder(lessons, of.sid, orderAlong(orders, positionsAlong(of.line))) : lessons;
 }
+
+/** The lesson to watch after this one on the checklist line it was opened from (§5.329); undefined past the last, or while the cards are being read. */
+export const nextLessonOnLine = (of: IdeaBranch, current: Lesson): Lesson | undefined => (ideasReady.value ? nextOnLine(lessonsOfLine(of), current, (l) => progressOf(l).mark === 'done') : undefined);
 
 /** How far a checklist line's idea cards are learned, now; undefined while the cards are being read. */
 export function ideaProgressOf(of: IdeaBranch, positions: ReturnType<typeof branchPositionsOf>): (IdeaProgress & { onLine: OnLine[] }) | undefined {

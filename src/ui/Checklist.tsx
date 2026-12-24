@@ -868,7 +868,8 @@ function ItemLessons(props: { view: ChecklistView; line: ShownLine }) {
   const id = `${block}|${line.v.lineUci.join(' ')}`;
   const at = openedAt.value;
   const current = at?.startsWith(`${block}|`) ? at === id : currentLessonLines.value.some((x) => x.view.sid === view.sid && x.view.color === view.color && x.line.v.leafKey === line.v.leafKey);
-  return <BranchLessons lessons={lessonsOfLine({ sid: view.sid, side: view.color, line: line.v.lineUci })} current={current} kept={() => lessonFolds.get(id)} onKeep={(on) => keepLessonFold(id, on)} />;
+  const on = { sid: view.sid, side: view.color, line: line.v.lineUci };
+  return <BranchLessons lessons={lessonsOfLine(on)} on={on} current={current} kept={() => lessonFolds.get(id)} onKeep={(on) => keepLessonFold(id, on)} />;
 }
 
 /**

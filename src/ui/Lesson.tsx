@@ -22,16 +22,16 @@ import { daysUntil, markWords } from '../core/lessons/progress.ts';
 import { stepWords } from '../core/lessons/speaker.ts';
 import type { AskVerdict } from '../core/lessons/lesson.ts';
 import { ideasOfLesson, lessonById, lessonPrefs, lessonSpeaker, progressOf, recordLessonDone, recordLessonMove, recordLessonStart, saveLessonPrefs, sayStep, stopSaying } from '../app/lessons.ts';
-import { ideaChaptersOf, ideasDeck, ideasReady, lessonIdeaProgress, setIdeaCards, startIdeaCards } from '../app/ideas.ts';
+import { ideaChaptersOf, ideasDeck, ideasReady, lessonIdeaProgress, nextLessonOnLine, setIdeaCards, startIdeaCards } from '../app/ideas.ts';
 import { goBack, openedFrom } from '../app/mode.ts';
-import { modeHash } from '../core/app/fsm.ts';
+import { modeHash, type LessonLine } from '../core/app/fsm.ts';
 import { decidingNow } from '../app/time.ts';
 import { trainData } from '../app/train.ts';
 import { Back, Stuck } from './Back.tsx';
 import { Board } from './Board.tsx';
 import { useWakeLock } from './wakeLock.ts';
 
-export function LessonScreen(props: { sid: string; id: string }) {
+export function LessonScreen(props: { sid: string; id: string; on?: LessonLine }) {
   const data = trainData.value;
   const lesson = lessonById(props.sid, props.id);
   if (!data) return <p class="muted">Opening…</p>;
@@ -43,7 +43,7 @@ export function LessonScreen(props: { sid: string; id: string }) {
     );
   }
   // A lesson changed by a sync starts again from its first step.
-  return <Player key={`${lesson.study}/${lesson.id}/${lesson.steps.length}/${lesson.created}`} lesson={lesson} />;
+  return <Player key={`${lesson.study}/${lesson.id}/${lesson.steps.length}/${lesson.created}`} lesson={lesson} on={props.on} />;
 }
 
 const positionOf = (fen: string) => {
@@ -56,8 +56,8 @@ const BEFORE_MS = 250;
 /** A FEN's pieces and side to move: what the board shows of it, whatever its counters. */
 const placed = (fen: string) => fen.split(' ', 2).join(' ');
 
-function Player(props: { lesson: Lesson }) {
-  const { lesson } = props;
+function Player(props: { lesson: Lesson; on?: LessonLine | undefined }) {
+  const { lesson, on } = props;
   const [s, setS] = useState<PlayerState>(startPlayer());
   const [playing, setPlaying] = useState(false);
   const [feedback, setFeedback] = useState<{ verdict: AskVerdict; at: number; key: number; uci: string } | undefined>(undefined);
@@ -235,7 +235,7 @@ function Player(props: { lesson: Lesson }) {
   return (
     <div class="train lesson" data-testid="lesson" data-step={s.at} data-lesson={lesson.id} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div class="chapter-head">
-        <Back parent={{ name: 'chapter', sid: lesson.study, cid: lesson.chapter }} />
+        <Back parent={on ? { name: 'checklists', ...on } : { name: 'chapter', sid: lesson.study, cid: lesson.chapter }} />
         <div class="titles">
           <span class="study-title">Lesson · {lesson.title}</span>
         </div>
@@ -321,6 +321,7 @@ function Player(props: { lesson: Lesson }) {
                 {misses(s) ? `${misses(s)} of your moves missed the first time. ` : lesson.steps.some((x) => x.ask) ? 'Every move right the first time. ' : ''}
                 {progress.dueAt !== undefined && `Again in ${daysUntil(progress.dueAt, decidingNow())} days (or any time).`}
               </p>
+              {on && <NextOnLine lesson={lesson} on={on} />}
               <LessonCards lesson={lesson} done />
               <div class="actions">
                 <button type="button" class={isIdeaLesson(lesson) ? 'secondary' : ''} onClick={again}>
@@ -355,6 +356,26 @@ function Player(props: { lesson: Lesson }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * The next lesson of the checklist line this one was opened from (§5.329), in the line's order, those already done
+ * passed over; at the last, that the line has no more. Nothing while the cards are being read: they decide the list.
+ */
+function NextOnLine(props: { lesson: Lesson; on: LessonLine }) {
+  const next = nextLessonOnLine(props.on, props.lesson);
+  if (!ideasReady.value) return null;
+  return next ? (
+    <p>
+      <a class="button primary" data-testid="lesson-next-on-line" href={modeHash({ name: 'lesson', sid: next.study, id: next.id, on: props.on })} onClick={() => scrollTo(0, 0)}>
+        Next lesson: {next.title}
+      </a>
+    </p>
+  ) : (
+    <p class="muted" data-testid="lesson-last-on-line">
+      No more lessons to watch after this one on this checklist line.
+    </p>
   );
 }
 

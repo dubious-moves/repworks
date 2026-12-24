@@ -2911,6 +2911,16 @@ Checked in headless Chromium at a phone's size and a desktop's on a copy of the 
 - [ ] Tap ▶ through a lesson: the button stays under your thumb.
 - [ ] Save a position as a mistake in a line's storm: it is under that line's "Saved mistakes" on the checklist.
 
+### Four small things from the app walk (PLAN.md §5.329, 2026-12-24)
+
+Checked in headless Chromium at a phone's size and a desktop's; not on your phone.
+
+- [ ] A storm on the phone: after an answer, "Try again" and "Next position" are in view without a scroll.
+- [ ] A lesson opened from a checklist line ends with "Next lesson: …", and the next one is what you would watch next; ← goes back to the
+  checklist at once.
+- [ ] The home's Today has a Storm row.
+- [ ] The idea cards' buttons on the phone have no "(Space)" or numbers; Show and grade's still have theirs, for the ring.
+
 ### One line's lessons open on the checklist (PLAN.md §5.328, 2026-12-24)
 
 Checked in headless Chromium at a phone's size and a desktop's; not on your phone.

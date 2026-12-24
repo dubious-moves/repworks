@@ -19799,3 +19799,14 @@ can", not his own yes. Each is a commit of its own, so that one can be taken bac
   and until then the home had no Storm row. It now says "Storm · positions from your other devices", without a number, while files wait that this
   device hasn't read (`sharedWaiting`, by their blobs alone); after that the count, as before. Cleared positions are not offered again. Tests:
   `today.test.ts`, `storm.spec.ts`.
+- **"Next lesson" at a lesson's end**, for one opened from a checklist line: the next lesson of that line, in the order the line shows them, those
+  already done passed over; after the last it says so. Never another line's, never one across chapters (those are on no line, §5.327). The address
+  carries the line (`?of=<sid>&side=&line=`), and the lessons watched one after another are one page to ←, which goes back to the checklist.
+  A lesson opened elsewhere (the study's list, a card, the home) ends as before.
+  - **The order**: a line showed its lessons by id; the playing orders were only in the batches' reports. They are data now,
+    `lesson-order/<repertoire study id>.json`, `{ "format": 1, "lines": [{ "line": "1. Nc3 d5 2. d4 c5", "lessons": ["<id>", …] }] }`, written
+    only by a session, read by the app, never written by it. An order holds on every checklist line through its position, the furthest one along
+    the line deciding; lessons it doesn't name come after, as they stood. `validate-data` calls a bad entry, or a lesson that is gone, an
+    error. No file: every line as before.
+  - `src/core/lessons/order.ts`, `lessonsOfLine` and `nextLessonOnLine` in `src/app/ideas.ts`, `NextOnLine` in `src/ui/Lesson.tsx`. Tests:
+    `order.test.ts`, `lessonLists.spec.ts`.
