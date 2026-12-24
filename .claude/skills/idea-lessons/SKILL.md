@@ -104,6 +104,10 @@ repertoire's, its `chapter` the chapter holding most of its positions, its `side
      card an idea card of the checkout, its position a "your move" step with the card's answer (an error
      otherwise), a move the lesson takes and the card does not, a card's position that is no anchor
      (warnings), the mistake lines by what tempts. Fix every error; answer every warning.
+   - The summary against every position it speaks of (PLAN.md §5.324): where the rule is of the form "X against A and
+     B, Y against the rest", write it to `notes/<study id>/lesson-rules/<lesson id>.txt` in the data repo (the form: the
+     head of `scripts/lessons/rule-check.ts`) and run the check again. WIDER THAN THE MOVES: the study plays something
+     else there, so narrow the summary or name the exception in the lesson, then in the file.
    - `node scripts/validate-data.ts ../repworks-data`, `node scripts/audit/audit.ts scan ../repworks-data
      --study <id>`, then commit the lesson files, `git pull --rebase`, push `main`.
    - Read the lesson once more as he will, step by step (the app with the data, or the check's output beside

@@ -19654,3 +19654,37 @@ So a game's clock starts whole though its position is move 8 or so, and about 9 
 **As built**: `src/core/games/clock.ts` (pure); the running clock in `src/app/practice.ts`; `ClockChooser` and `PracticeClock` in
 `src/ui/Practice.tsx`. Tests: `clock.test.ts`, `practice.spec.ts`, `checklist.spec.ts` (desktop and an emulated phone). Not checked: his devices, and
 whether 8 and 3 seconds feel right.
+
+#### 5.324 Checks that find what only a reader found (2026-12-24)
+
+From the brainstorm of 2026-12-23: that day's reading found twenty clickable lines that are drilled too and a comment that taught another
+move than the drilled one, and no check had named any of them. Four parts.
+
+**Two checks in `audit.ts check`** (`scripts/audit/shown.ts`, pure), each with its positions as tests:
+- `drilled and shown`: a clickable line whose every move is also drilled right there (his rule of 2026-12-13: the line goes, and the words
+  that only introduce it). A line that goes on past the drilled moves shows something they do not, and is only counted.
+- `another move in a comment`: a comment that shows, unmarked, another move of ours than the study drills at that position, by any move
+  order of any chapter, or marks a drilled move as bad (his alternative 8. h4 beside "8. h4?!"). Every branch of a choice counts as
+  drilled; a line that sets the other move beside the drilled one is a comparison, no fault. Words are read in one form only, "Against
+  ...Ne4, b4 hits the queen": the looser reader of `judge --check` gave 15 sentences of the study, none a fault.
+- Both must give 0 in a repertoire study (`targets.drilledShown`, `targets.otherMove`). On 1. Nc3: 21 and 5, corrected the same night
+  (`comment-checks-2026-12-23`), 0 and 0 since.
+
+**His corrections as checks** (`scripts/audit/words.ts`): of the kinds of correction in `corrections.md` most have a check already (the
+report's table names each). Three kinds of wrong sentence had none, listed by `check` as `words to read again`: a piece named by a square it
+does not stand on (his "'c8-bishop on f5' reads wrong"), "only the d5-pawn hits e4" where another piece does (his own words for the e4 rule),
+and "g5 next, as against everything" where the study answers a reply it does not name with another move. Six on 1. Nc3, four of them real.
+No target: a sentence may speak of another line's position. Tried and left out, as they named no real fault: "X transposes to" in words,
+"X rather than Y" and "not X here" against the drilled move, a move's number against the line's, a recapture shown as a line of its own.
+
+**A second reader for 60 comments**, drawn by how often each is met, every claim put to Stockfish 19 and the study: one false, five
+misleading, five loose.
+
+**A lesson's rule over the study's moves** (`scripts/lessons/rule-check.ts`, run by `lessons/check.ts`): where the rule can be written in
+the form at that file's head, a session writes it to `notes/<sid>/lesson-rules/<lesson id>.txt` in the data repo, and the check runs it over
+every position it speaks of. WIDER THAN THE MOVES is an error: narrow the summary, or name the exception. Not in the lesson file itself:
+the app refuses a lesson with a field it does not know, so an older build would lose the lesson. Sixteen are written; one lesson was too
+wide ("...c5 hits our queen" with the bishop at home is Qd3, but the study plays 7. Qa4+ after 1. Nc3 e5 2. Nf3 Nc6 3. d4 exd4 4. Nxd4
+Nxd4 5. Qxd4 d6 6. e4 c5).
+
+Tests: `auditShown.test.ts`, `lessonRule.test.ts`.

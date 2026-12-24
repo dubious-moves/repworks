@@ -7,6 +7,11 @@
 //   node scripts/audit/audit.ts <command> <checkout>[@rev] --study S [options]
 //
 //   check        every check against the study's targets (audit.json); exit 1 on a miss
+//                  Since §5.324: "drilled and shown", a clickable line whose every move is also drilled right there
+//                  (targets.drilledShown), and "another move in a comment", a comment's move of ours that is not the one the
+//                  study drills at that position, or a drilled move marked as bad (targets.otherMove; both 0 without a target
+//                  in a repertoire study); "words to read again" lists sentences the board or the drilled moves seem to
+//                  contradict (a piece not on the square named, "only the d5-pawn hits e4", "g5 against everything"): read each
 //                  [--deck --cache DIR [--offline]]: the idea-deck check too (the vendored Stockfish 18 lite on one
 //                  thread, each search from a cleared hash: the same grades on every run; minutes); audit.json's
 //                  deck.chapters reads it against those chapters alone, the move orders they only note counted.
@@ -470,6 +475,8 @@ import { readProgress } from '../../src/core/progress/files.ts';
 import { deckPositions, listed, missesOf, missesText, moveCard } from './misses.ts';
 import { lostBranches, studyChoices, twoMovesNotChoice } from './studychoices.ts';
 import { ALT_DEFAULTS, altScanNotes, altScanText, scanAlternatives, type AltPorts } from './altscan.ts';
+import { drilledAndShown, otherThanDrilled } from './shown.ts';
+import { wordFindings } from './words.ts';
 import { engineCallsUnder, engineCallsOf, engineMovesIn, engineReading, lostRowsIn } from './engineonly.ts';
 import { folderList, KEEP_DAYS, pull, pullStockfish, push, pushStockfish, SF_KEEP_DAYS, STORES } from './cachestore.ts';
 import { COMPACT_BYTES, compactedText, compactStore, filterLines } from '../cachefile.ts';
@@ -1070,6 +1077,21 @@ function structuralChecks(o: Opened, state: AuditState, chapters: readonly Chapt
   const proseTarget = state.targets.parenProse ?? 0;
   const prose = records.length ? clickableLines(audited).prose : lines.prose;
   add('prose in parentheses', prose.length <= proseTarget, `${prose.length} group(s) in parentheses that are no line (target at most ${proseTarget})`, prose.map((p) => `${p.line} (${p.chapter}): ${p.text}`));
+
+  // What a comment shows against what is drilled (shown.ts, PLAN.md §5.324): his rule of 2026-12-13, a drilled line is not
+  // shown too; and no comment teaches another move than the drilled one. A trial (not a repertoire study) has no target.
+  {
+    const forStudy = o.study.meta.kind === 'repertoire' ? 0 : Infinity;
+    const goal = (target: number) => (Number.isFinite(target) ? `target at most ${target}` : 'no target: not a repertoire study');
+    const shown = drilledAndShown(audited);
+    const shownTarget = state.targets.drilledShown ?? forStudy;
+    add('drilled and shown', shown.whole.length <= shownTarget, `${shown.whole.length} clickable line(s) whose every move is also drilled right there (his rule of 2026-12-13: the line goes, and the words that only introduce it; ${goal(shownTarget)}); ${shown.further.length} more start on drilled moves and go on past them, no fault`, shown.whole.map((d) => `${d.line} (${d.chapter}): ${d.text}`));
+    const other = otherThanDrilled(audited);
+    const otherTarget = state.targets.otherMove ?? forStudy;
+    add('another move in a comment', other.length <= otherTarget, `${other.length} comment(s) that show another move of ours than the study drills at the same position, or mark the drilled one as bad (${goal(otherTarget)})`, other.map((m) => `${m.line} (${m.chapter}): ${m.text} ${m.kind === 'marked' ? `marks ${m.shown}, drilled` : `gives ${m.shown}, but ${m.drilled.join(' or ')} is drilled`} after ${m.at}${m.drilledAt.startsWith(m.at) ? '' : ` (by the order ${m.drilledAt})`}`));
+    const words = wordFindings(audited);
+    if (words.length) results.push({ name: 'words to read again', ok: true, text: `${words.length} sentence(s) the board or the drilled moves seem to contradict (words.ts): read each; one that speaks of another line's position is no fault, so no target`, details: words.map((w) => `${w.line} (${w.chapter}): "${w.text}": ${w.why}`) });
+  }
 
   const leaves = theirLeaves(audited);
   add("lines end on our move", leaves.length === 0, `${leaves.length} line(s) end on the opponent's move without a "transposes to" note`, leaves.map((l) => `${l.line} (${l.chapter})`));

@@ -28,6 +28,11 @@
 // the line yet): a wrong move he played twice, one a card shows as a side line, or one Maia plays 15% or more
 // (UNCOMMON below that, an error; NOT MEASURED without --maia, a warning).
 //
+// The lesson's rule (PLAN.md §5.324): where a session wrote it down as notes/<study id>/lesson-rules/<lesson id>.txt (the form:
+// the head of rule-check.ts), it is run over every position of the study it speaks of. WIDER THAN THE MOVES, a position where
+// the study plays something else and the rule names no exception, is an error: narrow the summary, or name the exception. A
+// lesson without the file is checked as before.
+//
 //   node scripts/lessons/check.ts <data repo> --cover <deck study id>     which lessons teach each card of a deck
 //                                                                          (reads only; exit 0)
 import { existsSync } from 'node:fs';
@@ -37,6 +42,7 @@ import { readStudy, worktree } from '../data-repo.ts';
 import { readTree } from '../read-tree.ts';
 import { createEngines, quitAll } from '../audit/engine.ts';
 import { chapterKeys, checkFile, deckCoverage, engineFindings, findingLine, ideaCardFindings, ideaMistakeFindings, lessonFiles, mistakeFrequencyFindings, mistakeLineFindings, mistakesByIdeaRule, repertoireMoves, wrongMovesPlayed, type Finding } from './check-lib.ts';
+import { parseRule, runRule } from './rule-check.ts';
 import { parseLesson, type Lesson } from '../../src/core/lessons/lesson.ts';
 import { readProgress } from '../../src/core/progress/files.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
@@ -110,6 +116,21 @@ const search = engines
   : undefined;
 const maiaOf = flags.has('maia') ? (await import('../ideas/maia.ts')) : undefined;
 
+/** The lesson's written rule against the study: what it says of each position, and where the study plays another move. */
+function ruleFindings(text: string, of: readonly Chapter[]): Finding[] {
+  try {
+    const run = runRule(parseRule(text), of);
+    return [
+      ...run.wrong.map((w): Finding => ({ level: 'error', text: `WIDER THAN THE MOVES: the lesson's rule says ${w.says} after ${w.line}, the study plays ${w.drilled.join(' or ')}` })),
+      ...run.lost.map((line): Finding => ({ level: 'error', text: `the lesson's rule starts from ${line}, which the study does not reach` })),
+      ...run.idle.map((line): Finding => ({ level: 'warning', text: `the lesson's rule excepts ${line}, which needs no exception` })),
+      { level: 'note', text: `the lesson's rule holds at ${run.right} of the ${run.positions} position(s) it speaks of` },
+    ];
+  } catch (e) {
+    return [{ level: 'error', text: `the lesson's rule does not read: ${(e as Error).message}` }];
+  }
+}
+
 const report: { path: string; title?: string; steps?: number; findings: Finding[]; graded?: unknown[]; maia?: unknown[] }[] = [];
 let errors = 0;
 for (const file of found) {
@@ -138,6 +159,8 @@ for (const file of found) {
       }
       entry.findings.push(...ideaMistakeFindings(checked.lesson, wrongPlayed, cardChapter, shares ? (fen, uci) => shares!.get(`${fen}|${uci}`) : undefined));
     } else entry.findings.push(...mistakeFrequencyFindings(checked.lesson, wrongPlayed));
+    const ruleText = files.get(`notes/${file.sid}/lesson-rules/${file.id}.txt`);
+    if (ruleText !== undefined) entry.findings.push(...ruleFindings(ruleText, chapters(file.sid) ?? []));
     if (search) {
       const e = await engineFindings(checked.lesson, search, repertoireMoves(chapters(file.sid) ?? []));
       entry.findings.push(...e.findings);
