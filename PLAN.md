@@ -19869,3 +19869,20 @@ in; the cloud's gather did the same on 2026-12-19 and 2026-12-24. 2,461 position
 Tests: `stormStore.test.ts` (4,000 kept, 4,500 merged in and one gathered: 8,501; the taking back), `shared.test.ts` (the line's version, `missingOwn`;
 two controls in its header), `gather.test.ts` (a full store ends the gather), `stormGather.test.ts`; `storm.spec.ts` (a store that lost all but
 one position gets them back from its files, which stay as they were).
+
+#### 5.332 Simulated games for a repertoire for Black (2026-12-25, built)
+
+`simrun.ts` (§5.297) read every chapter as White's: the book was built for White whatever the chapter's side, so a chapter for Black had no moves of
+ours in it, and the scores were White's. Found when puzzles (§5.298) were wanted for a repertoire for Black.
+
+- **Our side is the chapter's own**, its Orientation header (`bookFrom`): the book holds the study's chapters of that side, and White's moves are drawn
+  as the opponent's. Two systems from different sides are refused (exit 2).
+- **Every score is our side's** (`sideScore`, `gamesScore`): the calibration's games and the games' own score there (`SimSettings.side`, for a game without
+  a book), the report's agreement at the exits, `judge-check`. The report's PGN names each side's player by colour.
+- **`roots` writes `side`**; a file without one is White's, as all before were. `puzzlerun.ts tree` writes it too, and the PGN of `export` says
+  "threatens" of the other side by it (`pgnEvent`). `puzzles.json` and the app's file are as they were: `white` and `black` are who solves, and the app already tells
+  a threat by the chapter's colour (§5.299).
+- For such a repertoire the opponent's slips are `puzzlerun.ts branch --side white`: those give the puzzles Black solves.
+
+Tests: `auditSim.test.ts` (the book and the main move by the chapter asked, the points for each side, a game with a Black book to the judge and to a mate, a game
+without a book, the roots over White's first moves, the refusal and the report run as commands), `auditPuzzles.test.ts` (`pgnEvent`), on made-up chapters.

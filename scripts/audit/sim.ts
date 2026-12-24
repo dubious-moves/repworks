@@ -53,6 +53,15 @@ export function bookOf(chapters: readonly Chapter[], side: Colour = 'white', fir
   return { side, ours, goesOn };
 }
 
+/** A system's book from the chapter it is compared by: every chapter of that chapter's side, that chapter read first. */
+export const bookFrom = (chapters: readonly Chapter[], chapter: Chapter): Book => bookOf(chapters, sideOf(chapter), chapter.id);
+
+/** A score or a share of points from White's side (0 to 1) as our side's. */
+export const sideScore = (white: number, side: Colour): number => (side === 'white' ? white : 1 - white);
+
+/** Our side's share of the points in the games at a position (0 to 1). */
+export const gamesScore = (g: { total: number; white: number; draws: number }, side: Colour): number => sideScore((g.white + g.draws / 2) / g.total, side);
+
 /** A distribution of moves (SAN), most likely first. */
 export type Dist = { san: string; p: number }[];
 
@@ -140,6 +149,8 @@ export interface SimSettings {
   minGames: number;
   /** At most this many plies inside the repertoire (a guard; a book is never this deep). */
   maxBook?: number;
+  /** Our side in a game without a book (the calibration's; White by default). A book's own side goes before it. */
+  side?: Colour;
 }
 
 export type Left = 'line end' | 'their move' | 'never';
@@ -177,7 +188,7 @@ export interface Start {
  */
 export async function playGame(start: Start, book: Book | undefined, seed: number, s: SimSettings, p: Players): Promise<Game> {
   const pos = Chess.fromSetup(parseFen(start.fen).unwrap()).unwrap();
-  const side: Colour = book?.side ?? 'white';
+  const side: Colour = book?.side ?? s.side ?? 'white';
   const before = [...start.before];
   const met = new Map<string, number>();
   const sans: string[] = [];
@@ -187,7 +198,7 @@ export async function playGame(start: Start, book: Book | undefined, seed: numbe
   let bookPlies = 0;
   let past = 0;
   let maiaInBook = 0;
-  const ours = (x: number) => (side === 'white' ? x : 1 - x);
+  const ours = (x: number) => sideScore(x, side);
   const end = (ending: Ending, white: number, extra: Partial<Game> = {}): Game => ({ seed, sans, book: bookPlies, left, ...(leftFen ? { leftFen } : {}), maiaInBook, ending, score: ours(white), ...extra });
   const leave = (how: Left, fen: string) => {
     inBook = false;

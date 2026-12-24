@@ -443,6 +443,12 @@ export async function branchesOf(fens: readonly string[], ucis: readonly string[
   return out;
 }
 
+/** A batch's PGN event by who solves: the repertoire's own side to play, or what the other side threatens. */
+export const pgnEvent = (solver: Color, ours: Color): string => {
+  const name = solver === 'white' ? 'White' : 'Black';
+  return solver === ours ? `${name} to play` : `${name} threatens: ${name} to play`;
+};
+
 /* ------------------------------------------------------------------ themes */
 
 const isSlider = (r: Role) => r === 'bishop' || r === 'rook' || r === 'queen';

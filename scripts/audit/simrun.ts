@@ -16,6 +16,9 @@
 //   node scripts/audit/simrun.ts judge-check --roots roots.json --games games.jsonl --label L [--n 200] [--nodes 1000000]
 //     [--sf-cache DIR]
 //
+// Our side is the chapter's own (its Orientation header), White or Black: every score is our side's. A roots file
+// carries it as `side` (White where it has none).
+//
 // Every command that plays: [--engines 2] (Stockfish processes) [--maia-threads 6] [--maia-batch 96] [--width 96] (games at
 // once) [--seconds S] (a budget: it stops there and the same command goes on). Maia 3 23M costs about 20 ms a position
 // on a 4-core PC: give it most of the threads, the judge a few engines.
@@ -43,8 +46,8 @@ import { explorerSetting, EXPLORER_ENV, openSource, sourceText } from '../explor
 import { closeFetch, exitWhenWritten } from '../exit.ts';
 import { createEngines, pawns, quitAll, winPct, type Engines } from './engine.ts';
 import { createLookups, nodeHttp, type Lookups } from './lookups.ts';
-import { allocate, bookOf, calibRows, findRoots, movetext, playGame, summarize, type Book, type CalRec, type GamesAt, type Players, type Rec, type Root, type SimSettings } from './sim.ts';
-import { findChapter, sansOf, visits } from './study.ts';
+import { allocate, bookFrom, calibRows, findRoots, gamesScore, movetext, playGame, sideScore, summarize, type Book, type CalRec, type GamesAt, type Players, type Rec, type Root, type SimSettings } from './sim.ts';
+import { findChapter, sansOf, visits, type Colour } from './study.ts';
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -81,7 +84,7 @@ interface System {
 function systems(): System[] {
   const specs = lists.get('system') ?? [];
   if (!specs.length) stop('--system Name=<checkout>[@rev] is needed, once a system');
-  return specs.map((spec) => {
+  const all = specs.map((spec) => {
     const eq = spec.indexOf('=');
     if (eq < 1) stop(`--system ${spec}: Name=<checkout>[@rev]`);
     const side = openSide(spec.slice(eq + 1));
@@ -101,8 +104,11 @@ function systems(): System[] {
       }
       leaves.push({ fen: makeFen(v.after.toSetup()), before: fensBefore, line: movetext({ fen: makeFen(start.toSetup()), before: [] }, v.path) });
     }
-    return { name: spec.slice(0, eq), where: side.where, book: bookOf(study.chapters, 'white', ch.id), chapterStart: start, firstLeaves: leaves };
+    return { name: spec.slice(0, eq), where: side.where, book: bookFrom(study.chapters, ch), chapterStart: start, firstLeaves: leaves };
   });
+  // Our side is the chapter's (its Orientation): two systems are compared from one side.
+  if (all.some((s) => s.book.side !== all[0]!.book.side)) stop(`the systems' chapters are drilled from different sides: ${all.map((s) => `${s.name} ${s.book.side}`).join(', ')}`);
+  return all;
 }
 
 /* ------------------------------------------------------------------ the players */
@@ -267,9 +273,9 @@ async function rootsCmd(): Promise<void> {
     { games: gamesAt, maia: players(0).maia, judge: async () => ({ white: 0.5, text: '' }) },
     { elo: num('elo', 2000), minGames: num('min-games', 20), minReach: num('min-reach', 0.000002) },
   );
-  const out = { systems: sys.map((s) => ({ name: s.name, where: s.where })), explorer: explorerWords, settings: { elo: num('elo', 2000), minGames: num('min-games', 20), minReach: num('min-reach', 0.000002) }, ...walk };
+  const out = { side: sys[0]!.book.side, systems: sys.map((s) => ({ name: s.name, where: s.where })), explorer: explorerWords, settings: { elo: num('elo', 2000), minGames: num('min-games', 20), minReach: num('min-reach', 0.000002) }, ...walk };
   writeFileSync(need('out'), JSON.stringify(out, null, 1) + '\n');
-  say(`${walk.roots.length} roots, reach ${(walk.roots.reduce((s, r) => s + r.reach, 0) * 100).toFixed(3)}% of the games of 1. Nc3 (where the systems leave alike: ${(walk.same * 100).toFixed(2)}%; not followed under the bar: ${(walk.dropped * 100).toFixed(4)}%; Maia's shares at ${walk.maiaShares} thin positions)`);
+  say(`${walk.roots.length} roots, reach ${(walk.roots.reduce((s, r) => s + r.reach, 0) * 100).toFixed(3)}% of the games where our side plays its moves (where the systems leave alike: ${(walk.same * 100).toFixed(2)}%; not followed under the bar: ${(walk.dropped * 100).toFixed(4)}%; Maia's shares at ${walk.maiaShares} thin positions)`);
   for (const r of walk.roots) say(`  1 in ${Math.round(1 / r.reach).toLocaleString('en-US')}  ${r.line}  ${sys.map((s, i) => `${s.name}: ${r.moves[i]!.join('/') || '(line ends)'}`).join('  ')}`);
   void l;
 }
@@ -289,7 +295,7 @@ async function calibrateCmd(): Promise<void> {
       seen.add(key);
       const g = await gamesAt(fen);
       if (!g || g.total < minGames) continue;
-      cands.push({ fen, before: [...before], line: leaf.line + (kind === 'before it' ? ' (before our last move)' : ''), kind, games: g.total, score: (g.white + g.draws / 2) / g.total });
+      cands.push({ fen, before: [...before], line: leaf.line + (kind === 'before it' ? ' (before our last move)' : ''), kind, games: g.total, score: gamesScore(g, sys.book.side) });
     }
   }
   cands.sort((a, b) => b.games - a.games);
@@ -309,7 +315,7 @@ async function calibrateCmd(): Promise<void> {
   for (const elo of nums('elos', [1800, 2000, 2200])) {
     for (const temp of nums('temps', [0.3, 0.5, 0.7, 1])) {
       const setting = `${elo}@${temp}`;
-      const s: SimSettings = { elo, temp, plies: num('plies', 40), minGames: 20 };
+      const s: SimSettings = { elo, temp, plies: num('plies', 40), minGames: 20, side: sys.book.side };
       chosen.forEach((c, k) => {
         for (let i = 0; i < G; i++) {
           const seed = 1000 * k + i;
@@ -403,8 +409,18 @@ function posAfter(line: string): Position {
 
 const pct = (x: number, d = 1) => x.toFixed(d);
 
+/** What `roots` writes. `side`: our side (absent in a file from before 2026-12-25, all of White chapters). */
+interface RootsFile {
+  side?: Colour;
+  roots: Root[];
+  systems: { name: string; where: string }[];
+  explorer: string;
+}
+const pgnPlayers = (ours: string, theirs: string, side: Colour) => `[White "${side === 'white' ? ours : theirs}"]\n[Black "${side === 'white' ? theirs : ours}"]`;
+
 async function reportCmd(): Promise<void> {
-  const rootsFile = JSON.parse(readFileSync(need('roots'), 'utf8')) as { roots: Root[]; systems: { name: string; where: string }[]; explorer: string };
+  const rootsFile = JSON.parse(readFileSync(need('roots'), 'utf8')) as RootsFile;
+  const side = rootsFile.side ?? 'white';
   const roots = rootsFile.roots;
   const names = rootsFile.systems.map((s) => s.name);
   const recs = readJsonl<Rec>(need('games'));
@@ -431,7 +447,7 @@ async function reportCmd(): Promise<void> {
   if (w) {
     out(`## By root (${main})`);
     out();
-    out(`Reach: how often a game of 1. Nc3 gets there (every order). Share: the root's weight in the total. Contribution: its share of the difference.`);
+    out(`Reach: how often a game where our side plays its moves gets there (every order). Share: the root's weight in the total. Contribution: its share of the difference.`);
     out();
     out(`| Root | Reach | Share | ${names.join(' | ')} | Pairs | ${names[0]} less ${names[1]} | Contribution |`);
     out('|---|---|---|---|---|---|---|---|');
@@ -498,7 +514,7 @@ async function reportCmd(): Promise<void> {
         const line = `${e.root.line} ${movetext({ fen: e.root.fen, before: [] }, g0.sans.slice(0, g0.book))}`.trim();
         out(`| ${line} | ${g0.left} | ${pct(e.share * 100)}% | ${pct(e.mean * 100)} | ${e.recs.length} | ${pct(e.lost, 2)} |`);
         for (const g of [...e.recs].sort((a, b) => a.score - b.score).slice(0, 2)) {
-          pgn.push(`[Event "sim ${main}: ${n}"]\n[White "${n} (book), Maia"]\n[Black "games' shares, Maia"]\n[Result "*"]\n\n{ Our score ${pct(g.score * 100)} (${g.ending}${g.judge ? `, ${g.judge}` : ''}${g.maiaScore !== undefined ? `, Maia's value ${pct(g.maiaScore * 100)}` : ''}); the repertoire left ${g.book} plies after the root, ${g.left === 'line end' ? 'at a line end' : g.left === 'their move' ? 'at a move of theirs it does not answer' : 'never'}. } ${e.root.line} ${movetext({ fen: e.root.fen, before: [] }, g.sans)} *\n`);
+          pgn.push(`[Event "sim ${main}: ${n}"]\n${pgnPlayers(`${n} (book), Maia`, "games' shares, Maia", side)}\n[Result "*"]\n\n{ Our score ${pct(g.score * 100)} (${g.ending}${g.judge ? `, ${g.judge}` : ''}${g.maiaScore !== undefined ? `, Maia's value ${pct(g.maiaScore * 100)}` : ''}); the repertoire left ${g.book} plies after the root, ${g.left === 'line end' ? 'at a line end' : g.left === 'their move' ? 'at a move of theirs it does not answer' : 'never'}. } ${e.root.line} ${movetext({ fen: e.root.fen, before: [] }, g.sans)} *\n`);
         }
       }
       out();
@@ -523,8 +539,7 @@ async function reportCmd(): Promise<void> {
           const a = await gamesAt(g.leftFen);
           if (!a || a.total < 100) continue;
           simSum += g.score;
-          const white = (a.white + a.draws / 2) / a.total;
-          gameSum += white;
+          gameSum += gamesScore(a, side);
           k++;
         }
         const share = (left: string) => pct((gs.filter((g) => g.left === left).length / gs.length) * 100);
@@ -564,15 +579,15 @@ async function judgeCheckCmd(): Promise<void> {
   const nodes = num('nodes', 1_000_000);
   const P = players(nodes);
   const rows: { a: number; b: number }[] = [];
-  const roots = (JSON.parse(readFileSync(need('roots'), 'utf8')) as { roots: Root[] }).roots;
+  const { roots, side = 'white' } = JSON.parse(readFileSync(need('roots'), 'utf8')) as RootsFile;
   await Promise.all(
     pickd.map(async (r) => {
       const root = roots.find((x) => x.key === r.root);
       if (!root) return;
       const p = Chess.fromSetup(parseFen(root.fen).unwrap()).unwrap();
       for (const san of r.sans) p.play(parseSan(p, san)!);
-      // Our side is White in every root of a White repertoire: the score is White's.
-      rows.push({ a: r.score, b: (await P.judge(makeFen(p.toSetup()))).white });
+      // A record's score is our side's, the judge's White's.
+      rows.push({ a: r.score, b: sideScore((await P.judge(makeFen(p.toSetup()))).white, side) });
     }),
   );
   const d = rows.map((x) => x.b - x.a);

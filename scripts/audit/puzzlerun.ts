@@ -72,9 +72,9 @@ import { explorerSetting, EXPLORER_ENV, openSource, sourceText } from '../explor
 import { closeFetch, exitWhenWritten } from '../exit.ts';
 import { createEngines, quitAll, type Engines } from './engine.ts';
 import { createLookups, nodeHttp, type Lookups } from './lookups.ts';
-import { appFile, mergeAppFile, bandCheck, leastSquares, lineShape, onlyMove, rateTerms, ratingTerms, RATING_ELOS, RATING_TERMS, branchesOf, features, fitRating, linePositions, povCp, solve, moveOf, posOf, fenOf, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type Found, type PuzzleEngine, type RatingFit } from './puzzles.ts';
+import { appFile, mergeAppFile, bandCheck, leastSquares, lineShape, onlyMove, rateTerms, ratingTerms, RATING_ELOS, RATING_TERMS, branchesOf, features, fitRating, linePositions, povCp, solve, moveOf, posOf, fenOf, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, pgnEvent, type Found, type PuzzleEngine, type RatingFit } from './puzzles.ts';
 import type { Rec, Root } from './sim.ts';
-import { findChapter, sansOf, visits } from './study.ts';
+import { findChapter, sansOf, sideOf, visits, type Colour } from './study.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
 import { parseMinedPuzzles } from '../../src/core/puzzles/mined.ts';
 import { minedPuzzlesPath } from '../../src/core/data/layout.ts';
@@ -322,7 +322,7 @@ async function treeCmd(): Promise<void> {
     out.set(r.key, { key: r.key, fen: r.fen, before: r.before ?? [], line: r.line ?? '', reach: r.reach, afterOurs: false, end: false, from: 'root' });
   }
   const nodes = [...out.values()].sort((a, b) => b.reach - a.reach);
-  writeFileSync(home(need('out')), JSON.stringify({ chapter: ch.id, where: side.where, explorer: explorerWords, elo, minGames, nodes }, null, 1) + '\n');
+  writeFileSync(home(need('out')), JSON.stringify({ chapter: ch.id, side: sideOf(ch), where: side.where, explorer: explorerWords, elo, minGames, nodes }, null, 1) + '\n');
   say(`tree: ${nodes.length} positions at or below ${roots.length} roots (${nodes.filter((n) => n.afterOurs).length} after a move of ours, ${nodes.filter((n) => n.end).length} line ends); shares from the games at ${[...shares.values()].length} positions asked`);
 }
 
@@ -630,7 +630,7 @@ export interface Mined {
 function exportCmd(): void {
   const batchName = need('batch');
   const fit = (JSON.parse(readFileSync(home(need('fit')), 'utf8')) as { fit: RatingFit }).fit;
-  const tree = JSON.parse(readFileSync(home(need('tree')), 'utf8')) as { nodes: TreeNode[]; chapter: string };
+  const tree = JSON.parse(readFileSync(home(need('tree')), 'utf8')) as { nodes: TreeNode[]; chapter: string; side?: Colour };
   const byKey = new Map(tree.nodes.map((n) => [n.key, n]));
   const rated = new Map<string, Rated>();
   for (const f of files('rated')) for (const r of readJsonl<Rated>(f)) rated.set(r.id, r);
@@ -714,8 +714,8 @@ function exportCmd(): void {
   const white = all.filter((p) => p.solver === 'white');
   const black = all.filter((p) => p.solver === 'black');
   writeFileSync(join(dir, 'puzzles.json'), JSON.stringify({ batch: batchName, chapter: tree.chapter, fit, white, black }, null, 1) + '\n');
-  writeFileSync(join(dir, 'white.pgn'), white.map((p, i) => pgnOf(p, i + 1, 'White to play')).join('\n'));
-  writeFileSync(join(dir, 'black.pgn'), black.map((p, i) => pgnOf(p, i + 1, 'Black threatens: Black to play')).join('\n'));
+  writeFileSync(join(dir, 'white.pgn'), white.map((p, i) => pgnOf(p, i + 1, pgnEvent('white', tree.side ?? 'white'))).join('\n'));
+  writeFileSync(join(dir, 'black.pgn'), black.map((p, i) => pgnOf(p, i + 1, pgnEvent('black', tree.side ?? 'white'))).join('\n'));
   // The yield by setting, and the tree covered.
   const anchorsTotal = tree.nodes.length;
   const reachTotal = tree.nodes.reduce((s, n) => s + n.reach, 0);

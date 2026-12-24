@@ -8,7 +8,7 @@ import { makeFen, parseFen } from 'chessops/fen';
 import { parseSan } from 'chessops/san';
 import type { Score } from '../../../src/core/engine/uci.ts';
 import { positionKeyOf } from '../../../src/core/chess/positionKey.ts';
-import { appFile, branchesOf, candidate, features, matesInOne, solve, fitRating, materialDiff, onlyMove, onlyRecapture, povCp, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type EngineLine, type PuzzleEngine } from '../../../scripts/audit/puzzles.ts';
+import { pgnEvent, appFile, branchesOf, candidate, features, matesInOne, solve, fitRating, materialDiff, onlyMove, onlyRecapture, povCp, puzzleId, puzzlesOf, ratingOf, solveChance, stdUci, themesOf, type EngineLine, type PuzzleEngine } from '../../../scripts/audit/puzzles.ts';
 
 const pos = (fen: string) => Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
 const key = (fen: string) => positionKeyOf(pos(fen));
@@ -360,4 +360,11 @@ test('the cheap first look (§5.302): a mistake tried is scanned in full only wh
   assert.deepEqual(s.skipped['prescreen'], 1, 'a6 is not scanned in full');
   assert.ok(fullScans.includes(key(blunder)));
   assert.ok(!fullScans.includes(key(quiet)));
+});
+
+test('pgnEvent: the repertoire\'s side to play, or what the other side threatens, for a repertoire of either colour (§5.332)', () => {
+  assert.equal(pgnEvent('white', 'white'), 'White to play');
+  assert.equal(pgnEvent('black', 'white'), 'Black threatens: Black to play');
+  assert.equal(pgnEvent('black', 'black'), 'Black to play');
+  assert.equal(pgnEvent('white', 'black'), 'White threatens: White to play');
 });

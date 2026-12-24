@@ -1,17 +1,22 @@
 // Two systems compared by simulated games (scripts/audit/sim.ts, PLAN.md §5.297): the book a system plays from, the
 // seeded draws (common random numbers), a game inside and past the repertoire, the roots where two systems differ with
 // their reach over every order, and the paired numbers. Small made-up chapters and fake players: no engine, no Maia.
+// A chapter drilled from Black's side (§5.332): the book, the scores and the report from Black's side.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Chess, type Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
 import { makeSan, parseSan } from 'chessops/san';
 import { parseGames } from '../../../src/core/pgn/parse.ts';
 import type { Chapter } from '../../../src/core/study/model.ts';
-import { allocate, bookOf, calibRows, drawFor, findRoots, gamesDist, paired, pick, playGame, summarize, tempered, unit, weighted, type CalRec, type Dist, type GamesAt, type Players, type Rec } from '../../../scripts/audit/sim.ts';
+import { allocate, bookFrom, bookOf, calibRows, drawFor, findRoots, gamesDist, gamesScore, paired, pick, playGame, summarize, tempered, unit, weighted, type CalRec, type Dist, type GamesAt, type Players, type Rec } from '../../../scripts/audit/sim.ts';
 
-function chapter(pgn: string, id = 'c1'): Chapter {
-  const g = parseGames(`[Event "x"]\n[ChapterName "${id}"]\n\n${pgn} *\n`, () => id)[0]!;
+function chapter(pgn: string, id = 'c1', side?: 'white' | 'black'): Chapter {
+  const g = parseGames(`[Event "x"]\n[ChapterName "${id}"]\n${side ? `[Orientation "${side}"]\n` : ''}\n${pgn} *\n`, () => id)[0]!;
   assert.ok(g.ok);
   return g.chapter;
 }
@@ -232,4 +237,108 @@ test('playGame: the opponent\'s rating apart (theirElo) is asked of Maia for the
   const ours = asked.slice(0, -1).filter((a) => a.side === 'white').map((a) => a.elo);
   assert.ok(theirs.length > 0 && theirs.every((e) => e === 1200));
   assert.ok(ours.every((e) => e === 2400));
+});
+
+/* ------------------------------------------------------------------ a repertoire for Black (§5.332) */
+
+test('bookFrom: the side is the chapter\'s own; a chapter of the other side is no part of the book', () => {
+  const black = chapter('1. e4 e5 2. Nf3 (2. Nc3 Nf6) 2... Nc6', 'b1', 'black');
+  const white = chapter('1. e4 e5 2. Nf3 Nc6 3. Bb5', 'w1', 'white');
+  const b = bookFrom([white, black], black);
+  assert.equal(b.side, 'black');
+  assert.deepEqual(b.ours.get(keyOf(fenAfter('1. e4'))), ['e5']);
+  assert.deepEqual(b.ours.get(keyOf(fenAfter('1. e4 e5 2. Nc3'))), ['Nf6']);
+  // White's moves are theirs: the start goes on, and none of them is a move of ours.
+  assert.ok(b.goesOn.has(keyOf(makeFen(Chess.default().toSetup()))));
+  assert.equal(b.ours.get(keyOf(makeFen(Chess.default().toSetup()))), undefined);
+  // The White chapter's 3. Bb5 is not in it: our 2... Nc6 ends the line.
+  assert.ok(!b.goesOn.has(keyOf(fenAfter('1. e4 e5 2. Nf3 Nc6'))));
+  assert.equal(bookFrom([white, black], white).side, 'white');
+  // The chapter it is asked by comes first: its move is the main one where another chapter has the position too.
+  const other = chapter('1. e4 c5', 'b2', 'black');
+  assert.deepEqual(bookFrom([black, other], other).ours.get(keyOf(fenAfter('1. e4'))), ['c5', 'e5']);
+});
+
+test('gamesScore: White\'s points for White, the rest for Black', () => {
+  const g = { total: 100, white: 60, draws: 10 };
+  assert.ok(Math.abs(gamesScore(g, 'white') - 0.65) < 1e-12);
+  assert.ok(Math.abs(gamesScore(g, 'black') - 0.35) < 1e-12);
+});
+
+test('playGame with a Black book: White\'s moves drawn, ours from the book, the judge and Maia\'s value scored for Black', async () => {
+  const c = chapter('1. e4 e5 2. Nf3 Nc6', 'b1', 'black');
+  const start = { fen: makeFen(Chess.default().toSetup()), before: [] };
+  const all = (san: string): GamesAt => ({ total: 100, white: 50, draws: 0, black: 50, moves: [{ san, games: 100 }] });
+  const p = fakes({ games: { [keyOf(start.fen)]: all('e4'), [keyOf(fenAfter('1. e4 e5'))]: all('Nf3') }, judge: 0.7, value: 0.4 });
+  const g = await playGame(start, bookFrom([c], c), 1, S, p);
+  assert.deepEqual(g.sans.slice(0, 4), ['e4', 'e5', 'Nf3', 'Nc6']);
+  assert.equal(g.book, 4);
+  assert.equal(g.left, 'line end');
+  // The judge gives White 0.7; it is White's move after 8 plies, so Maia's 0.4 is White's too.
+  assert.ok(Math.abs(g.score - 0.3) < 1e-12);
+  assert.ok(Math.abs(g.maiaScore! - 0.6) < 1e-12);
+  // A mate of White's is our loss.
+  const m = chapter('1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6', 'b2', 'black');
+  const line = ['', '1. e4 e5', '1. e4 e5 2. Qh5 Nc6', '1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6'];
+  const book = bookFrom([m], m);
+  book.goesOn.add(keyOf(fenAfter(line[3]!)));
+  const lost = await playGame(start, book, 1, S, fakes({ games: Object.fromEntries(line.map((l, i) => [keyOf(fenAfter(l)), all(['e4', 'Qh5', 'Bc4', 'Qxf7#'][i]!)])) }));
+  assert.equal(lost.ending, 'mate');
+  assert.equal(lost.score, 0);
+});
+
+test('playGame without a book: `side` says whose score it is, and whose rating is the opponent\'s', async () => {
+  const start = { fen: makeFen(Chess.default().toSetup()), before: [] };
+  assert.equal((await playGame(start, undefined, 1, S, fakes({ judge: 0.7 }))).score, 0.7);
+  const asked: { side: string; elo: number }[] = [];
+  const base = fakes({ judge: 0.7 });
+  const p: Players = { ...base, maia: async (pos, elo, before) => (asked.push({ side: pos.turn, elo }), base.maia(pos, elo, before)) };
+  const g = await playGame(start, undefined, 1, { ...S, side: 'black', elo: 2400, theirElo: 1200 }, p);
+  assert.ok(Math.abs(g.score - 0.3) < 1e-12);
+  assert.ok(asked.slice(0, -1).every((a) => a.elo === (a.side === 'black' ? 2400 : 1200)));
+});
+
+test('findRoots for Black: White\'s first moves by the games\' shares, a root where Black\'s moves differ', async () => {
+  const a = chapter('1. e4 e5 (1. d4 d5) 2. Nf3 Nc6', 'a', 'black');
+  const b = chapter('1. e4 e5 (1. d4 d5) 2. Nf3 d6', 'b', 'black');
+  const games: Record<string, GamesAt> = {
+    [keyOf(makeFen(Chess.default().toSetup()))]: { total: 100, white: 50, draws: 0, black: 50, moves: [{ san: 'e4', games: 60 }, { san: 'd4', games: 40 }] },
+    [keyOf(fenAfter('1. e4 e5'))]: { total: 100, white: 50, draws: 0, black: 50, moves: [{ san: 'Nf3', games: 50 }, { san: 'Bc4', games: 50 }] },
+  };
+  const w = await findRoots([bookFrom([a], a), bookFrom([b], b)], Chess.default(), fakes({ games }), { elo: 2000, minGames: 20, minReach: 0 });
+  assert.deepEqual(w.roots.map((r) => [r.line, r.moves]), [['1. e4 e5 2. Nf3', [['Nc6'], ['d6']]]]);
+  assert.ok(Math.abs(w.roots[0]!.reach - 0.3) < 1e-12);
+});
+
+test('simrun.ts: systems drilled from different sides are refused; a report on a Black chapter names Black\'s side in its games', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'repworks-simrun-'));
+  try {
+    const script = new URL('../../../scripts/audit/simrun.ts', import.meta.url).pathname;
+    const env = { ...process.env, LICHESS_TOKEN: '', REPWORKS_EXPLORER: '' };
+    const sim = (...args: string[]) => spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
+    for (const side of ['white', 'black']) {
+      const at = join(dir, side, 'studies', 'Study001');
+      mkdirSync(at, { recursive: true });
+      writeFileSync(join(at, 'study.json'), `${JSON.stringify({ format: 1, id: 'Study001', name: 'Test', kind: 'repertoire', chapters: ['chMain01'] })}\n`);
+      writeFileSync(join(at, 'chMain01.pgn'), `[Event "Test: Main"]\n[Result "*"]\n[StudyName "Test"]\n[ChapterName "Main"]\n[Orientation "${side}"]\n\n1. e4 e5 2. Nf3 Nc6 *\n`);
+    }
+    const mixed = sim('roots', '--system', `A=${join(dir, 'white')}`, '--system', `B=${join(dir, 'black')}`, '--study', 'Study001', '--chapter', 'Main', '--cache', join(dir, 'cache'), '--out', join(dir, 'x.json'));
+    assert.equal(mixed.status, 2, mixed.stdout + mixed.stderr);
+    assert.ok(mixed.stderr.includes("the systems' chapters are drilled from different sides: A white, B black"), mixed.stderr);
+
+    const fen = fenAfter('1. e4');
+    const root = { key: keyOf(fen), fen, line: '1. e4', before: [], reach: 0.5, moves: [['e5'], ['c5']] };
+    const rec = (system: string, seed: number, san: string): Rec => ({ label: 'main', root: root.key, system, i: seed, seed, sans: [san, 'Nf3'], book: 2, left: 'line end', maiaInBook: 0, ending: 'judged', score: 0.25, judge: '+1.00', maiaScore: 0.4 });
+    writeFileSync(join(dir, 'games.jsonl'), ['A', 'B'].flatMap((s) => [1, 2, 3, 4, 5].map((i) => JSON.stringify(rec(s, i, s === 'A' ? 'e5' : 'c5')))).join('\n') + '\n');
+    const report = (side?: string) => {
+      writeFileSync(join(dir, 'roots.json'), JSON.stringify({ ...(side ? { side } : {}), systems: [{ name: 'A', where: 'a' }, { name: 'B', where: 'b' }], explorer: 'none', roots: [root] }));
+      const r = sim('report', '--roots', join(dir, 'roots.json'), '--games', join(dir, 'games.jsonl'), '--cache', join(dir, 'cache'), '--pgn', join(dir, 'pgn'), '--out', join(dir, 'report.md'));
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      return readFileSync(join(dir, 'pgn', 'worst-A.pgn'), 'utf8');
+    };
+    assert.ok(report('black').includes('[White "games\' shares, Maia"]\n[Black "A (book), Maia"]'));
+    assert.ok(report().includes('[White "A (book), Maia"]\n[Black "games\' shares, Maia"]'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
