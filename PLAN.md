@@ -19625,3 +19625,32 @@ The final test's list of misses (§5.321) says why each was wrong in the same wo
 
 Tests: `why.test.ts` (the file; the scripts), `nearby.test.ts`, `twins.test.ts`, `why.spec.ts` and `twins.spec.ts` (desktop and phone). Also opened in headless Chromium on a copy
 of his study. Not checked: his devices.
+
+#### 5.323 The user's clock in a practice game (the owner, 2026-12-24)
+
+His words: "I want to add the option for timers to the practice games. Only for me, not the bots. When I play online, I prefer 15 min with 10
+seconds increment, or 5 min + 5 sec. I want options that feel similar to these, but without actually waiting that long for the opponent's move."
+
+**What an instant opponent takes away** is the thinking done on its time. Measured on Lichess's games of October 2026 (the dump's first 84 MB, both
+players 1700 to 2300, the moves after move 8):
+
+| Control | Games | A move takes, mean (median) | The clock after move 8, median | Moves after it, median |
+| --- | --- | --- | --- | --- |
+| 15+10 | 269 | 23.5 s (13) | 15:11 | 24.5 |
+| 5+5 | 95 | 10.4 s (6) | 5:07 | 31.5 |
+
+So a game's clock starts whole though its position is move 8 or so, and about 9 and 5 minutes of waiting a game are saved.
+
+- **"Your clock": Off, 15+10, 5+5**, in a game from a position and in a checklist's drill (its lead-up too), until the user's first move in it.
+  Off unless chosen; the choice stays on the device for the games to come. Advantage drills and endgames have none.
+- **A turn's first seconds are free**: 8 at 15+10, 3 at 5+5, about a third of an opponent's mean think ("in 8 s" beside the clock). Like the
+  opponent's time they can't be saved up: a move made at once wins the increment and no more. The third is a guess, his to change by feel
+  (`freeMs` in `CONTROLS`).
+- **It runs only on the user's turn with the game on the screen**: stopped while the opponent looks for its move, the page is hidden, or the game is
+  left (Analyse, a reload), and it goes on from there. A move the repertoire check takes back doesn't stop it. Take back gives no time back.
+- **Out of time** is a loss, on a checklist line too (a draw when the opponent has too little to mate with). A drill lost so is a failed line by the
+  same rule as any loss (§5.208). The review says the control and what was left; the history doesn't keep them (no change of its format).
+
+**As built**: `src/core/games/clock.ts` (pure); the running clock in `src/app/practice.ts`; `ClockChooser` and `PracticeClock` in
+`src/ui/Practice.tsx`. Tests: `clock.test.ts`, `practice.spec.ts`, `checklist.spec.ts` (desktop and an emulated phone). Not checked: his devices, and
+whether 8 and 3 seconds feel right.

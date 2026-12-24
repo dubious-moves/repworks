@@ -144,6 +144,7 @@ test('a checklist made on its page, a line drilled at Easy through its lead-up a
   await lines.nth(0).getByRole('button', { name: 'Easy' }).click();
   await expect(page).toHaveURL(new RegExp(`#/checklist/Rep0Najd\\?side=black&line=${ucis(LINE).join(',')}&preset=easy$`));
   await expect(page.getByTestId('checklist-opponent')).toContainText('then Maia 1600');
+  await page.getByTestId('practice-clock-choice').getByRole('button', { name: '5+5' }).click();
   const drill = page.getByTestId('checklist-drill');
   await expect(drill).toHaveAttribute('data-step', '1');
   await clickSquare(page, 'e7', 'black');
@@ -157,8 +158,9 @@ test('a checklist made on its page, a line drilled at Easy through its lead-up a
   await clickSquare(page, 'c5', 'black');
   await clickSquare(page, 'd4', 'black');
 
-  // The game from the line's end: the explorer's moves, the user's judged at +12.
+  // The game from the line's end: the explorer's moves, the user's judged at +12, on the clock chosen in the lead-up (§5.323).
   const game = page.locator('.practice-game');
+  await expect(page.getByTestId('practice-clock')).toHaveText(/(5:0|4:5)\d$/);
   for (let i = 1; i < GAME.length; i += 2) {
     await expect(game).toHaveAttribute('data-moves', String(i));
     await expect(game).toHaveAttribute('data-phase', 'user');

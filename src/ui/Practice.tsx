@@ -16,7 +16,8 @@ import { recordEvent } from '../app/state.ts';
 import { openingNameOf, practiceHistory, recordSaved, savedDeck } from '../app/games.ts';
 import type { CardRank } from '../core/progress/events.ts';
 import { SaveRankSelect } from './Rank.tsx';
-import { checklistLinkOf, leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canTakeBack, claimVictory, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, dropRetryCheck, judge, judgeRetry, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
+import { checklistLinkOf, leadFor, analyse, canOfferDraw, canRetryExact, failedPending, keepFailedLine, playAgain, canSetClock, canTakeBack, claimVictory, clockNow, offerDraw, clearPremove, detection, setFoundState, type FoundTactic, discardSaved, gameOfHistory, ignoreRepertoire, loadOpponent, practiceFeedback, practiceHint, resumePractice, setPracticeFeedback, showsFeedback, savedPractice, saveOpponent, dropRetryCheck, judge, judgeRetry, parkPractice, practice, practiceMove, takeUpPractice, practiceReview, setPremove, startPractice, stopPractice, takeBack, practiceClock, setPracticeClock, type Opponent, type PracticeGame, type PracticeMove } from '../app/practice.ts';
+import { CLOCK_IDS, clockText, CONTROLS, freeOf, isLow, leftOf } from '../core/games/clock.ts';
 import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import { makeFen } from 'chessops/fen';
 import { CLASSIFICATION, moverScore, type Classification } from '../core/games/grade.ts';
@@ -189,6 +190,8 @@ export const END_WORD = {
   repetition: 'Draw by threefold repetition.',
   fifty: 'Draw by the fifty-move rule.',
   agreed: 'Draw agreed.',
+  time: 'Out of time.',
+  timedraw: 'Out of time, but the opponent has too little to mate with: a draw.',
   claim: 'Victory claimed.',
   collapse: 'The advantage is gone: the eval fell to +1 or below.',
   stopped: 'Stopped.',
@@ -213,6 +216,45 @@ export const FEEDBACK_BRUSH: Record<Classification, string> = {
   miss: 'bandBlunder',
   blunder: 'bandBlunder',
 };
+
+/** The clock to play with (§5.323): for the games to come, and the one on the board until the user moves in it. */
+export function ClockChooser() {
+  const now = practiceClock.value;
+  return (
+    <div class="practice-clock-choice" data-testid="practice-clock-choice">
+      <div class="practice-clock-row" role="group" aria-label="Your clock">
+        <span class="muted">Your clock</span>
+        {[undefined, ...CLOCK_IDS].map((id) => (
+          <button key={id ?? 'off'} type="button" class={`chip-toggle${now === id ? ' on' : ''}`} aria-pressed={now === id} onClick={() => now !== id && setPracticeClock(id)}>
+            {id ?? 'Off'}
+          </button>
+        ))}
+      </div>
+      {now && <p class="muted">Each turn it starts {CONTROLS[now].freeMs / 1000} s after the opponent’s move, for the thinking you’d do on the opponent’s time.</p>}
+    </div>
+  );
+}
+
+/** The user's clock while a game is played; its ticks draw nothing but itself. */
+function PracticeClock(props: { game: PracticeGame }) {
+  const [, tick] = useState(0);
+  const running = props.game.phase === 'user';
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => tick((n) => n + 1), 100);
+    return () => clearInterval(t);
+  }, [running]);
+  const c = clockNow(props.game);
+  if (!c) return null;
+  const free = running ? freeOf(c) : 0;
+  const state = !running ? 'stopped' : free > 0 ? 'free' : 'running';
+  return (
+    <span class={`practice-clock ${state}${isLow(c) ? ' low' : ''}`} role="timer" aria-label="Your clock" data-testid="practice-clock" data-state={state}>
+      {free > 0 && <span class="practice-clock-free" title="The clock starts when these seconds are gone">in {Math.ceil(free / 1000)} s</span>}
+      {clockText(leftOf(c))}
+    </span>
+  );
+}
 
 /** The game being played (any kind), then its review. */
 export function PracticeBoard(props: { onNext?: () => void }) {
@@ -247,9 +289,12 @@ export function PracticeBoard(props: { onNext?: () => void }) {
     <div class="train-grid practice-game" data-phase={p.phase} data-moves={p.moves.length} data-last={last?.uci ?? ''} data-source={p.source ?? ''} data-premove={p.premove ? p.premove.from + p.premove.to : ''}>
       <MoveBoard fen={fen} orientation={s.color} movable={p.phase === 'user'} lastUci={last?.uci} arrows={arrows} onMove={(u) => void practiceMove(u)} premove={gamePremove(p)} mirror={{ played: boardPlayed }} />
       <div class="train-panel">
-        <p class="train-counters">
-          {s.kind === 'advantage' ? 'Convert the advantage' : s.kind === 'checklist' ? `Checklist · ${s.preset}` : 'Practice'} · {s.title}
-        </p>
+        <div class="train-counters-row">
+          <p class="train-counters">
+            {s.kind === 'advantage' ? 'Convert the advantage' : s.kind === 'checklist' ? `Checklist · ${s.preset}` : 'Practice'} · {s.title}
+          </p>
+          {p.clock && <PracticeClock game={p} />}
+        </div>
         <p class="feedback train-feedback" role="status" data-testid="practice-feedback" style={cls ? { color: cls.colour } : undefined}>
           {p.phase === 'opponent'
             ? 'The opponent is thinking…'
@@ -259,6 +304,7 @@ export function PracticeBoard(props: { onNext?: () => void }) {
                 ? 'Your move (the last one is being judged)'
                 : 'Your move'}
         </p>
+        {canSetClock(p) && <ClockChooser />}
         {p.deviation && (
           <div class="practice-deviation" role="status" data-testid="practice-deviation">
             <p>
@@ -972,6 +1018,7 @@ export function PracticeReview(props: { game: PracticeGame; onNext?: (() => void
           {end && (
             <p data-testid="practice-end">
               <strong>{END_WORD[end.reason]}</strong> {end.reason === 'interrupted' ? '' : `Counted as ${RESULT_WORD[end.result]}.`}
+              {g.clock && <span class="muted" data-testid="practice-end-clock"> {g.clock.id}{end.reason === 'time' || end.reason === 'timedraw' ? '' : `, ${clockText(leftOf(g.clock))} left`}.</span>}
               {end.grade && <span class="muted"> Recorded: {GRADE_WORD[end.grade]}.</span>}
             </p>
           )}
@@ -1222,7 +1269,7 @@ export function ResumeBanner(props: { saved: NonNullable<ReturnType<typeof saved
   return (
     <section class="card resume-banner" data-testid="practice-resume">
       <p>
-        <strong>Game in progress</strong> · {g.setup.title} · {g.moves.length} move{g.moves.length === 1 ? '' : 's'} played ·{' '}
+        <strong>Game in progress</strong> · {g.setup.title} · {g.moves.length} move{g.moves.length === 1 ? '' : 's'} played{g.clock ? ` · ${g.clock.id}, ${clockText(leftOf(g.clock))} left` : ''} ·{' '}
         <span class="muted">{new Date(props.saved.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
       </p>
       <MoveBoard fen={fen} orientation={g.setup.color} movable={false} lastUci={g.moves.at(-1)?.uci} onMove={() => undefined} />

@@ -37,7 +37,7 @@ import { numberedSan, type FailedLine } from '../core/games/failedLines.ts';
 import { positionOf } from '../core/storm/walk.ts';
 import type { BoardProps } from './Board.tsx';
 import { MiniBoard } from './CommentOffer.tsx';
-import { MoveBoard, PracticeBoard } from './Practice.tsx';
+import { ClockChooser, MoveBoard, PracticeBoard } from './Practice.tsx';
 import { BoardNote } from './BoardLink.tsx';
 import { winRateColor } from './RepertoireCheck.tsx';
 import { forgetFinished, knownShare, percent } from '../app/finalTest.ts';
@@ -1170,6 +1170,7 @@ export function ChecklistDrill(props: { sid: string; side: Color; line: string[]
           <p class="feedback train-feedback" role="status" data-testid="checklist-feedback">
             {note ?? (turn === color ? 'Your move: play your prep' : 'The opponent plays the line…')}
           </p>
+          <ClockChooser />
           <BoardNote />
           <p class="muted" data-testid="checklist-opponent">
             Then a game from the line’s end: the explorer’s games at {p.ratings[0]}–{p.ratings[p.ratings.length - 1]}, then Maia {maiaElo}.

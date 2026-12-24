@@ -1586,6 +1586,12 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
 - **Checked**: the tests and screenshots in headless Chromium (desktop and an emulated phone);
   nothing live yet.
 
+### Practice with a clock (§5.323, 2026-12-24)
+- A practice game from a position, and a checklist line: "Your clock" under the board until your first move, Off, 15+10 or 5+5. Play a whole game at
+  each. Does the pressure feel like online? The clock waits 8 s (15+10) or 3 s (5+5) after each opponent's move: too much, too little?
+- Phone: is the clock easy to see while you think? Switch to another app and back: it should have stood still.
+- **Checked**: the tests in headless Chromium (desktop and an emulated phone); nothing live yet.
+
 ### Practice: move feedback off by default, and the review reworked (§5.57, 2026-10-09 and 2026-10-07)
 - A practice game from a position: no classification under the moves or in the feedback line while
   playing; tick "Move feedback" under the moves and they appear (the last move's word, the symbols),

@@ -16,6 +16,8 @@
 // opponent's turn, played when the opponent has moved; and the game kept on the device, to resume
 // within four hours after a reload or a switch of app (mistake-lab's FILTER PRACTICE, HINT SYSTEM,
 // PREMOVE, CONTINUATION SESSION PERSISTENCE).
+//
+// The user's own clock (§5.323), in a game from a position or a checklist's drill, when one is chosen.
 import { effect, signal } from '@preact/signals';
 import { normalizeMove } from 'chessops/chess';
 import { isNormal } from 'chessops/types';
@@ -29,6 +31,7 @@ import { winPct } from '../core/games/extract.ts';
 import { cardNeedsCheck, comparedMoves, comparedSoFar, judgeMove, moverScore, needsRecheck, RECHECK, recheckMoves, rejudge, SO_FAR, withSoFar, type Judged, type MoverLine, type SoFar } from '../core/games/grade.ts';
 import { deepLines, type DeepEval } from '../core/games/deep.ts';
 import { advantageGrade, BLEND, blendMoves, databaseShare, drawAccepted, explorerTotal, guardCandidates, guardedChoice, guardNeedsBefore, historyEntry, historyOf, maiaPick, temperedOdds, pickExplorerMove, PRACTICE, plyOf, repertoireCheck, repertoireVerdict, resultOf, reviewOf, ruleDraw, startTrack, trackAdvantage, type AdvantageOutcome, type AdvantageTrack, type HistoryEntry, type HistorySource, type PlayedMove, type RepertoireVerdict, type Review } from '../core/games/practice.ts';
+import { afterMove, isClockId, leftOf, newClock, newTurn, readClock, spend, untilFlag, type ClockId, type GameClock } from '../core/games/clock.ts';
 import { readSaved, resumable, type Saved } from '../core/games/resume.ts';
 import { drawByWeight, forcedPlies, handledReplies, retryMove, variedWeights, VARIETY } from '../core/games/variety.ts';
 import { PRESETS } from '../core/games/checklist.ts';
@@ -109,6 +112,18 @@ export function setPracticeFeedback(on: boolean): void {
 /** Whether a game in play shows each move's classification: never in a drill, by the setting in practice. */
 export const showsFeedback = (s: PracticeSetup, on: boolean): boolean => !s.silent && (s.kind !== 'practice' || on);
 
+/** The clock the user plays with (§5.323), kept on the device: off unless one is chosen. */
+const CLOCK_KEY = 'repworks-practice-clock';
+function loadClock(): ClockId | undefined {
+  try {
+    const v = localStorage.getItem(CLOCK_KEY);
+    return isClockId(v) ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export const practiceClock = signal<ClockId | undefined>(loadClock());
+
 export interface PracticeSetup {
   /** `endgame` (§5.145): a theoretical endgame against Stockfish, each move judged for its goal. */
   kind: 'practice' | 'advantage' | 'checklist' | 'endgame';
@@ -157,8 +172,8 @@ export interface PracticeMove extends PlayedMove {
   ms?: number;
 }
 
-/** `draw` is insufficient material; `repetition` and `fifty` the rules' draws; `agreed` a draw offered and accepted; `goal` an endgame's goal reached (a pawn queened, a bare king, a draw held). */
-export type EndReason = 'mate' | 'mated' | 'stalemate' | 'draw' | 'repetition' | 'fifty' | 'agreed' | 'claim' | 'collapse' | 'stopped' | 'interrupted' | 'goal';
+/** `draw` is insufficient material; `repetition` and `fifty` the rules' draws; `agreed` a draw offered and accepted; `time` the user's clock run out, `timedraw` against too little to mate with; `goal` an endgame's goal reached (a pawn queened, a bare king, a draw held). */
+export type EndReason = 'mate' | 'mated' | 'stalemate' | 'draw' | 'repetition' | 'fifty' | 'agreed' | 'time' | 'timedraw' | 'claim' | 'collapse' | 'stopped' | 'interrupted' | 'goal';
 
 export interface PracticeGame {
   gen: number;
@@ -168,6 +183,8 @@ export interface PracticeGame {
   phase: 'user' | 'opponent' | 'over';
   track: AdvantageTrack;
   claim: boolean;
+  /** The user's clock (§5.323), as the turn began or as it was last stopped; `clockNow` has it as it runs. */
+  clock?: GameClock;
   /** The opponent's last source, and a note shown once (the database unavailable). */
   source?: string;
   note?: string;
@@ -250,6 +267,87 @@ function patch(g: number, fn: (p: PracticeGame) => Partial<PracticeGame>): Pract
   const next = { ...p, ...fn(p) };
   practice.value = next;
   return next;
+}
+
+/* ------------------------------------------------------------------ the user's clock (§5.323) */
+
+/** Whether a game can have a clock: from a position, or a checklist's drill. */
+const timed = (s: PracticeSetup): boolean => s.kind === 'practice' || s.kind === 'checklist';
+
+// The clock runs while the user is to move and the game is on the screen: since when, for which
+// turn, and the timer that ends the game.
+let since: number | undefined;
+let clockTurn = '';
+let flagTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** A game's clock as it stands now, the turn's running time in it. */
+export function clockNow(p: PracticeGame): GameClock | undefined {
+  return p.clock && (since === undefined || p.phase !== 'user' ? p.clock : spend(p.clock, Date.now() - since));
+}
+
+function haltClock(): void {
+  since = undefined;
+  clearTimeout(flagTimer);
+}
+
+function runClock(): void {
+  const p = practice.peek();
+  if (!p?.clock || p.phase !== 'user' || since !== undefined || document.visibilityState === 'hidden' || parked?.gen === p.gen) return;
+  since = Date.now();
+  flagTimer = setTimeout(() => flagFell(p.gen), untilFlag(p.clock));
+}
+
+/** The game off the screen: its clock stopped where it is (and kept so, for a reload). */
+function pauseClock(): void {
+  const p = practice.peek();
+  const clock = p && clockNow(p);
+  const ran = since !== undefined;
+  haltClock();
+  if (ran && clock) patch(p!.gen, () => ({ clock }));
+}
+
+practice.subscribe((p) => {
+  const turn = p?.clock && p.phase === 'user' ? `${p.gen}:${p.moves.length}` : '';
+  if (turn === clockTurn) return;
+  clockTurn = turn;
+  haltClock();
+  if (turn) runClock();
+});
+document.addEventListener('visibilitychange', () => (document.visibilityState === 'hidden' ? pauseClock() : runClock()));
+
+/** The user's time gone: a loss, or a draw when the opponent has too little to mate with. */
+function flagFell(g: number): void {
+  const p = practice.peek();
+  if (!p || p.gen !== g || p.phase !== 'user') return;
+  const clock = clockNow(p);
+  if (!clock) return;
+  if (leftOf(clock) > 0) {
+    // A timer a little early: waited out.
+    clearTimeout(flagTimer);
+    flagTimer = setTimeout(() => flagFell(g), untilFlag(clock));
+    return;
+  }
+  const other = p.setup.color === 'white' ? 'black' : 'white';
+  finish(g, positionOf(fenAfter(p))?.hasInsufficientMaterial(other) ? 'timedraw' : 'time');
+}
+
+/** Whether the game on the board can still change its clock: before the user's first move. */
+export const canSetClock = (p: PracticeGame): boolean => timed(p.setup) && p.phase !== 'over' && !p.moves.some((m) => m.isUser);
+
+/** The clock chosen, for the games to come and for the one on the board while the user hasn't moved in it. */
+export function setPracticeClock(id: ClockId | undefined): void {
+  practiceClock.value = id;
+  try {
+    if (id) localStorage.setItem(CLOCK_KEY, id);
+    else localStorage.removeItem(CLOCK_KEY);
+  } catch {
+    // this page only
+  }
+  const p = practice.peek();
+  if (!p || !canSetClock(p)) return;
+  haltClock();
+  clockTurn = '';
+  replace(p.gen, ({ clock: _c, ...rest }) => ({ ...rest, ...(id ? { clock: newClock(id) } : {}) }));
 }
 
 const fenAfter = (p: PracticeGame) => (p.moves.length ? p.moves[p.moves.length - 1]!.fen : p.setup.fen);
@@ -780,7 +878,7 @@ export function startPractice(setup: PracticeSetup): void {
   if (!pos) return;
   gen++;
   if (setup.kind === 'endgame' && setup.endgame) tryBegun(setup.endgame.id);
-  practice.value = { gen, setup, moves: [], phase: pos.turn === setup.color ? 'user' : 'opponent', track: startTrack(setup.peakCp ?? null), claim: false, judged: true };
+  practice.value = { gen, setup, moves: [], phase: pos.turn === setup.color ? 'user' : 'opponent', track: startTrack(setup.peakCp ?? null), claim: false, judged: true, ...(timed(setup) && practiceClock.peek() ? { clock: newClock(practiceClock.peek()!) } : {}) };
   if (pos.turn !== setup.color) void opponentTurn(gen);
   else ponder(practice.peek()!);
 }
@@ -804,6 +902,7 @@ let parked: { entry: string; gen: number } | undefined;
 export function parkPractice(entry: string): void {
   const p = practice.peek();
   if (!p) return leavePractice();
+  pauseClock();
   parked = { entry, gen: p.gen };
   if (p.phase !== 'over') gen++;
 }
@@ -824,7 +923,7 @@ export function takeUpPractice(entry: string): boolean {
   }
   if (p.phase === 'over') return true;
   // Played on from where it was left, from memory: a game of a move or none isn't kept on the device.
-  resumePractice({ savedAt: Date.now(), game: { setup: p.setup, moves: p.moves, track: p.track, claim: p.claim, ...(p.source ? { source: p.source } : {}), ...(p.repIgnored ? { repIgnored: true } : {}), ...(p.tried ? { tried: p.tried } : {}), ...(p.failed ? { failed: true } : {}), ...(p.slip ? { slip: p.slip } : {}), ...(p.missed ? { missed: p.missed } : {}), ...(p.ending ? { ending: p.ending } : {}), ...(p.playedOn !== undefined ? { playedOn: p.playedOn } : {}) } });
+  resumePractice({ savedAt: Date.now(), game: { setup: p.setup, moves: p.moves, track: p.track, claim: p.claim, ...(p.clock ? { clock: p.clock } : {}), ...(p.source ? { source: p.source } : {}), ...(p.repIgnored ? { repIgnored: true } : {}), ...(p.tried ? { tried: p.tried } : {}), ...(p.failed ? { failed: true } : {}), ...(p.slip ? { slip: p.slip } : {}), ...(p.missed ? { missed: p.missed } : {}), ...(p.ending ? { ending: p.ending } : {}), ...(p.playedOn !== undefined ? { playedOn: p.playedOn } : {}) } });
   return true;
 }
 
@@ -837,6 +936,7 @@ interface SavedGame {
   moves: PracticeMove[];
   track: AdvantageTrack;
   claim: boolean;
+  clock?: GameClock;
   source?: string;
   repIgnored?: boolean;
   tried?: PracticeGame['tried'];
@@ -886,6 +986,7 @@ export function resumePractice(s: Saved<SavedGame>): void {
   gen++;
   const g = gen;
   const opponentToMove = pos.turn !== g0.setup.color;
+  const clock = readClock(g0.clock);
   practice.value = {
     gen: g,
     setup: { ...g0.setup },
@@ -894,6 +995,7 @@ export function resumePractice(s: Saved<SavedGame>): void {
     track: g0.track,
     claim: g0.claim,
     judged: !g0.moves.some((m) => m.judging),
+    ...(clock ? { clock } : {}),
     ...(g0.source ? { source: g0.source } : {}),
     ...(g0.repIgnored ? { repIgnored: true } : {}),
     ...(g0.tried ? { tried: g0.tried } : {}),
@@ -924,7 +1026,7 @@ effect(() => {
   if (p.phase === 'over') return clearSaved();
   if (!p.moves.length) return;
   const { onEnd: _onEnd, ...setup } = p.setup;
-  const game: SavedGame = { setup, moves: p.moves, track: p.track, claim: p.claim, ...(p.source ? { source: p.source } : {}), ...(p.repIgnored ? { repIgnored: true } : {}), ...(p.tried ? { tried: p.tried } : {}) };
+  const game: SavedGame = { setup, moves: p.moves, track: p.track, claim: p.claim, ...(p.clock ? { clock: p.clock } : {}), ...(p.source ? { source: p.source } : {}), ...(p.repIgnored ? { repIgnored: true } : {}), ...(p.tried ? { tried: p.tried } : {}) };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({ savedAt: Date.now(), game }));
   } catch {
@@ -940,6 +1042,8 @@ export async function practiceMove(uci: string): Promise<void> {
   const after = played(before, uci);
   if (!after) return;
   const g = p.gen;
+  const clock = clockNow(p);
+  if (clock && leftOf(clock) <= 0) return flagFell(g);
   const i = p.moves.length;
   const key = keyFen(before)?.key;
   // The repertoire check, practising from a position or in a checklist's drill (past its line's end
@@ -955,7 +1059,7 @@ export async function practiceMove(uci: string): Promise<void> {
   const next = replace(g, (q) => {
     const { deviation: _d, hint: _h, ...rest } = q;
     const mv: PracticeMove = { san: after.san, uci, isUser: true, fenBefore: before, fen: after.fen, judging: true, ms: Math.max(0, Date.now() - turnAt), ...(tried ? { repTried: { san: tried.san, uci: tried.uci } } : {}) };
-    const out: PracticeGame = { ...rest, moves: [...q.moves, mv], phase: 'opponent' };
+    const out: PracticeGame = { ...rest, moves: [...q.moves, mv], phase: 'opponent', ...(clock ? { clock: afterMove(clock) } : {}) };
     if (tried) delete out.tried;
     return out;
   });
@@ -1015,6 +1119,9 @@ export function takeBack(): void {
   const { deviation: _d, hint: _h, premove: _p, drawOffer: _o, slip: _s, ending: _e, playedOn, ...rest } = p;
   const lastSource = [...moves].reverse().find((m) => !m.isUser)?.source;
   const next: PracticeGame = { ...rest, gen: g, moves, phase: 'user', track, claim, judged: !moves.some((m) => m.judging) };
+  // The time thought so far stays taken off the clock.
+  const clock = clockNow(p);
+  if (clock) next.clock = newTurn(clock);
   if (lastSource) next.source = lastSource;
   else delete next.source;
   // Played on past a slip that is still on the board: the moves before it are still passed over.
@@ -1246,7 +1353,7 @@ export async function offerDraw(): Promise<void> {
   patch(g, () => ({ drawOffer: { at, state: 'declined' } }));
 }
 
-const isDraw = (r: EndReason) => r === 'stalemate' || r === 'draw' || r === 'repetition' || r === 'fifty' || r === 'agreed';
+const isDraw = (r: EndReason) => r === 'stalemate' || r === 'draw' || r === 'repetition' || r === 'fifty' || r === 'agreed' || r === 'timedraw';
 
 const lastAfterCp = (p: PracticeGame) => [...p.moves].reverse().find((m) => m.isUser && m.afterCp !== undefined)?.afterCp;
 
@@ -1258,14 +1365,15 @@ function finish(g: number, reason: EndReason): void {
   // A checklist drill stopped is given up: a loss, whatever the eval (it is won only by mate or a
   // claim), and counted on the line's chip (the owner's request, 2026-10-31).
   const result: 'win' | 'draw' | 'loss' =
-    reason === 'mate' || reason === 'claim' ? 'win' : reason === 'mated' || reason === 'collapse' || (reason === 'stopped' && p.setup.kind === 'checklist') ? 'loss' : isDraw(reason) ? 'draw' : resultOf(userCp);
+    reason === 'mate' || reason === 'claim' ? 'win' : reason === 'mated' || reason === 'time' || reason === 'collapse' || (reason === 'stopped' && p.setup.kind === 'checklist') ? 'loss' : isDraw(reason) ? 'draw' : resultOf(userCp);
   let grade: Grade | undefined;
   if (p.setup.kind === 'advantage') {
     const outcome: AdvantageOutcome = reason === 'mate' || reason === 'claim' ? 'victory' : isDraw(reason) ? 'draw' : reason === 'interrupted' || reason === 'stopped' ? 'interrupted' : 'collapse';
     // No hints in the drill (mistake-lab hides them in its silent game).
     grade = advantageGrade(outcome, p.track, false);
   }
-  patch(g, () => ({ phase: 'over', end: { reason, result, ...(grade ? { grade } : {}) }, claim: false }));
+  const clock = clockNow(p);
+  patch(g, () => ({ phase: 'over', end: { reason, result, ...(grade ? { grade } : {}) }, claim: false, ...(clock ? { clock } : {}) }));
   const t = new Date().toISOString();
   if (p.setup.kind === 'advantage' && p.setup.card && grade) void recordEvent({ t, k: 'review', card: p.setup.card, g: grade });
   p.setup.onEnd?.(grade);
@@ -1323,7 +1431,7 @@ export function keepFailedLine(on: boolean): void {
   patch(p.gen, () => ({ lineFailed: { ...f, state: on ? 'kept' : 'offered' } }));
 }
 
-const OUTCOME: Record<EndReason, 'win' | 'draw' | 'loss' | 'stopped' | 'ended'> = { mate: 'win', claim: 'win', mated: 'loss', collapse: 'loss', stalemate: 'draw', draw: 'draw', repetition: 'draw', fifty: 'draw', agreed: 'draw', stopped: 'stopped', interrupted: 'ended', goal: 'win' };
+const OUTCOME: Record<EndReason, 'win' | 'draw' | 'loss' | 'stopped' | 'ended'> = { mate: 'win', claim: 'win', mated: 'loss', collapse: 'loss', stalemate: 'draw', draw: 'draw', repetition: 'draw', fifty: 'draw', agreed: 'draw', time: 'loss', timedraw: 'draw', stopped: 'stopped', interrupted: 'ended', goal: 'win' };
 
 async function writeHistory(g: number, reason: EndReason, result: 'win' | 'draw' | 'loss', finalCp: number | null): Promise<void> {
   const p = practice.peek();

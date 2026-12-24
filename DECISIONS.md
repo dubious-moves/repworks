@@ -3671,3 +3671,10 @@ The technical calls, each with its reason:
   position, what our move is for, and by wrong move how much weaker it is, the opponent's answer and a sentence. Why: his yes to a reason at
   every miss. A sentence goes in only when each thing it says has been tested by the script (my call: of forty first drafts twelve were false).
 - **The box under the board keeps its three lines on a phone when it is empty** (my call, to be asked with a picture): the buttons never move.
+
+## Revision of 2026-12-24 (the user's clock in practice: PLAN.md §5.323)
+- **Practice games can have a clock, the user's alone**: 15+10 or 5+5, off unless chosen. The owner's request of that day.
+- **A turn's first 8 s (15+10) or 3 s (5+5) are free** (my call), in place of the thinking a real opponent's time gives: about a third of what an
+  opponent takes a move on Lichess at that control. A longer clock would have been bankable, which the opponent's time is not.
+- **The clock stops when the game is off the screen** (my call): a phone call isn't a loss, and he plays nobody.
+- **Out of time counts as a loss on a checklist line** (my call), as it would online.

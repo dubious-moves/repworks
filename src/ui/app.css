@@ -5962,6 +5962,43 @@ a.button.disabled {
   vertical-align: middle;
 }
 
+/* The user's clock in a practice game (§5.323): at the end of the counters' row, and its choice. */
+.practice-clock {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 1.7rem;
+  font-weight: 700;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+.practice-clock.stopped,
+.practice-clock.free {
+  opacity: 0.6;
+}
+.practice-clock.low {
+  color: var(--band-bad);
+  opacity: 1;
+}
+.practice-clock-free {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.practice-clock-choice {
+  margin: 8px 0;
+}
+.practice-clock-choice p {
+  margin: 4px 0 0;
+}
+.practice-clock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Voice input (§5.63). */
 .voice-controls {
   display: flex;

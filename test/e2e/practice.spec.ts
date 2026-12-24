@@ -11,6 +11,8 @@
 // resumed; its review showing the corrected deviation. Then (§6, item 3) a game from an Italian
 // position where 4.Bxf7+ Kxf7 5.Ng5+ is a tactic: played and stopped, the tactic detected by the
 // scan on the fake engine, tried on the board, discarded and back, saved and synced.
+// Then (§5.323) the user's clock: chosen, run after its free seconds, stopped while the page is hidden
+// and over a reload, the increment, and the game lost on time.
 import { test, expect, type Page } from '@playwright/test';
 import { Chess } from 'chessops/chess';
 import { makeFen, parseFen } from 'chessops/fen';
@@ -354,6 +356,75 @@ test('an advantage card drilled in the game cards’ session: a collapse, graded
   await expect(page.getByTestId('games-done')).toContainText('1 card answered: 0 easy, 0 good, 0 hard, 1 again');
   await page.locator('.chip').click();
   await expect.poll(() => progressLog(git), { timeout: 15_000 }).toContain('"k":"review","card":"m|GameAdv1_a19","g":1');
+});
+
+test('the user’s clock (§5.323): chosen, run on the user’s turns alone, kept over a reload, lost on time', async ({ page }) => {
+  const { git } = await setUp(page);
+  await page.clock.install();
+  await page.evaluate(() => (location.hash = '#/practice?fen=' + encodeURIComponent('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1')));
+  const game = page.locator('.practice-game');
+  const clock = page.getByTestId('practice-clock');
+  const choice = page.getByTestId('practice-clock-choice');
+  await expect(game).toHaveAttribute('data-phase', 'user');
+  await expect(clock).toHaveCount(0);
+  const seconds = async () => {
+    const [m, s] = (await clock.innerText()).replace(/^in \d+ s\s*/, '').split(':');
+    return Number(m) * 60 + Number(s);
+  };
+  await choice.getByRole('button', { name: '15+10' }).click();
+  await expect(clock).toHaveText(/15:00$/);
+  await choice.getByRole('button', { name: '5+5' }).click();
+  await expect(clock).toHaveText(/^in \d s5:00$/);
+  await expect(clock).toHaveAttribute('data-state', 'free');
+  // The free seconds gone, it runs.
+  await page.clock.fastForward(93_000);
+  await expect(clock).toHaveAttribute('data-state', 'running');
+  await expect.poll(seconds).toBeLessThanOrEqual(210);
+  expect(await seconds()).toBeGreaterThan(195);
+  // The page hidden: stopped, however long.
+  const visible = (v: string) =>
+    page.evaluate((v) => {
+      Object.defineProperty(document, 'visibilityState', { value: v, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, v);
+  await visible('hidden');
+  await page.clock.fastForward(600_000);
+  await visible('visible');
+  expect(await seconds()).toBeGreaterThan(185);
+  // Left for the analysis board and come back to by ←: stopped meanwhile too.
+  await page.getByRole('button', { name: 'Analyse' }).click();
+  await expect(page).toHaveURL(/#\/analysis\?/);
+  await page.clock.fastForward(600_000);
+  await page.locator('.chapter-head .back').click();
+  await expect(clock).toHaveAttribute('data-state', 'running');
+  expect(await seconds()).toBeGreaterThan(180);
+  // A move: the increment, and no more choosing once it is made; the opponent's answer, and the turn's free seconds again.
+  const before = await seconds();
+  await clickSquare(page, 'e2', 'white');
+  await clickSquare(page, 'e4', 'white');
+  await expect(game).toHaveAttribute('data-moves', '2');
+  await expect(game).toHaveAttribute('data-phase', 'user');
+  await expect(choice).toHaveCount(0);
+  await expect(clock).toHaveAttribute('data-state', 'free');
+  const after = await seconds();
+  expect(after).toBeGreaterThan(before - 15);
+  expect(after).toBeLessThanOrEqual(before + 5);
+  // A reload: resumed with the clock where it was.
+  await page.reload();
+  await expect(page.getByTestId('practice-resume')).toContainText('5+5, 3:');
+  await page.clock.fastForward(600_000);
+  await page.getByRole('button', { name: 'Resume' }).click();
+  await expect(clock).toHaveText(/3:\d\d$/);
+  // The time gone: a loss.
+  await page.clock.fastForward(600_000);
+  await expect(page.getByTestId('practice-end')).toContainText('Out of time. Counted as a loss.');
+  await page.locator('.sync-chip').click();
+  await expect.poll(async () => (await page.clock.runFor(1000), progressLog(git)), { timeout: 15_000 }).toMatch(/"k":"practice".*"res":"loss"/);
+  // The choice kept for the next game.
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await expect(clock).toHaveText(/5:00$/);
+  await choice.getByRole('button', { name: 'Off' }).click();
+  await expect(clock).toHaveCount(0);
 });
 
 test('voice input (§5.63): a move said and played, the opponent’s spoken, a move confirmed by yes', async ({ page }) => {
