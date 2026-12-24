@@ -2911,6 +2911,14 @@ Checked in headless Chromium at a phone's size and a desktop's on a copy of the 
 - [ ] Tap ▶ through a lesson: the button stays under your thumb.
 - [ ] Save a position as a mistake in a line's storm: it is under that line's "Saved mistakes" on the checklist.
 
+### One line's lessons open on the checklist (PLAN.md §5.328, 2026-12-24)
+
+Checked in headless Chromium at a phone's size and a desktop's; not on your phone.
+
+- [ ] The checklist opens with the lessons of one line unfolded, the one you are working on; the other lines say how many are new. Is it the
+  right line, and is one tap for another line's lessons fine?
+- [ ] Open or close a line's lessons, watch one, come back: they are as you left them.
+
 ### Lessons by chapter (§5.320, 2026-12-23)
 
 - Once a second chapter has lessons, the study page's Lessons list should stand in parts by chapter, only the one you work in open.

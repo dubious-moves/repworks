@@ -153,14 +153,27 @@ export function OverviewLessons(props: { rules: readonly RuleLessons[] }) {
   );
 }
 
-/** A checklist line's lessons (§5.304); nothing when there are none. */
-export function BranchLessons(props: { lessons: readonly Lesson[] }) {
+/**
+ * A checklist line's lessons (§5.304); nothing when there are none. Open on the line he is at while any waits there
+ * (§5.328), else folded; one he opened or closed himself (`kept`) stays so.
+ */
+export function BranchLessons(props: { lessons: readonly Lesson[]; current: boolean; kept: () => boolean | undefined; onKeep: (open: boolean) => void }) {
   const lessons = props.lessons;
   if (!lessons.length) return null;
   const fresh = lessons.filter((l) => progressOf(l).mark === 'new').length;
   const due = lessons.filter((l) => progressOf(l).mark === 'due').length;
+  const unfolded = () => props.kept() ?? (props.current && fresh + due > 0);
   return (
-    <details class="checklist-branch checklist-lessons" data-testid="checklist-lessons" open={fresh > 0 || due > 0}>
+    <details
+      class="checklist-branch checklist-lessons"
+      data-testid="checklist-lessons"
+      open={unfolded()}
+      onToggle={(e) => {
+        // Not his own doing when it is as the page has it: a fold drawn open says so too.
+        const { open } = e.currentTarget as HTMLDetailsElement;
+        if (open !== unfolded()) props.onKeep(open);
+      }}
+    >
       <summary>
         <span>Lessons</span> <span class="muted">{lessons.length}</span>
         {(fresh > 0 || due > 0) && (

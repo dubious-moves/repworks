@@ -22,6 +22,7 @@ import { chapterNameAt, checklistMaia, checklistViews, dismissFailed, excludeLin
 import { openingNameOf } from '../app/games.ts';
 import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
+import { currentLessonLines } from '../app/homeLessons.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
 import { ideaProgressOf, lessonsOfLine, startIdeaCards } from '../app/ideas.ts';
 import { BranchLessons } from './Lessons.tsx';
@@ -79,6 +80,26 @@ function setUnfolded(k: string, on: boolean): void {
   unfolded.value = next;
   try {
     sessionStorage.setItem(OPEN_KEY, JSON.stringify([...next]));
+  } catch {
+    // this page only
+  }
+}
+
+const FOLDS_KEY = 'repworks-checklist-lessons';
+/** The lines whose lessons he opened (true) or closed (false) himself, kept for this tab (§5.328). Read as a line is drawn, so no signal. */
+const lessonFolds = new Map<string, boolean>(
+  (() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(FOLDS_KEY) ?? '[]') as [string, boolean][];
+    } catch {
+      return [];
+    }
+  })(),
+);
+function keepLessonFold(k: string, on: boolean): void {
+  lessonFolds.set(k, on);
+  try {
+    sessionStorage.setItem(FOLDS_KEY, JSON.stringify([...lessonFolds]));
   } catch {
     // this page only
   }
@@ -839,9 +860,15 @@ function BranchNotes(props: { notes: BranchNote[] }) {
 /**
  * A checklist line's lessons (§5.304), first: those whose anchor is a position of its lines (as its idea cards
  * find theirs), and those that name one of its idea cards (§5.311: a card a session linked to the line too).
+ * Open on one line of the list (§5.328): the one the page was opened at, else the first not finished with any to watch.
  */
 function ItemLessons(props: { view: ChecklistView; line: ShownLine }) {
-  return <BranchLessons lessons={lessonsOfLine({ sid: props.view.sid, side: props.view.color, line: props.line.v.lineUci })} />;
+  const { view, line } = props;
+  const block = `${view.sid}|${view.color}`;
+  const id = `${block}|${line.v.lineUci.join(' ')}`;
+  const at = openedAt.value;
+  const current = at?.startsWith(`${block}|`) ? at === id : currentLessonLines.value.some((x) => x.view.sid === view.sid && x.view.color === view.color && x.line.v.leafKey === line.v.leafKey);
+  return <BranchLessons lessons={lessonsOfLine({ sid: view.sid, side: view.color, line: line.v.lineUci })} current={current} kept={() => lessonFolds.get(id)} onKeep={(on) => keepLessonFold(id, on)} />;
 }
 
 /**

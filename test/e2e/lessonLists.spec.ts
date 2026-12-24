@@ -183,3 +183,40 @@ test('from a long checklist and back (§5.326): a lesson opens at its top, and t
   await expect(line).toBeVisible();
   await expect.poll(async () => Math.abs((await top()) - was)).toBeLessThanOrEqual(2);
 });
+
+test('the checklist opens the lessons of one line only (§5.328), the first with any to watch or the one it was opened at; what he opens or closes stays so', async ({ page }) => {
+  await setUp(page);
+  await go(page, `#/checklist?sid=${LESSON_SID}&side=white`);
+  const fold = (line: string) => page.locator(`[data-line="${lineToUci(line).join(' ')}"]`).getByTestId('checklist-lessons');
+  const open = async (...lines: string[]) => {
+    for (const l of [WON, LINE_E5, LINE_C5]) await expect(fold(l), l).toHaveJSProperty('open', lines.includes(l));
+  };
+  // The first line is finished; the others' heads still say what waits there.
+  await open(LINE_E5);
+  await expect(fold(LINE_C5).getByTestId('checklist-lessons-new')).toHaveText('1 new');
+  await expect(page.getByTestId('checklist-lessons').locator('[data-testid="lesson-row"]:visible')).toHaveCount(2);
+
+  // One tap opens another, and a lesson watched from it leaves it open; the one he closes stays closed.
+  await fold(LINE_C5).locator('summary').click();
+  await open(LINE_E5, LINE_C5);
+  await fold(LINE_E5).locator('summary').click();
+  await open(LINE_C5);
+  await fold(LINE_C5).getByRole('link', { name: 'Push past the c-pawn' }).click();
+  await page.getByTestId('lesson-next').click();
+  await expect(page.getByTestId('lesson-done')).toBeVisible();
+  await page.locator('a.back').first().click();
+  await open(LINE_C5);
+  await page.reload();
+  await open(LINE_C5);
+  await fold(LINE_E5).locator('summary').click();
+  await open(LINE_E5, LINE_C5);
+});
+
+test('the checklist opened at a line (§5.328): its lessons open, not the first line’s', async ({ page }) => {
+  await setUp(page);
+  await go(page, `#/checklist?sid=${LESSON_SID}&side=white&line=${lineToUci(LINE_C5).join(',')}`);
+  const fold = (line: string) => page.locator(`[data-line="${lineToUci(line).join(' ')}"]`).getByTestId('checklist-lessons');
+  await expect(fold(LINE_C5)).toHaveJSProperty('open', true);
+  await expect(fold(LINE_E5)).toHaveJSProperty('open', false);
+  await expect(fold(WON)).toHaveJSProperty('open', false);
+});

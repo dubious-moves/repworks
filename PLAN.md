@@ -19768,3 +19768,18 @@ against everything" under 7.
 **As built**: `general` in `src/core/lessons/lesson.ts`; `branchLessons`, `lessonParts` in `lists.ts`; `lessonsWaiting` in `progress.ts`;
 `lessonsOnPositions` in `src/app/lessons.ts`; `src/ui/Lessons.tsx`; `staticFindings` in `scripts/lessons/check-lib.ts`. Tests: `lists.test.ts`,
 `lesson.test.ts`, `lessonsCheck.test.ts`, `lessonLists.spec.ts` (desktop and an emulated phone). Not checked: his devices.
+
+#### 5.328 The checklist opens one line's lessons (2026-12-24, built)
+
+Every line with a lesson to watch had its Lessons open with all their summaries: on his data the checklist was 35,000 px long on a phone,
+42 screens (10,700 px now, 13). The app walk (§5.326) proposed that only the current line's stand open, as the study page opens one part only (§5.320); the
+project's coordinator chose to build it on the owner's "any significant improvement we can" of the same day. It is not his own yes: to undo
+it, give `BranchLessons` `open={fresh > 0 || due > 0}` again.
+
+- **The current line** is the one the page was opened at (the home's link, every "Back to the checklist"), else the checklist's first line
+  not finished with a lesson new or due again. Its lessons are open while any waits, as before; the others are folded, and their heads say
+  what waits there ("Lessons 15 · 13 new").
+- **What he opens or closes himself** stays so in this tab, over a lesson watched and a reload (`sessionStorage`, as the blocks unfolded).
+
+**As built**: `currentLessonLines` in `src/app/homeLessons.ts` (`linesWithLessons` by every waiting lesson), `BranchLessons` in
+`src/ui/Lessons.tsx`, `lessonFolds` and `ItemLessons` in `src/ui/Checklist.tsx`. Tests: `lessonLists.spec.ts`.
