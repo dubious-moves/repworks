@@ -19813,6 +19813,10 @@ can", not his own yes. Each is a commit of its own, so that one can be taken bac
     only by a session, read by the app, never written by it. An order holds on every checklist line through its position, the furthest one along
     the line deciding; lessons it doesn't name come after, as they stood. `validate-data` calls a bad entry, or a lesson that is gone, an
     error. No file: every line as before.
+  - **Its tool (2026-12-25)**: `node scripts/lessons/order.ts <data repo> --study <id>` lists each checklist line's lessons as the app shows
+    them and names what the file lacks or what is gone (exit 1), `--write` brings the file up to date: an order that is there is kept, a new
+    lesson goes in by its place (active lines, then lines past a note, then paused ones; the earliest position first). To order a line by
+    hand, edit the file; the next `--write` keeps it. A lesson that can't be read stops it. Test: `lessonOrder.test.ts`.
   - `src/core/lessons/order.ts`, `lessonsOfLine` and `nextLessonOnLine` in `src/app/ideas.ts`, `NextOnLine` in `src/ui/Lesson.tsx`. Tests:
     `order.test.ts`, `lessonLists.spec.ts`.
 
