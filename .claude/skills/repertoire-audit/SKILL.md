@@ -160,6 +160,8 @@ never, tokens never.
     corrects every lesson that names it, in the same batch (`lessons/<sid>/` in the data repo; the skill `idea-lessons`
     says how): `node scripts/lessons/check.ts $D --study $S`, each corrected in place, under its id, and named in the
     report. A lesson that teaches a move the repertoire no longer plays is worse than a changed one.
+    **A line shortened** also asks for: its puzzles anchored at the new end (`anchor` in `puzzles/<sid>.json`, by hand), its
+    reasons taken out (`notes/<sid>/why/`, then `why.ts build` and `check`), `scripts/replies.ts`, `scripts/lessons/order.ts --write`.
 
 **Priority in a review list** (the owner, 2026-12-08; PLAN.md §5.265). He reads high, then medium, and may wave the
 low ones through ("OK all low"); every position of a list carries a level, `"priority"` on its note

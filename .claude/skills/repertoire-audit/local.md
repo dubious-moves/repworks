@@ -88,6 +88,8 @@ PLAN.md §5.232. `$A`, `$D`, `$S`, `$B`, `$W`, `step` and `t` are the core's (SK
   requests a minute: it says first how many it will ask and about how long, then a line a minute (PLAN.md §5.309). A request
   with no answer is tried four times, then the command stops in words (`Lichess's explorer stopped answering: …`, exit 2):
   run it again, it resumes from the cache. Several minutes with no line is a fault to report, not to wait out.
+- **`scripts/replies.ts` reads Lichess's explorer only**, never the index: without `--ask` it takes what the cache holds of
+  Lichess's answers and says how many positions lack one; `--ask` (LICHESS_TOKEN) asks Lichess for those.
 - **The first 40 plies of each game** (the index's `plies`, in `/info`). A position at or past that
   ply has no moves in the index. The audit's tools name it `PAST THE INDEX` (PLAN.md §5.236): a
   known limit, never a position without games and never a missing answer (exit 0). Its shares and
