@@ -432,8 +432,13 @@ test('a move that isn’t the lines’ best, played once they are deep enough to
     await page.waitForTimeout(3300);
     await play(page, 'h2h3');
     await expect(page.getByTestId('game-feedback')).toHaveText('Checking deeper…', { timeout: 1500 });
-    const cmds = commands(slow.requests);
-    expect(cmds[cmds.indexOf(lines) + 1]).toBe('stop');
+    // The engine's command reaches the test's log a moment after the text shows.
+    await expect
+      .poll(() => {
+        const cmds = commands(slow.requests);
+        return cmds[cmds.indexOf(lines) + 1];
+      })
+      .toBe('stop');
     // The grade so far shown, nothing recorded from it.
     await expect(card.getByTestId('grade-so-far')).toContainText('So far: ? Mistake · −11.4%');
     await expect(card).not.toContainText('Recorded:');
