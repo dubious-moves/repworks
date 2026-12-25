@@ -10,7 +10,8 @@
 //   - Lichess explorer: one request in flight, a token bucket of `ratePerMin` (burst `burst`),
 //     and a 60 s pause of every queued call on HTTP 429.
 //   - ChessDB: at most CDB_IN_FLIGHT requests in flight, lookups and analysis requests together,
-//     the Lichess search's lookups first, and a CDB_PAUSE_MS pause of the lane on HTTP 429. A
+//     the Lichess search's lookups first and analysis requests last. A rate-limit refusal pauses
+//     the lane CDB_PAUSE_MS, then CDB_SLOW_GAP_MS between requests for CDB_SLOW_MS (§5.333). A
 //     position or move is asked to be analysed at most once a day.
 //   - Waiting explorer calls go highest priority first (the search's reach), and each root
 //     position has a request budget (see explorer()).
@@ -39,12 +40,23 @@ const CDB_RETRY_MS = 1500; // after 1.5 s and then 3 s
 /*
  * With a local explorer, ChessDB is what a search waits on: one lookup per position, about 340 ms
  * each. Two in flight managed about 210 a minute. 150 lookups at 3 in flight (450 a minute) went
- * through without an error on 2026-09-28, so 3. ChessDB is a free service, so not more: if it ever
- * answers 429, the whole lane waits CDB_PAUSE_MS before its next request, and the refused lookup
- * is tried again after that.
+ * through without an error on 2026-09-28, so 3. ChessDB is a free service, so not more.
  */
 export const CDB_IN_FLIGHT = 3;
-export const CDB_PAUSE_MS = 30000;
+
+/*
+ * After a refusal (PLAN.md §5.333). ChessDB's published source (noobpwnftw/chessdb, web/cdb.php, read
+ * 2026-12-25) counts an address's requests under a key that lives one second and refuses those over a
+ * limit that falls from 1000 to 5 as its queues grow: a refusal is over within a second, whatever the
+ * limit is. So the lane waits CDB_PAUSE_MS, not the 30 s it once did, and for CDB_SLOW_MS after it the
+ * requests go out CDB_SLOW_GAP_MS apart, under the lowest limit there is. The pause still doubles while
+ * refusals go on, for a limit that is not as the source has it.
+ */
+export const CDB_PAUSE_MS = 1200;
+export const CDB_SLOW_GAP_MS = 220;
+export const CDB_SLOW_MS = 120000;
+/** Analysis requests can wait: a refusal of one holds the next ones this long, doubling to eight times it. */
+export const ANALYSE_PAUSE_MS = 30000;
 
 /**
  * The local explorer's requests open at once (PLAN.md §5.318), as scripts/local-gate.ts has it: the
@@ -63,8 +75,8 @@ export const LOCAL_IN_FLIGHT = 4;
  * then fails with an error that says so (`rateLimited`). The test is q_extension's cdbexplore's
  * (`rateLimited()` in repgen/explore.mjs at a396b4d).
  */
-export const CDB_LIMIT_RETRIES = 5;
-export const CDB_PAUSE_MAX_MS = 8 * CDB_PAUSE_MS;
+export const CDB_LIMIT_RETRIES = 10; // about three minutes of pauses
+export const CDB_PAUSE_MAX_MS = 30000;
 
 /** Whether ChessDB refused for its rate limit: HTTP 429, or a status that says so ('rate limit exceeded'). */
 export function chessdbRateLimited(httpStatus: number, json: unknown): boolean {
@@ -386,6 +398,8 @@ export function createProviders(o: ProvidersOptions): Providers {
   let cdbPausedUntil = 0;
   let cdbPauseFrom = -Infinity; // when the last pause began
   let cdbStrikes = 0; // refusals since the last answer, counting one a pause
+  let cdbSlowUntil = 0; // until then requests go out CDB_SLOW_GAP_MS apart,
+  let cdbNext = 0; // the next one not before this
   // Analysis requests (`queue`, `store`) pause on their own (PLAN.md §5.307): a refusal of one never holds the lookups.
   let analysePausedUntil = 0;
   let analyseStrikes = 0;
@@ -393,13 +407,21 @@ export function createProviders(o: ProvidersOptions): Providers {
     stats[k] = ((stats[k] as number | undefined) || 0) + 1;
   };
 
+  /** Resolves when a ChessDB request may go out: the pause over and, while slowed, its turn come. */
+  function cdbTurn(): Promise<void> {
+    const t = now();
+    const at = Math.max(cdbPausedUntil, t < cdbSlowUntil ? cdbNext : 0);
+    if (at > t) return sleep(at - t).then(cdbTurn);
+    cdbNext = t + CDB_SLOW_GAP_MS;
+    return Promise.resolve();
+  }
+
   // A ChessDB request waits out a rate-limit pause in its lane slot, so nothing else goes out either
   // until the pause is over. Its answer's body is read here: a refusal (HTTP 429 or the body, §5.234)
   // pauses the lane and rejects with `rateLimited`, so no caller reads or caches it.
   function cdbFetch(url: string, kind: 'look' | 'analyse' = 'look'): Promise<unknown> {
-    const wait = cdbPausedUntil - now();
     let sent = 0;
-    return (wait > 0 ? sleep(wait) : Promise.resolve())
+    return cdbTurn()
       .then(() => {
         sent = now();
         return o.http(url);
@@ -413,11 +435,12 @@ export function createProviders(o: ProvidersOptions): Providers {
             else analyseStrikes = 0;
             return json;
           }
+          cdbSlowUntil = now() + CDB_SLOW_MS;
           if (kind === 'analyse') {
-            // An analysis request refused: no lookup waits for it; the next ones wait out a pause of their own.
+            // An analysis request refused: no lookup pauses for it; the next ones wait out a pause of their own.
             bump('chessdbAnalyseLimited');
             analyseStrikes++;
-            analysePausedUntil = now() + Math.min(CDB_PAUSE_MAX_MS, CDB_PAUSE_MS * 2 ** (analyseStrikes - 1));
+            analysePausedUntil = now() + ANALYSE_PAUSE_MS * 2 ** Math.min(3, analyseStrikes - 1);
             const e = HttpError(429, 'ChessDB refused the analysis request for its rate limit');
             e.rateLimited = true;
             throw e;
@@ -701,7 +724,7 @@ export function createProviders(o: ProvidersOptions): Providers {
           // The position-level record is what chessdb() checks to know it should look again.
           return Promise.all([o.cache.put('chessdb', 'ask|' + what, t), uci ? o.cache.put('chessdb', 'ask|' + key, t) : null]).then(() => true);
         });
-      });
+      }, undefined, -1); // after every lookup waiting (§5.333)
     });
     asking.set(what, p);
     const clear = () => {

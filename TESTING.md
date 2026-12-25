@@ -2967,6 +2967,8 @@ Checked in headless Chromium at a phone's size and a desktop's; not on your phon
   way to the final values in about 15 to 20 s.
 - Hover (or tap) a value while its "d3" shows: it should say what it waits for ("searching depth 5: waiting for ChessDB (12), Maia
   (30)"). If it stands still for a minute, say what that line reads: it names what holds it.
+- "ChessDB asked to slow down" (PLAN.md §5.333, 2026-12-25): it should now pass in a second or two, and the values go on, a little slower for two
+  minutes. If it still says "on again in about 20 s" or more, ChessDB goes on refusing: say whether another tab, Qchess or a script was open.
 - With Lichess's explorer (the phone): the line should give the requests to go and a time that is about right; where the next depth
   costs more than the budget the values should be final within seconds, and say what it would take.
 

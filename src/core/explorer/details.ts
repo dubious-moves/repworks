@@ -78,7 +78,8 @@ const about = (ms: number): string => (ms < 55_000 ? `${Math.max(10, Math.ceil(m
 /** "depth 5: about 24 Lichess requests to go, about 1.5 min", or the pause it sits out. */
 export function waitText(w: SearchWait, now: number): string {
   const to = `depth ${w.depth}`;
-  if ((w.chessdbPause ?? 0) > now) return `${to}: ChessDB asked to slow down, on again in about ${about(w.chessdbPause! - now)}`;
+  // ChessDB's pauses are a second or two unless it goes on refusing (§5.333).
+  if ((w.chessdbPause ?? 0) > now) return `${to}: ChessDB asked to slow down, on again in ${w.chessdbPause! - now < 5000 ? 'a moment' : `about ${about(w.chessdbPause! - now)}`}`;
   if ((w.lichessPause ?? 0) > now) return `${to}: Lichess asked to slow down, on again in about ${about(w.lichessPause! - now)}`;
   if (!w.left) {
     const on = [w.chessdb && `ChessDB (${w.chessdb})`, w.maia && `Maia (${w.maia})`, w.local && `the local explorer (${w.local})`].filter(Boolean);

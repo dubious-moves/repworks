@@ -19424,7 +19424,7 @@ the 320 ms measured live, Maia as measured on the 23M under onnxruntime-web, one
   of a position left (`MAIA_IN_FLIGHT`, `service.ts`), Ms runs after the search's asks, the newest position first (`later`,
   `batch.ts`), and a batch on the processor is 8, not 32. The same walks: final after 16 s and 18 s, no ask lost.
 - **A ChessDB lookup that hangs** held its round for 30 s, and up to three times that with its two retries. It is given up after 10 s.
-- **ChessDB's rate limit** (§5.234): a pause of 30 s, doubling to 4 min. Not met here (250 lookups at the app's three in flight,
+- **ChessDB's rate limit** (§5.234): a pause of 30 s, doubling to 4 min. (Since §5.333: 1.2 s, doubling to 30 s.) Not met here (250 lookups at the app's three in flight,
   none refused), but it counts the address: an audit batch on the PC beside the app can bring it on. The pause stays, and is said.
 - **The local index's requests** had no time limit and no cap, and those of a position left were still sent. Now four at once
   (`LOCAL_IN_FLIGHT`, as `scripts/local-gate.ts`), those left dropped, 30 s each.
@@ -19895,3 +19895,25 @@ ours in it, and the scores were White's. Found when puzzles (§5.298) were wante
 
 Tests: `auditSim.test.ts` (the book and the main move by the chapter asked, the points for each side, a game with a Black book to the judge and to a mate, a game
 without a book, the roots over White's first moves, the refusal and the report run as commands), `auditPuzzles.test.ts` (`pgnEvent`), on made-up chapters.
+
+#### 5.333 ChessDB's rate limit is over in a second, so the wait is too (the owner, 2026-12-25, built)
+
+The owner, on the PC with the local index, after §5.318: a value at "d3" read "searching depth 5: ChessDB asked to slow down, on again in
+about 30 s". So the stall he met is ChessDB's refusal and our pause after it (30 s, doubling to 4 min, §5.234), a length guessed when no
+refusal had been studied.
+
+- **The rule**, from ChessDB's published source (github.com/noobpwnftw/chessdb, `web/cdb.php`, read 2026-12-25): requests are counted by
+  address under a key that lives one second; those over the limit get `rate limit exceeded`. `queryall`, `querypv` and `queue` all count,
+  `store` does not. The limit is 1000 / (1 + load / 200), never under 5, the load from the length of its queues (`web/statsc.php`).
+- **What does not agree:** the queue that day (285,000 sieving) gives a limit of 6 by that formula, and yet 9.4 lookups a second for
+  150 s, and 14 at once, were answered from a cloud container. So the running server's number is not known, and no refusal was seen live;
+  how soon it answers after one is from the source alone. What is built holds for any number.
+- **Built** (`providers.ts`): the first pause is 1.2 s (`CDB_PAUSE_MS`), doubling to 30 s while refusals go on, should a refusal last longer
+  than the source says; for two minutes after one, requests go out 220 ms apart (`CDB_SLOW_MS`, `CDB_SLOW_GAP_MS`: under 5 a second), then
+  at full pace again; a request is given up after 11 refusals, about three minutes (it was 6 and 11 minutes). Analysis requests
+  go after every lookup waiting, and keep their own 30 s pause (`ANALYSE_PAUSE_MS`, §5.307). The scripts share it all.
+- **Simulated**, a server by the source's rule, 60 lookups: at a limit of 5 a second 338 s before and 14 s now, at 7 248 s and 14 s, at 12
+  (answers in 100 ms) 122 s and 12 s; none given up. Before, each pause ended in a burst at full pace, refused again.
+- Not built: one pace across tabs or programs on one address. Two under the lowest limit both end (tested), slower.
+
+Tests: `chessdbLimit.test.ts` (the pauses, a server with the source's limit, two tabs, analysis last), `rounds.test.ts` (the wait's words).

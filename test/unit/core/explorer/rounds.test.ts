@@ -120,6 +120,7 @@ test('what the search waits for, in words', () => {
   assert.equal(waitText({ depth: 5, left: 0, until: now, chessdb: 12, maia: 30, local: 0 }, now), 'depth 5: waiting for ChessDB (12), Maia (30)');
   assert.equal(waitText({ depth: 5, left: 9, until: now + 90_000, lichessPause: now + 58_000 }, now), 'depth 5: Lichess asked to slow down, on again in about 1 min');
   assert.equal(waitText({ depth: 5, left: 9, until: now, chessdbPause: now + 30_000 }, now), 'depth 5: ChessDB asked to slow down, on again in about 30 s');
+  assert.equal(waitText({ depth: 5, left: 9, until: now, chessdbPause: now + 1_200 }, now), 'depth 5: ChessDB asked to slow down, on again in a moment');
   assert.equal(waitText({ depth: 5, left: 9, until: now + 30_000, chessdbPause: now - 1 }, now), 'depth 5: about 9 Lichess requests to go, about 30 s');
 });
 
