@@ -2999,3 +2999,10 @@ Checked in headless Chromium at a phone's size and a desktop's; not on your phon
   the answer goes on at once? A missed card comes back at the end until you know it.
 - `1` (or the button) switches to it in the middle of a session opened from the checklist, "Play the moves" back.
 - It is only in sessions opened from the checklist: say if you want it for the home's "Train ideas" and a lesson's cards too.
+
+### Alternatives in no review queue (PLAN.md §5.335, 2026-12-26)
+
+- On the checklist, review 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 and 4... Bd6 5. Qf3 on a day they have due moves, by moves and by show and grade: 7. Bxd6 (after 5. Ne2 Nc6 6. a3 Bd6)
+  and 8. Nge2 (after 5... Nc6 6. O-O-O a6 7. g4 h6) should not be asked; playing one yourself where the main move is asked still takes you into its line.
+- A checklist line that says "n due" should always have something to review.
+- Difficult lines and look-alikes ask no alternative either: say if you want them there.

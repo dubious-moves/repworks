@@ -558,7 +558,7 @@ export function branchNotesOf(data: TrainData, of: { sid: string; side: 'white' 
 /** How far a checklist line's lines are learned, now (§5.267), those reached by a note counted once with them (§5.303). */
 export function branchProgressOf(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): BranchProgress {
   const cl = branchOf(data, of);
-  return branchProgress(data.index, data.states, data.settings, dayOf(decidingNow()), cl?.lines ?? [], branchStudyScope(cl, of.sid));
+  return branchProgress(data.index, data.states, data.settings, dayOf(decidingNow()), cl?.lines ?? [], branchStudyScope(cl, of.sid), cl);
 }
 
 /** How many positions of a checklist line have a look-alike he has learned too (§5.322). */

@@ -19944,3 +19944,35 @@ The owner, 2026-12-26: "Implement "show and grade" for idea cards when started f
   (desktop and phone: started from the fold, the board taking no move, the two reviews in the repo, the switch both ways, nothing waiting).
 
 Live, with the ring: TESTING.md.
+
+#### 5.335 An alternative asked in review after all: three ways in, closed (the owner, 2026-12-26, built)
+
+The owner, 2026-12-26: "Can you confirm that alternative lines are NOT part of any review queue? I think I was asked to play an alternative line
+during "show and grade" started from a checklist item just now". He was, twice that afternoon, both graded Again in his log:
+
+- 8. Nge2 at 1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bd6 5. Qf3 Nc6 6. O-O-O a6 7. g4 h6, whose main move is 8. h4, asked by the same session minutes before;
+- the pool below 7. Bxd6 (1. Nc3 d5 2. d4 Nf6 3. Bf4 e6 4. e3 Bb4 5. Ne2 Nc6 6. a3 Bd6 7. Bxd6 cxd6 8. Nf4), whose main move is 7. h4: the last line of the 4... Bb4 session.
+
+Show and grade offers no choice (it plays no move), so there an alternative reads as the move wanted. The holding of §5.283 and §5.293 was right for a move on the
+study's own lines and missed three cases:
+
+- **Another study's line kept it due.** A move is held when every line it lies on goes through a held branch; 8. Nge2 is also the main move of a line of "1. Nc3: trials",
+  and a paused one. The session, of one study, then had only the alternative's line to walk it on. Now only the lines the session can walk count
+  (`activeBranches`' `walks`): not a paused line, not another study's in a study's session, not one outside a checklist line's (`QueueOptions.lines`). In
+  the whole repertoire's queue such a move stays due and is walked on the line that has it as its main move, whichever chapter comes first.
+- **A route pool was never held** (§5.260): the hold went by moves, and a pool is no line's move. Now it is held where every way its review could take (the trained ones, §5.262)
+  runs through a branch not active. A walk through a pool keeps to the main move's way when only the alternative's was trained.
+- **A line taken for a due move above the choice** went on through the alternative where no active line held that move (the main move's line paused, or outside
+  a checklist line's lines). It now stops at the choice. Which lines leave the active branches is read from the whole repertoire (`DailyQueue.off`).
+
+**Two practice sessions too**, by his "any review queue": Difficult lines (§5.124) takes no line through an alternative, and a look-alike (§5.322) met on an alternative's lines alone is not
+asked. Left as they are: a move he pinned, "Train this line", the day's mistakes retried, and an alternative he chose himself: its lines then, and for the rest of that day (§5.291).
+
+**The checklist's count** ("· 7 due") took in the held moves (§5.292), so it could say due where the session had nothing to ask, and never cleared. It now counts what the
+session asks. The study's line list still says "Due now" on a learned alternative, as §5.292 has it.
+
+Measured on his data as it stood that day (and on 20, 23 and 30 December and 20 January): every session the home, each study and each checklist line can start. Before, that
+morning's held 33 walks through an alternative beside a learned main move (the same few lines met in several sessions); now none.
+
+Tests: `choices.test.ts` (his case with two studies, by study, by checklist line and over the whole repertoire, the other line paused; the walk stopped at the choice), `choicePools.test.ts` (a pool below an
+alternative; a pool with both ways), `branch.test.ts` (the count), `browse.test.ts` (Difficult lines), `twins.test.ts`; each fails on the code before.

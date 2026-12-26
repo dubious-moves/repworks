@@ -27,9 +27,9 @@
 //   end, as a copy of that line written out under the note would: so the two ways of writing a
 //   transposition are reviewed alike.
 // - Choices (§5.283, §5.291): a due move is walked on a line through the branches active today
-//   (`queue.activeByChoice`); a line through another branch is walked only for a due move no such
-//   line holds. So a choice is one review item in a session: its other branch is not walked after
-//   it, which would bring the same line again when the user chooses the main move.
+//   (`queue.off`: the lines that leave them); a line through another branch is walked only for a due
+//   move above the choice that no such line holds (the active branch's lines paused), and stops at the
+//   choice (§5.335). So a choice is one review item in a session, and an alternative is never proposed.
 // On the way, a card never answered is taught where it is first met (§5.6), or asked if it is
 // known; every card is asked or taught at most once in a plan. A line left with nothing to ask or
 // teach is dropped. The plan is data: the trainer may still change course when a conflict move
@@ -39,7 +39,6 @@ import type { CardState } from '../progress/replay.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import type { RankOf } from '../repertoire/priorityFile.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
-import { offBranches } from '../repertoire/choices.ts';
 import { goOnFrom, homeLine, joinWalk, lastLine, trainedWay, walkVia, wayAt, waysIn, type RoutePool, type Way, type WayChoice } from './pools.ts';
 import { knownCardsOf, statusOf, type DailyQueue } from './queue.ts';
 
@@ -103,10 +102,12 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
   const choose = (pool: RoutePool): Way | undefined => {
     const k = met.get(pool.card) ?? 0;
     met.set(pool.card, k + 1);
-    return wayAt(pool, turns(pool) + k, choice);
+    const way = wayAt(pool, turns(pool) + k, choice);
+    // Only an alternative's way trained so far: the walk keeps to its own line, by the drilled way (§5.335).
+    return off.size && way && pool.drilled && !onActiveWay(way) && onActiveWay(pool.drilled) ? pool.drilled : way;
   };
   // The lines through a branch not active today at a choice (§5.291), with the ply of that move.
-  const off = queue.activeByChoice ? offBranches(index, queue.activeByChoice) : new Map<Line, number>();
+  const off = queue.off ?? new Map<Line, number>();
   const onActive = (line: Line, from = 0) => (off.get(line) ?? Infinity) < from || !off.has(line);
   const holdsDue = (line: Line, from = 0) => line.cards.some((c, i) => line.plies[i]! >= from && due.has(c) && !handled.has(c));
   // The ways a walk takes into a pool: trained ones, and of those the ones on the branches active today (§5.291).
@@ -191,10 +192,10 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
     out.push(planned);
   };
   /** One past the ply of the line's last card that `wanted` picks and that isn't handled yet. */
-  const endAt = (line: Line, wanted: (card: CardId) => boolean) => {
+  const endAt = (line: Line, wanted: (card: CardId) => boolean, before = Infinity) => {
     let end = 0;
     line.cards.forEach((card, i) => {
-      if (wanted(card) && !handled.has(card)) end = line.plies[i]! + 1;
+      if (line.plies[i]! < before && wanted(card) && !handled.has(card)) end = line.plies[i]! + 1;
     });
     return end;
   };
@@ -215,14 +216,19 @@ export function planSession(index: RepertoireIndex, queue: DailyQueue, states: R
     return Math.max(end, to);
   };
 
+  // The moves a line through the branches active today holds, in whichever chapter: never walked by another (§5.335).
+  const onActiveLines = new Set<CardId>();
+  if (off.size) for (const line of lines) if (!line.paused && onActive(line)) for (const c of line.cards) onActiveLines.add(c);
   const pooledRecall = new Map<Line, number>([...homes].map(([line, w]) => [line, w.recall]));
   for (const chapter of rankOf ? byPriority(lines, queue, rankOf, pooledRecall) : byRecall(lines, queue, pooledRecall)) {
     // The lines through the branches active today first; one through another branch only for a due
-    // move none of them held (§5.291). A pool's own walk goes on past its meeting (§5.291).
+    // move above the choice that none of them holds, and no further than the choice (§5.291, §5.335).
+    // A pool's own walk goes on past its meeting (§5.291).
     for (const line of [...chapter.filter((l) => onActive(l)), ...chapter.filter((l) => !onActive(l))]) {
-      const end = endAt(line, (c) => isDue(line, c));
+      const choiceAt = off.get(line) ?? Infinity;
+      const end = endAt(line, (c) => isDue(line, c) && (choiceAt === Infinity || !onActiveLines.has(c) || homes.get(line)?.cards.has(c) === true), choiceAt);
       if (end <= 0) continue;
-      walk('review', line, tailEnd(line, end));
+      walk('review', line, Math.min(tailEnd(line, end), choiceAt - 1));
     }
   }
   for (const line of queue.newLines) walk('new', line, line.path.length);

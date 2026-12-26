@@ -426,6 +426,56 @@ test('a checklist line\u2019s sessions never walk an alternative (the owner, 202
   assert.deepEqual(show(branchAllPlan(ix, states, DEFAULT_TRAIN, day, ix.lines, 'Study001').lines.map((l) => l.line)), ['e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O']);
 });
 
+// ---- Never asked by the way (§5.335, the owner, 2026-12-26) ----
+
+const BXC6 = 'e4 e5 Nf3 Nc6 Bb5 a6 Bxc6';
+const ALT_MOVE = card(`${BXC6} dxc6 O-O`);
+const through = (plan: { lines: readonly { line: Line; end: number }[] }, san: string) => plan.lines.filter((l) => l.line.path.slice(0, l.end).includes(san)).map((l) => `${l.line.sid} ${l.line.path.slice(0, l.end).join(' ')}`);
+
+test('an alternative that is the main move in another study is asked there, never in the study that has it as an alternative', () => {
+  // His case: 8. Nge2, an alternative of "1. Nc3" and the main move of a paused line of "1. Nc3: trials", was asked in a
+  // checklist line of "1. Nc3" at a position whose main move 8. h4 the same session had just asked.
+  const trials = chapter('Trials', 'white', `1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. O-O`);
+  const ix = indexStudies([
+    { sid: 'Study001', kind: 'repertoire', chapters: [chapter('Ruy', 'white', RUY)] },
+    { sid: 'Trials01', kind: 'repertoire', chapters: [trials] },
+  ]);
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(ALT_MOVE, dueNow);
+  // Another move due in the first study, whose chapter so comes before the trials in the plan.
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O'), dueEarlier);
+  const own = ix.lines.filter((l) => l.sid === 'Study001');
+  for (const plan of [
+    planSession(ix, todaysQueue(ix, states, DEFAULT_TRAIN, day, { scope: 'Study001' }), states),
+    branchPlan(ix, states, DEFAULT_TRAIN, day, own, 'Study001'),
+    branchAllPlan(ix, states, DEFAULT_TRAIN, day, own, 'Study001'),
+  ])
+    assert.deepEqual(through(plan, 'Bxc6'), []);
+  assert.equal(branchProgress(ix, states, DEFAULT_TRAIN, day, own, 'Study001').due, 1);
+  // The whole repertoire: still due, and walked on the line that has it as its main move.
+  const all = todaysQueue(ix, states, DEFAULT_TRAIN, day);
+  assert.ok(all.due.some((d) => d.card === ALT_MOVE));
+  assert.deepEqual(through(planSession(ix, all, states), 'Bxc6'), [`Trials01 ${BXC6} dxc6 O-O`]);
+  // That line paused: walked nowhere, so it keeps nothing due and the alternative waits to be chosen.
+  const paused = { ...ix, lines: ix.lines.map((l) => (l.sid === 'Trials01' ? { ...l, paused: true as const } : l)) };
+  const q = todaysQueue(paused, states, DEFAULT_TRAIN, day);
+  assert.deepEqual(q.heldByChoice, [ALT_MOVE]);
+  assert.deepEqual(through(planSession(paused, q, states), 'Bxc6'), []);
+});
+
+test('a due move above a choice with no line through the main move to walk: the walk stops at the choice', () => {
+  const ix = index(chapter('Ruy', 'white', RUY));
+  const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5'), dueNow);
+  const want = [['e4 e5 Nf3 Nc6 Bb5', 1]];
+  const got = (plan: ReturnType<typeof planSession>) => plan.lines.map((l) => [l.line.path.slice(0, l.end).join(' '), l.ask.length]);
+  // The main move's line paused.
+  const paused = { ...ix, lines: ix.lines.map((l) => (l.path.includes('Ba4') ? { ...l, paused: true as const } : l)) };
+  assert.deepEqual(got(planSession(paused, todaysQueue(paused, states, DEFAULT_TRAIN, day), states)), want);
+  // A checklist line that holds the alternative's line and not the main move's.
+  assert.deepEqual(got(branchPlan(ix, states, DEFAULT_TRAIN, day, ix.lines.filter((l) => l.path.includes('Bxc6')), 'Study001')), want);
+});
+
 // ---- An alternative's other lines (§5.293, the owner, 2026-12-17) ----
 
 // Below the alternative 4. Bxc6: two replies, and after 5... Bg4 a choice of its own (6. h3, its main move, or 6. d3).

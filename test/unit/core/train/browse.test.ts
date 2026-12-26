@@ -80,7 +80,7 @@ function run(t: Trainer, answer: (n: number) => 'right' | 'wrong' = () => 'right
   return { effects, records: effects.flatMap((e) => (e.type === 'record' ? [e.event] : [])), answers: effects.flatMap((e) => (e.type === 'answer' ? [e.card] : [])) };
 }
 
-const trainer = (plan: SessionPlan, states: Map<string, CardState>, extra: { autoPlay?: AutoPlay; selfGrade?: boolean } = {}) =>
+const trainer = (plan: SessionPlan, states: Map<string, CardState>, extra: { autoPlay?: AutoPlay; selfGrade?: boolean; index?: typeof ix } = {}) =>
   new Trainer({ index: ix, plan, states, startOf: (l: Line) => startPosition(l.cid === 'Chapter1' ? MAIN : chapter('Chapter2', '1. d4 d5 2. c4', true)), paceMs: 600, ...extra });
 
 test('each chapter lists its lines in order, numbered, with their state and where each leaves the one before', () => {
@@ -163,33 +163,36 @@ test('a picked line: due moves graded, new ones taught, the rest asked with auto
 test('difficult lines: the lines through difficult moves, every difficult move asked, only the due ones graded (§5.124)', () => {
   const hard = (base: CardState, lapses: number, difficulty: number): CardState => ({ ...base, card: { ...base.card, lapses, difficulty } });
   const main = 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O';
+  const ix = indexStudies([{ sid: 'Study001', kind: 'repertoire', chapters: [chapter('Chapter1', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 (3... d6 4. d4) 4. Ba4 (4. Bxc6 dxc6 5. O-O) 4... Nf6 5. O-O'), chapter('Chapter2', '1. d4 d5 2. c4', true)] }]);
   const states = new Map<string, CardState>([...ix.cards.keys()].map((c) => [c, notDue]));
   // The main line's last move never answered: the walk stops short of it (new material).
   states.delete(card(main));
   states.set(card('e4'), dueNow);
-  // Ba4: two lapses, not due. Bxc6: FSRS difficulty 8, due. Nothing difficult in Chapter2.
+  // Ba4: two lapses, not due. 4. d4: FSRS difficulty 8, due. Nothing difficult in Chapter2.
   states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4'), hard(notDue, 2, 5));
+  states.set(card('e4 e5 Nf3 Nc6 Bb5 d6 d4'), hard(dueNow, 0, 8));
+  // As hard, and due, but an alternative to 4. Ba4: not taken (§5.335).
   states.set(card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), hard(dueNow, 0, 8));
   const plan = difficultPlan(ix, states, DEFAULT_TRAIN, day);
   assert.deepEqual(
     plan.lines.map((l) => [l.line.path.join(' '), l.end, l.ask, l.teach]),
     [
       [main, 8, [card('e4'), card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4')], []],
-      ['e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O', 9, [card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6')], []],
+      ['e4 e5 Nf3 Nc6 Bb5 d6 d4', 7, [card('e4 e5 Nf3 Nc6 Bb5 d6 d4')], []],
     ],
   );
-  assert.deepEqual(plan.gradeOnly, [card('e4'), card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6')]);
-  // Ba4 missed: asked, no event. e4 and Bxc6, due: graded. A move reviewed and not due, met on
+  assert.deepEqual(plan.gradeOnly, [card('e4'), card('e4 e5 Nf3 Nc6 Bb5 d6 d4')]);
+  // Ba4 missed: asked, no event. e4 and 4. d4, due: graded. A move reviewed and not due, met on
   // the way (auto-play off), is practice too, against §5.106's queue.
   for (const autoPlay of ['due', 'off'] as const) {
-    const { records, answers } = run(trainer(plan, states, { autoPlay }), (n) => (n === 1 ? 'wrong' : 'right'));
+    const { records, answers } = run(trainer(plan, states, { autoPlay, index: ix }), (n) => (n === 1 ? 'wrong' : 'right'));
     assert.ok(answers.includes(card('e4 e5 Nf3 Nc6 Bb5 a6 Ba4')));
     if (autoPlay === 'off') assert.ok(answers.includes(card('e4 e5 Nf3')));
     assert.deepEqual(
       records.map((r) => [r.k, r.card, r.k === 'review' ? r.g : undefined]),
       [
         ['review', card('e4'), 3],
-        ['review', card('e4 e5 Nf3 Nc6 Bb5 a6 Bxc6'), 3],
+        ['review', card('e4 e5 Nf3 Nc6 Bb5 d6 d4'), 3],
       ],
       autoPlay,
     );

@@ -14,14 +14,17 @@
 //   ours, one branch is active and the others' due moves are held, left out of `due` and `later`
 //   (counted in `heldByChoice`) until the user chooses that branch. A branch walked today stays the
 //   active one for the rest of the day (§5.291); else the main move's, once learned (§5.293: the
-//   alternatives are never proposed); `activeByChoice` tells the planner which.
+//   alternatives are never proposed); `off` tells the planner which lines leave the active branches.
+//   A route pool every way into which runs through such a branch is held too, and a line the session
+//   never walks (paused, another study's, not one of `lines`) keeps no move due (§5.335).
 // Core has no clock: the app passes in the day's bounds (the device's local midnights) and now.
 import type { CardId } from '../progress/cards.ts';
 import { retrievability } from '../progress/fsrs.ts';
 import type { CardState } from '../progress/replay.ts';
-import { activeBranches, optionalLines } from '../repertoire/choices.ts';
+import { activeBranches, offBranches, optionalLines } from '../repertoire/choices.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { heldCards } from './paused.ts';
+import { eligibleWays, linesBelow, trainedWay, type RoutePool } from './pools.ts';
 import type { TrainSettings } from './settings.ts';
 
 const HOUR_MS = 3_600_000;
@@ -99,11 +102,18 @@ export interface DailyQueue {
   heldByChoice: CardId[];
   /** The branch active at each choice today (its move's SAN, by the choice's id): the planner walks these (§5.291). */
   activeByChoice?: Map<string, string>;
+  /**
+   * The lines through a branch not active today, with the ply of its move (`offBranches`), read from the
+   * whole repertoire: a checklist line's lines may hold an alternative and not its main move (§5.335).
+   */
+  off?: ReadonlyMap<Line, number>;
 }
 
 export interface QueueOptions {
   /** One study's sid, or undefined for the whole repertoire. */
   scope?: string;
+  /** The only lines the session walks (a checklist line's): a move due on another line alone is not due here through an alternative (§5.335). */
+  lines?: ReadonlySet<Line>;
 }
 
 /**
@@ -151,7 +161,20 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
     const at = Math.max(state?.card.lastReview ?? -Infinity, state?.taught ?? -Infinity);
     return at >= day.start && at < day.end;
   };
-  const { held: byChoice, active: activeByChoice } = activeBranches(index, dueBy, (card) => statusOf(states.get(card)) !== 'fresh', answeredToday, (card) => states.get(card)?.suspended === true);
+  const walks = (line: Line) => (scope === undefined || line.sid === scope) && (options.lines?.has(line) ?? true);
+  const { held: byChoice, active: activeByChoice } = activeBranches(index, dueBy, (card) => statusOf(states.get(card)) !== 'fresh', answeredToday, (card) => states.get(card)?.suspended === true, walks);
+  const off = offBranches(index, activeByChoice);
+  // A pool is no line's own card: held where each way its review could take runs through a branch not active (§5.335).
+  const poolHeld = (pool: RoutePool) => {
+    const ways = eligibleWays(pool, { ...(scope !== undefined ? { scope } : {}), usable: trainedWay(states) });
+    const through = ways.flatMap((way) => (way.line ? [way.line] : linesBelow(index, way)).filter((l) => !l.paused && walks(l)).map((l) => (off.get(l) ?? Infinity) < way.path.length));
+    return through.length > 0 && through.every(Boolean);
+  };
+  if (off.size)
+    for (const card of dueBy.keys()) {
+      const pool = pools?.pools.get(card);
+      if (pool && poolHeld(pool)) byChoice.add(card);
+    }
   const heldByChoice = due.filter((d) => byChoice.has(d.card)).sort((a, b) => a.due - b.due).map((d) => d.card);
   for (const list of [due, later]) for (let i = list.length - 1; i >= 0; i--) if (byChoice.has(list[i]!.card)) list.splice(i, 1);
   const byDue = (a: DueCard, b: DueCard) => a.due - b.due || (a.card < b.card ? -1 : a.card > b.card ? 1 : 0);
@@ -213,6 +236,7 @@ export function todaysQueue(index: RepertoireIndex, states: ReadonlyMap<string, 
   const pausedLines = lines.filter((l) => l.paused).length;
   const queue: DailyQueue = { due, later, taughtToday, room, newLines, newCards, knownLines, knownCards, orphaned, pausedLines, heldByChoice };
   if (activeByChoice.size) queue.activeByChoice = activeByChoice;
+  if (off.size) queue.off = off;
   if (scope !== undefined) queue.scope = scope;
   return queue;
 }

@@ -3712,3 +3712,9 @@ The technical calls, each with its reason:
 - **A storm line is written as version 2, with version 1's fields.** Why: a device still on an older version of the app has the old cap, and
   would drop its own positions for new ones it reads. One it can't read it leaves alone. The cost: until such a device has the new version, it
   sees no newly gathered positions. The format number stays 1: nothing else about the data changed.
+
+## Revision of 2026-12-26 (an alternative is in no review queue: PLAN.md §5.335)
+- **An alternative's due move is held unless the session can walk it as a main move.** Was: held only when every line of the repertoire reached it through a held
+  branch, so another study's line, even a paused one, brought it back; and a route pool was never held. The owner's "alternative lines are NOT part of any review queue".
+- **Difficult lines and look-alikes leave alternatives out too** (my call from his "any"), and a checklist line's "n due" counts only what its session asks
+  (it takes back §5.292's "its due count taking in a learned alternative's due moves", which could not be cleared).

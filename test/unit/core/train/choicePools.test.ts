@@ -14,8 +14,11 @@ import { newCard, State } from '../../../../src/core/progress/fsrs.ts';
 import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { indexStudies, type Line } from '../../../../src/core/repertoire/index.ts';
-import type { PlannedLine } from '../../../../src/core/train/plan.ts';
+import { branchAllPlan, branchPlan, branchProgress } from '../../../../src/core/train/browse.ts';
+import { planSession, type PlannedLine } from '../../../../src/core/train/plan.ts';
 import { walkVia, withPools } from '../../../../src/core/train/pools.ts';
+import { todaysQueue } from '../../../../src/core/train/queue.ts';
+import { DEFAULT_TRAIN } from '../../../../src/core/train/settings.ts';
 import { Trainer, type TrainerEffect } from '../../../../src/core/train/trainer.ts';
 import type { Chapter } from '../../../../src/core/study/model.ts';
 import { startPosition } from '../../../../src/core/study/tree.ts';
@@ -128,4 +131,39 @@ test('the main branch reviewed, the route played at the choice: followed to the 
   const r = run(trainer(planned), 'd4 d5 c4 e6', 'Nf3');
   assert.ok(!r.notes.includes('alsoPlays'), r.notes.join(', '));
   assert.deepEqual(r.plays.slice(4), ['user:Nf3', 'opponent:Nf6', 'auto:Nc3']);
+});
+
+// ---- A pool is held as a move is (§5.335, the owner, 2026-12-26) ----
+
+const day = { start: Date.UTC(2026, 11, 14), end: Date.UTC(2026, 11, 15), now: now0 };
+const dueNow: CardState = { ...learned, card: { ...learned.card, lastReview: now0 - 4 * DAY, due: now0 - DAY } };
+
+test('a pool every way into which runs through an alternative is not asked, nor counted as due', () => {
+  // His case: 7. Bxd6 beside 7. h4, and the pool below it asked at the end of the checklist line's session.
+  // Here 3. Nc3 is the alternative to 3. cxd5, and both ways into the meeting are below it.
+  const chap = chapter('QGD', 'white', '1. d4 d5 2. c4 e6 3. cxd5 (3. Nc3 Nf6 (3... Be7 4. Nf3 Nf6) 4. Nf3 Be7 5. Bg5) 3... exd5 4. Nc3');
+  const at = withPools(indexStudies([{ sid: 'Study001', kind: 'repertoire', chapters: [chap] }]), 2);
+  const pool = poolCard('white', positionKeyOf(position('d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7')));
+  assert.equal(at.pools!.pools.get(pool)?.ways.length, 2);
+  const s = new Map<string, CardState>([...at.cards.keys()].map((c) => [c, learned]));
+  s.set(pool, dueNow);
+  const q = todaysQueue(at, s, DEFAULT_TRAIN, day);
+  assert.deepEqual(q.due, []);
+  assert.deepEqual(q.heldByChoice, [pool]);
+  assert.deepEqual(planSession(at, q, s).lines, []);
+  assert.deepEqual(branchPlan(at, s, DEFAULT_TRAIN, day, at.lines, 'Study001').lines, []);
+  assert.ok(!branchAllPlan(at, s, DEFAULT_TRAIN, day, at.lines, 'Study001').lines.some((l) => l.line.path[4] === 'Nc3'));
+  assert.equal(branchProgress(at, s, DEFAULT_TRAIN, day, at.lines, 'Study001').due, 0);
+});
+
+test('a pool with a way through the main move goes by it, though only the alternative’s way was trained', () => {
+  const s = new Map(states);
+  s.set(POOL, dueNow);
+  const paths = (m: ReadonlyMap<string, CardState>) => planSession(ix, todaysQueue(ix, m, DEFAULT_TRAIN, day), m).lines.map((l) => [l.kind, l.line.path.slice(4, 7).join(' ')]);
+  assert.deepEqual(paths(s), [['review', 'Nc3 Nf6 Nf3']]);
+  // The main way's own moves never answered, a move below the meeting due: the main line, its moves taught on it.
+  s.delete(card('d4 d5 c4 e6 Nc3'));
+  s.delete(card('d4 d5 c4 e6 Nc3 Nf6 Nf3'));
+  s.set(BG5, dueNow);
+  assert.deepEqual(paths(s), [['review', 'Nc3 Nf6 Nf3']]);
 });

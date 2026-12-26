@@ -90,8 +90,13 @@ export function isDue(state: CardState | undefined, settings: TrainSettings, day
 
 const fresh = (state: CardState | undefined) => statusOf(state) === 'fresh' && !state?.suspended;
 
-/** The lines of every chapter in `scope` (one study, or all), grouped by chapter, in order. */
-export function chapterRows(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, scope?: string, ends: ReadonlyMap<Line, LineEnd> = lineEnds(index)): ChapterRows[] {
+const suspendedIn = (states: States) => (card: CardId) => states.get(card)?.suspended === true;
+
+/**
+ * The lines of every chapter in `scope` (one study, or all), grouped by chapter, in order. `held`: due
+ * moves a choice holds back (§5.283), not counted as due where given (a checklist line's count, §5.335).
+ */
+export function chapterRows(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, scope?: string, ends: ReadonlyMap<Line, LineEnd> = lineEnds(index), held: ReadonlySet<CardId> = new Set()): ChapterRows[] {
   const known = knownCardsOf(index);
   const out: ChapterRows[] = [];
   // Each pool's next review walks a way: its line (§5.260, §5.262).
@@ -147,7 +152,7 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
         continue;
       }
       if (state?.suspended) continue;
-      if (isDue(state, settings, day)) due++;
+      if (isDue(state, settings, day) && !held.has(card)) due++;
       if (statusOf(state) === 'learning') learning = true;
       const at = dueAt(state, settings);
       if (at !== undefined && (next === undefined || at < next)) next = at;
@@ -159,7 +164,7 @@ export function chapterRows(index: RepertoireIndex, states: States, settings: Tr
       // Its due counted once, on the line its next review walks.
       const home = homeOf(pool);
       if (home === line) {
-        if (isDue(state, settings, day)) due++;
+        if (isDue(state, settings, day) && !held.has(card)) due++;
         if (route?.pool === card) walksNext = true;
       }
       if (statusOf(state) === 'learning') learning = true;
@@ -283,14 +288,16 @@ export function learnPlan(index: RepertoireIndex, states: States, sid: string, c
  * through a difficult move not yet covered is taken, walked to its end or to its last own move
  * before a move never answered (new material waits for the queue or Learn). On its walked part
  * its difficult moves and its due moves are asked, each once in the plan; only the due ones are
- * graded (`gradeOnly`), as the queue would; the rest is practice, recorded nowhere.
+ * graded (`gradeOnly`), as the queue would; the rest is practice, recorded nowhere. A line through a
+ * choice's alternative is not taken, as in the queue (§5.335).
  */
 export function difficultPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, scope?: string): SessionPlan {
   const lines: PlannedLine[] = [];
   const handled = new Set<CardId>();
   const due: CardId[] = [];
+  const optional = optionalLines(index, (c) => !fresh(states.get(c)), suspendedIn(states));
   for (const line of index.lines) {
-    if (line.paused || (scope !== undefined && line.sid !== scope)) continue;
+    if (line.paused || optional.has(line) || (scope !== undefined && line.sid !== scope)) continue;
     let end = line.path.length;
     line.cards.forEach((card, i) => {
       if (fresh(states.get(card))) end = Math.min(end, line.plies[i]!);
@@ -466,14 +473,15 @@ export function repliesBelow(index: RepertoireIndex, sid: string, key: PositionK
  * would (graded, by recall), then every line still holding a move never answered taught whole,
  * past the daily limit as Learn is; a known chapter's moves never reviewed asked. Paused lines
  * are left out. The planner sees only these lines, so a due move they share with other lines is
- * walked on one of them.
+ * walked on one of them; never on an alternative's, which waits to be chosen (§5.335: the queue is told the
+ * lines).
  */
 export function branchPlan(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string | undefined, rankOf?: RankOf, cl?: Pick<ChecklistLines, 'noted'>): SessionPlan {
   const set = new Set(lines);
   // A line reached by a note brings its moves from its home on (§5.303), not its own way there.
   const cardsOf = (l: Line) => itemCards(cl, l);
   const cards = new Set(lines.flatMap(cardsOf));
-  const queue = todaysQueue(index, states, settings, day, scope === undefined ? {} : { scope });
+  const queue = todaysQueue(index, states, settings, day, { ...(scope === undefined ? {} : { scope }), lines: set });
   const due = queue.due.filter((d) => cards.has(d.card) || index.pools?.pools.get(d.card)?.routes.some((r) => set.has(r.line)) === true);
   const known = knownCardsOf(index);
   // An alternative never chosen is learned by choosing it, not taught here (§5.283).
@@ -507,7 +515,9 @@ export function branchAllPlan(index: RepertoireIndex, states: States, settings: 
     if (own.paused || optional.has(own)) continue;
     // A line reached by a note is walked by the note (§5.303): the line that ends in it, then this one
     // from its home on, its own way to the home neither walked nor asked.
-    const line = cl ? itemWalk(cl, own) : own;
+    // Where the line that ends in the note is an alternative's, it is walked as it stands (§5.335).
+    const noted = cl ? itemWalk(cl, own) : own;
+    const line = noted.via?.parts.some((p) => optional.has(p.line)) ? own : noted;
     let end = line.path.length;
     line.cards.forEach((card, i) => {
       if (fresh(states.get(card))) end = Math.min(end, line.plies[i]!);
@@ -538,13 +548,20 @@ export interface BranchProgress {
   chapters: { sid: string; cid: string; lines: number; toLearn: number; due: number }[];
 }
 
-export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string | undefined): BranchProgress {
+export function branchProgress(index: RepertoireIndex, states: States, settings: TrainSettings, day: Day, lines: readonly Line[], scope: string | undefined, cl?: Pick<ChecklistLines, 'noted'>): BranchProgress {
+  // What a session over these lines (`branchPlan`) would not ask is not due here (§5.335): an alternative's
+  // moves, held until it is chosen, and a noted line's own way to its home.
+  const queue = todaysQueue(index, states, settings, day, { ...(scope === undefined ? {} : { scope }), lines: new Set(lines) });
+  const cards = new Set(lines.flatMap((l) => itemCards(cl, l)));
+  const held = new Set([...queue.heldByChoice, ...queue.due.filter((d) => !d.card.startsWith('q|') && !cards.has(d.card)).map((d) => d.card)]);
   const out: BranchProgress = { lines: 0, toLearn: 0, due: 0, learned: 0, paused: 0, optional: 0, chapters: [] };
-  for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope, lineEnds(index))) {
+  for (const c of chapterRows({ ...index, lines: [...lines] }, states, settings, day, scope, lineEnds(index), held)) {
     const active = c.lines.filter((r) => r.state !== 'paused' && !r.alternative);
     const toLearn = active.filter((r) => r.state === 'new').length;
-    // A learned alternative due today is reviewed with the rest (§5.292).
-    const due = c.lines.filter((r) => r.state !== 'paused' && r.state !== 'new' && r.state !== 'optional' && r.due > 0).length;
+    const withDue = c.lines.filter((r) => r.state !== 'paused' && r.state !== 'new' && r.state !== 'optional' && r.due > 0);
+    // A line through a branch not active shares its due moves with the active one's, which is walked for them.
+    const walked = withDue.filter((r) => !queue.off?.has(r.line));
+    const due = (walked.length ? walked : withDue).length;
     out.lines += active.length;
     out.toLearn += toLearn;
     out.due += due;

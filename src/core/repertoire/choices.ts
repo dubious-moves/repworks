@@ -16,10 +16,11 @@
 //   with nothing due (the first such), else the branch with the earliest due move. The other branches'
 //   moves are held: never due while their choice is reviewed through another branch, and asked again
 //   only when the user chooses that branch. A branch with nothing learned holds nothing.
-// - A move is held only when every line it lies on reaches it through a held branch, so a move
-//   shared with a line outside the choice (another chapter, a transposition) stays due. Nested
-//   choices are decided deepest first, so an inner choice's held moves don't keep its outer branch
-//   due.
+// - A move is held when every line the session could walk it on reaches it through a held branch, so a
+//   move shared with a line outside the choice (another chapter, a transposition) stays due. A paused
+//   line, and one outside the session (another study's, or not one of a checklist line's), is never
+//   walked and keeps nothing due (§5.335). Nested choices are decided deepest first, so an inner
+//   choice's held moves don't keep its outer branch due.
 // Pure: the due moves come in as a map.
 import type { CardId } from '../progress/cards.ts';
 import type { Line, RepertoireIndex } from './index.ts';
@@ -126,7 +127,8 @@ export interface ChoiceHold {
  * move of it missed and due again later today no longer hands the choice to the other branch, which
  * would walk the same line twice when he chooses the main move again). Else the main move's branch,
  * once learned, whatever is due on either (the owner, 2026-12-17, §5.293: "the main move should be the
- * home branch and the alternatives shouldn't be proposed").
+ * home branch and the alternatives shouldn't be proposed"). `walks`: whether the session may walk a line
+ * (§5.335); only those keep a move due.
  */
 export function activeBranches(
   index: Pick<RepertoireIndex, 'lines'>,
@@ -134,6 +136,7 @@ export function activeBranches(
   learned: (card: CardId) => boolean,
   today: (card: CardId) => boolean = () => false,
   suspended: (card: CardId) => boolean = () => false,
+  walks: (line: Line) => boolean = () => true,
 ): ChoiceHold {
   const held = new Set<CardId>();
   const active = new Map<string, string>();
@@ -141,15 +144,17 @@ export function activeBranches(
   if (!groups.size) return { held, active };
   // From which move on each line is held (its index in `cards`): the earliest choice that holds it.
   const heldFrom = new Map<Line, number>();
-  // The lines each due move lies on, with its index there.
+  // The lines each due move can be walked on, with its index there.
   const linesOf = new Map<CardId, { line: Line; at: number }[]>();
-  for (const line of index.lines)
+  for (const line of index.lines) {
+    if (line.paused || !walks(line)) continue;
     line.cards.forEach((card, at) => {
       if (!due.has(card)) return;
       const list = linesOf.get(card) ?? [];
       list.push({ line, at });
       linesOf.set(card, list);
     });
+  }
   const sorted = [...groups.values()].sort((a, b) => b.path.length - a.path.length);
   for (const group of sorted) {
     // Each branch's moves at and below the choice: whether one was learned, and the earliest due.

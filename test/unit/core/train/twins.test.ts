@@ -33,6 +33,19 @@ test('a branch’s look-alikes are those with a position past its end, both lear
   assert.deepEqual(twinPairs(index, states, { ...of, from: 5 }), []);
 });
 
+test('a look-alike met on an alternative’s lines alone is not asked (§5.335)', () => {
+  const read = (moves: string) => {
+    const p = parseChapterFile(`[Orientation "white"]\n\n${moves} *\n`, 'Chapter1');
+    if (!p.ok) throw new Error(p.reason);
+    return indexStudies([{ sid: SID, kind: 'repertoire', chapters: [p.chapter] }]);
+  };
+  const states = new Map([[c6, learned()], [e6, learned()]]);
+  const pairs = (ix: ReturnType<typeof read>) => twinPairs(ix, states, { ...of, lines: ix.lines.filter((l) => l.path[3] === 'c6') }).length;
+  // 1. d4 beside 1. Nc3, its main move, is an alternative; in place of the opponent's branch it is not.
+  assert.equal(pairs(read('1. Nc3 (1. d4 d5 2. Nc3 e6 3. e4) 1... d5 2. d4 c6 3. Bf4')), 0);
+  assert.equal(pairs(read('1. Nc3 d5 (1... e6 2. d4 d5 3. e4) 2. d4 c6 3. Bf4')), 1);
+});
+
 test('each position once, what is missed most first, and what sets it apart from the one before', () => {
   const plan = twinsPlan(index, new Map([[c6, learned()], [e6, learned(3)], [a6, learned(1)]]), of);
   // 2... a6 and 2... e6 are look-alikes of each other too, but outside the branch: 2... c6 joins them.

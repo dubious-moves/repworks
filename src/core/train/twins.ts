@@ -4,6 +4,7 @@
 import type { PositionKey } from '../chess/positionKey.ts';
 import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
+import { optionalLines } from '../repertoire/choices.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { cardLine, drillLines } from './mistakes.ts';
 import { differenceWords, lookAlikePairs, squaresApart, squaresOf, type LookAlikePair } from './nearby.ts';
@@ -20,13 +21,14 @@ export interface TwinsOf {
 
 const keyOf = (card: CardId): PositionKey => card.split('|')[1] as PositionKey;
 
-/** The checklist line's look-alikes, both learned and neither paused. */
+/** The checklist line's look-alikes, both learned, neither paused nor on an alternative's lines alone (§5.335). */
 export function twinPairs(index: RepertoireIndex, states: ReadonlyMap<string, CardState>, of: TwinsOf): LookAlikePair[] {
   const among = new Set<string>();
   for (const l of of.lines) l.cards.forEach((c, i) => l.plies[i]! >= of.from && among.add(keyOf(c)));
   if (!among.size) return [];
   const walked = new Set<CardId>();
-  for (const l of index.lines) if (l.sid === of.sid && !l.paused) for (const c of l.cards) walked.add(c);
+  const optional = optionalLines(index, (c) => statusOf(states.get(c)) !== 'fresh', (c) => states.get(c)?.suspended === true);
+  for (const l of index.lines) if (l.sid === of.sid && !l.paused && !optional.has(l)) for (const c of l.cards) walked.add(c);
   const known = (card: CardId) => {
     const state = states.get(card);
     return walked.has(card) && !state?.suspended && statusOf(state) !== 'fresh';
