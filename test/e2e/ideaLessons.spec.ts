@@ -158,7 +158,9 @@ test('the cards first: a new card offers its lesson before the guess, the lesson
   await finish(page);
   // Opened from the cards: its end goes back to them, to the same card, still to answer.
   await expect(page.getByTestId('lesson-to-cards')).toHaveCount(0);
-  await page.getByTestId('lesson-back-to-cards').click();
+  await expect(page.getByTestId('lesson-back-to-cards')).toBeVisible();
+  // By show and grade's key, as by the button (§5.336).
+  await page.keyboard.press('2');
   await expect(page).toHaveURL(new RegExp(`#/ideas/${DECK_SID}$`));
   await expect(card).toHaveAttribute('data-card', `i|${DECK_SID}|${CARD_E3}`);
   await expect(card).toHaveAttribute('data-phase', 'asking');

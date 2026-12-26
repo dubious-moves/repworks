@@ -13,7 +13,7 @@ import { boardUci, fenWithout, gradeAsk, isIdeaLesson, lessonPositions, numbered
 import { cardRef, cardsNotIn, cardsOfLesson, ideaLessonOrder, ideaLessonsFirst, lessonsForCard, namesCard, teachesCard } from '../../../../src/core/lessons/ideas.ts';
 import { poolOf, readIdea } from '../../../../src/core/ideas/cards.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
-import { answer, back, boardAt, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs } from '../../../../src/core/lessons/player.ts';
+import { answer, back, boardAt, canForward, finished, forward, goTo, misses, press, reveal, startPlayer, stepMs } from '../../../../src/core/lessons/player.ts';
 import { lessonCard, lessonOrder, lessonProgress, lessonsAt, lessonsForMisses, lessonsWaiting, markWords, parseLessonCard } from '../../../../src/core/lessons/progress.ts';
 import { positionKey } from '../../../../src/core/chess/positionKey.ts';
 import { sayMoves, spokenText, stepWords } from '../../../../src/core/lessons/speaker.ts';
@@ -333,6 +333,56 @@ test('the player: forward waits at "your move" until right or shown; a dot goes 
   // Play's rest: longer for more words and a move, by the pace.
   assert.ok(stepMs(l.steps[1]!, 'slow') > stepMs(l.steps[1]!, 'normal') && stepMs(l.steps[1]!, 'normal') > stepMs(l.steps[1]!, 'fast'));
   assert.ok(stepMs(l.steps[1]!, 'normal') > stepMs({ ...l.steps[1]!, move: undefined } as never, 'normal'));
+});
+
+test('show and grade’s two keys (§5.336): on and back, a "your move" shown and told, over at the end', () => {
+  const l = lesson();
+  let s = startPlayer();
+  assert.equal(press(l, s, 'wrong').state.at, 0);
+  s = press(l, press(l, s, 'next').state, 'next').state;
+  assert.equal(s.at, 2);
+  assert.equal(press(l, s, 'wrong').state.at, 1);
+  const ask = press(l, s, 'next').state;
+  assert.equal(ask.at, 3);
+
+  // Shown first: the board has the answer, and the lesson waits for the word on it, a dot and ▶ too.
+  const shown = press(l, ask, 'next');
+  assert.equal(shown.told, undefined);
+  assert.equal(shown.showed, true);
+  assert.equal(shown.state.at, 3);
+  assert.equal(boardAt(l.steps[3]!, shown.state.asks.get(3)).fen, l.steps[3]!.end);
+  assert.equal(canForward(l, shown.state), false);
+  assert.equal(goTo(l, shown.state, 4).at, 3);
+  // Known: on to the next step, no miss. Then the last step: pressed on, it is over.
+  const knew = press(l, shown.state, 'next');
+  assert.equal(knew.told, true);
+  assert.equal(knew.state.at, 4);
+  assert.deepEqual(knew.state.asks.get(3), { tries: 0, solved: false, shown: true, firstOk: true });
+  assert.equal(misses(knew.state), 0);
+  assert.equal(finished(l, knew.state), true);
+  assert.equal(press(l, knew.state, 'next').over, true);
+  // Back to it: told already, so 2 only goes on and 4 only goes back.
+  const again = press(l, knew.state, 'wrong').state;
+  assert.equal(again.at, 3);
+  assert.deepEqual([press(l, again, 'next').told, press(l, again, 'next').state.at, press(l, again, 'wrong').state.at], [undefined, 4, 2]);
+  // Missed after it was shown: on at once.
+  const missed = press(l, shown.state, 'wrong');
+  assert.deepEqual([missed.told, missed.state.at, misses(missed.state)], [false, 4, 1]);
+  // Missed before it was shown: shown, and it stays to be read.
+  const gaveUp = press(l, ask, 'wrong');
+  assert.deepEqual([gaveUp.told, gaveUp.showed, gaveUp.state.at, misses(gaveUp.state)], [false, true, 3, 1]);
+  assert.equal(press(l, gaveUp.state, 'next').state.at, 4);
+  // A wrong move tried first was the word: shown, nothing more to tell.
+  const tried = press(l, answer(l, ask, 'g2g4').state, 'next');
+  assert.deepEqual([tried.told, tried.showed, canForward(l, tried.state), misses(tried.state)], [undefined, true, true, 1]);
+});
+
+test('a "your move" as the last step: finished only once told', () => {
+  const r = steps((lessonJson()['steps'] as unknown[]).slice(0, 4));
+  assert.ok(r.ok);
+  const shown = press(r.value, goTo(r.value, startPlayer(), 3), 'next').state;
+  assert.equal(finished(r.value, shown), false);
+  assert.equal(finished(r.value, press(r.value, shown, 'next').state), true);
 });
 
 test('the words spoken: a step’s own speech, else its text with SAN read as words', () => {

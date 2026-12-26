@@ -245,7 +245,8 @@ test('the next lesson at a lesson’s end (§5.329): the checklist line’s own,
   await next.click();
   await finish('idea-33-e5');
   await expect(next).toHaveText('Next lesson: The bishop looks at f7');
-  await next.click();
+  // By show and grade's key too (§5.336).
+  await page.keyboard.press('2');
   await finish('idea-35-e5');
   // The last: no other line's lesson, though 1... c5 has one new.
   await expect(page.getByTestId('lesson-last-on-line')).toBeVisible();

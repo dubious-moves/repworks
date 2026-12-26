@@ -167,6 +167,68 @@ test('a lesson: new on the home, opened from the study page, stepped through, it
   expect(wide).toBeLessThanOrEqual(0);
 });
 
+test('a lesson by show and grade’s two keys (§5.336): 2 on, 4 back, a "your move" shown then known, or missed; the ring’s media keys too', async ({ page }) => {
+  // The media keys' handlers, kept where the test can press them.
+  await page.addInitScript(() => {
+    const held: Record<string, (() => void) | null> = {};
+    (window as unknown as { __media: typeof held }).__media = held;
+    navigator.mediaSession.setActionHandler = (name: string, f: unknown) => void (held[name] = f as (() => void) | null);
+  });
+  const media = (name: string) => page.evaluate((n) => (window as unknown as { __media: Record<string, (() => void) | null> }).__media[n]?.(), name);
+  const git = await setUp(page);
+  await page.evaluate((h) => (location.hash = h), `#/lesson/${LESSON_SID}/bishop-out-first`);
+  const lesson = page.getByTestId('lesson');
+  const feedback = page.getByTestId('lesson-feedback');
+  const at = (n: number) => expect(lesson).toHaveAttribute('data-step', String(n));
+  await at(0);
+  await page.keyboard.press('2');
+  await at(1);
+  await page.keyboard.press('4');
+  await at(0);
+  await media('nexttrack');
+  await at(1);
+  await media('previoustrack');
+  await at(0);
+  for (const n of [1, 2, 3]) {
+    await page.keyboard.press('2');
+    await at(n);
+  }
+  // "Your move": 2 shows the answer, on the board; the step waits for the word.
+  await page.keyboard.press('2');
+  await expect(feedback).toContainText('The move: e3. Did you have it?');
+  await at(3);
+  await expect(page.getByTestId('lesson-next')).toBeDisabled();
+  await expect(page.getByTestId('lesson-missed')).toBeVisible();
+  // 2 again: known, and on to the end; there 2 has nowhere to go from the study's lesson.
+  await page.keyboard.press('2');
+  await at(4);
+  await expect(page.getByTestId('lesson-done')).toContainText('Every move right the first time.');
+  await page.keyboard.press('2');
+  await at(4);
+  // Again: 4 at once counts it missed, and it stays to be read; the next press goes on.
+  await page.getByRole('button', { name: 'Again from the start' }).click();
+  await at(0);
+  for (const n of [1, 2, 3]) {
+    await page.keyboard.press('2');
+    await at(n);
+  }
+  await page.keyboard.press('4');
+  await expect(feedback).toContainText('The move: e3.');
+  await expect(page.getByTestId('lesson-knew')).toHaveCount(0);
+  await at(3);
+  await page.keyboard.press('2');
+  await at(4);
+  await expect(page.getByTestId('lesson-done')).toContainText('1 of your moves missed the first time.');
+  // Both words in the log, once each.
+  await page.locator('.chip').click();
+  await expect.poll(() => lessonLines(git).filter((l) => l.includes('"a":"done"')).length, { timeout: 15_000 }).toBe(2);
+  expect(lessonLines(git).filter((l) => l.includes('"a":"move"')).map((l) => l.includes('"s":3,"ok":true'))).toEqual([true, false]);
+  // Left: the media keys are let go.
+  await page.evaluate(() => (location.hash = '#/'));
+  await expect(page.getByRole('heading', { name: 'Studies' })).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __media: Record<string, unknown> }).__media['nexttrack'])).toBeNull();
+});
+
 test('a lesson opened from a checklist line holding its anchor, Show on its "your move"; a file the app cannot read named, never rewritten', async ({ page }, testInfo) => {
   const broken = `lessons/${LESSON_SID}/broken.json`;
   const brokenText = '{ "version": 1, "id": "broken" ';

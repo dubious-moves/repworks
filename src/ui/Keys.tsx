@@ -1,6 +1,6 @@
 // "?" lists the screen's keys (PLAN.md §5.158): a dialog with the keys each screen's own handler
 // takes, written here from those handlers (Train.tsx, Storm.tsx, Games.tsx, ChapterView.tsx,
-// Read.tsx, Ideas.tsx, Endgames.tsx, Practice.tsx). While it is open no key reaches the screen;
+// Read.tsx, Ideas.tsx, Lesson.tsx, Endgames.tsx, Practice.tsx). While it is open no key reaches the screen;
 // Escape or ? closes it.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { mode } from '../app/mode.ts';
@@ -170,6 +170,26 @@ export function keysOf(m: Mode): readonly Section[] {
             ['1', 'Switch to it (not while a grade is asked)'],
             ['2', 'Show; then knew it (a headset’s next)'],
             ['4', 'Missed it (a headset’s previous)'],
+          ],
+        },
+      ];
+    case 'lesson':
+      return [
+        {
+          title: 'A lesson',
+          keys: [
+            ['← →', 'Back and on'],
+            ['Home', 'The start'],
+            ['Space', 'Play or pause'],
+            ['h', 'Hint, at a “your move”'],
+          ],
+        },
+        {
+          title: 'By two keys, as show and grade',
+          keys: [
+            ['2', 'On; at a “your move”: show, then knew it; at the end: the next lesson (a headset’s next)'],
+            ['4', 'Back; at a “your move”: missed it (a headset’s previous)'],
+            ['1', 'Say the step again, with Speak on'],
           ],
         },
       ];

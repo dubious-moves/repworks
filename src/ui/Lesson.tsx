@@ -6,7 +6,8 @@
 // A step of a mistake line (PLAN.md §5.306) is shown as one: a red banner naming the wrong move over the
 // text, the board framed in red with the move marked red, its dots red, and its first words say so.
 // ◀ ▶, the arrow keys or a swipe step through; Play steps on by itself at the pace chosen (after the
-// words are said, with Speak on), and waits at a "your move" step. Opening it, finishing it and each
+// words are said, with Speak on), and waits at a "your move" step. Show and grade's two keys, a Bluetooth ring's,
+// go through it as well (PLAN.md §5.336): 2 on, 4 back, and at a "your move" 2 shows and then knows it, 4 misses it. Opening it, finishing it and each
 // "your move" answered are `lesson` events, synced as the rest. An idea lesson (PLAN.md §5.311) ends by
 // handing over to the idea cards it teaches: back to the cards it was opened from, or a session of its own
 // cards (made first, when they are not idea cards yet).
@@ -17,9 +18,11 @@ import { parseFen } from 'chessops/fen';
 import type { Role } from 'chessops/types';
 import type { Key } from '@lichess-org/chessground/types';
 import { boardUci, fenWithout, isIdeaLesson, piecesOn, type Lesson } from '../core/lessons/lesson.ts';
-import { answer, back, boardAt, canBack, canForward, finished, forward, goTo, misses, reveal, startPlayer, stepMs, type Pace, type PlayerState } from '../core/lessons/player.ts';
+import { answer, back, boardAt, canBack, canForward, finished, forward, goTo, misses, press, reveal, startPlayer, stepMs, type Pace, type PlayerState } from '../core/lessons/player.ts';
 import { daysUntil, markWords } from '../core/lessons/progress.ts';
-import { stepWords } from '../core/lessons/speaker.ts';
+import { sayMoves, stepWords } from '../core/lessons/speaker.ts';
+import { pressOf } from '../core/train/showGrade.ts';
+import { holdMediaKeys } from '../platform/mediaKeys.ts';
 import type { AskVerdict } from '../core/lessons/lesson.ts';
 import { ideasOfLesson, lessonById, lessonPrefs, lessonSpeaker, progressOf, recordLessonDone, recordLessonMove, recordLessonStart, saveLessonPrefs, sayStep, stopSaying } from '../app/lessons.ts';
 import { ideaChaptersOf, ideasDeck, ideasReady, lessonIdeaProgress, nextLessonOnLine, setIdeaCards, startIdeaCards } from '../app/ideas.ts';
@@ -125,7 +128,7 @@ function Player(props: { lesson: Lesson; on?: LessonLine | undefined }) {
   useEffect(() => {
     if (!playing) return;
     if (!canForward(lesson, s)) {
-      if (!step.ask || askState?.solved || askState?.shown) setPlaying(false);
+      if (!step.ask || ((askState?.solved || askState?.shown) && !askState.waits)) setPlaying(false);
       return;
     }
     let gone = false;
@@ -138,7 +141,7 @@ function Player(props: { lesson: Lesson; on?: LessonLine | undefined }) {
     return () => {
       gone = true;
     };
-  }, [playing, s.at, askState?.solved, askState?.shown]);
+  }, [playing, s.at, askState?.solved, askState?.shown, askState?.waits]);
 
   const go = (to: 'back' | 'forward' | 'start') => {
     stopSaying();
@@ -175,12 +178,35 @@ function Player(props: { lesson: Lesson; on?: LessonLine | undefined }) {
     if (first) void recordLessonMove(lesson, s.at, false, undefined);
   };
 
-  // Keys: ← → step, Space plays or pauses, H a hint, S shows the answer.
+  // Show and grade's two keys (§5.336). Past the lesson's end, 2 goes where its end leads: back to the idea cards it
+  // was opened from, or the line's next lesson.
+  const onPress = (key: 'next' | 'wrong') => {
+    const r = press(lesson, s, key);
+    if (r.over) {
+      if (fromIdeaCards(openedFrom())) return goBack({ name: 'lesson', sid: lesson.study, id: lesson.id });
+      const next = on && ideasReady.peek() ? nextLessonOnLine(on, lesson) : undefined;
+      if (!next) return;
+      location.hash = modeHash({ name: 'lesson', sid: next.study, id: next.id, on });
+      return scrollTo(0, 0);
+    }
+    if (r.told !== undefined) void recordLessonMove(lesson, s.at, r.told, undefined);
+    stopSaying();
+    setS(r.state);
+    if (r.showed) said.current = sayStep(answerWords);
+  };
+  const answerWords = step.ask ? `${step.ask.moves.map((m) => sayMoves(m.san)).join(' or ')}.` : '';
+
+  // Keys: ← → step, Space plays or pauses, H a hint; 2 and 4 as above, a held key one press; 1 says the step again.
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
-    if (e.key === 'ArrowRight') go('forward');
+    const ring = e.ctrlKey || e.metaKey || e.altKey ? undefined : pressOf(e.key);
+    if (ring === 'next' || ring === 'wrong') {
+      if (!e.repeat) onPress(ring);
+    } else if (ring === 'repeat') {
+      if (!e.repeat) said.current = sayStep(askState?.shown ? answerWords : text);
+    } else if (e.key === 'ArrowRight') go('forward');
     else if (e.key === 'ArrowLeft') go('back');
     else if (e.key === 'Home') go('start');
     else if (e.key === ' ') setPlaying((p) => !p);
@@ -192,6 +218,13 @@ function Player(props: { lesson: Lesson; on?: LessonLine | undefined }) {
     const f = (e: KeyboardEvent) => keys.current(e);
     document.addEventListener('keydown', f);
     return () => document.removeEventListener('keydown', f);
+  }, []);
+  // The ring's buttons when they come as media keys rather than key events (§5.9).
+  const pressed = useRef(onPress);
+  pressed.current = onPress;
+  useEffect(() => {
+    const held = holdMediaKeys({ onNext: () => pressed.current('next'), onPrevious: () => pressed.current('wrong') });
+    return () => held.stop();
   }, []);
 
   // A swipe across the page steps through; not one begun on the board while a move is asked.
@@ -285,7 +318,7 @@ function Player(props: { lesson: Lesson; on?: LessonLine | undefined }) {
                   </p>
                 ) : askState?.shown ? (
                   <p>
-                    The move: <strong>{step.ask.moves.map((m) => m.san).join(' or ')}</strong>.
+                    The move: <strong>{step.ask.moves.map((m) => m.san).join(' or ')}</strong>.{askState.waits && ' Did you have it?'}
                   </p>
                 ) : wrong ? (
                   <p class="lesson-wrong">
@@ -298,6 +331,16 @@ function Player(props: { lesson: Lesson; on?: LessonLine | undefined }) {
                   <p class="lesson-hint" data-testid="lesson-hint">
                     Hint: {step.ask.hint}
                   </p>
+                )}
+                {askState?.waits && (
+                  <div class="actions" role="group" aria-label="Show and grade">
+                    <button type="button" class="press press-next" data-testid="lesson-knew" onClick={() => onPress('next')}>
+                      Knew it <span class="muted">(2)</span>
+                    </button>
+                    <button type="button" class="press press-wrong" data-testid="lesson-missed" onClick={() => onPress('wrong')}>
+                      Missed it <span class="muted">(4)</span>
+                    </button>
+                  </div>
                 )}
                 {!askState?.solved && !askState?.shown && (
                   <div class="actions">

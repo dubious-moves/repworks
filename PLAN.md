@@ -19976,3 +19976,24 @@ morning's held 33 walks through an alternative beside a learned main move (the s
 
 Tests: `choices.test.ts` (his case with two studies, by study, by checklist line and over the whole repertoire, the other line paused; the walk stopped at the choice), `choicePools.test.ts` (a pool below an
 alternative; a pool with both ways), `branch.test.ts` (the count), `browse.test.ts` (Difficult lines), `twins.test.ts`; each fails on the code before.
+
+#### 5.336 A lesson by show and grade's two keys (the owner, 2026-12-26, built)
+
+The owner, 2026-12-26: "Make sure I can navigate/progress through lessons with my bluetooth ring (keybinds) similarly to show and grade".
+
+- **Always on in a lesson**, no mode to switch: the keys were free there, and moves can still be played on the board.
+- **`2`** goes a step on, **`4`** a step back.
+- **At a "your move"** they are show and grade's (§5.9, §5.334): `2` shows the answer, `2` again is **Knew it** and goes on, `4` instead is **Missed
+  it** and goes on. `4` before the answer is shown shows it and counts it missed, and the step stays to be read. While the word is awaited the
+  two buttons stand under the answer, and ▶, the dots and Play wait. After a wrong move on the board, `2` shows the answer and asks nothing: it is
+  a miss already. The **Show** button is as it was, a miss.
+- **At the lesson's end `2` goes on** as the end's own button does: back to the idea cards it was opened from, else the checklist line's next lesson
+  (§5.329). Else it does nothing: a lesson's own idea cards have no show and grade, where `2` would be the grade Hard.
+- **`1`** says the step again, or the answer once shown, with Speak on. Space plays and pauses as before. A held key is one press.
+- **The media keys** (next, previous) do the same (`holdMediaKeys`), held while a lesson is open, with their silent loop: on a phone that may pause
+  or lower music playing in another app.
+- The log is as it was: a `lesson` `move` event, `ok` true when known, with no `u` (no move was played).
+- **Where**: `press` and `waits` in `src/core/lessons/player.ts`, `src/ui/Lesson.tsx`, `src/ui/Keys.tsx` (a lesson's keys are now in the `?` list). Tests:
+  `lesson.test.ts`, `lessons.spec.ts`, `lessonLists.spec.ts` (the next lesson), `ideaLessons.spec.ts` (back to the cards).
+
+Live, with the ring: TESTING.md.

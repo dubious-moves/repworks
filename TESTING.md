@@ -3006,3 +3006,10 @@ Checked in headless Chromium at a phone's size and a desktop's; not on your phon
   and 8. Nge2 (after 5... Nc6 6. O-O-O a6 7. g4 h6) should not be asked; playing one yourself where the main move is asked still takes you into its line.
 - A checklist line that says "n due" should always have something to review.
 - Difficult lines and look-alikes ask no alternative either: say if you want them there.
+
+### Lessons by the ring (PLAN.md §5.336, 2026-12-26)
+
+- With the ring on the phone, open a lesson from a checklist line: `2` steps on, `4` back. At a "your move": `2` shows the answer, then `2` is "Knew
+  it" and `4` "Missed it"; `4` before the answer is a miss, and the step stays until the next press. At the end `2` opens the line's next lesson.
+- Do the ring's buttons reach the page at all? Lessons also listen for media keys, which may pause or lower music playing in another app: does it, and
+  does it bother you?
