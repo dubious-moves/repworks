@@ -5,7 +5,7 @@
 // (the third card is on another line); the session asks the two, and its end goes back to the
 // checklist, now 2/2, all learned. And a card linked by a session (§5.276, `idea-links/<study>.json`): the
 // third card, at 2.Nf3, linked to the Alapin's 2.c3 with a reason, is on the line too, listed as linked.
-// And show and grade (§5.334): started from the fold, 2 and 4 alone, the reviews in the repo; switched by 1 and back.
+// And show and grade (§5.334): started from the fold, 2 and 4 alone, the answer played, its line stepped by 1 and Space, the reviews in the repo; switched by 1 and back.
 import { test, expect, type Page } from '@playwright/test';
 import { buildImport, readImport } from '../../src/core/import/plan.ts';
 import { FakeGit } from '../support/fakeGit.ts';
@@ -27,7 +27,7 @@ test.afterAll(async () => {
 const card = (name: string, fen: string, kind: string, question: string, moves: string) =>
   `[Event "Ideas: Sicilian"]\n[ChapterName "${name}"]\n[Orientation "black"]\n[FEN "${fen}"]\n[SetUp "1"]\n[IdeaKind "${kind}"]\n[IdeaQuestion "${question}"]\n[IdeaSource "test deck"]\n\n{ ${name} } ${moves} *\n`;
 const DECK = [
-  card('1. Fight for the centre', 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 'break', 'White has played e4. How do you contest d4?', '1... c5'),
+  card('1. Fight for the centre', 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1', 'break', 'White has played e4. How do you contest d4?', '1... c5 2. Nf3 d6'),
   card('2. Develop against the Alapin', 'rnbqkbnr/pp1ppppp/8/2p5/4P3/2P5/PP1P1PPP/RNBQKBNR b KQkq - 0 2', 'placement', 'White has played c3. Which piece develops?', '2... Nf6'),
   card('3. Develop against the Open', 'rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2', 'structure', 'White has played Nf3. What supports the centre?', '2... d6'),
 ].join('\n');
@@ -202,8 +202,19 @@ test('show and grade from the checklist: 2 shows and knows, 4 misses, the missed
   await expect(presses.getByRole('button')).toHaveText(['Knew it (2)', 'Missed it (4)']);
   // On a phone the keys stay in one place, right under the board.
   if (isMobile) expect(Math.abs((await presses.boundingBox())!.y - asked!.y)).toBeLessThan(2);
-  // Space goes nowhere before the word.
+  // The answer is played on the board; 1 and Space step its line on and back, a button in focus or not, the card staying.
+  const at = cardEl.locator('.read-move');
+  await expect(at).toHaveText(/^1\.\.\. c5\s+1 \/ 3$/);
+  await expect(cardEl.locator('.cg-wrap square.last-move')).toHaveCount(2);
+  await page.keyboard.press('1');
+  await expect(at).toHaveText(/^2\. Nf3\s+2 \/ 3$/);
+  await page.getByRole('button', { name: 'Next move' }).click();
+  await expect(at).toHaveText(/3 \/ 3$/);
   await page.keyboard.press(' ');
+  await expect(at).toHaveText(/2 \/ 3$/);
+  await page.keyboard.press(' ');
+  await page.keyboard.press(' ');
+  await expect(at).toHaveText(/^Start\s+0 \/ 3$/);
   await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[0]}`);
   await page.keyboard.press('2');
 
@@ -211,6 +222,7 @@ test('show and grade from the checklist: 2 shows and knows, 4 misses, the missed
   await expect(cardEl).toHaveAttribute('data-card', `i|${sid}|${cids[1]}`);
   await page.keyboard.press('4');
   await expect(result).toHaveText(/Missed\. Recorded: Again\. The answer: Nf6\./);
+  await expect(at).toHaveText(/^2\.\.\. Nf6/);
   await expect(presses.getByRole('button')).toHaveText(['Next (2)']);
   await presses.getByRole('button', { name: 'Next' }).click();
 

@@ -168,8 +168,9 @@ export function keysOf(m: Mode): readonly Section[] {
           title: 'Show and grade',
           keys: [
             ['1', 'Switch to it (not while a grade is asked)'],
-            ['2', 'Show; then knew it (a headset’s next)'],
+            ['2', 'Play the answer; then knew it, the next card (a headset’s next)'],
             ['4', 'Missed it (a headset’s previous)'],
+            ['1, Space', 'On the answer: on and back in its line'],
           ],
         },
       ];

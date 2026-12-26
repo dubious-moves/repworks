@@ -12,8 +12,8 @@
 // lesson's one-line summary and the link, the card's long explanation folded under it; a missed card
 // names the lesson. A lesson's own cards are a session of their own (`lesson`), opened from its end.
 // A checklist line's cards can be answered by show and grade (§5.334), as the trainer's (§5.9): no move is
-// played, 2 shows the answer and then says it was known, 4 says it was missed, from the ring's media keys too;
-// started from the checklist, or switched on by 1 or its button, and off by "Play the moves".
+// played by hand, 2 plays the answer on the board and then says it was known, 4 says it was missed, from the ring's media keys too;
+// on the answer 1 and Space step the line on and back; started from the checklist, or switched on by 1 or its button, and off by "Play the moves".
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { chessgroundDests } from 'chessops/compat';
@@ -238,6 +238,8 @@ function Card(props: { s: IdeaSession; run: IdeaRun; show: boolean; canShow: boo
       // Show and grade's card shown waits for 2 or 4, a retry too.
       const g = showing ? awaitsWord(r) : grading;
       let act: (() => void) | undefined;
+      // On show and grade's answer Space steps the line back (LineReader's `stepKeys`).
+      if (showing && e.key === ' ' && r.phase !== 'asking') return;
       if (e.key === ' ' || e.key === 'Enter') act = r.phase === 'asking' ? showIdeaNow : r.phase === 'learn' ? askIdeaNow : g ? undefined : nextIdeaNow;
       else if (!showing && g && /^[1-4]$/.test(e.key)) act = () => gradeIdeaNow(Number(e.key) as Grade);
       if (!act) return;
@@ -442,7 +444,8 @@ function Way(props: { idea: Idea }) {
  * The card's back (or a new card's first showing): the chapter read through, from its start; after
  * a right move, through that move and at it, so the board stays where the move left it. The
  * explanation stays above the move's comments at every move, and the start's arrows are drawn with
- * the move's own at the first move (§5.246: after a right move it was off screen until ←).
+ * the move's own at the first move (§5.246: after a right move it was off screen until ←). In show and
+ * grade the answer is played for the user as the back opens (§5.334).
  */
 function Answer(props: { run: IdeaRun; show: boolean; grading: boolean; counter: ComponentChildren; actions: ComponentChildren; lessons: { named: Lesson[]; also: Lesson[] } }) {
   const { run, show, grading } = props;
@@ -450,8 +453,14 @@ function Answer(props: { run: IdeaRun; show: boolean; grading: boolean; counter:
   const idea: Idea = run.step.idea;
   const answer = run.answer;
   const played = run.phase === 'back' && answer?.kind === 'right' ? answer.san : undefined;
-  const line = useMemo(() => (played && lineThrough(idea.chapter, [played])) || (lineThrough(idea.chapter, []) ?? []), [idea.chapter, played]);
+  // Whether the back opened as show and grade's: the answer shown is then played, from the card's position so that it is seen to move.
+  const [plays] = useState(show && run.phase === 'back' && !played);
+  const through = played ?? (plays ? idea.answers[0] : undefined);
+  const line = useMemo(() => (through && lineThrough(idea.chapter, [through])) || (lineThrough(idea.chapter, []) ?? []), [idea.chapter, through]);
   const [ply, setPly] = useState(played ? 1 : 0);
+  useEffect(() => {
+    if (plays && through) setPly(1);
+  }, []);
   const head = (
     <>
       {props.counter}
@@ -520,6 +529,7 @@ function Answer(props: { run: IdeaRun; show: boolean; grading: boolean; counter:
       carryShapes
       explanation={named.length ? 'folded' : true}
       primaryFirst={show}
+      stepKeys={show}
       primary={
         show ? (
           <Presses next={run.phase === 'learn' ? 'Ask me' : awaitsWord(run) ? 'Knew it' : 'Next'} wrong={awaitsWord(run)} />

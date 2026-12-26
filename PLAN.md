@@ -19922,10 +19922,15 @@ Tests: `chessdbLimit.test.ts` (the pauses, a server with the source's limit, two
 
 The owner, 2026-12-26: "Implement "show and grade" for idea cards when started from checklist".
 
-- **Two keys, as the trainer's (§5.9) and the storm's (§5.152)**: no move is played. `2` shows the answer (the card's back, as Show does), and
+- **Two keys, as the trainer's (§5.9) and the storm's (§5.152)**: no move is made by hand. `2` shows the answer (the card's back, the move played), and
   `2` again is **Knew it**: Good, and the next card at once. `4` is **Missed it**: Again; pressed before the answer is shown it shows it and the
   card stays to be read until the next press, pressed after it goes on. The ring's media keys work the same (`holdMediaKeys`, held across the
-  cards), a held key is one press, and Space or Enter shows the answer, but goes on only from a card already graded.
+  cards), a held key is one press. Space or Enter shows the answer; Enter goes on only from a card already graded.
+- **The answer is played, and the line walked by keys** (the owner, later that day: "Whe pressing "Show" (2), the correct move should be played.
+  Pressing 2 again should go to the next card (marked Knew it). We can use "1" to navigate froward in the line and space backward"): the back
+  opens at the card's position and the answer moves at once, with its sound, whether `2` or `4` showed it (as first built it stayed at the
+  position until ▶). A card with no answer move stays at its position. On the answer `1` steps on and Space back, exactly as → and ← do (a
+  comment's lines too, `stepKeys` in `src/ui/Read.tsx`), also with a button in focus. Before the answer Space still shows it.
 - **Good and Again only**: with the four grades `2` and `4` are Hard and Easy; here they are the ring's two buttons. "Play the moves"
   gives the four grades back.
 - **A card missed comes back at the session's end**, ungraded, until it is known. The ordinary session brings a retry back whenever it was shown,

@@ -127,8 +127,9 @@ export function ReadView(props: { sid: string; cid: string; at: string[]; from?:
  * every move, so the back opened at the move played still says why; its lines may start from the
  * game's first move (`explanationOrigin`). `children` are the actions. `primary` is what goes on, under the board on a
  * phone; `primaryFirst`, right under it, above the line's steps (show and grade's keys, which stay in one place, §5.334).
+ * `stepKeys`: 1 and Space step as → and ← do (show and grade again).
  */
-export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; explanation?: boolean | 'folded'; primary?: ComponentChildren; primaryFirst?: boolean; children?: ComponentChildren }) {
+export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; explanation?: boolean | 'folded'; primary?: ComponentChildren; primaryFirst?: boolean; stepKeys?: boolean; children?: ComponentChildren }) {
   const { chapter, line } = props;
   const last = line.length;
   const shown = Math.max(0, Math.min(props.ply, last));
@@ -144,14 +145,16 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
     const at = positionsAt(path);
     return !!node && enterCommentLines('read', pathKey(path), [...node.startingComments, ...node.comments], at.after, at.before);
   };
-  const latest = useRef({ last, jump, shown, onPly: props.onPly, onEscape: props.onEscape });
-  latest.current = { last, jump, shown, onPly: props.onPly, onEscape: props.onEscape };
+  const latest = useRef({ last, jump, shown, onPly: props.onPly, onEscape: props.onEscape, stepKeys: props.stepKeys });
+  latest.current = { last, jump, shown, onPly: props.onPly, onEscape: props.onEscape, stepKeys: props.stepKeys };
   // Listening before the reader is first painted: a key pressed as soon as it shows isn't lost.
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-      const { last: end, jump: enter, shown: at, onPly: step, onEscape: leave } = latest.current;
+      const { last: end, jump: enter, shown: at, onPly: step, onEscape: leave, stepKeys } = latest.current;
+      const plain = stepKeys && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const key = plain && e.key === '1' ? 'ArrowRight' : plain && e.key === ' ' ? 'ArrowLeft' : e.key;
       // A line from a comment on the board takes ← → and Escape first.
       const previewing = preview.peek()?.owner === 'read';
       const keys: Record<string, () => void> = previewing
@@ -165,7 +168,7 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
             End: () => step(end),
             Escape: leave,
           };
-      const run = keys[e.key];
+      const run = keys[key];
       if (!run) return;
       e.preventDefault();
       run();
@@ -248,10 +251,10 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
           <button type="button" aria-label="Start" disabled={shown === 0} onClick={() => go(0)}>
             ⏮
           </button>
-          <button type="button" aria-label="Previous move" disabled={shown === 0} onClick={() => go(shown - 1)}>
+          <button type="button" aria-label="Previous move" title={props.stepKeys ? 'Previous move (Space)' : undefined} disabled={shown === 0} onClick={() => go(shown - 1)}>
             ◀
           </button>
-          <button type="button" aria-label="Next move" disabled={shown === last} onClick={() => go(shown + 1)}>
+          <button type="button" aria-label="Next move" title={props.stepKeys ? 'Next move (1)' : undefined} disabled={shown === last} onClick={() => go(shown + 1)}>
             ▶
           </button>
           <button type="button" aria-label="End of the line" disabled={shown === last} onClick={() => go(last)}>
