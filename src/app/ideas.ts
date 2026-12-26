@@ -11,7 +11,7 @@ import { standardUci } from '../core/chess/uci.ts';
 import { drawOn, ideaProgress, ideasOnLine, type IdeaProgress, type OnLine } from '../core/ideas/branch.ts';
 import { drawIdea, enrolledIn, ideaDeck, ideaEnrolments, ideaQueue, judgeIdeaMove, isOverviewChapter, makesIdeaCard, type Idea } from '../core/ideas/cards.ts';
 import type { Chapter } from '../core/study/model.ts';
-import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
+import { askIdea, gradeIdea, ideaPositions, leaveIdea, nextIdea, playIdea, practiseIdeas, pressIdea, setIdeaMode, showIdea, startIdeas, type IdeaMode, type IdeaReview, type IdeaSession } from '../core/ideas/session.ts';
 import { cardRef, cardsOfLesson } from '../core/lessons/ideas.ts';
 import { overviewLessons, type RuleLessons } from '../core/lessons/overview.ts';
 import type { Lesson } from '../core/lessons/lesson.ts';
@@ -125,7 +125,8 @@ export function setIdeaCards(sid: string, cids: readonly string[], on: boolean):
 
 /* ------------------------------------------------------------------ the session */
 
-type ScopedSession = IdeaSession & { scope?: string };
+/** `showGrade`: answered by show and grade's two keys, not by moves (a checklist line's cards, §5.334). */
+type ScopedSession = IdeaSession & { scope?: string; showGrade?: true };
 /** The session; in a pass over a rule's positions, the one it was started from (`paused`), to go back to. */
 export const ideaSession = signal<(ScopedSession & { paused?: ScopedSession }) | undefined>(undefined);
 
@@ -171,7 +172,7 @@ const record = (r: IdeaReview | undefined) => {
 const put = (s: IdeaSession) => {
   const now = ideaSession.peek();
   const scope = now?.scope;
-  ideaSession.value = { ...s, ...(scope ? { scope } : {}), ...(now?.paused ? { paused: now.paused } : {}) };
+  ideaSession.value = { ...s, ...(scope ? { scope } : {}), ...(now?.showGrade ? { showGrade: true } : {}), ...(now?.paused ? { paused: now.paused } : {}) };
 };
 
 /** Today's cards of every study (or one), from the first. */
@@ -194,13 +195,14 @@ export function allPositionsNow(): void {
   const idea = s?.run?.step.idea;
   if (!s || !idea?.pool || s.positionsOf !== undefined) return;
   const { paused: _, ...from } = s;
-  ideaSession.value = { ...ideaPositions(idea, Date.now(), ideaMode.peek()), ...(s.scope ? { scope: s.scope } : {}), paused: from };
+  ideaSession.value = { ...ideaPositions(idea, Date.now(), ideaMode.peek()), ...(s.scope ? { scope: s.scope } : {}), ...(s.showGrade ? { showGrade: true } : {}), paused: from };
 }
 
 /** Back from a pass over a rule's positions to the cards, where they were left. */
 export function backToCards(): void {
-  const paused = ideaSession.peek()?.paused;
-  if (paused) ideaSession.value = paused;
+  const s = ideaSession.peek();
+  // Show and grade as it stands now: it may have been switched during the pass.
+  if (s?.paused) ideaSession.value = withShowGrade(s.paused, !!s.showGrade);
 }
 
 /* ------------------------------------------------------------------ a checklist line's idea cards (§5.271) */
@@ -212,8 +214,8 @@ export interface IdeaBranch {
   line: readonly string[];
 }
 
-/** The session's scope for a checklist line's idea cards. */
-export const branchScope = (of: IdeaBranch, all = false) => `branch:${of.sid}:${of.side}:${of.line.join(',')}${all ? ':all' : ''}`;
+/** The session's scope for a checklist line's idea cards; one opened as show and grade is a session of its own (§5.334). */
+export const branchScope = (of: IdeaBranch, all = false, show = false) => `branch:${of.sid}:${of.side}:${of.line.join(',')}${all ? ':all' : ''}${show ? ':show' : ''}`;
 
 /** The enrolled idea cards on a checklist line's lines (by a position of their own or a link), how each is, and those lines' positions. */
 export function branchIdeas(of: IdeaBranch, known?: ReturnType<typeof branchPositionsOf>): { ideas: Idea[]; onLine: OnLine[]; positions: ReturnType<typeof branchPositionsOf> } {
@@ -248,25 +250,25 @@ export function ideaProgressOf(of: IdeaBranch, positions: ReturnType<typeof bran
 
 /**
  * A checklist line's idea cards: the due ones, then every new one past the daily limit (the user
- * picked them), each rule asked at a position of the line's.
+ * picked them), each rule asked at a position of the line's; `show`, by show and grade (§5.334).
  */
-export function beginBranchIdeas(of: IdeaBranch): void {
+export function beginBranchIdeas(of: IdeaBranch, show = false): void {
   const { ideas, positions } = branchIdeas(of);
   const q = ideaQueue(ideas, trainData.value?.states ?? new Map(), dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
   const on = (list: readonly Idea[]) => list.map((i) => drawOn(i, reviewsOf(i.card), positions));
-  ideaSession.value = { ...startIdeas({ due: on(q.due), fresh: on(q.fresh) }, Date.now(), ideaMode.peek()), scope: branchScope(of) };
+  ideaSession.value = { ...startIdeas({ due: on(q.due), fresh: on(q.fresh) }, Date.now(), ideaMode.peek()), scope: branchScope(of, false, show), ...(show ? { showGrade: true as const } : {}) };
 }
 
 /**
  * Train again on a checklist line's idea cards: every one, due or not; the ones not due are practice.
- * `scope` is the session's own (the screen's, to tell it from another on the same line).
+ * `scope` is the session's own (the screen's, to tell it from another on the same line); `show`, by show and grade.
  */
-export function practiseBranchIdeas(of: IdeaBranch, scope = branchScope(of)): void {
+export function practiseBranchIdeas(of: IdeaBranch, scope = branchScope(of), show = false): void {
   const { ideas, positions } = branchIdeas(of);
   const states = trainData.value?.states ?? new Map();
   const q = ideaQueue(ideas, states, dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
   const on = (list: readonly Idea[]) => list.map((i) => drawOn(i, reviewsOf(i.card), positions));
-  ideaSession.value = { ...practiseIdeas(on(ideas), { due: on(q.due), fresh: on(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope };
+  ideaSession.value = { ...practiseIdeas(on(ideas), { due: on(q.due), fresh: on(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope, ...(show ? { showGrade: true as const } : {}) };
 }
 
 /* ------------------------------------------------------------------ a lesson's idea cards (§5.311) */
@@ -294,6 +296,25 @@ export function practiseLessonIdeas(lesson: Lesson, scope = lessonScope({ sid: l
   const states = trainData.value?.states ?? new Map();
   const q = ideaQueue(ideas, states, dayOf(decidingNow()), Number.MAX_SAFE_INTEGER);
   ideaSession.value = { ...practiseIdeas(drawn(ideas), { due: drawn(q.due), fresh: drawn(q.fresh) }, (c) => (states.get(c)?.card.state ?? 0) !== 0, Date.now(), ideaMode.peek()), scope };
+}
+
+/* ------------------------------------------------------------------ show and grade (§5.334) */
+
+const withShowGrade = ({ showGrade: _, ...s }: ScopedSession, on: boolean): ScopedSession => ({ ...s, ...(on ? { showGrade: true } : {}) });
+
+/** Show and grade on or off, from the card in front: the same session, answered by the two keys or by moves. */
+export function setIdeaShowGrade(on: boolean): void {
+  const s = ideaSession.peek();
+  if (s) ideaSession.value = { ...withShowGrade(s, on), ...(s.paused ? { paused: s.paused } : {}) };
+}
+
+/** A press of show and grade's two keys (§5.9's 2 and 4, and the ring's media keys). */
+export function pressIdeaNow(press: 'next' | 'wrong'): void {
+  const s = ideaSession.peek();
+  if (!s?.showGrade) return;
+  const { session, review } = pressIdea(s, press, Date.now());
+  put(session);
+  record(review);
 }
 
 export function endIdeas(): void {

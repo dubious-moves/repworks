@@ -263,7 +263,7 @@ function Screen() {
       return <FinalTest key={`${mode.value.sid}/${mode.value.side}/${mode.value.line?.join(',') ?? ''}`} sid={mode.value.sid} side={mode.value.side} {...(mode.value.line ? { line: mode.value.line } : {})} />;
     case 'checklistIdeas': {
       const m = mode.value;
-      return <IdeasScreen key={`${m.sid}/${m.side}/${m.line.join(',')}${m.all ? '/all' : ''}`} branch={{ sid: m.sid, side: m.side, line: m.line }} {...(m.all ? { all: true } : {})} />;
+      return <IdeasScreen key={`${m.sid}/${m.side}/${m.line.join(',')}${m.all ? '/all' : ''}${m.show ? '/show' : ''}`} branch={{ sid: m.sid, side: m.side, line: m.line }} {...(m.all ? { all: true } : {})} {...(m.show ? { show: true } : {})} />;
     }
     case 'checklistMistakes': {
       const m = mode.value;

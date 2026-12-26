@@ -3288,6 +3288,12 @@ a.button.primary {
   width: 100%;
 }
 
+/* Show and grade's two keys (§5.334): a row of their own, as wide as the board under it on a phone. */
+.idea-presses {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
 .read-near > .grade-row > button {
   padding: 0 4px;
   white-space: nowrap;

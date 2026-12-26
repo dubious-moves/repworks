@@ -10,6 +10,8 @@
 // A rule's pool (§5.248): a step asks the position its review drew; a retry asks the rule again at
 // the pool's next position. All its positions in turn (`ideaPositions`) is a pass over the pool,
 // practice, nothing recorded.
+//
+// Show and grade (§5.334): two keys instead of a move, `pressIdea`; its own verdict is the run's `told`.
 import type { CardId } from '../progress/cards.ts';
 import type { Grade } from '../progress/events.ts';
 import { moveGrade, nextDraw, type Idea, type IdeaAnswer } from './cards.ts';
@@ -45,6 +47,8 @@ export interface IdeaRun {
   shown: boolean;
   /** The grade recorded for the card this time (none on a retry). */
   graded?: Grade;
+  /** Show and grade's word on the card (§5.334): what a retry, which has no grade, comes back or goes by. */
+  told?: 'knew' | 'missed';
 }
 
 /**
@@ -157,12 +161,40 @@ export function gradeIdea(s: IdeaSession, g: Grade, now: number): { session: Ide
   return { session: nextIdea(graded.session, now), review: graded.review };
 }
 
-/** The next card. A card graded Again, or a retry missed again by a move, comes back at the end. */
+/** Whether show and grade waits for the user's word on the card shown: Knew it, or Missed it (a retry too, §5.334). */
+export const awaitsWord = (run: IdeaRun | undefined) => needsGrade(run) || (!!run && run.phase === 'back' && run.step.retry && run.shown && run.told === undefined);
+
+/**
+ * Show and grade's two keys (§5.334, as the trainer's §5.9 and the storm's §5.152). `next` shows the answer, then
+ * says it was known (Good) and goes on. `wrong` says it was missed (Again): before the answer is shown it shows it,
+ * the card staying to be read until the next press; after, it goes on. A card already graded (a wrong move tried
+ * before the keys took over) keeps its grade. A card missed comes back at the end, ungraded, until it is known.
+ * A new card shown first is asked by either key.
+ */
+export function pressIdea(s: IdeaSession, press: 'next' | 'wrong', now: number): { session: IdeaSession; review?: IdeaReview } {
+  const run = s.run;
+  if (!run) return { session: s };
+  if (run.phase === 'learn') return { session: askIdea(s, now) };
+  if (run.phase === 'asking') {
+    const shown = showIdea(s);
+    if (press === 'next') return { session: shown };
+    const told: IdeaRun = { ...shown.run!, told: 'missed' };
+    return needsGrade(told) ? withGrade(shown, told, 1, now) : { session: { ...shown, run: told } };
+  }
+  if (!awaitsWord(run)) return { session: nextIdea(s, now) };
+  const knew = press === 'next' && run.wrong.length === 0;
+  const told: IdeaRun = { ...run, told: knew ? 'knew' : 'missed' };
+  if (!needsGrade(run)) return { session: nextIdea({ ...s, run: told }, now) };
+  const graded = withGrade(s, told, moveGrade(knew), now);
+  return { ...graded, session: nextIdea(graded.session, now) };
+}
+
+/** The next card. A card graded Again, or a retry missed again (by a move, or by show and grade's word), comes back at the end. */
 export function nextIdea(s: IdeaSession, now: number): IdeaSession {
   const run = s.run;
   if (!run || needsGrade(run)) return s;
   const steps = [...s.steps];
-  const missed = run.step.retry ? !run.step.idea.selfGraded && (run.wrong.length > 0 || run.shown) : run.graded === 1;
+  const missed = !run.step.retry ? run.graded === 1 : run.told ? run.told === 'missed' : !run.step.idea.selfGraded && (run.wrong.length > 0 || run.shown);
   // A rule asked again at another of its positions; a pass over its positions asks the same one again.
   if (missed) steps.push({ idea: s.positionsOf === undefined ? nextDraw(run.step.idea) : run.step.idea, isNew: false, retry: true, ...(run.step.practice ? { practice: true as const } : {}) });
   const index = s.index + 1;

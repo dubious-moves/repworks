@@ -19917,3 +19917,30 @@ refusal had been studied.
 - Not built: one pace across tabs or programs on one address. Two under the lowest limit both end (tested), slower.
 
 Tests: `chessdbLimit.test.ts` (the pauses, a server with the source's limit, two tabs, analysis last), `rounds.test.ts` (the wait's words).
+
+#### 5.334 Show and grade for a checklist line's idea cards (the owner, 2026-12-26, built)
+
+The owner, 2026-12-26: "Implement "show and grade" for idea cards when started from checklist".
+
+- **Two keys, as the trainer's (§5.9) and the storm's (§5.152)**: no move is played. `2` shows the answer (the card's back, as Show does), and
+  `2` again is **Knew it**: Good, and the next card at once. `4` is **Missed it**: Again; pressed before the answer is shown it shows it and the
+  card stays to be read until the next press, pressed after it goes on. The ring's media keys work the same (`holdMediaKeys`, held across the
+  cards), a held key is one press, and Space or Enter shows the answer, but goes on only from a card already graded.
+- **Good and Again only**: with the four grades `2` and `4` are Hard and Easy; here they are the ring's two buttons. "Play the moves"
+  gives the four grades back.
+- **A card missed comes back at the session's end**, ungraded, until it is known. The ordinary session brings a retry back whenever it was shown,
+  which here would be every time, so the run keeps the word given (`told`) and a retry goes by it.
+- **Where it starts** (decided here): a third button in the line's Idea cards fold, **Show and grade**: the due cards and the new ones, or with
+  none waiting every card as practice, so it is never a dead end. The address carries it (`&show=1`, with `&all=1` or without), so a reload
+  keeps it. And in any session opened from the checklist, `1` or the button "Show and grade" switches to it and "Play the moves" back, at the
+  card in front; `1` stays the grade Again while a grade is asked. A card a wrong move has already graded keeps its Again.
+- **On a phone** the two keys are right under the board and stay in that place when the answer is shown (the line's steps come below them).
+- **Only from the checklist**, as he asked: the home's and a study's idea sessions, and a lesson's cards, are as they were (`canShow` in
+  `src/ui/Ideas.tsx` is all that keeps it there). No spoken move, which the trainer's has.
+- Reviews are written as any idea card's (`review`, `g` 3 or 1): no new field. All positions of a rule (§5.248) runs by the same keys.
+- **Where**: `src/core/ideas/session.ts` (`pressIdea`, `awaitsWord`, `told`), `src/app/ideas.ts` (`showGrade` on the session, `pressIdeaNow`,
+  `setIdeaShowGrade`), `src/core/app/fsm.ts` (`show`), `src/ui/Ideas.tsx` (`Presses`), `src/ui/Checklist.tsx`, `src/ui/Keys.tsx`. Tests:
+  `cards.test.ts` (the two keys, a retry until known, after a wrong move, practice, Show first), `fsm.test.ts`, `checklistIdeas.spec.ts`
+  (desktop and phone: started from the fold, the board taking no move, the two reviews in the repo, the switch both ways, nothing waiting).
+
+Live, with the ring: TESTING.md.

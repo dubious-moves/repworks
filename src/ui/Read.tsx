@@ -125,9 +125,10 @@ export function ReadView(props: { sid: string; cid: string; at: string[]; from?:
  * card's arrows stay on after its answer is played). `explanation` (an idea deck's chapter, §5.246):
  * the comment before the first move, the idea's explanation, stays above the move's comments at
  * every move, so the back opened at the move played still says why; its lines may start from the
- * game's first move (`explanationOrigin`). `children` are the actions.
+ * game's first move (`explanationOrigin`). `children` are the actions. `primary` is what goes on, under the board on a
+ * phone; `primaryFirst`, right under it, above the line's steps (show and grade's keys, which stay in one place, §5.334).
  */
-export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; explanation?: boolean | 'folded'; primary?: ComponentChildren; children?: ComponentChildren }) {
+export function LineReader(props: { chapter: Chapter; line: readonly string[]; ply: number; onPly(ply: number): void; onEscape(): void; head?: ComponentChildren; sideLines?: boolean; playMs?: number; orientation?: 'white' | 'black'; carryShapes?: boolean; explanation?: boolean | 'folded'; primary?: ComponentChildren; primaryFirst?: boolean; children?: ComponentChildren }) {
   const { chapter, line } = props;
   const last = line.length;
   const shown = Math.max(0, Math.min(props.ply, last));
@@ -221,6 +222,9 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
     </p>
   ));
 
+  // What goes on (an idea card's Next or grades): under the board on a phone, where the panel's buttons are below the fold.
+  const near = props.primary && phone.value ? <div class="actions read-near">{props.primary}</div> : null;
+
   return (
     <div class="train-grid">
       <div class="train-board" onPointerDown={shownLine ? endPreviewOnBoard : undefined}>
@@ -239,6 +243,7 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
           />
         )}
         <PreviewBar owner="read" side={side} />
+        {props.primaryFirst && near}
         <div class="controls read-controls">
           <button type="button" aria-label="Start" disabled={shown === 0} onClick={() => go(0)}>
             ⏮
@@ -258,8 +263,7 @@ export function LineReader(props: { chapter: Chapter; line: readonly string[]; p
             </button>
           )}
         </div>
-        {/* What goes on (an idea card's Next or grades): under the board on a phone, where the panel's buttons are below the fold. */}
-        {props.primary && phone.value && <div class="actions read-near">{props.primary}</div>}
+        {!props.primaryFirst && near}
       </div>
       <div class="train-panel">
         {props.head}

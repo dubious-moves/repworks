@@ -39,6 +39,14 @@ const TRAINING: readonly Section[] = [
   LINE_ON_BOARD,
 ];
 
+const IDEA_CARDS: Section = {
+  title: 'Idea cards',
+  keys: [
+    ['Space / Enter', 'Show, Ask me, or Next'],
+    ['1 2 3 4', 'A grade'],
+  ],
+};
+
 const STUDY: readonly Section[] = [
   {
     title: 'The moves',
@@ -152,13 +160,16 @@ export function keysOf(m: Mode): readonly Section[] {
           ]
         : [];
     case 'ideas':
+      return [IDEA_CARDS];
     case 'checklistIdeas':
       return [
+        IDEA_CARDS,
         {
-          title: 'Idea cards',
+          title: 'Show and grade',
           keys: [
-            ['Space / Enter', 'Show, Ask me, or Next'],
-            ['1 2 3 4', 'A grade'],
+            ['1', 'Switch to it (not while a grade is asked)'],
+            ['2', 'Show; then knew it (a headset’s next)'],
+            ['4', 'Missed it (a headset’s previous)'],
           ],
         },
       ];

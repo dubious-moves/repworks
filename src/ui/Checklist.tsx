@@ -11,6 +11,7 @@
 // keeps the opponent's moves it never meets below its end; Reorder puts the lines in an order of
 // the owner's own.
 import { signal } from '@preact/signals';
+import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -691,7 +692,7 @@ function LeaveOut(props: { view: ChecklistView; line: ShownLine }) {
  * The review buttons of a checklist fold (§5.275): Learn, Review or Learn and review for what is new or due
  * (none with nothing to do), and **Review all**, everything the fold holds that has been learned, due or not.
  */
-function ReviewButtons(props: { id: string; toLearn: number; due: number; learned: number; title: string; go: (all: boolean) => void }) {
+function ReviewButtons(props: { id: string; toLearn: number; due: number; learned: number; title: string; go: (all: boolean) => void; children?: ComponentChildren }) {
   const { toLearn, due } = props;
   const work = toLearn + due;
   return (
@@ -711,6 +712,7 @@ function ReviewButtons(props: { id: string; toLearn: number; due: number; learne
       >
         Review all
       </button>
+      {props.children}
       {work === 0 && <span class="muted">Nothing due.</span>}
     </div>
   );
@@ -887,6 +889,10 @@ function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
   const p = positions && ideaProgressOf({ sid: view.sid, side: view.color, line: lineUci }, positions);
   if (!p || p.cards === 0) return null;
   const pct = Math.round((p.learned / p.cards) * 100);
+  const go = (all: boolean, show = false) => {
+    touch(view.sid, view.color);
+    open({ name: 'checklistIdeas', sid: view.sid, side: view.color, line: [...lineUci], ...(all ? { all: true as const } : {}), ...(show ? { show: true as const } : {}) });
+  };
   return (
     <details class="checklist-branch checklist-ideas" data-testid="checklist-ideas">
       <summary>
@@ -924,11 +930,18 @@ function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
         due={p.due}
         learned={p.learned}
         title="The idea cards with a position on these lines: the due ones reviewed, the new ones learned; its end comes back here"
-        go={(all) => {
-          touch(view.sid, view.color);
-          open({ name: 'checklistIdeas', sid: view.sid, side: view.color, line: [...lineUci], ...(all ? { all: true as const } : {}) });
-        }}
-      />
+        go={(all) => go(all)}
+      >
+        <button
+          type="button"
+          class="secondary"
+          data-testid="checklist-ideas-show"
+          title="Think of the move, show the answer, and say whether you knew it, by two keys (2 and 4, or the ring): the due cards and the new ones, or every card as practice when none waits"
+          onClick={() => go(p.toLearn + p.due === 0, true)}
+        >
+          Show and grade
+        </button>
+      </ReviewButtons>
     </details>
   );
 }

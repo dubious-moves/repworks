@@ -2990,3 +2990,12 @@ Checked in headless Chromium at a phone's size and a desktop's; not on your phon
 
 - On each device, once the new version is there: the storm's page should count more positions than before, and still open quickly. The first
   opening reads every device's file again and may take some seconds on a phone.
+
+### Show and grade for idea cards from the checklist (PLAN.md §5.334, 2026-12-26)
+
+- On a checklist line, unfold "Idea cards" and press "Show and grade": think of the move, `2` shows the answer, `2` again is "Knew it", `4` is
+  "Missed it". With the ring on the phone: do its two buttons reach the cards, as they do in training?
+- Press `4` before the answer is shown: the card stays with its explanation until the next press. Is that right, and is it right that `4` after
+  the answer goes on at once? A missed card comes back at the end until you know it.
+- `1` (or the button) switches to it in the middle of a session opened from the checklist, "Play the moves" back.
+- It is only in sessions opened from the checklist: say if you want it for the home's "Train ideas" and a lesson's cards too.

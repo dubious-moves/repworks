@@ -16,7 +16,7 @@ import type { NormalMove } from 'chessops/types';
 import { readImport } from '../../../../src/core/import/plan.ts';
 import { deckRules, drawIdea, drawOrder, explanationOrigin, ideaDeck, makesIdeaCard, nextDraw, poolOf, wayText, ideaEnrolments, ideaQueue, judgeIdeaMove, readIdea, sideLineText, type Idea } from '../../../../src/core/ideas/cards.ts';
 import { playedLines } from '../../../../src/core/repertoire/lines.ts';
-import { askIdea, gradeIdea, ideaPositions, leaveIdea, needsGrade, nextIdea, playIdea, practiseIdeas, setIdeaMode, showIdea, startIdeas } from '../../../../src/core/ideas/session.ts';
+import { askIdea, awaitsWord, gradeIdea, ideaPositions, leaveIdea, needsGrade, nextIdea, playIdea, practiseIdeas, pressIdea, setIdeaMode, showIdea, startIdeas } from '../../../../src/core/ideas/session.ts';
 import { ideaCard, parseIdeaCard } from '../../../../src/core/progress/cards.ts';
 import { formatEvent, parseLog } from '../../../../src/core/progress/events.ts';
 import { Replay, toDeviceEvents } from '../../../../src/core/progress/replay.ts';
@@ -179,6 +179,56 @@ test('Show and the owner’s grade; a self-graded card takes no move; a card rem
   assert.deepEqual([s.run!.step.retry, needsGrade(s.run)], [true, false]);
   s = nextIdea(showIdea(s), 3000);
   assert.equal(s.run, undefined);
+});
+
+test('show and grade (§5.334): 2 shows then knew, 4 missed; a card missed comes back until it is known', () => {
+  const [, chain, queen] = ideas() as Idea[];
+  let s = startIdeas({ due: [chain!, queen!], fresh: [] }, 0);
+  // Shown, then known: Good, the next card at once.
+  let p = pressIdea(s, 'next', 1000);
+  assert.equal(p.review, undefined);
+  assert.deepEqual([p.session.run!.phase, awaitsWord(p.session.run)], ['back', true]);
+  p = pressIdea(p.session, 'next', 2000);
+  assert.deepEqual(p.review, { card: chain!.card, g: 3, ms: 2000 });
+  assert.equal(p.session.index, 1);
+  // Missed before it is shown: Again at once, the card staying to be read; either key goes on.
+  p = pressIdea(p.session, 'wrong', 3000);
+  assert.deepEqual(p.review, { card: queen!.card, g: 1, ms: 1000 });
+  assert.deepEqual([p.session.index, p.session.run!.phase, awaitsWord(p.session.run)], [1, 'back', false]);
+  p = pressIdea(p.session, 'wrong', 4000);
+  assert.equal(p.review, undefined, 'graded once');
+  s = p.session;
+  // Back at the end, ungraded: missed again after it is shown, then before, then known.
+  assert.deepEqual([s.index, s.run!.step.retry, s.run!.step.idea.cid], [2, true, 'Chapter2']);
+  s = pressIdea(s, 'next', 5000).session;
+  assert.equal(awaitsWord(s.run), true, 'a retry waits for the word too');
+  s = pressIdea(s, 'wrong', 6000).session;
+  assert.deepEqual([s.index, s.run!.phase], [3, 'asking']);
+  s = pressIdea(s, 'wrong', 7000).session;
+  assert.deepEqual([s.index, s.run!.phase], [3, 'back'], 'stays to be read');
+  s = pressIdea(s, 'next', 8000).session;
+  assert.equal(s.index, 4);
+  p = pressIdea(pressIdea(s, 'next', 9000).session, 'next', 10_000);
+  assert.deepEqual([p.review, p.session.run], [undefined, undefined]);
+  assert.deepEqual([...p.session.results], [[chain!.card, 3], [queen!.card, 1]]);
+});
+
+test('show and grade switched on after a wrong move keeps its Again; missed once shown goes on; practice records nothing; a new card shown first is asked by a key', () => {
+  const [, chain, queen] = ideas() as Idea[];
+  let s = playIdea(startIdeas({ due: [queen!], fresh: [] }, 0), judge(queen!, 'a6'), 'a7a6', 500).session;
+  s = pressIdea(s, 'next', 1000).session;
+  assert.equal(awaitsWord(s.run), false, 'graded by the move');
+  let p = pressIdea(s, 'next', 2000);
+  assert.deepEqual([p.review, p.session.run!.step.retry], [undefined, true]);
+
+  p = pressIdea(pressIdea(startIdeas({ due: [queen!, chain!], fresh: [] }, 0), 'next', 1000).session, 'wrong', 2000);
+  assert.deepEqual([p.review?.g, p.session.index, p.session.steps.length], [1, 1, 3]);
+
+  p = pressIdea(pressIdea(practiseIdeas([queen!], { due: [], fresh: [] }, () => true, 0), 'next', 1000).session, 'next', 2000);
+  assert.deepEqual([p.review, p.session.run, p.session.results.get(queen!.card)], [undefined, undefined, 3]);
+
+  p = pressIdea(startIdeas({ due: [], fresh: [queen!] }, 0, 'read'), 'next', 1000);
+  assert.deepEqual([p.session.run!.phase, p.session.run!.askedAt], ['asking', 1000]);
 });
 
 test('Train (Guess first) asks a new card at once, the default; switching changes the card in front only while nothing is answered', () => {
