@@ -7,7 +7,7 @@ import type { CardState } from '../progress/replay.ts';
 import { optionalLines } from '../repertoire/choices.ts';
 import type { Line, RepertoireIndex } from '../repertoire/index.ts';
 import { cardLine, drillLines } from './mistakes.ts';
-import { differenceWords, lookAlikePairs, squaresApart, squaresOf, type LookAlikePair } from './nearby.ts';
+import { differenceWords, lookAlikePairs, MOST_NAMED, squaresApart, squaresOf, type LookAlikePair } from './nearby.ts';
 import type { SessionPlan } from './plan.ts';
 import { statusOf } from './queue.ts';
 
@@ -69,6 +69,8 @@ export function twinSets(pairs: readonly LookAlikePair[], lapsesOf: (card: CardI
 export interface TwinMark {
   squares: string[];
   words: string;
+  /** How many differences the words name. */
+  count: number;
 }
 
 export interface TwinsPlan extends SessionPlan {
@@ -112,5 +114,11 @@ export function twinsPlan(index: RepertoireIndex, states: ReadonlyMap<string, Ca
 /** How the position `there` differs from `here`: the squares, and the words. */
 export function markOf(here: PositionKey, there: PositionKey, side: 'white' | 'black'): TwinMark {
   const words = differenceWords(here, there, side);
-  return { squares: squaresApart(squaresOf(here), squaresOf(there)) ?? [], words: words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)!}` };
+  return { squares: squaresApart(squaresOf(here), squaresOf(there)) ?? [], words: words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')}, and ${words.at(-1)!}`, count: words.length };
+}
+
+/** What differs, said after `why` the other one's move was right there (§5.338): a long list is left to the circles on the board. */
+export function apartWords(lead: 'Now' | 'Here:', mark: TwinMark, why = ''): string {
+  if (!why) return `${lead} ${mark.words}.`;
+  return `${why} ${mark.count > MOST_NAMED ? 'What differs is circled.' : `${lead} ${mark.words}.`}`;
 }

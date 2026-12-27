@@ -38,6 +38,12 @@ test('what cannot be read of an entry is left out and named, the rest kept', () 
   const kept = read(file({ ours: 'd2d4', wrong: { e2e3: { size: 'weaker', line: 'e4 e5' } } }));
   assert.ok(kept.ok);
   assert.equal(kept.value.positions.get(KEY as never)!.wrong.get('e2e3')!.size, 'weaker');
+  // A look-alike's words are read while this position is asked again (§5.338): they don't name our move here either.
+  const twin = read(file({ ours: 'd2d4', wrong: { e2e3: { twin: { line: '1. Nc3 e6 2. e3', text: 'There d4 comes later.' } } } }));
+  assert.ok(twin.ok);
+  assert.match(twin.value.problems.join(), /twin text names our move d4/);
+  const { text, line } = twin.value.positions.get(KEY as never)!.wrong.get('e2e3')!.twin!;
+  assert.deepEqual([text, line], [undefined, '1. Nc3 e6 2. e3'], 'the look-alike is still asked');
 });
 
 test('each other move of ours at a position has its own words', () => {

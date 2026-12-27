@@ -8,7 +8,8 @@
 //   x g4: 6...e5! 7. dxe5 Nxe5 hits the queen and the g4-pawn.       a wrong move, and what is said at once
 //   = good W e5 ; hit W>e5,dxe5,Nxe5 f3 Ne5
 //   then: …                                                          said once our move is on the board, in place of `for`
-//   twin: 1. Nc3 … 5. Qf3 c5 6. g4 | There no knight stands on c6.   the look-alike where the move is right
+//   twin: 1. Nc3 … 5. Qf3 c5 6. g4 | There no knight stands on c6.   the look-alike where the move is right, and why it is right
+//                                                                    there: said when, after it, this position is asked again (§5.338)
 //   = on T c6=-
 //   # a remark
 //
@@ -349,6 +350,7 @@ export function entryProblems(st: WhyStudy, e: Entry): string[] {
         const there = play(sans.slice(0, -1).join(' '));
         if (bare(sans.at(-1)!) !== bare(w.san)) out.push(`x ${w.san}, twin: its line ends on ${sans.at(-1)}`);
         if (!(st.own.get(positionKeyOf(there)) ?? []).some((m) => bare(m.san) === bare(w.san))) out.push(`x ${w.san}, twin: not our move there`);
+        if (namesMove(w.twin.text, e.ours, st.side)) out.push(`x ${w.san}, twin: it names our move ${e.ours}`);
         say(`x ${w.san}, twin`, w.twin, [there, play(w.twin.line)]);
       } catch (err) {
         out.push(`x ${w.san}, twin: ${(err as Error).message}`);

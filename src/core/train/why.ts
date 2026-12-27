@@ -10,7 +10,8 @@
 //         "line": "e5 dxe5 Nxe5"?,  what the board can play after the wrong move, the opponent's best reply first
 //         "text": "…"?,             shown at once: about the wrong move, never naming ours (he is asked again)
 //         "then": "…"?,             in place of `for` after this wrong move
-//         "twin": { "line": "1. Nc3 d5 …", "text": "…"? }?   the look-alike where the move is right, to and with it
+//         "twin": { "line": "1. Nc3 d5 …", "text": "…"? }?   the look-alike where the move is right, to and with it, and why it is
+//                                   right there: said when this position is asked again after it (§5.338), never naming our move here
 //       } }?
 //     } } }
 // An entry that can't be read is left out and named; a file that can't be read is never rewritten. Pure.
@@ -187,7 +188,9 @@ export function parseWhyFile(text: string, sid: string, cid: string): Parsed<Why
         const t = isObject(w['twin']) ? w['twin'] : {};
         const last = typeof t['line'] === 'string' ? lastOf(t['line']) : undefined;
         const say = words(t, 'text', `${where}twin `);
-        if (last && last.uci === uci && last.key !== key) item.twin = { ...last, line: t['line'] as string, ...(say ? { text: say } : {}) };
+        const names = say !== undefined && namesMove(say, oursSan, pos.turn);
+        if (names) bad(`${where}twin text names our move ${oursSan}`);
+        if (last && last.uci === uci && last.key !== key) item.twin = { ...last, line: t['line'] as string, ...(say && !names ? { text: say } : {}) };
         else bad(`${where}twin's line must be legal and end on this move, in another position`);
       }
       at.wrong.set(uci, item);

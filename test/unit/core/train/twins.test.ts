@@ -9,7 +9,7 @@ import type { CardId } from '../../../../src/core/progress/cards.ts';
 import { newCard } from '../../../../src/core/progress/fsrs.ts';
 import type { CardState } from '../../../../src/core/progress/replay.ts';
 import { indexStudies } from '../../../../src/core/repertoire/index.ts';
-import { markOf, ROUND_POSITIONS, twinPairs, twinRounds, twinSets, twinsPlan } from '../../../../src/core/train/twins.ts';
+import { apartWords, markOf, ROUND_POSITIONS, twinPairs, twinRounds, twinSets, twinsPlan } from '../../../../src/core/train/twins.ts';
 
 const SID = 'Study001';
 const parsed = parseChapterFile('[Orientation "white"]\n\n1. Nc3 d5 2. d4 c6 (2... e6 3. e4) (2... a6 3. Bg5) 3. Bf4 *\n', 'Chapter1');
@@ -54,6 +54,16 @@ test('each position once, what is missed most first, and what sets it apart from
   assert.equal(plan.marks.get(E6), undefined);
   assert.deepEqual([...plan.marks.get(C6)!.squares].sort(), ['c6', 'c7', 'e6', 'e7']);
   assert.equal(markOf(C6, A6, 'white').words, 'Black’s pawn on c7, not c6, and Black’s pawn on a6, not a7');
+});
+
+test('what differs is said after a sentence while it is little; a long list is left to the circles', () => {
+  const two = markOf(C6, A6, 'white');
+  assert.equal(apartWords('Now', two), 'Now Black’s pawn on c7, not c6, and Black’s pawn on a6, not a7.');
+  assert.equal(apartWords('Here:', two, 'There it was so.'), 'There it was so. Here: Black’s pawn on c7, not c6, and Black’s pawn on a6, not a7.');
+  const many = markOf(key('Nc3 d5 d4 Nf6 Bf4 e6 e3 Bd6'), key('Nc3 d5 d4 Nf6 Bf4 c6 e3 Bf5'), 'white');
+  assert.equal(many.count, 4);
+  assert.equal(apartWords('Now', many, 'There it was so.'), 'There it was so. What differs is circled.');
+  assert.match(apartWords('Now', many), /^Now Black’s .*, and .*\.$/);
 });
 
 test('sessions of whole sets, up to ten or so; past the last, the first again', () => {

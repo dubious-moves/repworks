@@ -19615,7 +19615,8 @@ won). After a change of the repertoire run `why.ts check`.
 **The look-alike beside the miss** (`app/twinAsk.ts`): a wrong move that is ours in a look-alike he has learned, once put right, is asked
 for in both positions one after the other: first the one where it was right, then the one missed. The squares that differ are circled and named
 ("Now Black's pawn on c6, not c5"). The session waits meanwhile, nothing is graded, Skip (Escape) goes on with the line, and a pair is asked
-once a session. A look-alike not learned yet is only named.
+once a session. A look-alike not learned yet is only named. Why the move is right in the look-alike, where a session wrote it, is said at the
+second of the two (§5.338).
 
 **Look-alikes on a checklist line** (`core/train/twins.ts`, `#/checklist/<sid>/twins`): a button under its lines, once they are all learned.
 A pair counts when its two positions have our pieces alike, are at most one move of the opponent's apart, want different moves of ours (each
@@ -20033,3 +20034,23 @@ it (3... e6 4. e3 Nf6 and the like), 11 of them held by no other line.
 (`checklistLines`, `NotedPart.moved`, `ReplyBelow`); `ideas/branch.ts`, `storm/sources.ts`, `train/finalTest.ts`, `train/needed.ts`, `progress/events.ts`; `src/app/checklist.ts`
 (`leaveOutProblem`), `practice.ts`; `src/ui/Checklist.tsx` (`LeaveOut`); `scripts/checklist-pick.ts`. Tests: `leaveOut.test.ts` (his line in small), `checklistNotes.test.ts`, `finalTest.test.ts`,
 `events.test.ts`, `checklistPick.test.ts`, `checklistLeaveOut.spec.ts` (both rows of offers, a wrong number refused, the drill's opponent). Live: TESTING.md.
+
+#### 5.338 Why the look-alike's move is right there (2026-12-27, built)
+
+A miss that is right in a look-alike is asked in both positions (§5.322), and what differs was named; why that decides it was not. `why/<sid>/<cid>.json` had a
+place for it from the first day (`twin.text`), 35 were written, and the app never showed one. Now it is said where it teaches:
+
+- **At the position missed, asked again** (the second of the two): "There the bishop stands on d6, and our c3-knight isn't pinned. Now Black's bishop on b4,
+  not d6." "There" is the position just answered. The other one's move played here again is told it once more; another wrong move is not.
+- **More than two differences are not listed beside it**: "What differs is circled." It is, on the board. Without a sentence they are named as before.
+- On a phone the box keeps its three lines and a tap opens the rest, as at a miss.
+- **It may not name our move** at the position missed, since that is what is asked. `why.ts` refuses such a sentence, and the app leaves its text out, so the pair is
+  asked as before.
+- The checklist's own Look-alikes session says what differs, as before: 4 of its 126 pairs in the owner's study have a sentence.
+
+**The 35 sentences**, read again before they were shown: every claim tested, 34 looked at on an emulated phone in the order he meets them (the other's wrong move is a move of
+his in another study, so it is no miss), and a second reader told to prove them wrong. 18 were reworded: they said less than they could ("There the bishop
+stands on d6."), were true but not the reason, or gave a line he could not follow.
+
+**Where**: `src/app/twinAsk.ts` (`TwinAsk.text`), `src/core/train/twins.ts` (`apartWords`, `TwinMark.count`), `src/core/train/nearby.ts` (`MOST_NAMED`), `src/ui/AfterMiss.tsx`,
+`src/core/train/why.ts`, `scripts/why/claims.ts`. Tests: `twins.test.ts`, `why.test.ts` (both), `twins.spec.ts`. Live: TESTING.md.

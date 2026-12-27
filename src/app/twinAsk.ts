@@ -23,6 +23,8 @@ export interface TwinAsk {
   ours: { uci: string; san: string };
   other: string;
   mark: TwinMark;
+  /** At the second: why the first one's move was right there, as a session wrote it (§5.338). */
+  text?: string;
   /** `wrong`: a move played was not ours, which is shown; `right`: ours is on the board. */
   state: 'ask' | 'wrong' | 'right';
   /** The last wrong move, counted, for the board to flash it. */
@@ -68,6 +70,7 @@ export function offerTwin(r: MissReason, ours: string, s: SessionView): void {
   const second = stepAt(2, r.key, ours, look.uci, markOf(look.key, r.key, r.side));
   if (!first || !second) return;
   asked.add(id);
+  if (look.text) second.text = look.text;
   pair = { steps: [first, second], line: s.line, ply: s.path.length };
   twinHold.value = true;
   later(BEFORE_MS, () => (twinAsk.value = first));

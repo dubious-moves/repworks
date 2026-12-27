@@ -43,6 +43,9 @@ const NAMES: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 
 /** How far apart two squares are, a file counting for more than any ranks. */
 const apart = (a: string, b: string): number => 8 * Math.abs(a.charCodeAt(0) - b.charCodeAt(0)) + Math.abs(Number(a[1]) - Number(b[1]));
 
+/** Differences named beside other words: more than two say nothing at a glance. */
+export const MOST_NAMED = 2;
+
 /**
  * How the position `there` differs from `here`, in words, the opponent's pieces first: "Black's pawn on
  * c6, not c5", "no black knight on f6", "our knight on f3, not g1". A piece that changed squares is one difference.

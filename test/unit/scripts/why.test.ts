@@ -23,7 +23,7 @@ x e3: 2...e5 takes the centre.
 = hit W>e5 d4 e5
 then: Now 2...e5 loses a pawn.
 = gain O O>e5,dxe5 1
-twin: 1. Nc3 d5 2. d4 Nf6 3. Bf4 c5 4. e3 | There it guards d4.
+twin: 1. Nc3 d5 2. d4 Nf6 3. Bf4 c5 4. e3 | There it guards the d-pawn.
 = hit T d4 e3
 `;
 
@@ -62,6 +62,7 @@ test('what a sentence may not do', () => {
   assert.match(problems('x e3: It is worth -0.40.'), /a number/);
   assert.match(problems(`x e3: ${'long '.repeat(30)}`), /characters/);
   assert.match(problems('x d4: Ours.'), /the study plays it there/);
+  assert.match(problems('x e3: 2...e5 takes the centre.\n= legal W\ntwin: 1. Nc3 d5 2. d4 Nf6 3. Bf4 c5 4. e3 | There it guards d4.'), /twin: it names our move d4/);
   assert.match(entryProblems(st, parseBatch('@ 1. Nc3 d5 | e4', 'x').entries[0]!).join(), /not e4/);
 });
 

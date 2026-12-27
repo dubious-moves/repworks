@@ -1,7 +1,9 @@
 // Look-alikes (PLAN.md §5.322), on a desktop viewport and an emulated phone: a White study whose 2... e6 wants 3. e4
 // and whose 2... Nf6 wants 3. Bf4, all learned. 3. Bf4 against 2... e6, once put right, is asked for in both, the
 // one where it was right first, what differs circled, and the line goes on by itself; Skip goes on with it at once;
-// a second time in the session it isn't asked. And the checklist line's own session, from its button.
+// a second time in the session it isn't asked. With a sentence written for the pair (§5.338), why the other one's move
+// was right there is said back at the position missed; a tap opens it on a phone. And the checklist line's own
+// session, from its button.
 import { test, expect, type Page } from '@playwright/test';
 import { Chess } from 'chessops/chess';
 import { parseSan } from 'chessops/san';
@@ -38,7 +40,7 @@ const walk = (sans: string) => {
   });
 };
 
-async function setUp(page: Page) {
+async function setUp(page: Page, why?: string) {
   const { git, github } = world();
   const files = new Map([
     [`studies/${SID}/study.json`, JSON.stringify({ format: 1, id: SID, name: '1. Nc3 test', kind: 'repertoire', chapters: [CID] }, null, 2) + '\n'],
@@ -51,6 +53,10 @@ async function setUp(page: Page) {
   const cards = new Set(LINES.flatMap((l) => walk(l).filter((m) => m.white).map((m) => repertoireCard(m.key, m.uci))));
   const taught = [...cards].map((card) => formatEvent({ v: 1, n: n++, t: '2026-12-19T10:00:00.000Z', k: 'taught', card } as KnownEvent));
   files.set(plan.file[0], `${plan.file[1]}${taught.join('\n')}\n`);
+  if (why) {
+    const twin = { line: '1. Nc3 d5 2. d4 Nf6 3. Bf4', text: why };
+    files.set(`why/${SID}/${CID}.json`, JSON.stringify({ version: 1, study: SID, chapter: CID, positions: { [walk('Nc3 d5 d4 e6 e4').at(-1)!.key]: { ours: 'e2e4', wrong: { c1f4: { size: 'playable', twin } } } } }));
+  }
   git.commitIfHead(git.head, 'a study, a checklist line and what is learned', files, []);
   await page.addInitScript(() => localStorage.setItem('repworks.paceSettings', JSON.stringify({ pace: 'custom', customMs: 100, lookMs: 100 })));
   await serveGithub(page, github);
@@ -105,6 +111,33 @@ test('a miss with a look-alike: both asked, the other one first, and the line go
   await expect(moves(page)).toHaveText(/3\. e4 Bb4$/);
   await expect(page.getByTestId('twin-skip')).toHaveCount(0);
   await play(page, 'e4', 'e5');
+});
+
+test('back at the position missed: why the other one’s move was right there', async ({ page, isMobile }) => {
+  const why = 'There the knight stood on f6, where it holds our king’s pawn back, so the bishop came out first and the pawn waited.';
+  const now = 'Black’s pawn on e6, not e7, and Black’s knight on g8, not f6.';
+  await setUp(page, why);
+  await mixUp(page);
+  await expect(feedback(page)).toHaveText('Look-alike 1 of 2: what do we play here?');
+  await expect(twinNote(page)).toHaveText('Now Black’s pawn on e7, not e6, and Black’s knight on f6, not g8.');
+  const height = await boxAt(page);
+  await play(page, 'c1', 'f4');
+  await expect(feedback(page)).toHaveText('Look-alike 2 of 2: what do we play here?');
+  await expect(twinNote(page)).toHaveText(`${why} Now ${now}`);
+  expect(await boxAt(page)).toBe(height);
+  // A phone's box keeps its three lines; a tap opens the rest.
+  const cut = () => twinNote(page).locator('p').evaluate((p) => p.scrollHeight > p.clientHeight);
+  await expect.poll(cut).toBe(isMobile);
+  if (isMobile) await twinNote(page).tap();
+  await expect.poll(cut).toBe(false);
+  // The other position's move again: the same words; another move: none.
+  await play(page, 'c1', 'f4');
+  await expect(twinNote(page)).toHaveText(`Bf4: right in the other position. ${why} Here: ${now}`);
+  await expect.poll(cut).toBe(isMobile);
+  await play(page, 'g1', 'f3');
+  await expect(twinNote(page)).toHaveText(`Nf3: not our move. Here: ${now}`);
+  await play(page, 'e2', 'e4');
+  await expect(moves(page)).toHaveText(/3\. e4 Bb4$/);
 });
 
 test('Skip goes on with the line at once', async ({ page, isMobile }) => {

@@ -2,6 +2,7 @@
 // why, in words that never name our move while it is asked again; once it stands on the board, what it is
 // for. On a phone the box keeps its lines whether it says something or not, so no button moves.
 import { useEffect, useState } from 'preact/hooks';
+import { apartWords } from '../core/train/twins.ts';
 import type { WhySize } from '../core/train/why.ts';
 import { endMissEngine, missReason } from '../app/afterMiss.ts';
 import { twinMarkAt, type SessionView } from '../app/train.ts';
@@ -39,20 +40,27 @@ function WhyNote(props: { s: SessionView }) {
   );
 }
 
-/** What sets the look-alike asked apart from the position just before it, and what a wrong move there was. */
+/**
+ * What sets the look-alike asked apart from the position just before it, and what a wrong move there was. Back at the
+ * position missed, first why the other one's move was right there (§5.338): what differs is marked on the board too, so
+ * on a phone, where the box keeps its three lines, that is what a tap opens.
+ */
 function TwinNote(props: { at: TwinAsk }) {
-  const { state, miss, mark, other, ours } = props.at;
+  const { step, state, miss, mark, other, ours, text } = props.at;
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [step, state, miss?.n]);
+  const why = !miss || miss.uci === other ? text : undefined;
   return (
-    <div class="why-note" data-testid="twin-note" aria-live="polite">
+    <div class={`why-note${open ? ' open' : ''}`} data-testid="twin-note" aria-live="polite" onClick={() => setOpen(!open)}>
       <p>
         {state === 'right' ? (
           <strong class="why-size good">{ours.san}, with {mark.words}.</strong>
         ) : miss ? (
           <>
-            <strong class="why-size weaker">{miss.san}:</strong> {miss.uci === other ? 'right in the other position.' : 'not our move.'} Here: {mark.words}.
+            <strong class="why-size weaker">{miss.san}:</strong> {miss.uci === other ? 'right in the other position.' : 'not our move.'} {apartWords('Here:', mark, why)}
           </>
         ) : (
-          <>Now {mark.words}.</>
+          apartWords('Now', mark, why)
         )}
       </p>
     </div>

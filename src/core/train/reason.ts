@@ -6,7 +6,7 @@
 import type { PositionKey } from '../chess/positionKey.ts';
 import type { Lesson } from '../lessons/lesson.ts';
 import type { RepertoireIndex } from '../repertoire/index.ts';
-import { comesLater, differenceWords, ownElsewhere, squaresApart, squaresOf } from './nearby.ts';
+import { comesLater, differenceWords, MOST_NAMED, ownElsewhere, squaresApart, squaresOf } from './nearby.ts';
 import { namesMove, type WhyFile, type WhyPosition, type WhySize } from './why.ts';
 
 export interface ReasonOf {
@@ -98,9 +98,6 @@ export function measuredReason(r: Reason, found: { size: WhySize; line: string[]
 }
 
 const joined = (words: readonly string[]): string => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)!}`);
-
-/** Differences named: more than two say nothing at a glance. */
-const MOST_NAMED = 2;
 
 export function reasonFor(of: ReasonOf): Reason {
   const at = whyAt(of.why, of.key, of.ours.uci);
