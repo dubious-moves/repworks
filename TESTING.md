@@ -723,6 +723,7 @@ led to the one asked about. The first model ignores them, so nothing changes the
 - On a checklist line whose lines are all learned: "Look-alikes", about ten positions at a time. Are they the ones you mix up?
 - When the position you missed is asked again after its look-alike, one sentence now says why that move was right in the other one (§5.338, 2026-12-27;
   written for 35 pairs). Does it help you tell the two apart, or is it too much to read there?
+- Castle where castling is wrong: it is now flashed and explained like any other wrong move (§5.339).
 
 **Checked:** the unit tests, `why.spec.ts` and `twins.spec.ts` on a desktop and an emulated phone, and a copy of your study in headless Chromium.
 

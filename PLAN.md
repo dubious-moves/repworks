@@ -20054,3 +20054,10 @@ stands on d6."), were true but not the reason, or gave a line he could not follo
 
 **Where**: `src/app/twinAsk.ts` (`TwinAsk.text`), `src/core/train/twins.ts` (`apartWords`, `TwinMark.count`), `src/core/train/nearby.ts` (`MOST_NAMED`), `src/ui/AfterMiss.tsx`,
 `src/core/train/why.ts`, `scripts/why/claims.ts`. Tests: `twins.test.ts`, `why.test.ts` (both), `twins.spec.ts`. Live: TESTING.md.
+
+#### 5.339 A wrong castling is a miss like any other (2026-12-27, mended)
+
+The board gives castling as the king taking its rook (e1a1), the trainer keeps the king's two squares (e1c1), and the two were compared as text. So since the wrong move is
+flashed (§5.158) a wrong castling counted as wrong, but was not flashed, and got no reason (§5.322), no refutation from a comment (§5.295) and no look-alike. Found while the
+look-alikes of §5.338 were walked through: one of them never came. In the owner's study 111 wrong castlings have a size and 15 a sentence, and 24 of his reviews hold one.
+`playMove` (`src/app/train.ts`) now keeps the move as the trainer writes it. Test: `why.spec.ts`. Live: TESTING.md.

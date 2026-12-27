@@ -38,7 +38,7 @@ import { lineMarksOf, markLines } from '../core/train/paused.ts';
 import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
 import { branchAllPlan, branchPlan, branchProgress, checklistLines, difficultPlan, findLine, learnPlan, notedPositions, pickedPlan, repliesBelow, type BranchProgress, type ChecklistLines, type ReplyBelow } from '../core/train/browse.ts';
 import { Chess } from 'chessops/chess';
-import { parseUciMove } from '../core/chess/uci.ts';
+import { parseUciMove, standardUci } from '../core/chess/uci.ts';
 import { dueLeft, interactivePlan, newPastLimit, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
 import { ShowGrade, type Press, type ShowGradeEffect } from '../core/train/showGrade.ts';
 import { todaysQueue, type DailyQueue, type Day } from '../core/train/queue.ts';
@@ -904,7 +904,10 @@ export function seekSequence(ply: number): void {
 let movePlayed: string | undefined;
 let misses = 0;
 export function playMove(uci: string): void {
-  movePlayed = uci;
+  // As the trainer writes it: a board gives castling as the king taking its rook.
+  const pos = session.peek()?.position;
+  const move = pos && parseUciMove(pos, uci);
+  movePlayed = move ? standardUci(pos, move) : uci;
   send({ type: 'move', uci, now: Date.now() });
   movePlayed = undefined;
 }

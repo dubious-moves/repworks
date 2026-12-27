@@ -31,9 +31,9 @@ const WHY = {
   positions: { [E4]: { ours: 'c7c5', for: 'The c-pawn takes aim at d4.', wrong: { e7e5: { size: 'playable', line: 'Nf3 Nc6', text: '2. Nf3 hits the e5-pawn at once.' } } }, [LAST]: { ours: 'c5d4', for: 'The c-pawn goes for a centre pawn.', wrong: { e7e5: { size: 'weaker', line: 'dxe5', text: 'It gives White the d-file.' } } } },
 };
 
-async function setUp(page: Page): Promise<void> {
+async function setUp(page: Page, more: [string, string][] = []): Promise<void> {
   const { git, github } = world();
-  git.commitIfHead(git.head, 'Reasons', new Map([['why/Rep0Najd/Ch1Najdf.json', JSON.stringify(WHY)]]), []);
+  git.commitIfHead(git.head, 'Reasons', new Map([['why/Rep0Najd/Ch1Najdf.json', JSON.stringify(WHY)], ...more]), []);
   await page.clock.install({ time: DAY });
   await serveGithub(page, github);
   await page.goto(`${site.url}#setup?repo=${encodeURIComponent(REPO)}&token=${TOKEN}&name=desktop`);
@@ -41,9 +41,9 @@ async function setUp(page: Page): Promise<void> {
   await page.goto(`${site.url}#/train`);
   await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'ask');
 }
-const play = async (page: Page, from: string, to: string) => {
-  await clickSquare(page, from, 'black');
-  await clickSquare(page, to, 'black');
+const play = async (page: Page, from: string, to: string, side: 'white' | 'black' = 'black') => {
+  await clickSquare(page, from, side);
+  await clickSquare(page, to, side);
 };
 const note = (page: Page) => page.getByTestId('why-note');
 const hintAt = async (page: Page) => Math.round((await page.getByRole('button', { name: 'Hint' }).boundingBox())!.y);
@@ -88,4 +88,21 @@ test('the last move of a line: what it is for stays under the board when the lin
   await play(page, 'c5', 'd4');
   await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'done');
   await expect(note(page)).toHaveText('The c-pawn goes for a centre pawn.');
+});
+
+// The board gives castling as the king taking its rook, the file as the king's two squares.
+test('a wrong castling is told why, as any wrong move is', async ({ page }) => {
+  const at = 'r1bqk1nr/pppp1ppp/2n5/2b1p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq -';
+  const why = { version: 1, study: 'Rep2Cast', chapter: 'Ch1Casts', positions: { [at]: { ours: 'c2c3', for: 'The c-pawn makes ready for d4.', wrong: { e1g1: { size: 'playable', line: 'Nf6', text: 'The king can wait: the centre comes first.' } } } } };
+  await walkOnce(page);
+  await setUp(page, [
+    ['studies/Rep2Cast/study.json', JSON.stringify({ format: 1, id: 'Rep2Cast', name: 'Italian test', kind: 'repertoire', chapters: ['Ch1Casts'] }, null, 2) + '\n'],
+    ['studies/Rep2Cast/Ch1Casts.pgn', '[Event "Italian test: Main"]\n[StudyName "Italian test"]\n[ChapterName "Main"]\n[Orientation "white"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 *\n'],
+    ['why/Rep2Cast/Ch1Casts.json', JSON.stringify(why)],
+  ]);
+  await page.goto(`${site.url}#/play/Rep2Cast/Ch1Casts?at=e4,e5,Nf3,Nc6,Bc4,Bc5,c3&from=6`);
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'ask');
+  await play(page, 'e1', 'g1', 'white');
+  await expect(note(page)).toHaveText('O-O: Playable. The king can wait: the centre comes first.');
+  await expect(page.locator('.train-grid')).toHaveAttribute('data-phase', 'wrong');
 });
