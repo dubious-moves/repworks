@@ -77,6 +77,16 @@ never, tokens never.
    of the copied moves read as his.
 5. **Full lines** in everything he reads: from move 1, never cut. In a chapter's comment a
    clickable line in parentheses continues from the commented move; prose stays outside them.
+   **It runs until its point shows, and a sentence after it says the point** (the owner, 2026-12-27; `rules.md` 4.19, 4.20):
+   through the likely replies and the forced recaptures to the move that wins the material, ends the tactic or sets up
+   the plan, often 2 to 6 moves. It stops on our first move only where that move shows the point by itself. A drilled
+   line's last move ends the same way: the plan, what to look out for, or why we stand better, in one short sentence;
+   nothing where the comment already says it or the position is easy.
+   **Each such sentence is tested before the push**: material counted on the board, "comes next" and "is the threat" played
+   against Black's two or three likeliest replies, a pin or a guard looked at square by square; then a second reader
+   who did not write it tries to refute it (1 in 8 was wrong, misleading or clumsy in the batch of 2026-12-27). A plan that
+   fails against one likely reply names it (`after ...h6, h4 first`). A sentence never stands inside a nested variation:
+   it goes after the whole line.
 6. **Short texts**, held by `lint --notes` and `lint --list` (`too long`): a summary is one or two
    sentences, 180 characters at most, what changed and why; the words on an item a few sentences
    with the numbers that decide, 600 characters at most. Move numbers don't end sentences.
