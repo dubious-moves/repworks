@@ -77,11 +77,15 @@ never, tokens never.
    of the copied moves read as his.
 5. **Full lines** in everything he reads: from move 1, never cut. In a chapter's comment a
    clickable line in parentheses continues from the commented move; prose stays outside them.
-   **It runs until its point shows, and a sentence after it says the point** (the owner, 2026-12-27; `rules.md` 4.19, 4.20):
-   through the likely replies and the forced recaptures to the move that wins the material, ends the tactic or sets up
-   the plan, often 2 to 6 moves. It stops on our first move only where that move shows the point by itself. A drilled
-   line's last move ends the same way: the plan, what to look out for, or why we stand better, in one short sentence;
-   nothing where the comment already says it or the position is easy.
+   **It runs until its point shows** (the owner, 2026-12-27; `rules.md` 4.19): through the likely replies and the forced
+   recaptures to the move that wins the material, ends the tactic or sets up the plan, often 2 to 6 moves. It stops on our
+   first move only where that move shows the point by itself. It is a tool that shows a continuation, so it needs no
+   sentence after it: write one only where a reader would miss the point from the moves (a threat not played out, why a
+   piece can't be taken, what we have for material given).
+   **A drilled line's last move is where the explanation belongs** (`rules.md` 4.20; his words of 02:53 UTC that day: "I meant
+   the end of the drilled line, not each clickable line"): one short sentence, before the clickable lines, with the plan from
+   here, what to look out for, or why we stand better; none where the comment already says it, the line ends in a
+   "transposes to" note or in mate.
    **Each such sentence is tested before the push**: material counted on the board, "comes next" and "is the threat" played
    against Black's two or three likeliest replies, a pin or a guard looked at square by square; then a second reader
    who did not write it tries to refute it (1 in 8 was wrong, misleading or clumsy in the batch of 2026-12-27). A plan that

@@ -117,7 +117,7 @@ one verdict:
 - **`clickable`** (each of our next three moves easy): a clickable line in the comment on our move before it, when `rules.md` section 4
   lets it be shown (5% or more likely, or `CRITICAL` with the reason in the comment's words), in
   order of importance, a bad move of ours marked. `clickables` prints the lines as they should
-  stand; run each on until its point shows and end it with the point in words (SKILL.md rule 5).
+  stand; run each on until its point shows; the drilled line's own last move gets the explanation (SKILL.md rule 5).
 - **single-move branches** (`FINDING` at three or more at a position, `JUDGEMENT` at two): each gets
   one end (`rules.md` section 3): it stays (its one move is important to know; the comment says
   why), it is extended (the extension rule: ChessDB's line when sharp and deep enough, else the most

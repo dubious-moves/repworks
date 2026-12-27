@@ -200,7 +200,7 @@ Before a change:
   number that decides), and Black's likeliest replies from Practical's `--replies`, **each answered
   once**: drilled (the reply and our answer as a line, ending on our move) for at most two of them,
   the rest as clickable lines in the new move's comment (`(6... e5 7. d5)`, the form pass 2 gives a
-  likely reply at a line's end), each run on until its point shows, with the point in words (SKILL.md rule 5). So no likely reply is left unanswered and the change adds no
+  likely reply at a line's end), each run on until its point shows (SKILL.md rule 5). So no likely reply is left unanswered and the change adds no
   position with three or more single-move branches (`check`'s `singlesMany` target); which replies
   end up drilled is pass 2's call when it rebuilds the subtree. The subtree it is in goes back to
   `todo` in `audit.json`.
