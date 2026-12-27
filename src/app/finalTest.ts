@@ -42,7 +42,7 @@ function branchAt(data: TrainData, of: TestOf & { line: readonly string[] }): Te
   const end = branchEnd(data, of);
   if (!end) return undefined;
   const keys = leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key));
-  return { key: end.key, leavesOut: (san) => leftOut(keys, san) };
+  return { key: end.key, leavesOut: (san, next) => leftOut(keys, san, next) };
 }
 
 /* ------------------------------------------------------------ how much is known */
@@ -56,7 +56,7 @@ function neededBy(data: TrainData, of: TestOf): NeededMove[] {
   if (!moves) {
     const graph = graphOf(data, of);
     const branch = of.line && branchAt(data, { ...of, line: of.line });
-    moves = of.line && !branch ? [] : neededAt(graph, branch ? reachOf(graph, branch.key, (san) => branch.leavesOut(san)) : reachOf(graph));
+    moves = of.line && !branch ? [] : neededAt(graph, branch ? reachOf(graph, branch.key, (san, next) => branch.leavesOut(san, next)) : reachOf(graph));
     kept.set(k, moves);
   }
   return moves;

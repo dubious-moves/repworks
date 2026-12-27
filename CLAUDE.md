@@ -257,8 +257,8 @@ device synced and you pulled, by position:
 Lines added to a study's checklist by hand from a cloud session, as the device `cloud` (PLAN.md §5.278): `node
 scripts/checklist-pick.ts ../repworks-data --study <id> --add "1. Nc3 d5 2. d4" [--add …] [--file F] [--dry-run]`
 (`--list` the picks a study has now, `--list --notes` each with the lines it reaches by a note and the overlaps, §5.303,
-`--remove` takes lines out, `--leave-out "Bxf4,…"` the opponent's moves a line leaves out below its end, §5.285); commit
-and push the progress file by hand.
+`--remove` takes lines out, `--leave-out "Bxf4,…"` the opponent's moves a line leaves out at any point below its end, §5.285, and
+`5...Bd6` only its next move after the end, the form for a branch another line has, §5.337); commit and push the progress file by hand.
 
 The storm's "Gather positions" from a cloud session, as a device named `cloud` (PLAN.md §5.155),
 with the data repo checked out on `main`:

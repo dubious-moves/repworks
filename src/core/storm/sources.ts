@@ -16,7 +16,7 @@ import { positionKeyOf, type PositionKey } from '../chess/positionKey.ts';
 import { standardUci } from '../chess/uci.ts';
 import { header, type Chapter, type MoveNode, type RootNode } from '../study/model.ts';
 import { startPosition } from '../study/tree.ts';
-import { leftOut } from '../games/leaveOut.ts';
+import { leavesThrough, type LeaveOutKeys } from '../games/leaveOut.ts';
 import type { StormConfig } from './config.ts';
 import { fenOf, sanToUci, positionOf, START_FEN } from './walk.ts';
 
@@ -268,7 +268,7 @@ export type StormScope =
    * checklist line's, §5.272); `leaveOut` (`leaveOutKeys`, §5.285) leaves out a line through one of
    * those moves of the opponent's after the position.
    */
-  | { kind: 'position'; key: PositionKey; sid?: string; side?: Color; leaveOut?: ReadonlySet<string> };
+  | { kind: 'position'; key: PositionKey; sid?: string; side?: Color; leaveOut?: LeaveOutKeys };
 
 /** Whether a line is in the scope; for a position, whether it stands on it (a line's end counts). */
 export function lineInScope(l: StormLine, s: StormScope): boolean {
@@ -283,7 +283,7 @@ export function lineInScope(l: StormLine, s: StormScope): boolean {
       if ((s.sid !== undefined && l.sid !== s.sid) || (s.side !== undefined && l.side !== s.side)) return false;
       const at = l.plies.findIndex((p) => p.key === s.key);
       if (at < 0) return l.endKey === s.key;
-      return !s.leaveOut?.size || !l.plies.slice(at).some((p) => p.mover !== l.side && leftOut(s.leaveOut!, p.san));
+      return !s.leaveOut || !leavesThrough(l.path, at, (i) => l.plies[i]!.mover !== l.side, s.leaveOut);
     }
   }
 }

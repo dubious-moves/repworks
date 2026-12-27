@@ -23,7 +23,7 @@
 //   it is due or not; only the moves due are graded, so a line not due changes no schedule.
 import type { CardId } from '../progress/cards.ts';
 import type { CardState } from '../progress/replay.ts';
-import type { Line, RepertoireIndex } from '../repertoire/index.ts';
+import type { Line, Occurrence, RepertoireIndex } from '../repertoire/index.ts';
 import { choiceGroups, optionalLines } from '../repertoire/choices.ts';
 import { planSession, type PlannedLine, type SessionPlan } from './plan.ts';
 import type { PositionKey } from '../chess/positionKey.ts';
@@ -32,7 +32,7 @@ import { dueAt, knownCardsOf, statusOf, todaysQueue, type DailyQueue, type Day }
 import type { RankOf } from '../repertoire/priorityFile.ts';
 import type { TrainSettings } from './settings.ts';
 import { isDifficult } from './trainer.ts';
-import { leaveOutKey, leavesThrough } from '../games/leaveOut.ts';
+import { leaveOutKey, leaveOutKeys, leavesThrough, type LeaveOutKeys } from '../games/leaveOut.ts';
 
 /** `optional`: an alternative with moves never answered (§5.283, §5.292): learned by choosing it, not as a new line. */
 export type LineState = 'new' | 'optional' | 'due' | 'learning' | 'learned' | 'paused';
@@ -323,18 +323,22 @@ export function difficultPlan(index: RepertoireIndex, states: States, settings: 
   return { lines, gradeOnly: due };
 }
 
+const NONE = leaveOutKeys([]);
+/** Whether a line goes through the node `o` of its chapter. */
+const isOn = (o: Occurrence, l: Line): boolean => o.cid === l.cid && o.path.length <= l.path.length && o.path.every((san, i) => l.path[i] === san);
+
 /**
  * A checklist line's lines (§5.267): the active and paused lines of one study's side that pass
  * through `key`, by any move order the study reaches it in (its lead-up as the study plays it, and
  * every line below), in the index's order. `inSide` says whether a chapter is of that side.
  * `leaveOut` (§5.285, `leaveOutKeys`): the opponent's moves whose lines below `key` are left out.
  */
-export function linesThrough(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: ReadonlySet<string> = new Set()): Line[] {
+export function linesThrough(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: LeaveOutKeys = NONE): Line[] {
   const at = (index.reached.get(key) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
   if (!at.length) return [];
   // A line through one of the opponent's moves left out below the position (§5.285) is not one of them.
   const kept = (l: Line, from: number) => !leavesThrough(l.path, from, (i) => !l.plies.includes(i), leaveOut);
-  return index.lines.filter((l) => l.sid === sid && at.some((o) => o.cid === l.cid && o.path.length <= l.path.length && o.path.every((san, i) => l.path[i] === san) && kept(l, o.path.length)));
+  return index.lines.filter((l) => l.sid === sid && at.some((o) => isOn(o, l) && kept(l, o.path.length)));
 }
 
 /** A stretch a checklist line takes in by a note (§5.303): the lines below the place a note leads to. */
@@ -347,6 +351,8 @@ export interface NotedPart {
   home: { sid: string; cid: string; path: readonly string[] };
   /** The lines below the home taken in here: none the checklist line had already. */
   lines: Line[];
+  /** Whether the opponent has moved between the checklist line's end and the note: what it plays below the home is then not its next move there (§5.337). */
+  moved: boolean;
 }
 
 /** A checklist line's lines (§5.267), with those it reaches by a note (§5.303). */
@@ -373,15 +379,17 @@ function indexOrder(index: RepertoireIndex): Map<Line, number> {
  * then, where one of them ends in a transposition (a "transposes to" note, or a line ending where the
  * repertoire goes on, read by position as everywhere: `noteHomes`), the lines of the side below the
  * note's home, as its own; and so on inside those, each note's position once (a loop ends). The leave-out
- * list applies past a note too: a line through one of the moves below the home is not taken in. A line
+ * list applies past a note too: a line through one of the moves below the home is not taken in (one
+ * left out only as the next move, §5.337, when the opponent hasn't moved before the note). A line
  * is taken once, however many notes lead to it, so the counts and walks see it once.
  */
-export function checklistLines(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: ReadonlySet<string> = new Set()): ChecklistLines {
+export function checklistLines(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: LeaveOutKeys = NONE): ChecklistLines {
   const own = linesThrough(index, sid, key, inSide, leaveOut);
   const taken = new Set<Line>(own);
   const noted = new Map<Line, { at: number; part: number }>();
   const parts: NotedPart[] = [];
   const ends = lineEnds(index);
+  const at = endOn(index, sid, key, inSide);
   const seen = new Set<PositionKey>();
   const queue = [...own];
   for (let q = 0; q < queue.length; q++) {
@@ -390,17 +398,19 @@ export function checklistLines(index: RepertoireIndex, sid: string, key: Positio
     if (!end?.transposes || seen.has(end.key) || line.cards.length === 0) continue;
     seen.add(end.key);
     const side = cardSide(line.cards[0]!);
+    const n = noted.get(line);
+    const moved = (n !== undefined && parts[n.part]!.moved) || line.path.some((_, i) => i >= (n?.at ?? at(line) ?? 0) && !line.plies.includes(i));
     for (const o of noteHomes(index, line)) {
-      const at = o.path.length;
-      const below = linesBelow(index, o).filter((l) => l.cards.length > 0 && cardSide(l.cards[0]!) === side && !leavesThrough(l.path, at, (i) => !l.plies.includes(i), leaveOut));
+      const home = o.path.length;
+      const below = linesBelow(index, o).filter((l) => l.cards.length > 0 && cardSide(l.cards[0]!) === side && !leavesThrough(l.path, home, (i) => !l.plies.includes(i), leaveOut, moved));
       if (!below.length) continue;
       const fresh = below.filter((l) => !taken.has(l));
       for (const l of fresh) {
         taken.add(l);
-        noted.set(l, { at, part: parts.length });
+        noted.set(l, { at: home, part: parts.length });
         queue.push(l);
       }
-      if (fresh.length) parts.push({ from: line, key: end.key, home: { sid: o.sid, cid: o.cid, path: o.path }, lines: fresh });
+      if (fresh.length) parts.push({ from: line, key: end.key, home: { sid: o.sid, cid: o.cid, path: o.path }, lines: fresh, moved });
       break;
     }
   }
@@ -441,28 +451,46 @@ export function itemWalk(cl: ChecklistLines, l: Line, depth = 0): Line {
   return joinWalk(itemWalk(cl, cl.parts[n.part]!.from, depth + 1), l, n.at);
 }
 
+/** Where a checklist line's end (`key`) stands on a line of its own: how many moves lead to it there. */
+function endOn(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean): (l: Line) => number | undefined {
+  const at = (index.reached.get(key) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
+  return (l) => at.find((o) => isOn(o, l))?.path.length;
+}
+
+/** A move of the opponent's on a checklist line's lines: how many of them play it, and how many as the opponent's next move after its end. */
+export interface ReplyBelow {
+  san: string;
+  lines: number;
+  next: number;
+}
+
 /**
  * The opponent's moves below a checklist line's end on its lines (§5.285, `linesThrough`, those
  * through a move of `leaveOut` left out; and past a note, §5.303), each once as `leaveOutKey` writes it (Nd7 for Nbd7 and Nfd7), with how many
  * of the lines play it; the most played first, then by the order met.
  */
-export function repliesBelow(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: ReadonlySet<string> = new Set()): { san: string; lines: number }[] {
-  const at = (index.reached.get(key) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
-  const out = new Map<string, { san: string; lines: number }>();
+export function repliesBelow(index: RepertoireIndex, sid: string, key: PositionKey, inSide: (cid: string) => boolean, leaveOut: LeaveOutKeys = NONE): ReplyBelow[] {
+  const at = endOn(index, sid, key, inSide);
+  const out = new Map<string, ReplyBelow>();
   // Past a note too (§5.303): a noted line's moves from its home on.
   const cl = checklistLines(index, sid, key, inSide, leaveOut);
   for (const l of cl.lines) {
-    const from = cl.noted.get(l)?.at ?? at.find((a) => a.cid === l.cid && a.path.length <= l.path.length && a.path.every((san, i) => l.path[i] === san))?.path.length;
+    const n = cl.noted.get(l);
+    const from = n?.at ?? at(l);
     if (from === undefined) continue;
+    let next = !(n && cl.parts[n.part]!.moved);
     const seen = new Set<string>();
     for (let i = from; i < l.path.length; i++) {
       if (l.plies.includes(i)) continue;
       const k = leaveOutKey(l.path[i]!);
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      const r = out.get(k) ?? { san: k, lines: 0 };
-      r.lines++;
-      out.set(k, r);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        const r = out.get(k) ?? { san: k, lines: 0, next: 0 };
+        r.lines++;
+        if (next) r.next++;
+        out.set(k, r);
+      }
+      next = false;
     }
   }
   return [...out.values()].map((r, i) => ({ r, i })).sort((a, b) => b.r.lines - a.r.lines || a.i - b.i).map((x) => x.r);

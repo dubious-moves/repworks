@@ -107,6 +107,11 @@ test('a line added with moves left out (§5.285): x kept as SAN, in its shortest
     [pick, { ...pick, n: 2, x: ['Nd7'] }, { v: 1, n: 3, t: pick.t, k: 'pick', card: pick.card, color: 'white', m: 'b1c3 d7d5', on: true }],
   );
   assert.deepEqual(problems.map((p) => p.reason), new Array(4).fill('x must be at most 12 different moves in SAN'));
+  // With its number (§5.337): the opponent's next move after m, Black's second here; in a list for Black's side, White's.
+  const numbered = parseLog([at(8, '["2...Nbd7","Bxf4"]'), at(9, '["3...Nd7"]'), at(10, '["2.Nf3"]'), at(11, '["Nd7","2...Nd7"]'), at(12, '["2.e4"]').replace('"white"', '"black"')].join('\n'));
+  assert.deepEqual(numbered.lines.map((l) => (l.event as typeof pick).x), [['2...Nd7', 'Bxf4'], ['2.e4']]);
+  assert.deepEqual(numbered.problems.map((p) => p.reason), [...new Array(2).fill('a numbered move of x must be the opponent’s next after m (2...)'), 'x must be at most 12 different moves in SAN']);
+  assert.equal(formatEvent({ ...pick, x: ['2...Nd7'] }), '{"v":1,"n":1,"t":"2026-12-13T10:00:00.000Z","k":"pick","card":"t|JX3v8kXM","color":"white","m":"b1c3 d7d5","on":true,"x":["2...Nd7"]}');
   // Written without x when there is none, as before.
   assert.equal(formatEvent({ ...pick, x: [] }), '{"v":1,"n":1,"t":"2026-12-13T10:00:00.000Z","k":"pick","card":"t|JX3v8kXM","color":"white","m":"b1c3 d7d5","on":true}');
 });

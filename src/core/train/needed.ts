@@ -121,11 +121,13 @@ export function studyGraph(index: RepertoireIndex, states: States, of: { sid: st
 
 /**
  * How often games reach each position when we play the study (1 every game, 0 never), from its roots; or
- * from one position on (`from`), every game counted as reaching it. `skip`: replies left out.
+ * from one position on (`from`), every game counted as reaching it. `skip`: replies left out; `next`: it
+ * is the opponent's first move from there (§5.337).
  */
-export function reachOf(graph: StudyGraph, from?: PositionKey, skip: (san: string) => boolean = () => false): Map<PositionKey, number> {
+export function reachOf(graph: StudyGraph, from?: PositionKey, skip: (san: string, next: boolean) => boolean = () => false): Map<PositionKey, number> {
+  const first = from !== undefined && graph.turn(from) === 'ours' ? graph.ours(from)[0]?.to : from;
   const onFrom = (key: PositionKey): { to: PositionKey; share: number }[] =>
-    graph.turn(key) === 'ours' ? graph.ours(key).slice(0, 1).map((m) => ({ to: m.to, share: 1 })) : graph.replies(key).filter((r) => !skip(r.san));
+    graph.turn(key) === 'ours' ? graph.ours(key).slice(0, 1).map((m) => ({ to: m.to, share: 1 })) : graph.replies(key).filter((r) => !skip(r.san, key === first));
   const roots = from === undefined ? graph.roots : [from];
   // Every position after those that lead to it, so that its reach is whole when it is passed on.
   const order: PositionKey[] = [];

@@ -6,7 +6,7 @@
 import { Chess } from 'chessops/chess';
 import { positionKey, positionKeyOf, type PositionKey } from '../chess/positionKey.ts';
 import type { CardState } from '../progress/replay.ts';
-import { leavesThrough } from '../games/leaveOut.ts';
+import { leavesThrough, type LeaveOutKeys } from '../games/leaveOut.ts';
 import type { Occurrence, RepertoireIndex } from '../repertoire/index.ts';
 import { drawOrder, ideaKeys, ideaQueue, type Idea } from './cards.ts';
 import type { IdeaLink } from './links.ts';
@@ -18,7 +18,7 @@ import type { QueueDay } from '../games/deck.ts';
  * of the checklist's side. `leaveOut` (§5.285): the opponent's moves (`leaveOutKeys`) whose positions
  * below the end are left out, and whether the first move below the end is the opponent's.
  */
-export function branchPositions(index: RepertoireIndex, sid: string, end: PositionKey, inSide: (cid: string) => boolean, leaveOut?: { keys: ReadonlySet<string>; opponentFirst: boolean }): Set<PositionKey> {
+export function branchPositions(index: RepertoireIndex, sid: string, end: PositionKey, inSide: (cid: string) => boolean, leaveOut?: { keys: LeaveOutKeys; opponentFirst: boolean }): Set<PositionKey> {
   const out = new Set<PositionKey>();
   const at = (index.reached.get(end) ?? []).filter((o) => o.sid === sid && inSide(o.cid));
   if (!at.length) return out;

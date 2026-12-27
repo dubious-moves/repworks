@@ -17204,7 +17204,8 @@ then Maia, plays the trade whenever people do. What was decided:
   captures (Bxf4 is any bishop taking on f4; Nd7 is Nbd7 and Nfd7), a pawn's as written (exd5, e5, e8=Q), O-O/O-O-O. His
   words were "never plays Bxf4"; a move matches the trade wherever it comes (6...Bxf4, or 8...Bxf4 after 7. g5), where
   a list of positions would miss the ones the study doesn't have. Only the opponent's moves count (our own Bxd6 is never
-  matched), only below the end (the line's own moves are what they are), at most 12.
+  matched), only below the end (the line's own moves are what they are), at most 12. A move can also be left out as the
+  opponent's next move alone (§5.337, 2026-12-27).
 - **What it changes, for that line only**: its practice game's opponent never plays one while it has another legal move
   (the explorer's games and Maia's policy without them, the check of §5.205 measured against the best of the others,
   Stockfish's fallback searching only the others; the source shown says so: "DB (300); Nf3 left out"); its **Repertoire
@@ -20002,3 +20003,33 @@ The owner, 2026-12-26: "Make sure I can navigate/progress through lessons with m
   `lesson.test.ts`, `lessons.spec.ts`, `lessonLists.spec.ts` (the next lesson), `ideaLessons.spec.ts` (back to the cards).
 
 Live, with the ring: TESTING.md.
+
+#### 5.337 A move left out as the next one alone (the owner's split of 2026-12-27, built)
+
+On 2026-12-27 the owner split the checklist's 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 into four lines. One of them is 4. e3 e6 5. Nf3 without 5... Bd6, 5... c6 and
+5... a6, the branches other lines have. A move left out (§5.285) was left out at any point below the end, so his line of the same day, 5... h6 6. Bd3 Bxd3
+7. cxd3 Bd6, went with 5... Bd6: no checklist line held it, though the daily review asked it. Two forms now:
+
+- **`Bd6`**, as before: at any point below the end, in any move order. For a move that leads into another line whenever it comes ("never plays Bxf4").
+- **`5...Bd6`** (`5.Nf3` for White's): only the opponent's next move after the end; the same move later is met. For a branch another line has. Past a
+  note (§5.303) it holds only where the opponent hasn't moved between the end and the note.
+- **The number must be the next move's.** Another is refused, by the page and by `scripts/checklist-pick.ts` with what to write instead, and by the
+  reader of the log: a list of moves at chosen depths would be a list of positions, which §5.285 decided against. The number is kept in the text, so the list reads as
+  what it does; two move orders into one end are each written with their own.
+- **One list holds both forms.** A move left out at any point is not kept as the next one too.
+- **What follows it**: all that followed the list before: the lines and their count, the idea cards, the storm, the final test and "You know N%" (§5.312), and
+  the practice opponent, which leaves such a move out at its first turn after the end and plays it later like any other.
+- **On the page**, "Leave out moves" offers two rows, "As its next move" and "At any point", each move with how many of the line's lines play it so; the
+  field takes both forms (`5... Bd6` too).
+- **An older version of the app** can't read a `pick` with the new form: it passes over that event and keeps the line's `pick` before it (the log's lines stay as they are).
+  So the owner's two lists below were written once this was live.
+
+**Checked on the owner's data** (every checklist line of every study, 46): lines, noted lines, positions, offers, storm, share known and test games are the same with
+this code as before it. With the two lists that had the fault written in the new form, only those two lines change: 4. e3 e6 5. Nf3 without 5... Bd6, 5... c6
+and 5... a6 goes from 11 lines to 12, his among them; 1. Nc3 d5 2. d4 Nc6 3. Bf4 without 3... Nf6 from 11 to 38, since ...Nf6 at move 4 or later had been left out of
+it (3... e6 4. e3 Nf6 and the like), 11 of them held by no other line.
+
+**Where**: `src/core/games/leaveOut.ts` (`LeaveOutKeys`, `leavesThrough`'s `moved`, `leftOutNow`, `nextNumber`, `misnumbered`, `renumbered`, `leaveOutText`); `src/core/train/browse.ts`
+(`checklistLines`, `NotedPart.moved`, `ReplyBelow`); `ideas/branch.ts`, `storm/sources.ts`, `train/finalTest.ts`, `train/needed.ts`, `progress/events.ts`; `src/app/checklist.ts`
+(`leaveOutProblem`), `practice.ts`; `src/ui/Checklist.tsx` (`LeaveOut`); `scripts/checklist-pick.ts`. Tests: `leaveOut.test.ts` (his line in small), `checklistNotes.test.ts`, `finalTest.test.ts`,
+`events.test.ts`, `checklistPick.test.ts`, `checklistLeaveOut.spec.ts` (both rows of offers, a wrong number refused, the drill's opponent). Live: TESTING.md.

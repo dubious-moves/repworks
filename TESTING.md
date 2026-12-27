@@ -1392,8 +1392,10 @@ Training and Learn on the Chessnut Move: see 14 (PLAN.md §5.192).
   session; 6 repertoire lines: 5...O-O, 5...Nc6 and 5...c5 without the trade). Does its drill at Easy, Medium and
   Hard now never trade on f4? (The opponent's source under the game, outside a drill, names what was left out.)
 - **Leave out moves** under any line: add one from its chips or type one; ✕ on a chip lets it be played again. Does the
-  line's count, its idea cards and its storm follow? Is "by move, anywhere below the end" what you meant, or are there
-  cases where it should be one position only?
+  line's count, its idea cards and its storm follow?
+- With its number (`5...Bd6`) a move is left out only as the next one, and met later (§5.337, 2026-12-27): under **Leave out moves**, are the two
+  rows, "As its next move" and "At any point", clear? After a sync, 1. Nc3 d5 2. d4 Nf6 3. Bf4 Bf5 4. e3 e6 5. Nf3 should show 12 lines, your 5... h6 6. Bd3 Bxd3
+  7. cxd3 Bd6 among them, and 1. Nc3 d5 2. d4 Nc6 3. Bf4 should show 38.
 - **Reorder**: move a line with ↑/↓, Save order; is it the same on your other device after a sync? Does Make again keep it?
 - **Checked**: unit tests; Playwright (desktop and emulated phone); not on a device.
 

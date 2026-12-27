@@ -112,6 +112,12 @@ test('--leave-out (§5.285): a line picked already picked again with the moves i
   const cleared = withFile(after, planPicks(after, study, 'black', 'Cloud001', [line], NOW, true, []).file);
   assert.deepEqual(currentPicked(cleared, SID, 'black'), [{ m: line.join(' '), x: [] }]);
   assert.throws(() => planPicks(after, study, 'black', 'Cloud001', [line], NOW, true, ['e2e4']), /SAN/);
+  // With its number (§5.337), only as White's next move after the line: another number is refused, for that line alone.
+  const other = lineToUci('1. e4 c5');
+  const next = planPicks(added, study, 'black', 'Cloud001', [line, other], NOW, true, ['3.e5', 'Nbd2']);
+  assert.deepEqual(next.added, [line.join(' ')]);
+  assert.match(next.refused[0]!.reason, /^3\.e5 is not the opponent's next move after it: that is 2\.$/);
+  assert.deepEqual(currentPicked(withFile(added, next.file), SID, 'black'), [{ m: line.join(' '), x: ['3.e5', 'Nd2'] }]);
 });
 
 test('numbered after the device’s last event, in its day file with the earlier lines kept', () => {

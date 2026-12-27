@@ -10,7 +10,7 @@ import { isNormal, type Color } from 'chessops/types';
 import { parseUciMove, standardUci } from '../src/core/chess/uci.ts';
 import { classifyPath, progressDayPath, utcDay } from '../src/core/data/layout.ts';
 import { pickedOf, studyHasLine, studyMovesOf, type StudyMoves } from '../src/core/games/checklist.ts';
-import { LEAVE_OUT_MAX, normalLeaveOut } from '../src/core/games/leaveOut.ts';
+import { LEAVE_OUT_MAX, misnumbered, nextNumber, normalLeaveOut } from '../src/core/games/leaveOut.ts';
 import { parseChapterFile } from '../src/core/pgn/parse.ts';
 import { checklistListCard } from '../src/core/progress/cards.ts';
 import { formatEvent, parseLog, type PickEvent } from '../src/core/progress/events.ts';
@@ -144,12 +144,13 @@ export interface PickPlan {
  * play (core's `studyHasLine`, the app's refusal) or one picked already (or twice here) is refused.
  * With `on` false, the lines are taken out (`on: false`, as ✕ writes it); one not picked now is refused.
  * With `leaveOut` (§5.285: the opponent's moves the lines leave out, none to clear them), a line picked
- * already is picked again with them, as the app's "Leave out moves" writes it.
+ * already is picked again with them, as the app's "Leave out moves" writes it; a line whose next move
+ * hasn't the number written with one of them (§5.337) is refused.
  */
 export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, color: Color, dev: string, lines: readonly string[][], nowIso: string, on = true, leaveOut?: readonly string[]): PickPlan {
   // The opponent's moves a line leaves out (§5.285): a line picked already takes them in a new pick.
   const x = leaveOut && normalLeaveOut(leaveOut);
-  if (leaveOut && !x) throw new Error(`--leave-out wants moves in SAN (Bxf4, e5, O-O), at most ${LEAVE_OUT_MAX}`);
+  if (leaveOut && !x) throw new Error(`--leave-out wants moves in SAN (Bxf4, e5, O-O; 5...Bd6 for the next move only), at most ${LEAVE_OUT_MAX}`);
   const picked = new Set(currentPicks(files, study.sid, color));
   const moves = study.moves(color);
   const added: string[] = [];
@@ -164,6 +165,7 @@ export function planPicks(files: ReadonlyMap<string, string>, study: PickStudy, 
         added.push(m);
       }
     } else if (!studyHasLine(moves, color, uci)) refused.push({ line: m, reason: `${study.name} does not play this line for ${color}` });
+    else if (misnumbered(leaveOut ?? [], uci.length, color)) refused.push({ line: m, reason: `${misnumbered(leaveOut!, uci.length, color)} is not the opponent's next move after it: that is ${nextNumber(uci.length, color)}` });
     else if (picked.has(m) && x && !added.includes(m)) added.push(m);
     else if (picked.has(m)) refused.push({ line: m, reason: 'already in the checklist (picked)' });
     else {

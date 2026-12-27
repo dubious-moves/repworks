@@ -2,7 +2,7 @@
 // files only. `n` counts up per device, so (device, n) is unique; `t` is the device's clock.
 // Readers skip kinds they don't know, and compaction keeps those lines byte for byte.
 import { parseTestCard } from './cards.ts';
-import { LEAVE_OUT_MAX, normalLeaveOut } from '../games/leaveOut.ts';
+import { LEAVE_OUT_MAX, misnumbered, nextNumber, normalLeaveOut } from '../games/leaveOut.ts';
 
 /** FSRS grades: 1 Again, 2 Hard, 3 Good, 4 Easy. */
 export type Grade = 1 | 2 | 3 | 4;
@@ -255,7 +255,9 @@ export interface PickEvent extends Base {
   /**
    * The opponent's moves the line leaves out below its end (§5.285), in SAN as `normalLeaveOut`
    * keeps them: its practice never plays one, its repertoire lines, idea cards and storm leave out
-   * the lines through one. Changed by a new `pick` with `on: true`. A version before this one reads past it.
+   * the lines through one. One with its number (`5...Bd6`, §5.337) is left out only as the opponent's
+   * next move after `m`; a version before that form reads past the event, and keeps the `pick` before it.
+   * Changed by a new `pick` with `on: true`. A version before this one reads past it.
    */
   x?: string[];
 }
@@ -694,6 +696,8 @@ function knownEvent(o: Record<string, unknown>): KnownEvent | string {
       if (x === undefined) return { ...base, k: 'pick', color, m, on };
       const kept = Array.isArray(x) && x.every((s) => typeof s === 'string') ? normalLeaveOut(x as string[]) : undefined;
       if (!kept || kept.length !== (x as string[]).length) return `x must be at most ${LEAVE_OUT_MAX} different moves in SAN`;
+      const plies = m.split(' ').length;
+      if (misnumbered(kept, plies, color)) return `a numbered move of x must be the opponent’s next after m (${nextNumber(plies, color)})`;
       return { ...base, k: 'pick', color, m, on, ...(kept.length ? { x: kept } : {}) };
     }
     case 'order': {

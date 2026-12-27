@@ -22,7 +22,7 @@ import { selfBand, showable, showPress, type ShowState } from '../core/storm/sho
 import { continuedCard, followUps, maiaReply, rootCard, type FollowUp } from '../core/storm/after.ts';
 import { gameCard } from '../core/progress/cards.ts';
 import { linkOf, practiceMistakeOf, practiceMistakeSaved, stormMistakeItem } from '../core/games/saved.ts';
-import { leaveOutKeys } from '../core/games/leaveOut.ts';
+import { leaveOutKeys, leavesAny } from '../core/games/leaveOut.ts';
 import { recordSaved, savedDeck } from './games.ts';
 import type { CardRank } from '../core/progress/events.ts';
 import { fenAfterUci, positionOf, uciToSan } from '../core/storm/walk.ts';
@@ -202,7 +202,7 @@ export function scopeData(data: TrainData, where: StormWhere): StormScopeData | 
     const key = positionKeyOf(pos);
     // Its left-out moves (§5.285): the lines through one of them below its end are not its.
     const leaveOut = leaveOutKeys(leaveOutAt(data, where.sid, where.branch.side, key));
-    scope = { kind: 'position', key, sid: where.sid, side: where.branch.side, ...(leaveOut.size ? { leaveOut } : {}) };
+    scope = { kind: 'position', key, sid: where.sid, side: where.branch.side, ...(leavesAny(leaveOut) ? { leaveOut } : {}) };
     title = `From ${sans.length ? lineTail(sans, 6) : 'the start'}`;
   } else if (where.sid && where.cid && where.at) {
     const ch = data.chapters.get(`${where.sid}/${where.cid}`);

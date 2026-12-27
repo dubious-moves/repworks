@@ -126,6 +126,10 @@ test('a game through a reply the line leaves out is not one of the branch', () =
   const ways = testWays(graphOf(all()), { key: D5.key, leavesOut: (san) => san === 'g6' });
   assert.equal(ways.length, 10);
   assert.equal(ways.filter((w) => w.inBranch).length, 4);
+
+  // Left out only as the next move (§5.337): 2... Nf6 leaves the branch, 2... e6 3. Bf4 Nf6 is of it.
+  const next = testWays(graphOf(all()), { key: D5.key, leavesOut: (san, next) => next && san === 'Nf6' });
+  assert.deepEqual(next.filter((w) => w.inBranch).map((w) => text(w)), ['Nc3 d5 d4 e6 Bf4 Nf6 e3', 'Nc3 d5 d4 e6 Bf4 Bd6 e3'].map((g) => ucis(g).join(' ')));
 });
 
 test('the share known below a branch: from its end alone, its left-out replies not counted', () => {
@@ -133,11 +137,15 @@ test('the share known below a branch: from its end alone, its left-out replies n
   states.delete(card('Nc3 e5 Nf3'));
   states.delete(card('Nc3 d5 d4 Nf6 Bf4 g6 e3'));
   const graph = graphOf(states);
-  const share = (skip?: (san: string) => boolean) => neededShare(neededAt(graph, reachOf(graph, D5.key, skip)));
+  const share = (skip?: (san: string, next: boolean) => boolean) => neededShare(neededAt(graph, reachOf(graph, D5.key, skip)));
   // 1 in the 3. Bf4s; then 0.7 × (0.6 + 0.3 + 0.1), and 0.3 × two replies at a third each (one part for any other).
   const total = 1 + 0.7 + 0.3 * (2 / 3);
   assert.ok(Math.abs(share() - (total - 0.07) / total) < 1e-9);
   assert.equal(share((san) => san === 'g6'), 1);
+  // As the next move only (§5.337): 2... Nf6 is not counted, the same move after 2... e6 is. From a line that ends on Black's move, our move comes first.
+  const reached = (from: string, move: string) => [...reachOf(graph, after(from), (san, next) => next && san === move)].flatMap(([key, r]) => (r > 0 ? [key] : []));
+  assert.ok(!reached('Nc3 d5 d4', 'Nf6').includes(after('Nc3 d5 d4 Nf6')) && reached('Nc3 d5 d4', 'Nf6').includes(after('Nc3 d5 d4 e6 Bf4 Nf6')));
+  assert.ok(!reached('Nc3 d5', 'Nf6').includes(after('Nc3 d5 d4 Nf6')) && reached('Nc3 d5', 'Nf6').includes(after('Nc3 d5 d4 e6 Bf4 Nf6')));
 });
 
 /* ------------------------------------------------------------ a test played */

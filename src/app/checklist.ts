@@ -23,7 +23,7 @@ import type { Color } from '../core/games/record.ts';
 import { checklistCard, checklistListCard } from '../core/progress/cards.ts';
 import { failedLinesOf, type FailedLine } from '../core/games/failedLines.ts';
 import type { ChecklistEvent, ChecklistLine, OrderEvent, PickEvent } from '../core/progress/events.ts';
-import { normalLeaveOut } from '../core/games/leaveOut.ts';
+import { leaveOutText, misnumbered, nextNumber, normalLeaveOut, renumbered, unnumbered } from '../core/games/leaveOut.ts';
 import { onWorker, postToWorker } from './explorer.ts';
 import { practiceResults } from './repertoireCheck.ts';
 import { recordEvent, settings } from './state.ts';
@@ -322,23 +322,35 @@ export async function pickLine(sid: string, color: Color, lineUci: readonly stri
   return on ? 'Added to the checklist: it stays when the list is made again' : 'Taken out of the checklist';
 }
 
+/** Why a line can't leave out these moves as written: one that isn't a move in SAN, or whose number (§5.337) isn't the opponent's next move's. */
+export function leaveOutProblem(view: ChecklistView, line: ShownLine, moves: readonly string[]): string | undefined {
+  if (!normalLeaveOut(moves)) return 'Write each move in SAN, like Bxf4, e5 or O-O';
+  const plies = line.v.lineUci.length;
+  const wrong = misnumbered(moves, plies, view.color);
+  if (!wrong) return undefined;
+  const [kept] = normalLeaveOut([wrong])!;
+  const san = unnumbered(kept!);
+  return `${leaveOutText(kept!, view.color)} isn’t its next move: write ${leaveOutText(nextNumber(plies, view.color) + san, view.color)}, or ${san} for any point below its end`;
+}
+
 /**
  * The opponent's moves a line leaves out (§5.285), synced: a new `pick` of each pick reaching its
  * end with them (none: the list cleared). A made-list line not added by hand is added so: its moves
  * are kept with it. Says what was done, or why it wasn't.
  */
 export async function setLeaveOut(view: ChecklistView, line: ShownLine, moves: readonly string[]): Promise<string> {
-  const x = normalLeaveOut(moves);
-  if (!x) return 'Write each move in SAN, like Bxf4, e5 or O-O';
+  const problem = leaveOutProblem(view, line, moves);
+  if (problem) return problem;
+  const x = normalLeaveOut(moves)!;
   const picks = view.picked.filter((v) => v.leafKey === line.v.leafKey);
   if (!picks.length) {
     const data = trainData.peek();
     if (!data || !studyHasLine(movesOf(data, view.sid, view.color).all, view.color, line.v.lineUci)) return 'The study doesn’t play this line (synced and read yet?)';
   }
   for (const v of picks.length ? picks : [line.v]) {
-    await recordEvent({ t: new Date().toISOString(), k: 'pick', card: checklistListCard(view.sid), color: view.color, m: v.lineUci.join(' '), on: true, ...(x.length ? { x } : {}) });
+    await recordEvent({ t: new Date().toISOString(), k: 'pick', card: checklistListCard(view.sid), color: view.color, m: v.lineUci.join(' '), on: true, ...(x.length ? { x: renumbered(x, v.lineUci.length, view.color) } : {}) });
   }
-  return x.length ? `Left out: ${x.join(', ')}` : 'Nothing left out';
+  return x.length ? `Left out: ${x.map((m) => leaveOutText(m, view.color)).join(', ')}` : 'Nothing left out';
 }
 
 /** The lines in the order given (§5.285), synced: a line added later follows them. */

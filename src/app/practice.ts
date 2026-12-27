@@ -35,7 +35,7 @@ import { afterMove, isClockId, leftOf, newClock, newTurn, readClock, spend, unti
 import { readSaved, resumable, type Saved } from '../core/games/resume.ts';
 import { drawByWeight, forcedPlies, handledReplies, retryMove, variedWeights, VARIETY } from '../core/games/variety.ts';
 import { PRESETS } from '../core/games/checklist.ts';
-import { leaveOutKeys, leftOut } from '../core/games/leaveOut.ts';
+import { leaveOutKeys, leaveOutText, leftOut, leftOutNow } from '../core/games/leaveOut.ts';
 import { lossVerdict } from '../core/games/failedLines.ts';
 import { covered, scanCandidate, tacticCandidates, TACTIC, type DetectedTactic, type Pv } from '../core/games/detect.ts';
 import type { Color } from '../core/games/record.ts';
@@ -150,7 +150,7 @@ export interface PracticeSetup {
   retry?: string[];
   /** The checklist's failed line this game retries (§5.208): won, it is cleared; else a try at it. */
   failedLine?: { card: string; g: string };
-  /** A checklist line's left-out moves (§5.285, SAN): the opponent never plays one while it has another move. */
+  /** A checklist line's left-out moves (§5.285, as kept): the opponent never plays one while it has another move (one with its number, §5.337: as its first move only). */
   leaveOut?: string[];
   /** Told the grade (an advantage card) once the game ends. */
   onEnd?(grade: Grade | undefined): void;
@@ -508,7 +508,8 @@ async function opponentMove(fen: string, o: Opponent, before?: readonly string[]
   const out = leftOutMoves(fen, leaveOut);
   if (!out.size) return opponentChoice(fen, o, before, userFen, handled);
   const m = await opponentChoice(fen, o, before, userFen, handled, out);
-  return m && { ...m, source: `${m.source}; ${leaveOutNote(leaveOut!, positionOf(fen)?.turn)} left out` };
+  const side = positionOf(fen)?.turn === 'black' ? 'white' : 'black';
+  return m && { ...m, source: `${m.source}; ${leaveOut!.map((x) => leaveOutText(x, side)).join(', ')} left out` };
 }
 
 /** `opponentMove`'s choice, the moves of `skip` (standard UCI) never played. */
@@ -562,8 +563,8 @@ async function opponentChoice(fen: string, o: Opponent, before?: readonly string
 }
 
 /**
- * The legal moves at `fen` (standard UCI) that are among a checklist line's left-out moves
- * (§5.285); none when every legal move is one (the move is forced) or none is given.
+ * The legal moves at `fen` (standard UCI) that are among a checklist line's left-out moves that hold
+ * there (§5.285); none when every legal move is one (the move is forced) or none is given.
  */
 function leftOutMoves(fen: string, leaveOut: readonly string[] | undefined): Set<string> {
   const pos = leaveOut?.length ? positionOf(fen) : undefined;
@@ -573,13 +574,10 @@ function leftOutMoves(fen: string, leaveOut: readonly string[] | undefined): Set
   const legal = legalUcis(pos);
   for (const uci of legal) {
     const move = parseUciMove(pos, uci);
-    if (move && leftOut(keys, makeSan(pos, move))) out.add(uci);
+    if (move && leftOut(keys, makeSan(pos, move), true)) out.add(uci);
   }
   return out.size < legal.length ? out : new Set();
 }
-
-/** "…Bxf4" or "…Bxf4, …Bb4" (Black's), "Nf3" (White's), for the source shown. */
-const leaveOutNote = (moves: readonly string[], turn: Color | undefined) => moves.map((m) => (turn === 'black' ? `…${m}` : m)).join(', ');
 
 /** Every legal move of a position, in standard UCI. */
 function legalUcis(pos: NonNullable<ReturnType<typeof positionOf>>): string[] {
@@ -1176,7 +1174,7 @@ async function opponentTurn(g: number): Promise<void> {
       ? { uci: again, source: RETRY_SOURCE, dbFailed: false }
       : p.setup.kind === 'endgame'
         ? await endgameReply(fen, p.setup.endgame!, p.moves.filter((m) => m.isUser).length, seenKeys(p), positionsBefore(p))
-        : await opponentMove(fen, p.setup.opponent, positionsBefore(p), p.moves.at(-1)?.isUser ? p.moves.at(-1)!.fenBefore : undefined, handledAt(p, fen), p.setup.kind === 'checklist' ? p.setup.leaveOut : undefined);
+        : await opponentMove(fen, p.setup.opponent, positionsBefore(p), p.moves.at(-1)?.isUser ? p.moves.at(-1)!.fenBefore : undefined, handledAt(p, fen), p.setup.kind === 'checklist' ? leftOutNow(p.setup.leaveOut ?? [], p.moves.every((m) => m.isUser)) : undefined);
   const q = practice.peek();
   // An endgame stopped on a slip meanwhile lets the answer go; one played on asks again, and the
   // first answer in is the one played.

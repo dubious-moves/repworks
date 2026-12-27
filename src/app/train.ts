@@ -26,7 +26,7 @@ import { outerStart, ucisFromStart, type PlayedLine } from '../core/repertoire/l
 import { positionKeyOf, type PositionKey } from '../core/chess/positionKey.ts';
 import { branchPositions } from '../core/ideas/branch.ts';
 import { linesOf, pickedOf } from '../core/games/checklist.ts';
-import { leaveOutKeys } from '../core/games/leaveOut.ts';
+import { leaveOutKeys, normalLeaveOut } from '../core/games/leaveOut.ts';
 import { parseIdeaLinks, type IdeaLink } from '../core/ideas/links.ts';
 import { parseMinedPuzzles, type MinedPuzzle } from '../core/puzzles/mined.ts';
 import { parseLesson, type Lesson } from '../core/lessons/lesson.ts';
@@ -36,7 +36,7 @@ import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
 import { walkPlace, withPools, withPoolStates } from '../core/train/pools.ts';
-import { branchAllPlan, branchPlan, branchProgress, checklistLines, difficultPlan, findLine, learnPlan, notedPositions, pickedPlan, repliesBelow, type BranchProgress, type ChecklistLines } from '../core/train/browse.ts';
+import { branchAllPlan, branchPlan, branchProgress, checklistLines, difficultPlan, findLine, learnPlan, notedPositions, pickedPlan, repliesBelow, type BranchProgress, type ChecklistLines, type ReplyBelow } from '../core/train/browse.ts';
 import { Chess } from 'chessops/chess';
 import { parseUciMove } from '../core/chess/uci.ts';
 import { dueLeft, interactivePlan, newPastLimit, pastLimit, planSession, withoutAnswered, type SessionPlan } from '../core/train/plan.ts';
@@ -448,7 +448,7 @@ export function branchOf(data: TrainData, of: { sid: string; side: 'white' | 'bl
 export const branchStudyScope = (cl: ChecklistLines | undefined, sid: string): string | undefined => (cl && cl.lines.some((l) => l.sid !== sid) ? undefined : sid);
 
 /** The opponent's moves below a checklist line's end on the lines it keeps (§5.285): what may be left out next. */
-export function branchReplies(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): { san: string; lines: number }[] {
+export function branchReplies(data: TrainData, of: { sid: string; side: 'white' | 'black'; line: readonly string[] }): ReplyBelow[] {
   const end = branchEnd(data, of);
   return end ? repliesBelow(data.index, of.sid, end.key, end.inSide, leaveOutKeys(leaveOutAt(data, of.sid, of.side, end.key))) : [];
 }
@@ -456,7 +456,7 @@ export function branchReplies(data: TrainData, of: { sid: string; side: 'white' 
 const leaveOutCache = new WeakMap<TrainData, Map<string, Map<string, string[]>>>();
 /**
  * The opponent's moves a checklist line leaves out (§5.285): those of the lines picked for the side
- * whose end is `leafKey` (two picks into one position are one line), as kept; none for a line not picked.
+ * whose end is `leafKey` (two picks into one position are one line, a move the wider way when they differ), as kept; none for a line not picked.
  */
 export function leaveOutAt(data: TrainData, sid: string, side: 'white' | 'black', leafKey: string): string[] {
   let bySide = leaveOutCache.get(data);
@@ -468,7 +468,7 @@ export function leaveOutAt(data: TrainData, sid: string, side: 'white' | 'black'
     for (const e of data.eventsOf(checklistListCard(sid))) if (e.event?.k === 'pick') events.push(e.event);
     for (const p of pickedOf(events, side)) {
       const leaf = p.x.length ? linesOf([{ m: p.m, p: 0 }])[0]?.leafKey : undefined;
-      if (leaf) at.set(leaf, [...new Set([...(at.get(leaf) ?? []), ...p.x])]);
+      if (leaf) at.set(leaf, normalLeaveOut([...(at.get(leaf) ?? []), ...p.x])!);
     }
     bySide.set(`${sid}|${side}`, at);
   }

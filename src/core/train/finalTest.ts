@@ -35,7 +35,8 @@ const MOST_WAYS = 20_000;
 /** The branch a test is of: the checklist line's end, and the opponent's moves it leaves out below it (§5.285). */
 export interface TestBranch {
   key: PositionKey;
-  leavesOut(san: string): boolean;
+  /** `next`: it is the opponent's first move after the end (§5.337). */
+  leavesOut(san: string, next: boolean): boolean;
 }
 
 export interface PlannedGame {
@@ -58,11 +59,13 @@ export function testWays(graph: StudyGraph, branch?: TestBranch): (PlannedGame &
   const start = positionKeyOf(Chess.default());
   const out: (PlannedGame & { weight: number })[] = [];
   const onWay = new Set<PositionKey>();
-  const walk = (key: PositionKey, moves: string[], weight: number, state: 'before' | 'in' | 'left') => {
+  // `next`: at the branch's end or below it, the opponent not having moved since.
+  const walk = (key: PositionKey, moves: string[], weight: number, state: 'before' | 'next' | 'in' | 'left') => {
     if (out.length >= MOST_WAYS) return;
-    const now = state === 'before' && key === branch?.key ? 'in' : state;
+    const now = state === 'before' && key === branch?.key ? 'next' : state;
+    const inBranch = now === 'next' || now === 'in';
     const end = () => {
-      if (moves.length) out.push({ moves, inBranch: now === 'in', weight });
+      if (moves.length) out.push({ moves, inBranch, weight });
     };
     if (onWay.has(key) || moves.length >= MOST_PLIES) return end();
     onWay.add(key);
@@ -73,7 +76,7 @@ export function testWays(graph: StudyGraph, branch?: TestBranch): (PlannedGame &
     } else {
       const replies = answerable(graph, key);
       const all = replies.reduce((sum, r) => sum + Math.max(r.share, LEAST_SHARE), 0);
-      for (const r of replies) walk(r.to, [...moves, r.uci], (weight * Math.max(r.share, LEAST_SHARE)) / all, now === 'in' && branch!.leavesOut(r.san) ? 'left' : now);
+      for (const r of replies) walk(r.to, [...moves, r.uci], (weight * Math.max(r.share, LEAST_SHARE)) / all, !inBranch ? now : branch!.leavesOut(r.san, now === 'next') ? 'left' : 'in');
       if (!replies.length) end();
     }
     onWay.delete(key);

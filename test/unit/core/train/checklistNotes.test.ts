@@ -121,6 +121,20 @@ test('a leave-out applies past a note as before it; the lines it takes out stay 
   assert.equal(checklistLines(ix, 'Study001', BC4, white, leaveOutKeys(['Nc6'])).parts.length, 0);
 });
 
+test('a move left out as the next one alone (§5.337): past a note only when the opponent hasn’t moved before it', () => {
+  // The next move after 2. Bc4 is 2... Nf6, played before the note: the note's 4... Bc5 stays.
+  assert.equal(checklistLines(ix, 'Study001', BC4, white, leaveOutKeys(['2...Bc5'])).lines.length, 4);
+  assert.deepEqual(repliesBelow(ix, 'Study001', BC4, white).filter((r) => r.next).map((r) => `${r.san} ${r.next} ${r.lines}`), ['Nf6 2 2']);
+  // The checklist line ends on 2... Nf6; our 3. Nf3 is the note, so Black's next move is the first below its home.
+  const petroff = indexStudies([{ sid: 'Study001', kind: 'repertoire', chapters: [chapter('Main', 'white', '1. e4 e5 2. Nf3 (2. Bc4 Nf6 3. Nf3 { transposes to 2. Nf3 Nf6 3. Bc4 }) 2... Nf6 3. Bc4 Nxe4 (3... Nc6 4. d3 Nxe4 5. dxe4) 4. Nc3')] }]);
+  const nf6 = after('e4 e5 Bc4 Nf6');
+  const lines = (moves: string[]) => paths(checklistLines(petroff, 'Study001', nf6, white, leaveOutKeys(moves)).lines);
+  assert.deepEqual(lines([]), ['e4 e5 Nf3 Nf6 Bc4 Nxe4 Nc3', 'e4 e5 Nf3 Nf6 Bc4 Nc6 d3 Nxe4 dxe4', 'e4 e5 Bc4 Nf6 Nf3']);
+  assert.deepEqual(lines(['3...Nxe4']), ['e4 e5 Nf3 Nf6 Bc4 Nc6 d3 Nxe4 dxe4', 'e4 e5 Bc4 Nf6 Nf3']);
+  assert.deepEqual(lines(['Nxe4']), ['e4 e5 Bc4 Nf6 Nf3']);
+  assert.deepEqual(repliesBelow(petroff, 'Study001', nf6, white), [{ san: 'Nxe4', lines: 2, next: 1 }, { san: 'Nc6', lines: 1, next: 1 }]);
+});
+
 test('a note into another chapter, or another study of the side; never into the other side’s lines', () => {
   const A = chapter('A', 'white', '1. d4 Nf6 2. Nf3 d5');
   const B = chapter('B', 'white', '1. d4 d5 2. Nf3 Nf6 3. Bf4 e6 (3... c5 4. e3) 4. e3');

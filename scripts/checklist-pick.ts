@@ -16,7 +16,9 @@
 //
 //   node scripts/checklist-pick.ts <data repo> --study <id> --add "<moves>" --leave-out "Bxf4,Bb4"
 //                         the opponent's moves the line leaves out below its end (§5.285; "" clears them),
-//                         a line picked already picked again with them, as the app's "Leave out moves" does
+//                         a line picked already picked again with them, as the app's "Leave out moves" does.
+//                         Bd6 is left out at any point below the end, 5...Bd6 (5.Nf3 for White's) only as the
+//                         opponent's next move after it (§5.337): the form for a branch another line has
 //
 //   --color white|black   the checklist's side (default: the study's, when its chapters have one)
 //   --dry-run             say what would be written, write nothing
@@ -28,6 +30,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Color } from 'chessops/types';
 import { readTree } from './read-tree.ts';
+import { leaveOutWords } from '../src/core/games/leaveOut.ts';
 import { cloudDevice, CLOUD_DEVICE } from './storm/data.ts';
 import { currentPicked, lineToUci, planPicks, readPickStudy, sanLine } from './checklist-pick-lib.ts';
 import { notesReport, readChecklist } from './checklist-notes-lib.ts';
@@ -64,7 +67,7 @@ function main(argv: string[]): number {
     else if (a === '--notes') notes = list = true;
     else if (a === '--dry-run') dry = true;
     else if (a === '--remove') remove = true;
-    else if (a === '--leave-out') leaveOut = val().split(/[\s,]+/).filter(Boolean);
+    else if (a === '--leave-out') leaveOut = leaveOutWords(val());
     else throw new Error(`unknown argument ${a}`);
   }
   if (!sid) throw new Error('--study <id> is needed');
