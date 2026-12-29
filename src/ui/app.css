@@ -5816,12 +5816,88 @@ a.button.disabled {
   padding: 6px 0;
   border-bottom: 1px solid var(--surface);
 }
-/* The line the page was opened at (§5.320). */
-.checklist-lines li.opened-at {
+/* A checklist line (§5.340): its name and moves with its end on a small board at their right, its levels under them, and,
+   while it is the line selected, its options under those. On a phone the levels and the options take the whole width. */
+.checklist-lines:has(> .checklist-item) {
+  /* Narrower than the page, so that a line and its board are seen together on a wide screen. */
+  max-width: 50rem;
+  padding: 0;
+  list-style: none;
+  /* A line selected is held in place by the page (heldInPlace), not by the browser too. */
+  overflow-anchor: none;
+}
+.checklist-lines > .checklist-item {
+  display: grid;
+  grid-template: 'text board' auto 'levels board' auto 'options board' 1fr / minmax(0, 1fr) auto;
+  column-gap: 16px;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-top-color: rgb(var(--ink) / 10%);
   scroll-margin-top: 12px;
-  outline: 1px solid var(--due);
-  outline-offset: 2px;
-  border-radius: 4px;
+}
+.checklist-lines > .checklist-item.gone {
+  display: block;
+}
+.checklist-lines > .checklist-item.selected {
+  background: rgb(var(--ink) / 5%);
+  border-color: var(--accent-border);
+  border-radius: var(--radius-card);
+}
+.checklist-lines > .checklist-item.selected + .checklist-item {
+  border-top-color: transparent;
+}
+.checklist-item-text {
+  grid-area: text;
+}
+.checklist-item-board {
+  grid-area: board;
+}
+.checklist-item-levels {
+  grid-area: levels;
+}
+.checklist-options {
+  grid-area: options;
+  min-width: 0;
+}
+.checklist-item:not(.gone) > .checklist-item-text,
+.checklist-item-board {
+  cursor: pointer;
+}
+.checklist-item-board .mini-board {
+  width: 152px;
+}
+.checklist-item-levels .actions {
+  margin: 8px 0 0;
+  align-items: center;
+}
+@media (max-width: 640px) {
+  .checklist-lines > .checklist-item {
+    grid-template: 'text board' auto 'levels levels' auto 'options options' auto / minmax(0, 1fr) auto;
+    column-gap: 10px;
+    padding: 10px 8px;
+  }
+  .checklist-item-board .mini-board {
+    width: 124px;
+  }
+}
+/* A line's name, its number and share: the button that selects it, as wide as its text's column. */
+.checklist-line-head {
+  text-align: left;
+}
+button.checklist-line-head {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  padding: 0 0 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+button.checklist-line-head:is(:hover, :active) {
+  box-shadow: none;
+}
+.checklist-item-text:hover .checklist-fold {
+  color: inherit;
 }
 .checklist-line {
   font-variant-numeric: tabular-nums;
@@ -5906,6 +5982,51 @@ a.button.disabled {
 .checklist-branch > summary {
   cursor: pointer;
 }
+/* The options of the line selected, one row each; where there is room, their bars and counts in one column (`--label`). */
+.checklist-options {
+  --marker: 15px;
+  --label: 9rem;
+  margin-top: 8px;
+}
+.checklist-options > .checklist-branch {
+  margin: 0;
+}
+.checklist-options > .checklist-branch > summary {
+  padding: 4px 0;
+}
+.checklist-options > .checklist-twins {
+  margin: 4px 0;
+  font-size: 0.9rem;
+}
+.checklist-twins button {
+  min-height: 32px;
+  padding: 2px 10px;
+}
+.checklist-options .checklist-known {
+  padding-left: var(--marker);
+}
+/* The count stands on the words' line, the bar in its middle. */
+.checklist-options .checklist-progress {
+  align-items: baseline;
+}
+.checklist-options .checklist-bar {
+  align-self: center;
+}
+@media (min-width: 641px) {
+  .checklist-options > .checklist-branch > summary > span:first-child {
+    display: inline-block;
+    min-width: calc(var(--label) - var(--marker) - 0.3em);
+  }
+  .checklist-options .checklist-known {
+    padding-left: var(--label);
+  }
+  .checklist-options > .checklist-twins {
+    display: grid;
+    grid-template-columns: var(--label) 1fr;
+    align-items: center;
+    justify-items: start;
+  }
+}
 .checklist-branch-chapters {
   margin: 4px 0;
   padding-left: 1.2em;
@@ -5978,9 +6099,9 @@ a.button.disabled {
   border-radius: 8px;
   border: 1px solid var(--accent-border);
 }
-/* A line's moves: each shows its position on a small board, over what follows, when hovered or tapped. */
-.checklist-moves {
-  position: relative;
+/* A line's moves: each shows its position on the line's small board while hovered, or once tapped. */
+.checklist-move-n {
+  white-space: nowrap;
 }
 .checklist-move {
   cursor: pointer;
@@ -5991,6 +6112,12 @@ a.button.disabled {
   background: var(--surface);
 }
 .checklist-preview {
+  pointer-events: none;
+}
+.checklist-gap-moves {
+  position: relative;
+}
+.checklist-preview.popup {
   position: absolute;
   top: calc(100% + 4px);
   left: 0;
@@ -6000,7 +6127,6 @@ a.button.disabled {
   border: 1px solid var(--surface);
   border-radius: 6px;
   box-shadow: 0 4px 16px rgb(var(--shadow) / 35%);
-  pointer-events: none;
 }
 .study-group-link {
   margin-left: 8px;

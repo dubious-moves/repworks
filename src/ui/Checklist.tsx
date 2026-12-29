@@ -1,17 +1,19 @@
 // The variation checklist (PLAN.md §5.62, §5.130): every repertoire study's lines that matter most,
 // each side of a study a block of its own, folded, with its progress (the most recently drilled
-// first); unfolded, its lines, each with its opening name, its moves (hovered or tapped, the
-// position on a small board), its share and its three difficulties (Easy, Medium, Hard: the
-// opponent's strength), checked off by a win, the last five attempts' score on each chip; a line
-// taken out (✕) is replaced from the reserve. The drill: the line's lead-up played from the start
+// first); unfolded, its lines, each with its opening name, its moves, its share, its end on a small
+// board at the right (a move hovered or tapped: its position) and its three difficulties (Easy,
+// Medium, Hard: the opponent's strength), checked off by a win, the last five attempts' score on
+// each chip; a line taken out (✕) is replaced from the reserve. One line is selected at a time
+// (§5.340), and only it shows what else it has: its lessons, repertoire lines, idea cards, storm
+// and the rest. The drill: the line's lead-up played from the start
 // (your moves asked, the opponent's played; a move off your prep is refused), then a game from its
 // end against the level's opponent, won by mate or Claim victory. Lines added by hand (§5.142, from
 // the study's ☰ menu or a line's ⋯ in the line list) follow the made list's, marked "added", and
 // stay when the list is made again; their ✕ takes them off. A line's "Leave out moves" (§5.285)
 // keeps the opponent's moves it never meets below its end; Reorder puts the lines in an order of
 // the owner's own.
-import { signal } from '@preact/signals';
-import type { ComponentChildren } from 'preact';
+import { signal, useComputed } from '@preact/signals';
+import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Position } from 'chessops/chess';
 import { makeFen } from 'chessops/fen';
@@ -23,7 +25,6 @@ import { chapterNameAt, checklistMaia, checklistViews, dismissFailed, excludeLin
 import { openingNameOf } from '../app/games.ts';
 import { lichessToken } from '../app/lichess.ts';
 import { leavePractice, parkPractice, practice, practiceMove, premoveUci, startPractice, takeUpPractice } from '../app/practice.ts';
-import { currentLessonLines } from '../app/homeLessons.ts';
 import { practiceResults } from '../app/repertoireCheck.ts';
 import { ideaProgressOf, lessonsOfLine, startIdeaCards } from '../app/ideas.ts';
 import { BranchLessons } from './Lessons.tsx';
@@ -106,10 +107,33 @@ function keepLessonFold(k: string, on: boolean): void {
   }
 }
 
-/** The line previewed: its block and line, and the move (its index in the line) shown. */
+const SELECTED_KEY = 'repworks-checklist-selected';
+/** The line selected (§5.340), as `lineId` has it: its options show, no other line's do. One on the page, kept for this tab. */
+const selected = signal<string | undefined>(
+  (() => {
+    try {
+      return sessionStorage.getItem(SELECTED_KEY) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  })(),
+);
+function select(id: string | undefined): void {
+  selected.value = id;
+  try {
+    if (id) sessionStorage.setItem(SELECTED_KEY, id);
+    else sessionStorage.removeItem(SELECTED_KEY);
+  } catch {
+    // this page only
+  }
+}
+/** A checklist line by its block and its moves. */
+const lineId = (sid: string, side: Color, lineUci: readonly string[]): string => `${sid}|${side}|${lineUci.join(' ')}`;
+
+/** The line whose small board shows a move and not its end: its id, and the move (its index in the line). */
 const previewed = signal<{ id: string; ply: number } | undefined>(undefined);
 
-/** The line the page was opened at (§5.320), marked until the page is left. */
+/** The line the page was opened at (§5.320), until the page is left: its lessons stand open. */
 const openedAt = signal<string | undefined>(undefined);
 
 /**
@@ -134,7 +158,9 @@ export function ChecklistScreen(props: { sid?: string; side?: Color; line?: stri
     if (!props.sid) return void requestAnimationFrame(back);
     const v = views.filter((x) => x.sid === props.sid && (!props.side || x.color === props.side));
     for (const x of v) setUnfolded(`${x.sid}|${x.color}`, true);
-    openedAt.value = at && `${props.sid}|${props.side}|${at}`;
+    openedAt.value = props.side && props.line && lineId(props.sid, props.side, props.line);
+    // The line it is opened at is the one selected; back at the page he left, the one he had selected stays.
+    if (openedAt.value && !kept) select(openedAt.value);
     requestAnimationFrame(() => {
       if (back()) return;
       const line = at && document.querySelector(`[data-study="${props.sid}"][data-side="${props.side}"] [data-line="${at}"]`);
@@ -240,6 +266,8 @@ function StudyBody(props: { view: ChecklistView }) {
   const gen = generating.value;
   const mine = gen?.sid === v.sid && gen.color === v.color;
   const results = practiceResults.value;
+  // The idea cards are read with the list, so a line selected has its own at once.
+  useEffect(() => startIdeaCards(), []);
   // Reordering (§5.285): the lines moved here, saved as one `order` event.
   const [draft, setDraft] = useState<ShownLine[] | undefined>(undefined);
   const move = (i: number, by: number) => {
@@ -346,8 +374,8 @@ function StudyBody(props: { view: ChecklistView }) {
       ) : (
         v.lines.length > 0 && (
           <ol class="checklist-lines">
-            {v.lines.map((l) => (
-              <Line key={l.v.leafKey} line={l} view={v} results={results.filter((r) => r.key === l.v.leafKey)} />
+            {v.lines.map((l, i) => (
+              <Line key={l.v.leafKey} n={i + 1} line={l} view={v} results={results.filter((r) => r.key === l.v.leafKey)} />
             ))}
           </ol>
         )
@@ -390,8 +418,38 @@ function Excluded(props: { view: ChecklistView }) {
   );
 }
 
-/** A line's moves, each shown on the small board when hovered or tapped. */
-function Moves(props: { id: string; lineUci: readonly string[]; lineSan: readonly string[]; color: Color }) {
+/** The move of this line shown on its small board (its index), or none: its end. Read so, a move hovered draws its own line alone again. */
+const useShownPly = (id: string) => useComputed(() => (previewed.value?.id === id ? previewed.value.ply : undefined)).value;
+
+/** A line's moves, each shown on its small board while hovered, or once tapped. */
+function Moves(props: { id: string; lineSan: readonly string[] }) {
+  const p = useShownPly(props.id);
+  return (
+    <span class="checklist-moves" onMouseLeave={() => previewed.peek()?.id === props.id && (previewed.value = undefined)}>
+      {props.lineSan.map((san, i) => (
+        <Fragment key={i}>
+          <span class="checklist-move-n">
+            {i % 2 === 0 && <span class="muted">{i / 2 + 1}. </span>}
+            <span
+              class={`checklist-move${p === i ? ' shown' : ''}`}
+              data-ply={i}
+              onMouseEnter={() => (previewed.value = { id: props.id, ply: i })}
+              onClick={() => (previewed.value = { id: props.id, ply: i })}
+            >
+              {san}
+            </span>
+          </span>{' '}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * The position a line ends in on a small board (§5.340), or the one after the move hovered or tapped; `popup`: only
+ * that one, over what follows the moves (an uncovered reply's row has no board of its own).
+ */
+function LineBoard(props: { id: string; lineUci: readonly string[]; color: Color; popup?: boolean }) {
   const positions = useMemo(() => {
     const pos = positionOf(START)!;
     const out: Position[] = [];
@@ -403,30 +461,13 @@ function Moves(props: { id: string; lineUci: readonly string[]; lineSan: readonl
     }
     return out;
   }, [props.lineUci.join(' ')]);
-  const p = previewed.value?.id === props.id ? previewed.value.ply : undefined;
-  const shown = p !== undefined ? positions[p] : undefined;
-  const uci = p !== undefined ? props.lineUci[p] : undefined;
+  const p = useShownPly(props.id) ?? (props.popup ? -1 : positions.length - 1);
+  const shown = positions[p];
+  if (!shown) return null;
   return (
-    <span class="checklist-moves" onMouseLeave={() => previewed.value?.id === props.id && (previewed.value = undefined)}>
-      {props.lineSan.map((san, i) => (
-        <span key={i}>
-          {i % 2 === 0 && <span class="muted">{i / 2 + 1}. </span>}
-          <span
-            class={`checklist-move${p === i ? ' shown' : ''}`}
-            data-ply={i}
-            onMouseEnter={() => (previewed.value = { id: props.id, ply: i })}
-            onClick={() => (previewed.value = { id: props.id, ply: i })}
-          >
-            {san}
-          </span>{' '}
-        </span>
-      ))}
-      {shown && uci && (
-        <span class="checklist-preview" data-testid="checklist-preview" data-fen={makeFen(shown.toSetup())}>
-          <MiniBoard position={shown} orientation={props.color} lastMove={squares(uci)} />
-        </span>
-      )}
-    </span>
+    <div class={`checklist-preview${props.popup ? ' popup' : ''}`} data-testid="checklist-preview" data-fen={makeFen(shown.toSetup())}>
+      <MiniBoard position={shown} orientation={props.color} lastMove={squares(props.lineUci[p]!)} />
+    </div>
   );
 }
 
@@ -434,35 +475,65 @@ function squares(uci: string): [Key, Key] | undefined {
   return parseSquare(uci.slice(0, 2)) === undefined || parseSquare(uci.slice(2, 4)) === undefined ? undefined : [uci.slice(0, 2) as Key, uci.slice(2, 4) as Key];
 }
 
-function Line(props: { line: ShownLine; view: ChecklistView; results: { res: string; preset?: string }[] }) {
+/** The element's page scrolled so that it stands where it stood, once what `change` does is drawn. */
+function heldInPlace(el: Element, change: () => void): void {
+  const top = el.getBoundingClientRect().top;
+  change();
+  requestAnimationFrame(() => scrollBy(0, el.getBoundingClientRect().top - top));
+}
+
+function Line(props: { n: number; line: ShownLine; view: ChecklistView; results: { res: string; preset?: string }[] }) {
   const { v, gone, added } = props.line;
   const view = props.view;
   const done = completedPresets(props.results);
   const stats = presetStats(props.results);
   const name = openingNameOf(v.leafFen) || chapterNameAt(view.sid, v.leafKey);
-  const id = `${view.sid}|${view.color}|${v.leafKey}`;
-  const uci = v.lineUci.join(' ');
+  const place = `${view.sid}|${view.color}|${v.leafKey}`;
+  const id = lineId(view.sid, view.color, v.lineUci);
+  const isSelected = useComputed(() => selected.value === id).value && !gone;
+  const li = useRef<HTMLLIElement>(null);
+  // A click on its name or its board selects the line, or closes it; one on its moves, which shows them on the board, never closes it.
+  const pick = (e: Event) => {
+    const onMove = !!(e.target as Element).closest('.checklist-moves');
+    if (gone || (isSelected && onMove)) return;
+    // The line selected before closes, maybe above this one: this one stays under the pointer.
+    heldInPlace(li.current!, () => select(isSelected ? undefined : id));
+  };
+  const head = (
+    <>
+      <span class="muted">{props.n}.</span> {name && <strong class="checklist-name">{name}</strong>} {added !== 'only' && <span class="muted">{(v.cumProb * 100).toFixed(1)}%</span>}{' '}
+      {added && (
+        <span class="checklist-added" data-testid="checklist-added" title="Added by you: it stays when the list is made again">
+          added
+        </span>
+      )}{' '}
+      {props.line.paused && (
+        <span class="muted" data-testid="checklist-line-paused" title="Its lines are paused in training (the line list's ⋯ unpauses them); the checklist drills it all the same">
+          paused in training
+        </span>
+      )}
+    </>
+  );
   return (
-    <li data-testid="checklist-line" data-line={uci} data-place={id} class={gone ? 'gone' : openedAt.value === `${view.sid}|${view.color}|${uci}` ? 'opened-at' : undefined}>
-      <div class="checklist-line-head">
-        {name && <strong class="checklist-name">{name}</strong>} {added !== 'only' && <span class="muted">{(v.cumProb * 100).toFixed(1)}%</span>}{' '}
-        {added && (
-          <span class="checklist-added" data-testid="checklist-added" title="Added by you: it stays when the list is made again">
-            added
-          </span>
-        )}{' '}
-        {props.line.paused && (
-          <span class="muted" data-testid="checklist-line-paused" title="Its lines are paused in training (the line list's ⋯ unpauses them); the checklist drills it all the same">
-            paused in training
-          </span>
+    <li ref={li} data-testid="checklist-line" data-line={v.lineUci.join(' ')} data-place={place} class={`checklist-item${gone ? ' gone' : isSelected ? ' selected' : ''}`}>
+      <div class="checklist-item-text" onClick={pick}>
+        {gone ? (
+          <div class="checklist-line-head">{head}</div>
+        ) : (
+          <button type="button" class="checklist-line-head" aria-expanded={isSelected} title={isSelected ? 'Close it' : 'Its lessons, repertoire lines, idea cards, storm and saved mistakes'}>
+            {head}
+            <span class="checklist-fold" aria-hidden="true">
+              {isSelected ? '▾' : '▸'}
+            </span>
+          </button>
+        )}
+        <div class="checklist-line">{gone ? <s>{lineText(v.lineSan)}</s> : <Moves id={id} lineSan={v.lineSan} />}</div>
+        {!gone && (view.leaveOut.get(v.leafKey)?.length ?? 0) > 0 && (
+          <p class="muted checklist-leaveout-note" data-testid="checklist-leaveout">
+            {view.color === 'white' ? 'Black' : 'White'} never plays {view.leaveOut.get(v.leafKey)!.map((m) => leaveOutText(m, view.color)).join(', ')} below its end
+          </p>
         )}
       </div>
-      <div class="checklist-line">{gone ? <s>{lineText(v.lineSan)}</s> : <Moves id={id} lineUci={v.lineUci} lineSan={v.lineSan} color={view.color} />}</div>
-      {!gone && (view.leaveOut.get(v.leafKey)?.length ?? 0) > 0 && (
-        <p class="muted checklist-leaveout-note" data-testid="checklist-leaveout">
-          {view.color === 'white' ? 'Black' : 'White'} never plays {view.leaveOut.get(v.leafKey)!.map((m) => leaveOutText(m, view.color)).join(', ')} below its end
-        </p>
-      )}
       {gone ? (
         added ? (
           <p class="muted">
@@ -476,56 +547,78 @@ function Line(props: { line: ShownLine; view: ChecklistView; results: { res: str
         )
       ) : (
         <>
-        <div class="actions">
-          {PRESET_ORDER.map((p) => {
-            const st = stats[p];
-            const isOpen = presetOpen(p, done);
-            return (
+          <div class="checklist-item-board" onClick={pick}>
+            <LineBoard id={id} lineUci={v.lineUci} color={view.color} />
+          </div>
+          <div class="checklist-item-levels">
+            <div class="actions">
+              {PRESET_ORDER.map((p) => {
+                const st = stats[p];
+                const isOpen = presetOpen(p, done);
+                return (
+                  <button
+                    key={p}
+                    type="button"
+                    class={`preset-chip${done.has(p) ? ' done' : ''}`}
+                    disabled={!isOpen}
+                    style={st.n ? { background: winRateColor(st.rate), color: '#fff' } : undefined}
+                    title={st.n ? `${st.wins}/${st.n} of the last ${st.n}` : isOpen ? 'Not tried yet' : `Win ${PRESETS[PRESET_ORDER[PRESET_ORDER.indexOf(p) - 1]!].label} first`}
+                    onClick={() => {
+                      touch(view.sid, view.color);
+                      open({ name: 'checklist', sid: view.sid, side: view.color, line: v.lineUci, preset: p });
+                    }}
+                  >
+                    {done.has(p) ? '✓ ' : ''}
+                    {PRESETS[p].label}
+                    {st.n ? ` ${st.wins}/${st.n}` : ''}
+                  </button>
+                );
+              })}
+              <TestButton view={view} line={props.line} />
               <button
-                key={p}
                 type="button"
-                class={`preset-chip${done.has(p) ? ' done' : ''}`}
-                disabled={!isOpen}
-                style={st.n ? { background: winRateColor(st.rate), color: '#fff' } : undefined}
-                title={st.n ? `${st.wins}/${st.n} of the last ${st.n}` : isOpen ? 'Not tried yet' : `Win ${PRESETS[PRESET_ORDER[PRESET_ORDER.indexOf(p) - 1]!].label} first`}
+                class="link"
+                aria-label="Take this line out"
+                title={added ? 'Take this line out of the checklist' : 'Take this line out: the next line takes its place'}
                 onClick={() => {
-                  touch(view.sid, view.color);
-                  open({ name: 'checklist', sid: view.sid, side: view.color, line: v.lineUci, preset: p });
+                  if (added) {
+                    if (confirm(`Take this line out of the checklist?\n\n${lineText(v.lineSan)}\n\nYou added it; add it again from the study.`)) unpickLine(view, props.line);
+                  } else if (confirm(`Take this line out?\n\n${lineText(v.lineSan)}\n\nThe next line takes its place.`)) excludeLine(v);
                 }}
               >
-                {done.has(p) ? '✓ ' : ''}
-                {PRESETS[p].label}
-                {st.n ? ` ${st.wins}/${st.n}` : ''}
+                ✕
               </button>
-            );
-          })}
-          <TestButton view={view} line={props.line} />
-          <button
-            type="button"
-            class="link"
-            aria-label="Take this line out"
-            title={added ? 'Take this line out of the checklist' : 'Take this line out: the next line takes its place'}
-            onClick={() => {
-              if (added) {
-                if (confirm(`Take this line out of the checklist?\n\n${lineText(v.lineSan)}\n\nYou added it; add it again from the study.`)) unpickLine(view, props.line);
-              } else if (confirm(`Take this line out?\n\n${lineText(v.lineSan)}\n\nThe next line takes its place.`)) excludeLine(v);
-            }}
-          >
-            ✕
-          </button>
-        </div>
-        <LastTest of={{ sid: view.sid, side: view.color, line: v.lineUci }} />
-        <LeaveOut view={view} line={props.line} />
-        <ItemLessons view={view} line={props.line} />
-        <BranchLines view={view} line={props.line} />
-        <LookAlikes view={view} line={props.line} />
-        <BranchIdeas view={view} line={props.line} />
-        <BranchStorm view={view} line={props.line} />
-        <BranchMistakes view={view} line={props.line} />
-        <FailedLines view={view} line={props.line} />
+            </div>
+            <LastTest of={{ sid: view.sid, side: view.color, line: v.lineUci }} />
+          </div>
+          <LineOptions view={view} line={props.line} shown={isSelected} />
         </>
       )}
     </li>
+  );
+}
+
+/**
+ * What the line selected has beside its difficulties (§5.340): its left-out moves, lessons, repertoire lines, look-alikes,
+ * idea cards, storm, saved mistakes and failed lines. Drawn when it is first selected; hidden after that, not taken down,
+ * so its folds come back as he left them and a gather of its storm goes on while he looks at another line.
+ */
+function LineOptions(props: { view: ChecklistView; line: ShownLine; shown: boolean }) {
+  const { view, line, shown } = props;
+  const drawn = useRef(false);
+  drawn.current ||= shown;
+  if (!drawn.current) return null;
+  return (
+    <div class="checklist-options" data-testid="checklist-options" hidden={!shown}>
+      <LeaveOut view={view} line={line} />
+      <ItemLessons view={view} line={line} />
+      <BranchLines view={view} line={line} />
+      <LookAlikes view={view} line={line} />
+      <BranchIdeas view={view} line={line} />
+      <BranchStorm view={view} line={line} />
+      <BranchMistakes view={view} line={line} />
+      <FailedLines view={view} line={line} />
+    </div>
   );
 }
 
@@ -872,16 +965,13 @@ function BranchNotes(props: { notes: BranchNote[] }) {
 /**
  * A checklist line's lessons (§5.304), first: those whose anchor is a position of its lines (as its idea cards
  * find theirs), and those that name one of its idea cards (§5.311: a card a session linked to the line too).
- * Open on one line of the list (§5.328): the one the page was opened at, else the first not finished with any to watch.
+ * Open while any waits on the line the page was opened at (§5.328, §5.340): the home's link and "Back to the checklist".
  */
 function ItemLessons(props: { view: ChecklistView; line: ShownLine }) {
   const { view, line } = props;
-  const block = `${view.sid}|${view.color}`;
-  const id = `${block}|${line.v.lineUci.join(' ')}`;
-  const at = openedAt.value;
-  const current = at?.startsWith(`${block}|`) ? at === id : currentLessonLines.value.some((x) => x.view.sid === view.sid && x.view.color === view.color && x.line.v.leafKey === line.v.leafKey);
+  const id = lineId(view.sid, view.color, line.v.lineUci);
   const on = { sid: view.sid, side: view.color, line: line.v.lineUci };
-  return <BranchLessons lessons={lessonsOfLine(on)} on={on} current={current} kept={() => lessonFolds.get(id)} onKeep={(on) => keepLessonFold(id, on)} />;
+  return <BranchLessons lessons={lessonsOfLine(on)} on={on} current={openedAt.value === id} kept={() => lessonFolds.get(id)} onKeep={(on) => keepLessonFold(id, on)} />;
 }
 
 /**
@@ -892,7 +982,6 @@ function ItemLessons(props: { view: ChecklistView; line: ShownLine }) {
 function BranchIdeas(props: { view: ChecklistView; line: ShownLine }) {
   const view = props.view;
   const lineUci = props.line.v.lineUci;
-  useEffect(() => startIdeaCards(), []);
   const data = trainData.value;
   // The line's positions are found once for the data; the cards are matched on each render (the signals read inside).
   const positions = useMemo(() => (data ? branchPositionsOf(data, { sid: view.sid, side: view.color, line: lineUci }) : undefined), [data, view.sid, view.color, lineUci.join(' ')]);
@@ -1093,10 +1182,12 @@ function GapRow(props: { gap: ChecklistGap; view: ChecklistView }) {
   const g = props.gap;
   const v = props.view;
   const where = chapterBefore(v.sid, v.color, g.lineUci);
+  const id = `${v.sid}|${v.color}|gap|${g.lineUci.join(' ')}`;
   return (
     <li>
-      <span class="checklist-line">
-        <Moves id={`${v.sid}|${v.color}|gap|${g.lineUci.join(' ')}`} lineUci={g.lineUci} lineSan={g.lineSan} color={v.color} />
+      <span class="checklist-line checklist-gap-moves">
+        <Moves id={id} lineSan={g.lineSan} />
+        <LineBoard id={id} lineUci={g.lineUci} color={v.color} popup />
       </span>{' '}
       <span class="muted">· {Math.round(g.reachProb * 100)}%</span>{' '}
       <span class="actions">

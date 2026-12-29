@@ -17,7 +17,7 @@ import { castlingSide, normalizeMove } from 'chessops/chess';
 import { kingCastlesTo } from 'chessops/util';
 import type { FakeGit } from '../support/fakeGit.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare, square } from './board.ts';
+import { clickSquare, selectLine, square } from './board.ts';
 import { commands, fakeEngine } from './engine.ts';
 import { fakeExplorer, lichessLogin, serveExplorer } from './explorer.ts';
 import { serveGithub, world } from './github.ts';
@@ -527,6 +527,7 @@ test('shared (§5.102): positions gathered on one device are dealt on another af
   await row.getByRole('button', { name: 'Line menu' }).click();
   await row.getByRole('button', { name: 'Add to the checklist' }).click();
   await phone.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
+  await selectLine(phone.getByTestId('checklist-line'));
   const fold = phone.getByTestId('checklist-storm');
   await fold.locator(':scope > summary').click();
   await expect(fold.getByTestId('checklist-storm-count').locator('strong')).toHaveText(/^[1-9]/);
@@ -1462,6 +1463,7 @@ test('a checklist line’s storm (§5.272): folded on the line, gathered and sta
   await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
   const section = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]');
   await expect(section.getByTestId('checklist-line')).toHaveCount(1);
+  await selectLine(section.getByTestId('checklist-line'));
   // Folded: nothing of it is read or shown until opened, and its progress is a fold of its own.
   const storm = section.getByTestId('checklist-storm');
   await expect(storm).toBeVisible();
@@ -1481,6 +1483,10 @@ test('a checklist line’s storm (§5.272): folded on the line, gathered and sta
 
   // Gathered from the line: the one line end past the Alapin, a game named there.
   await storm.getByTestId('checklist-storm-gather').click();
+  // The line closed meanwhile (§5.340): the gather goes on, and its fold is as it was left.
+  await section.locator('.checklist-line-head').click();
+  await expect(storm).toBeHidden();
+  await selectLine(section.getByTestId('checklist-line'));
   await expect(storm.getByTestId('checklist-storm-gather-note')).toContainText('Every line end and reply walked', { timeout: 30_000 });
   expect(w.requests.filter((r) => r.startsWith('export')).length).toBeGreaterThan(0);
   const ready = Number((await storm.getByTestId('checklist-storm-count').locator('strong').textContent()) ?? '0');

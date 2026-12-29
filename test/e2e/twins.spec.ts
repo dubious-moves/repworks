@@ -14,7 +14,7 @@ import { standardUci } from '../../src/core/chess/uci.ts';
 import { formatEvent, type KnownEvent } from '../../src/core/progress/events.ts';
 import { repertoireCard } from '../../src/core/progress/cards.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare } from './board.ts';
+import { clickSquare, selectLine } from './board.ts';
 import { fakeEngine } from './engine.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
@@ -152,6 +152,7 @@ test('Skip goes on with the line at once', async ({ page, isMobile }) => {
 test('a checklist line’s look-alikes, once its lines are learned', async ({ page }) => {
   await setUp(page);
   await go(page, `#/checklist?sid=${SID}&side=white`);
+  await selectLine(page.getByTestId('checklist-line'));
   const row = page.getByTestId('checklist-twins');
   await expect(row).toContainText('2 positions');
   await row.getByRole('button', { name: 'Look-alikes' }).click();

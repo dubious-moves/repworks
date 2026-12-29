@@ -10,7 +10,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { lineToUci, planPicks, readPickStudy } from '../../scripts/checklist-pick-lib.ts';
 import { AFTER_E6, CARD_D4, CARD_E3, DECK_SID, deckFiles, LESSON_CID, LESSON_LINE, LESSON_SID, lessonText, OVERVIEW, overviewText } from '../support/lessonFixture.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare, studyMenu } from './board.ts';
+import { clickSquare, selectLine, studyMenu } from './board.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
 
@@ -82,7 +82,10 @@ test('an idea lesson first: counted on the home, listed on the study and the dec
 
   // The checklist line holding its anchor: first of its folds, said to be about the line's ideas.
   await page.evaluate(() => (location.hash = '#/checklist?sid=Rep1Jobv&side=white'));
-  const box = page.locator('[data-testid="checklist-study"][data-study="Rep1Jobv"][data-side="white"]').getByTestId('checklist-line').first().getByTestId('checklist-lessons');
+  const line = page.locator('[data-testid="checklist-study"][data-study="Rep1Jobv"][data-side="white"]').getByTestId('checklist-line').first();
+  await selectLine(line);
+  const box = line.getByTestId('checklist-lessons');
+  await box.locator('summary').click();
   await expect(box).toContainText('Lessons on this line’s ideas');
   await box.getByRole('link', { name: 'e3 once the bishop is out' }).click();
   await expect(page).toHaveURL(new RegExp(`#/lesson/${LESSON_SID}/${IDEA}\\?of=Rep1Jobv&side=white&line=`));

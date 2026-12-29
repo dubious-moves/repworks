@@ -5,7 +5,7 @@
 // alone (1... c5 reviewed, then the line again with 2... Nf6 taught), whose end goes back to the checklist, now 1 of 1.
 import { test, expect, type Page } from '@playwright/test';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare, comment } from './board.ts';
+import { clickSquare, comment, selectLine } from './board.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
 import { walkOnce } from './prefs.ts';
@@ -47,6 +47,7 @@ test('a checklist line’s repertoire lines: their progress folded on the line, 
   const section = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]');
   const line = section.getByTestId('checklist-line');
   await expect(line).toHaveCount(1);
+  await selectLine(line);
   const branch = line.getByTestId('checklist-branch');
   await expect(branch.getByTestId('checklist-branch-count')).toHaveText('0/1');
   await expect(branch.getByTestId('checklist-branch-left')).toHaveText('1 to learn');
@@ -114,7 +115,9 @@ test('Auto-next variation in a checklist line’s session (§5.281): the line’
   await row.getByRole('button', { name: 'Line menu' }).click();
   await row.getByRole('button', { name: 'Add to the checklist' }).click();
   await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
-  const branch = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]').getByTestId('checklist-branch');
+  const line = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]').getByTestId('checklist-line');
+  await selectLine(line);
+  const branch = line.getByTestId('checklist-branch');
   await branch.locator('summary').click();
   await branch.getByTestId('checklist-branch-train').click();
 

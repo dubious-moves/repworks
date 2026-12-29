@@ -19778,6 +19778,8 @@ against everything" under 7.
 
 #### 5.328 The checklist opens one line's lessons (2026-12-24, built)
 
+*Replaced by §5.340 (2026-12-29): a line's options show only while it is selected, and its lessons stand open only where the page was opened at it.*
+
 Every line with a lesson to watch had its Lessons open with all their summaries: on his data the checklist was 35,000 px long on a phone,
 42 screens (10,700 px now, 13). The app walk (§5.326) proposed that only the current line's stand open, as the study page opens one part only (§5.320); the
 project's coordinator chose to build it on the owner's "any significant improvement we can" of the same day. It is not his own yes: to undo
@@ -20061,3 +20063,27 @@ The board gives castling as the king taking its rook (e1a1), the trainer keeps t
 flashed (§5.158) a wrong castling counted as wrong, but was not flashed, and got no reason (§5.322), no refutation from a comment (§5.295) and no look-alike. Found while the
 look-alikes of §5.338 were walked through: one of them never came. In the owner's study 111 wrong castlings have a size and 15 a sentence, and 24 of his reviews hold one.
 `playMove` (`src/app/train.ts`) now keeps the move as the trainer writes it. Test: `why.spec.ts`. Live: TESTING.md.
+
+#### 5.340 A checklist line's options only while it is selected, and its end on a board (the owner, 2026-12-29, built)
+
+His words: "The list of expandable options (lessons, repertoire lines, idea cards etc.) should be shown only when the checklist item is selected. We
+can also try to have the preview of the end of the line shown to the right." On his data the 25 lines of 1. Nc3 were 9,400 px long on a desktop and 11,900 on a
+phone; they are 5,600 and 6,200 now, and the list opens in half the time.
+
+- **Selected** is one line on the page. A click on its name, its moves or its board selects it; on its name or board again closes it (a move never does, since it
+  is what one taps to see its position). Leave out moves, Lessons, Repertoire lines, Look-alikes, Idea cards, Storm, Saved mistakes and Failed lines are the
+  selected line's; Easy, Medium, Hard, Test, ✕, the last test's score and "never plays …" stay on every line.
+- **None is selected at first** (my call): the list opens as a list. The one selected stays so in this tab (`sessionStorage`), over a lesson, a game or a reload.
+  Opened at a line (the home's link, every "Back to the checklist"), the page selects that one; back through the history, the one he had.
+- **The line stays where it was tapped** when the one before it closes above it (`heldInPlace`; the browser's own scroll anchoring is off there, since Safari has none).
+- **Its options are hidden, not taken down**, once drawn: its folds come back as he left them, and a gather of its storm goes on while he looks at another line.
+- **The board** at the right of each line shows its end from his side, the last move marked; a move hovered, or tapped on a phone, shows its position there
+  in place of the board that popped up over the text. The uncovered replies' rows, which have no board, keep the popup. Only the line hovered is drawn again.
+- **Lessons** of a line he selects are folded, their head saying what waits; they stand open only where the page was opened at that line, or he opened them himself. It
+  takes back §5.328's "first line not finished": with one line's options on the page there is nothing to pick between.
+- **The rows** line up where there is room (bars and counts in one column), Look-alikes is a row like the others, and a line and its board keep to 50rem, so
+  they are seen together on a wide screen. On a phone the levels and options take the whole width under the text and the board.
+
+**Where**: `Line`, `LineOptions`, `LineBoard`, `Moves`, `selected` in `src/ui/Checklist.tsx`; `.checklist-item` in `app.css`; `currentLessonLines` is gone from `src/app/homeLessons.ts`.
+Tests: `lessonLists.spec.ts` (one line's options, the place kept, the reload; opened at a line), `checklist.spec.ts` (the boards), `storm.spec.ts` (a gather with its line closed), and
+`selectLine` in `test/e2e/board.ts` for every spec that opens a line's options. Looked at in headless Chromium on a copy of his data. Live: TESTING.md.

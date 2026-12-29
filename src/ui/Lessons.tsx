@@ -154,8 +154,8 @@ export function OverviewLessons(props: { rules: readonly RuleLessons[] }) {
 }
 
 /**
- * A checklist line's lessons (§5.304); nothing when there are none. Open on the line he is at while any waits there
- * (§5.328), else folded; one he opened or closed himself (`kept`) stays so.
+ * A checklist line's lessons (§5.304); nothing when there are none. Open while any waits on the line the page was opened
+ * at (`current`, §5.340), else folded; one he opened or closed himself (`kept`) stays so.
  */
 export function BranchLessons(props: { lessons: readonly Lesson[]; on: LessonLine; current: boolean; kept: () => boolean | undefined; onKeep: (open: boolean) => void }) {
   const lessons = props.lessons;

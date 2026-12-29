@@ -11,7 +11,7 @@ import { buildImport, readImport } from '../../src/core/import/plan.ts';
 import { FakeGit } from '../support/fakeGit.ts';
 import { FakeGithub } from '../support/fakeGithub.ts';
 import { fixtureFiles, REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare, studyMenu } from './board.ts';
+import { clickSquare, selectLine, studyMenu } from './board.ts';
 import { serveGithub } from './github.ts';
 import { walkOnce } from './prefs.ts';
 import { serveSite, type SiteServer } from './server.ts';
@@ -68,7 +68,9 @@ async function lineWithCards(page: Page, sid: string, cid: string) {
   await studyMenu(page, 'Make idea cards');
   await expect(page.getByText('3 idea cards made')).toBeVisible();
   await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
-  return page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]').getByTestId('checklist-ideas');
+  const line = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]').getByTestId('checklist-line');
+  await selectLine(line);
+  return line.getByTestId('checklist-ideas');
 }
 
 test('a checklist line’s idea cards: the enrolled cards on its lines folded on it, learned in a session that ends back on the checklist', async ({ page }) => {
@@ -92,6 +94,7 @@ test('a checklist line’s idea cards: the enrolled cards on its lines folded on
   await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
   const section = page.locator('[data-testid="checklist-study"][data-study="Rep0Najd"][data-side="black"]');
   await expect(section.getByTestId('checklist-line')).toHaveCount(1);
+  await selectLine(section.getByTestId('checklist-line'));
   await expect(section.getByTestId('checklist-branch')).toBeVisible();
   await expect(section.getByTestId('checklist-ideas')).toHaveCount(0);
 

@@ -15,8 +15,12 @@ export interface LineWithLessons {
   lessons: Lesson[];
 }
 
-/** One line a checklist, in the checklists' order; none until the idea cards are read (a lesson can stand on a line by its card alone). */
-function nextLines(waiting: ReadonlySet<Lesson>): LineWithLessons[] {
+/**
+ * One line a checklist, in the checklists' order, by the new lessons the home doesn't name itself; none until the idea
+ * cards are read (a lesson can stand on a line by its card alone).
+ */
+export const linesWithLessons = computed<LineWithLessons[]>(() => {
+  const waiting = new Set(lessonsWaitingNow.value.later);
   if (!waiting.size || !ideasReady.value) return [];
   const won = new Map<string, { res: string; preset?: string }[]>();
   for (const r of practiceResults.value) won.set(r.key, [...(won.get(r.key) ?? []), r]);
@@ -25,13 +29,4 @@ function nextLines(waiting: ReadonlySet<Lesson>): LineWithLessons[] {
     const next = nextLessonLine(view.lines, finished, (l) => lessonsOfLine({ sid: view.sid, side: view.color, line: l.v.lineUci }), waiting);
     return next ? [{ view, ...next }] : [];
   });
-}
-
-/** The home's: by the new lessons it doesn't name itself. */
-export const linesWithLessons = computed(() => nextLines(new Set(lessonsWaitingNow.value.later)));
-
-/** The checklist's (§5.328): by every lesson new or due again. That line's lessons stand open there, the others' folded. */
-export const currentLessonLines = computed(() => {
-  const { fresh, due, later } = lessonsWaitingNow.value;
-  return nextLines(new Set([...fresh, ...due, ...later]));
 });

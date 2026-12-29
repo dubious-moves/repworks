@@ -11,7 +11,7 @@ import { formatEvent, type KnownEvent } from '../../src/core/progress/events.ts'
 import type { FakeGit } from '../support/fakeGit.ts';
 import { AFTER_E6, LESSON_CID, LESSON_LINE, LESSON_SID, lessonText } from '../support/lessonFixture.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare } from './board.ts';
+import { clickSquare, selectLine } from './board.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
 
@@ -235,11 +235,13 @@ test('a lesson opened from a checklist line holding its anchor, Show on its "you
   const git = await setUp(page, [[broken, brokenText]]);
   await page.evaluate(() => (location.hash = '#/checklist?sid=Rep1Jobv&side=white'));
   const item = page.locator('[data-testid="checklist-study"][data-study="Rep1Jobv"][data-side="white"]').getByTestId('checklist-line').first();
+  await selectLine(item);
   const box = item.getByTestId('checklist-lessons');
   await expect(box.getByTestId('checklist-lessons-new')).toHaveText('1 new');
   // Before the lines and the idea cards.
   const folds = await item.locator('details.checklist-branch').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')));
   expect(folds.indexOf('checklist-lessons')).toBeLessThan(folds.indexOf('checklist-branch'));
+  await box.locator('summary').click();
   await box.getByRole('link', { name: 'The bishop goes out first' }).click();
   const lesson = page.getByTestId('lesson');
   await expect(lesson).toHaveAttribute('data-step', '0');

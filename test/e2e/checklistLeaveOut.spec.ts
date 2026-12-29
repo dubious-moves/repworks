@@ -18,7 +18,7 @@ import { makeUci } from 'chessops/util';
 import { lineToUci, planPicks, readPickStudy } from '../../scripts/checklist-pick-lib.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
 import type { FakeGit } from '../support/fakeGit.ts';
-import { clickSquare } from './board.ts';
+import { clickSquare, selectLine } from './board.ts';
 import { fakeExplorer, lichessLogin, serveExplorer } from './explorer.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
@@ -79,6 +79,7 @@ test('a line leaving out 2.Nf3: its lines and its drill without it; the checklis
   const lines = section.getByTestId('checklist-line');
   await expect(lines).toHaveCount(2);
   const first = lines.nth(0);
+  await selectLine(first);
   await expect(first.locator('.checklist-line')).toHaveText(/^1\. e4 c5\s*$/);
   await expect(first.getByTestId('checklist-branch-count')).toHaveText('0/3');
   await expect(first.getByTestId('checklist-leaveout')).toHaveCount(0);
@@ -174,6 +175,7 @@ test('2...Nf6 left out as the next move alone: the line with ...Nf6 at move 3 st
 
   await page.evaluate((sid) => (location.hash = `#/checklist?sid=${sid}&side=white`), SID);
   const line = (await block(page, SID, 'white')).getByTestId('checklist-line');
+  await selectLine(line);
   const count = line.getByTestId('checklist-branch-count');
   await expect(count).toHaveText('0/3');
   const fold = line.getByTestId('checklist-leaveout-fold');

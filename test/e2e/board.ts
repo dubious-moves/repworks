@@ -1,5 +1,5 @@
 // Driving the board and the chapter view from Playwright.
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** The middle of a square on screen, the board seen from `orientation`. */
 export async function square(page: Page, name: string, orientation: 'white' | 'black'): Promise<{ x: number; y: number }> {
@@ -107,4 +107,15 @@ export async function comment(page: Page, text: string) {
   await page.getByRole('dialog').getByRole('textbox').fill(text);
   await page.getByRole('dialog').getByRole('button', { name: 'Save' }).click();
   await page.getByRole('dialog').waitFor({ state: 'detached' });
+}
+
+/** A checklist line selected (§5.340), so that its options are shown; one that is stays so. */
+export async function selectLine(line: Locator): Promise<void> {
+  const head = line.locator('.checklist-line-head');
+  // The line the page was opened at is selected by the page itself, a moment after it is drawn: a click just before that would close it again.
+  await expect(async () => {
+    if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+    await expect(head).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 });
+  }).toPass();
+  await expect(line.getByTestId('checklist-options')).toBeVisible();
 }

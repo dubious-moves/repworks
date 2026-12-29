@@ -2926,13 +2926,15 @@ Checked in headless Chromium at a phone's size and a desktop's; not on your phon
 - [ ] The home's Today has a Storm row.
 - [ ] The idea cards' buttons on the phone have no "(Space)" or numbers; Show and grade's still have theirs, for the ring.
 
-### One line's lessons open on the checklist (PLAN.md §5.328, 2026-12-24)
+### A checklist line's options only while it is selected, its end on a board (PLAN.md §5.340, 2026-12-29)
 
-Checked in headless Chromium at a phone's size and a desktop's; not on your phone.
+Checked in headless Chromium at a phone's size and a desktop's on a copy of your data; not on your devices.
 
-- [ ] The checklist opens with the lessons of one line unfolded, the one you are working on; the other lines say how many are new. Is it the
-  right line, and is one tap for another line's lessons fine?
-- [ ] Open or close a line's lessons, watch one, come back: they are as you left them.
+- [ ] Tap a line's name, moves or board: its options open under it, and the line selected before closes. The line you tapped stays under your finger.
+- [ ] The board at the right shows the line's end; hover a move, or tap it on the phone, for the position there. Is the board the right size on both?
+- [ ] No line is selected when you first open the checklist. Would you rather have the line you are working on selected by itself?
+- [ ] A line not selected says nothing of what is due in it. Do you miss that in the list?
+- [ ] Select a line, open its lessons, watch one, come back: the line is selected and its lessons are as you left them.
 
 ### Lessons by chapter (§5.320, 2026-12-23)
 

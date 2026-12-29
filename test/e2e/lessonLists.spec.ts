@@ -13,6 +13,7 @@ import { formatEvent, type KnownEvent } from '../../src/core/progress/events.ts'
 import { positionOf } from '../../src/core/storm/walk.ts';
 import { AFTER_E6, LESSON_CID, LESSON_LINE, LESSON_SID, lessonText } from '../support/lessonFixture.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
+import { selectLine } from './board.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
 
@@ -69,6 +70,7 @@ async function setUp(page: Page, more: [string, string][] = []) {
 }
 
 const go = (page: Page, hash: string) => page.evaluate((h) => (location.hash = h), hash);
+const lineAt = (page: Page, line: string) => page.locator(`[data-line="${lineToUci(line).join(' ')}"]`);
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 
 test('the home counts the next line’s new lessons and opens it; the study’s list by chapter, the one he works in open', async ({ page }) => {
@@ -98,7 +100,7 @@ test('the home counts the next line’s new lessons and opens it; the study’s 
   await go(page, '#/');
   await row.getByRole('link').click();
   await expect(page).toHaveURL(/#\/checklist\?sid=Rep1Jobv&side=white&line=b1c3,e7e5,g1f3$/);
-  const line = page.locator('.checklist-lines li.opened-at');
+  const line = page.locator('.checklist-lines li.selected');
   await expect(line).toHaveCount(1);
   await expect(line).toHaveAttribute('data-line', 'b1c3 e7e5 g1f3');
   await expect(line).toBeInViewport();
@@ -135,8 +137,10 @@ test('a lesson across chapters: first on the study’s list, in a part of its ow
 
   // On the checklist: each line's own lessons, never this one.
   await go(page, `#/checklist?sid=${LESSON_SID}&side=white&line=b1c3,e7e5,g1f3`);
-  const line = page.locator('.checklist-lines li.opened-at');
+  const line = page.locator('.checklist-lines li.selected');
   await expect(line.getByTestId('lesson-row')).toHaveCount(2);
+  for (const l of [WON, LINE_C5, LINE_E5]) await selectLine(lineAt(page, l));
+  await expect(page.getByTestId('checklist-lessons')).toHaveCount(3);
   await expect(page.locator('.checklist-lines [data-lesson="idea-00-all"]')).toHaveCount(0);
 
   // On the study page: its own part, first, open while no lesson has been opened.
@@ -164,8 +168,10 @@ test('from a long checklist and back (§5.326): a lesson opens at its top, and t
   // A window lower than the list, its middle line well down the page and more below it; its other lesson keeps its fold open.
   await page.setViewportSize({ width: isMobile ? 412 : 1100, height: 420 });
   await go(page, `#/checklist?sid=${LESSON_SID}&side=white`);
-  const line = page.locator(`[data-line="${lineToUci(LINE_E5).join(' ')}"]`);
+  const line = lineAt(page, LINE_E5);
   const link = line.getByRole('link', { name: 'The knight before the d-pawn' });
+  await selectLine(line);
+  await line.getByTestId('checklist-lessons').locator('summary').click();
   await expect(link).toBeVisible();
   await line.evaluate((e) => e.scrollIntoView());
   const scrolled = () => page.evaluate(() => Math.round(window.scrollY));
@@ -184,41 +190,85 @@ test('from a long checklist and back (§5.326): a lesson opens at its top, and t
   await expect.poll(async () => Math.abs((await top()) - was)).toBeLessThanOrEqual(2);
 });
 
-test('the checklist opens the lessons of one line only (§5.328), the first with any to watch or the one it was opened at; what he opens or closes stays so', async ({ page }) => {
+test('only the line selected shows its options (§5.340); selected again it closes, another takes its place, and it stays so in this tab', async ({ page, isMobile }) => {
   await setUp(page);
+  await page.setViewportSize({ width: isMobile ? 412 : 1100, height: 420 });
   await go(page, `#/checklist?sid=${LESSON_SID}&side=white`);
-  const fold = (line: string) => page.locator(`[data-line="${lineToUci(line).join(' ')}"]`).getByTestId('checklist-lessons');
-  const open = async (...lines: string[]) => {
-    for (const l of [WON, LINE_E5, LINE_C5]) await expect(fold(l), l).toHaveJSProperty('open', lines.includes(l));
+  const options = page.locator('[data-testid="checklist-options"]:visible');
+  const shown = async (line?: string) => {
+    await expect(options).toHaveCount(line ? 1 : 0);
+    for (const l of [WON, LINE_E5, LINE_C5]) {
+      await expect(lineAt(page, l).locator('.checklist-line-head'), l).toHaveAttribute('aria-expanded', String(l === line));
+      if (l === line) await expect(lineAt(page, l).getByTestId('checklist-options')).toBeVisible();
+    }
   };
-  // The first line is finished; the others' heads still say what waits there.
-  await open(LINE_E5);
-  await expect(fold(LINE_C5).getByTestId('checklist-lessons-new')).toHaveText('1 new');
-  await expect(page.getByTestId('checklist-lessons').locator('[data-testid="lesson-row"]:visible')).toHaveCount(2);
+  // None is selected yet; every line has its end on a small board at its right.
+  await expect(page.getByTestId('checklist-line')).toHaveCount(3);
+  await shown();
+  for (const l of [WON, LINE_E5, LINE_C5]) {
+    const [text, board] = [await lineAt(page, l).locator('.checklist-line').boundingBox(), await lineAt(page, l).getByTestId('checklist-preview').boundingBox()];
+    expect(board!.x).toBeGreaterThanOrEqual(text!.x + text!.width);
+    expect(board!.width).toBeGreaterThan(100);
+  }
+  await noSideScroll(page);
 
-  // One tap opens another, and a lesson watched from it leaves it open; the one he closes stays closed.
-  await fold(LINE_C5).locator('summary').click();
-  await open(LINE_E5, LINE_C5);
-  await fold(LINE_E5).locator('summary').click();
-  await open(LINE_C5);
-  await fold(LINE_C5).getByRole('link', { name: 'Push past the c-pawn' }).click();
+  // Its name selects a line; another, further down, takes its place and stays where it was tapped.
+  await lineAt(page, WON).locator('.checklist-line-head').click();
+  await shown(WON);
+  await noSideScroll(page);
+  const e5 = lineAt(page, LINE_E5);
+  await e5.evaluate((e) => scrollBy(0, e.getBoundingClientRect().top - 100));
+  const was = (await e5.boundingBox())!.y;
+  await e5.locator('.checklist-line-head').click();
+  await shown(LINE_E5);
+  await expect.poll(async () => Math.abs((await e5.boundingBox())!.y - was)).toBeLessThanOrEqual(2);
+  await expect(e5.getByTestId('checklist-lessons-new')).toHaveText('2 new');
+  await expect(e5.getByTestId('checklist-lessons')).toHaveJSProperty('open', false);
+
+  // A move selects its line too, and never closes it; the board does, as the name.
+  const c5 = lineAt(page, LINE_C5);
+  await c5.locator('.checklist-move').first().click();
+  await shown(LINE_C5);
+  await c5.locator('.checklist-move').nth(1).click();
+  await shown(LINE_C5);
+  await c5.locator('.checklist-item-board').click();
+  await shown();
+  await c5.locator('.checklist-item-board').click();
+  await shown(LINE_C5);
+
+  // A fold opened stays open, and the line selected, over a lesson watched, a reload and another line looked at.
+  const fold = c5.getByTestId('checklist-lessons');
+  await fold.locator('summary').click();
+  await fold.getByRole('link', { name: 'Push past the c-pawn' }).click();
   await page.getByTestId('lesson-next').click();
   await expect(page.getByTestId('lesson-done')).toBeVisible();
   await page.locator('a.back').first().click();
-  await open(LINE_C5);
+  await shown(LINE_C5);
+  await expect(fold).toHaveJSProperty('open', true);
   await page.reload();
-  await open(LINE_C5);
-  await fold(LINE_E5).locator('summary').click();
-  await open(LINE_E5, LINE_C5);
+  await shown(LINE_C5);
+  await expect(fold).toHaveJSProperty('open', true);
+  await e5.locator('.checklist-line-head').click();
+  await shown(LINE_E5);
+  await c5.locator('.checklist-line-head').click();
+  await shown(LINE_C5);
+  await expect(fold).toHaveJSProperty('open', true);
 });
 
-test('the checklist opened at a line (§5.328): its lessons open, not the first line’s', async ({ page }) => {
+test('the checklist opened at a line (§5.340): that line selected and its lessons open, another’s folded; back at it, the line he had selected', async ({ page }) => {
   await setUp(page);
   await go(page, `#/checklist?sid=${LESSON_SID}&side=white&line=${lineToUci(LINE_C5).join(',')}`);
-  const fold = (line: string) => page.locator(`[data-line="${lineToUci(line).join(' ')}"]`).getByTestId('checklist-lessons');
-  await expect(fold(LINE_C5)).toHaveJSProperty('open', true);
-  await expect(fold(LINE_E5)).toHaveJSProperty('open', false);
-  await expect(fold(WON)).toHaveJSProperty('open', false);
+  const lessons = (line: string) => lineAt(page, line).getByTestId('checklist-lessons');
+  await expect(page.locator('.checklist-lines li.selected')).toHaveAttribute('data-line', lineToUci(LINE_C5).join(' '));
+  await expect(lessons(LINE_C5)).toHaveJSProperty('open', true);
+  await expect(page.getByTestId('checklist-options')).toHaveCount(1);
+  await selectLine(lineAt(page, LINE_E5));
+  await expect(lessons(LINE_E5)).toHaveJSProperty('open', false);
+  await lessons(LINE_E5).locator('summary').click();
+  await lessons(LINE_E5).getByRole('link', { name: 'Then d4 at once' }).click();
+  await expect(page.getByTestId('lesson')).toBeVisible();
+  await page.locator('a.back').first().click();
+  await expect(page.locator('.checklist-lines li.selected')).toHaveAttribute('data-line', lineToUci(LINE_E5).join(' '));
 });
 
 test('the next lesson at a lesson’s end (§5.329): the checklist line’s own, in its playing order, to the last; one page for ←', async ({ page }) => {
@@ -228,7 +278,7 @@ test('the next lesson at a lesson’s end (§5.329): the checklist line’s own,
   ]);
   const at = `#/checklist?sid=${LESSON_SID}&side=white&line=${lineToUci(LINE_E5).join(',')}`;
   await go(page, at);
-  const line = page.locator('.checklist-lines li.opened-at');
+  const line = page.locator('.checklist-lines li.selected');
   // The order's first, then the ones it doesn't name.
   await expect(line.locator('[data-lesson] a')).toHaveText(['Then d4 at once', 'The knight before the d-pawn', 'The bishop looks at f7']);
   await line.getByRole('link', { name: 'Then d4 at once' }).click();

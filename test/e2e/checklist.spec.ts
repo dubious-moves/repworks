@@ -27,7 +27,7 @@ import { parseSan } from 'chessops/san';
 import { makeUci } from 'chessops/util';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
 import type { FakeGit } from '../support/fakeGit.ts';
-import { clickSquare, square, studyMenu } from './board.ts';
+import { clickSquare, selectLine, square, studyMenu } from './board.ts';
 import { fakeEngine, SLOW } from './engine.ts';
 import { fakeExplorer, lichessLogin, serveExplorer, type FakeExplorer } from './explorer.ts';
 import { serveGithub, world } from './github.ts';
@@ -135,11 +135,14 @@ test('a checklist made on its page, a line drilled at Easy through its lead-up a
   await expect(lines.nth(0).getByRole('button', { name: 'Medium' })).toBeDisabled();
   await expect(section.getByTestId('checklist-progress')).toHaveText('0%');
 
-  // A move hovered (or tapped, on a phone): its position on the small board.
+  // Each line's end on a small board at its right; a move hovered (or tapped, on a phone): its position there.
+  await expect(lines.nth(0).getByTestId('checklist-preview')).toHaveAttribute('data-fen', fenOf(LINE));
+  await expect(lines.nth(1).getByTestId('checklist-preview')).toHaveAttribute('data-fen', fenOf(ALAPIN));
   const nf3 = lines.nth(0).locator('.checklist-move').nth(2);
   if (test.info().project.name === 'phone') await nf3.click();
   else await nf3.hover();
   await expect(lines.nth(0).getByTestId('checklist-preview')).toHaveAttribute('data-fen', fenOf(['e4', 'c5', 'Nf3']));
+  await expect(lines.nth(1).getByTestId('checklist-preview')).toHaveAttribute('data-fen', fenOf(ALAPIN));
 
   await lines.nth(0).getByRole('button', { name: 'Easy' }).click();
   await expect(page).toHaveURL(new RegExp(`#/checklist/Rep0Najd\\?side=black&line=${ucis(LINE).join(',')}&preset=easy$`));
@@ -467,6 +470,7 @@ test('a drill lost kept as a failed line; its Retry lost (two tries), then won: 
     // On the checklist, under the Alapin: Easy, lost at 4...Na5, one try.
     await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
     section = await block(page);
+    await selectLine(alapin());
     const failed = () => alapin().getByTestId('checklist-failed-line');
     await expect(failed()).toHaveCount(1);
     await expect(failed()).toContainText(/Easy lost at 4…Na5 · 1 try/);
@@ -556,6 +560,7 @@ test('a mistake saved from a checklist drill’s review is kept under its line: 
     const alapin = () => section.getByTestId('checklist-line').filter({ hasText: 'Alapin' });
     await expect(alapin().locator('.checklist-line')).toHaveText(/^1\. e4 c5 2\. c3 Nf6/);
     // No mistake saved yet: no fold.
+    await selectLine(alapin());
     await expect(alapin().getByTestId('checklist-mistakes')).toHaveCount(0);
     await alapin().getByRole('button', { name: 'Easy' }).click();
     const drill = page.getByTestId('checklist-drill');
@@ -588,6 +593,7 @@ test('a mistake saved from a checklist drill’s review is kept under its line: 
     // On the checklist the line carries it: a fold, collapsed, 0 of 1 learned.
     await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
     section = await block(page);
+    await selectLine(alapin());
     const fold = alapin().getByTestId('checklist-mistakes');
     await expect(fold).toHaveCount(1);
     await expect(fold).not.toHaveAttribute('open', '');
@@ -597,7 +603,10 @@ test('a mistake saved from a checklist drill’s review is kept under its line: 
     await expect(fold.getByTestId('checklist-mistakes-levels')).toContainText('Easy');
     await expect(fold.getByTestId('checklist-mistakes-list')).toContainText('Na5');
     // Another line has none.
-    await expect(section.getByTestId('checklist-line').filter({ hasNotText: 'Alapin' }).getByTestId('checklist-mistakes')).toHaveCount(0);
+    const other = section.getByTestId('checklist-line').filter({ hasNotText: 'Alapin' });
+    await selectLine(other);
+    await expect(other.getByTestId('checklist-mistakes')).toHaveCount(0);
+    await selectLine(alapin());
 
     // Reviewed apart: its own session over the line's cards, the card dealt past the daily limit.
     await fold.getByTestId('checklist-mistakes-train').click();
@@ -667,6 +676,7 @@ test('a sequence made in a checklist drill’s review is kept under its line, as
     const alapin = () => section.getByTestId('checklist-line').filter({ hasText: 'Alapin' });
     await expect(alapin().locator('.checklist-line')).toHaveText(/^1\. e4 c5 2\. c3 Nf6/);
     // No mistake saved yet: no fold.
+    await selectLine(alapin());
     await expect(alapin().getByTestId('checklist-mistakes')).toHaveCount(0);
     await alapin().getByRole('button', { name: 'Easy' }).click();
     const drill = page.getByTestId('checklist-drill');
@@ -706,11 +716,15 @@ test('a sequence made in a checklist drill’s review is kept under its line, as
     // On the checklist the line carries it: its fold, 0 of 1 learned.
     await page.evaluate(() => (location.hash = '#/checklist?sid=Rep0Najd&side=black'));
     section = await block(page);
+    await selectLine(alapin());
     const fold = alapin().getByTestId('checklist-mistakes');
     await expect(fold.getByTestId('checklist-mistakes-count')).toHaveText('0/1');
     await fold.locator('summary').click();
     await expect(fold.getByTestId('checklist-mistakes-list')).toContainText('tactic from 4…');
-    await expect(section.getByTestId('checklist-line').filter({ hasNotText: 'Alapin' }).getByTestId('checklist-mistakes')).toHaveCount(0);
+    const other = section.getByTestId('checklist-line').filter({ hasNotText: 'Alapin' });
+    await selectLine(other);
+    await expect(other.getByTestId('checklist-mistakes')).toHaveCount(0);
+    await selectLine(alapin());
     await sync(page);
     const saved = progress(git).split('\n').filter((l) => l.includes('"k":"saved"')).map((l) => JSON.parse(l) as { item?: Record<string, unknown> });
     expect(saved.map((e) => [e.item?.['kind'], e.item?.['sequence'], typeof e.item?.['checklist'], e.item?.['preset']])).toEqual([['tactic', true, 'string', 'easy']]);

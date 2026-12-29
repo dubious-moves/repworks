@@ -15,7 +15,7 @@ import { formatEvent, type KnownEvent } from '../../src/core/progress/events.ts'
 import { repertoireCard } from '../../src/core/progress/cards.ts';
 import { writeReplyFile } from '../../src/core/repertoire/replyFile.ts';
 import { REPO, TOKEN } from '../support/syncWorld.ts';
-import { clickSquare } from './board.ts';
+import { clickSquare, selectLine } from './board.ts';
 import { serveGithub, world } from './github.ts';
 import { serveSite, type SiteServer } from './server.ts';
 
@@ -117,8 +117,10 @@ test('ten games from move 1: the checklist’s Test, a misclick, a miss, the sco
   await expect(lines).toHaveCount(2);
   const [d5, c5] = [lines.nth(0), lines.nth(1)];
   await expect(d5.getByTestId('checklist-test')).toBeEnabled();
+  await selectLine(d5);
   await expect(d5.getByTestId('checklist-known')).toHaveText('You know 100% of what you meet here');
   await expect(c5.getByTestId('checklist-test')).toBeDisabled();
+  await selectLine(c5);
   await expect(c5.getByTestId('checklist-known')).toHaveText('You know 0% of what you meet here');
   await expect(page.getByTestId('study-known')).toHaveText(/^You know \d\d% of what you meet in all of 1\. Nc3 test\.$/);
   await expect(page.getByTestId('checklist-tested')).toHaveCount(0);

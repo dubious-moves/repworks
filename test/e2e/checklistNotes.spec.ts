@@ -9,7 +9,7 @@ import { lineToUci, planPicks, readPickStudy } from '../../scripts/checklist-pic
 import { FakeGit } from '../support/fakeGit.ts';
 import { FakeGithub } from '../support/fakeGithub.ts';
 import { fixtureFiles, REPO, TOKEN } from '../support/syncWorld.ts';
-import { studyMenu } from './board.ts';
+import { selectLine, studyMenu } from './board.ts';
 import { serveGithub } from './github.ts';
 import { walkOnce } from './prefs.ts';
 import { serveSite, type SiteServer } from './server.ts';
@@ -63,6 +63,7 @@ test('a checklist line reaching lines by a note counts them, says where they com
   await expect(items).toHaveCount(2);
   // 2. Nf3: its own two lines (3. d4 into the note, 3. Bb5), and the two below the note's home.
   const nf3 = items.nth(0);
+  await selectLine(nf3);
   const lines = nf3.getByTestId('checklist-branch');
   await expect(lines.getByTestId('checklist-branch-count')).toHaveText('0/4');
   await expect(lines.getByTestId('checklist-branch-left')).toHaveText('4 to learn');
@@ -74,12 +75,14 @@ test('a checklist line reaching lines by a note counts them, says where they com
   await expect(note).toContainText(/2 lines, \d+ positions from checklist line 2/);
   await expect(note).toContainText('…3. d4 cxd4 4. Nxd4 → …2. d4 cxd4 3. Nf3 Nc6 4. Nxd4');
   // The home's own checklist line: its lines are its own, no note to say.
+  await selectLine(items.nth(1));
   const home = items.nth(1).getByTestId('checklist-branch');
   await expect(home.getByTestId('checklist-branch-count')).toHaveText('0/3');
   await home.locator('summary').click();
   await expect(home.getByTestId('checklist-branch-noted')).toHaveCount(0);
 
   // The card past the note, after 5. Nc3, is 2. Nf3's by its own position: no link.
+  await selectLine(nf3);
   const ideas = nf3.getByTestId('checklist-ideas');
   await expect(ideas.getByTestId('checklist-ideas-count')).toHaveText('0/1');
   await ideas.locator('summary').click();
