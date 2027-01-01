@@ -31,7 +31,7 @@ import { parseIdeaLinks, type IdeaLink } from '../core/ideas/links.ts';
 import { parseMinedPuzzles, type MinedPuzzle } from '../core/puzzles/mined.ts';
 import { parseLesson, type Lesson } from '../core/lessons/lesson.ts';
 import { parseLessonOrder, type LineOrder } from '../core/lessons/order.ts';
-import { cardLine, drillLines, retryLines, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
+import { cardLine, drillLines, retryLines, settled, todaysMistakes, type Mistake } from '../core/train/mistakes.ts';
 import { pinsOf, type PinState } from '../core/train/pins.ts';
 import { alternativesOf } from '../core/train/alternatives.ts';
 import { lineMarksOf, markLines } from '../core/train/paused.ts';
@@ -117,6 +117,9 @@ const whyRead = new Map<string, { text: string; read: ReturnType<typeof parseWhy
 const lessonRead = new Map<string, { text: string; read: ReturnType<typeof parseLesson> }>();
 
 export async function loadTraining(store: IdbStore): Promise<TrainData> {
+  // The events not sent before the files: a sync that ends between the two moves them from the one to
+  // the other, and read the other way round they were in neither. Read twice, they count once (§5.341).
+  const unsent = await store.unsentEvents();
   const files = await store.read((p) => p.startsWith('studies/') || p.startsWith('progress/') || p.startsWith('priority/') || p.startsWith('idea-links/') || p.startsWith('puzzles/') || p.startsWith('replies/') || p.startsWith('why/') || p.startsWith('lessons/') || p.startsWith('lesson-order/') || p === SETTINGS_FILE);
   const settings = trainSettings(files.get(SETTINGS_FILE));
 
@@ -214,7 +217,7 @@ export async function loadTraining(store: IdbStore): Promise<TrainData> {
   const replay = new Replay(params);
   replay.add(readProgress(files).events);
   const device = await store.device();
-  if (device) replay.add(toDeviceEvents(device.id, parseLog((await store.unsentEvents()).map((e) => e.raw).join('\n')).lines));
+  if (device) replay.add(toDeviceEvents(device.id, parseLog(unsent.map((e) => e.raw).join('\n')).lines));
   const eventsOf = (card: string) => replay.eventsOf(card);
   // Paused and must-learn lines (§5.70) are marked on the index the queue, the plan and the list read.
   const marked = markLines(combineIndex(indexing), lineMarksOf(replay.states.keys(), eventsOf));
@@ -274,6 +277,12 @@ export function mistakesOf(data: TrainData, now: number): Mistake[] {
   return todaysMistakes(data.index, data.eventsOf, dayOf(now));
 }
 
+/** The day's mistakes Retry and Drill ask (§5.341): all, or those not yet right twice in a row. */
+export function mistakesToRetry(data: TrainData, now: number): Mistake[] {
+  const all = mistakesOf(data, now);
+  return trainPrefs.value.skipSettled ? all.filter((m) => !settled(m)) : all;
+}
+
 /** Pinned cards still in the repertoire, and those due now. */
 export function pinnedOf(data: TrainData, now: number): { pinned: CardId[]; due: CardId[] } {
   const pinned = [...data.pins].filter(([card, p]) => p.pinned && data.index.cards.has(card as CardId)).map(([card]) => card as CardId);
@@ -309,15 +318,25 @@ export function applyPace(): void {
 }
 
 /**
+ * A drill of some of its moves only (§5.341): those missed in the one before, retried once more.
+ * In no address: a reload starts the whole drill again.
+ */
+interface Only {
+  only?: CardId[];
+}
+/** A session's kind as its address has it: what the one left is known by. */
+const sessionKey = (of: SessionKind): string => JSON.stringify(of, (k, v: unknown) => (k === 'only' ? undefined : v));
+
+/**
  * What a session walks: today's queue (everything, or one study), or the day's mistakes, retried
  * from their lines' start or drilled from the lead-in, or the pinned mistakes (due, or all).
  */
 export type SessionKind =
   | { kind: 'queue'; scope?: string }
   | { kind: 'show'; scope?: string }
-  | { kind: 'retry' }
-  | { kind: 'drill' }
-  | { kind: 'pinned'; all: boolean }
+  | ({ kind: 'retry' } & Only)
+  | ({ kind: 'drill' } & Only)
+  | ({ kind: 'pinned'; all: boolean } & Only)
   /** A line picked from the list (§5.16): every own move asked; due ones graded, new ones taught. */
   | { kind: 'line'; sid: string; cid: string; at: string[] }
   /** A chapter's lines with new moves, learned past the daily limit (§5.16). */
@@ -327,7 +346,7 @@ export type SessionKind =
   /** A checklist line's lines (§5.267): every line of the study's side through its end, due moves reviewed and new lines learned. */
   | { kind: 'branch'; sid: string; side: 'white' | 'black'; line: string[]; all?: true }
   /** The moves missed in the latest final test of a checklist line, or of everything learned (§5.321), drilled; nothing graded. */
-  | { kind: 'missed'; sid: string; side: 'white' | 'black'; line?: string[] }
+  | ({ kind: 'missed'; sid: string; side: 'white' | 'black'; line?: string[] } & Only)
   /** Difficult lines (§5.124): the lines through difficult moves, asked due or not; only due moves graded. */
   | { kind: 'difficult' }
   /** The Interactive view (§5.10): a chapter's line through a move, every own move asked, nothing recorded. */
@@ -402,6 +421,8 @@ export interface SessionView {
   /** Moves asked and answered, and how many right first time (retry and drill record no reviews). */
   answers: number;
   right: number;
+  /** The moves not right first time, in the order met: a drill's end offers them once more (§5.341). */
+  failed: CardId[];
   done?: Summary;
   /** Bumped on every effect, so the board is set again even when its position is the same. */
   tick: number;
@@ -613,8 +634,9 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
   twinHold.value = false;
   recordEvent = record;
   // Taken up again from the study (§5.15), or a new session: either way nothing is left waiting.
-  const key = JSON.stringify(of);
-  const resume = resuming === key ? left.peek() : undefined;
+  const resume = resuming === sessionKey(of) ? left.peek() : undefined;
+  // A round of the missed ones is taken up as that round: its address doesn't name them.
+  if (resume) of = resume.of;
   resuming = undefined;
   setLeft(undefined);
   answered = new Set(resume?.answered);
@@ -661,10 +683,16 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
     }
     plan = (of.all ? branchAllPlan : branchPlan)(data.index, data.states, data.settings, dayOf(now), cl.lines, branchStudyScope(cl, of.sid), trainPrefs.peek().reviewOrder === 'priority' ? data.rankOf : undefined, cl);
   }
-  else if (of.kind === 'missed') plan = { lines: drillLines(testMissesOf(data, of)) };
+  else if ('only' in of && of.only) {
+    const again = of.only.flatMap((card) => {
+      const at = cardLine(data.index, card);
+      return at ? [{ card, ...at }] : [];
+    });
+    plan = { lines: of.kind === 'retry' ? retryLines(again) : drillLines(again) };
+  } else if (of.kind === 'missed') plan = { lines: drillLines(testMissesOf(data, of)) };
   else if (of.kind === 'difficult') plan = difficultOf(data, now);
-  else if (of.kind === 'retry') plan = { lines: retryLines(mistakesOf(data, Date.now())) };
-  else if (of.kind === 'drill') plan = { lines: drillLines(mistakesOf(data, Date.now())) };
+  else if (of.kind === 'retry') plan = { lines: retryLines(mistakesToRetry(data, Date.now())) };
+  else if (of.kind === 'drill') plan = { lines: drillLines(mistakesToRetry(data, Date.now())) };
   else {
     const { pinned, due } = pinnedOf(data, now);
     const cards = of.all ? pinned : due;
@@ -699,7 +727,7 @@ export async function startSession(store: IdbStore, record: (event: Parameters<I
   });
   trainer = t;
   shower = of.kind === 'show' ? new ShowGrade(t, speech.peek() ? { speech: true } : {}) : undefined;
-  const view: SessionView = { of, selfGrade: of.kind === 'show', data, plan, side: 'white', path: [], phase: 'ready', number: 0, total: plan.lines.length, dueLeft: 0, newLeft: 0, answers: 0, right: 0, tick: 0 };
+  const view: SessionView = { of, selfGrade: of.kind === 'show', data, plan, side: 'white', path: [], phase: 'ready', number: 0, total: plan.lines.length, dueLeft: 0, newLeft: 0, answers: 0, right: 0, failed: [], tick: 0 };
   const listed = scope ?? (of.kind === 'line' || of.kind === 'learn' || of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed' ? of.sid : undefined);
   if (listed !== undefined) view.scope = listed;
   session.value = view;
@@ -975,7 +1003,7 @@ let away: { key: string; entry: string } | undefined;
 export function leaveSession(entry: string): void {
   const s = session.peek();
   if (!s) return endSession();
-  away = { key: JSON.stringify(s.of), entry };
+  away = { key: sessionKey(s.of), entry };
 }
 
 /**
@@ -986,7 +1014,7 @@ export function resumeSession(of: SessionKind, entry: string): boolean {
   const was = away;
   away = undefined;
   const s = session.peek();
-  if (!was || !s || was.key !== JSON.stringify(of) || was.key !== JSON.stringify(s.of) || was.entry !== entry) {
+  if (!was || !s || was.key !== sessionKey(of) || was.key !== sessionKey(s.of) || was.entry !== entry) {
     if (was) endSession();
     return false;
   }
@@ -1154,10 +1182,13 @@ function apply(t: Trainer, effects: readonly ShowGradeEffect[], always = false):
         if (e.ok) {
           next.right++;
           if (isGraded(s.of)) delete next.missed;
-        } else if (isGraded(s.of) && !pinned(s, e.card)) next.missed = e.card;
-        // A drill answer on a pinned card is recorded for the pin's steps; nothing else is.
-        if ((s.of.kind === 'drill' || s.of.kind === 'pinned') && s.data.pins.get(e.card)?.pinned) {
-          void recordEvent?.({ t: new Date().toISOString(), k: 'drill', card: e.card, ok: e.ok });
+        } else {
+          next.failed = [...next.failed, e.card];
+          if (isGraded(s.of) && !pinned(s, e.card)) next.missed = e.card;
+        }
+        // Retry's and Drill's answers are kept for the mistake's streak (§5.341), a drill's for its pin's steps too.
+        if (s.of.kind === 'retry' || s.of.kind === 'drill' || s.of.kind === 'pinned') {
+          void recordEvent?.({ t: new Date().toISOString(), k: s.of.kind === 'retry' ? 'retry' : 'drill', card: e.card, ok: e.ok });
         }
         break;
       case 'done':
@@ -1335,7 +1366,7 @@ export function leaveForStudy(): Mode | undefined {
 export function trainingFrom(here: { sid: string; cid: string; at: readonly string[]; kind: StudyKind }): Mode {
   const l = left.peek();
   if (l && l.of.kind !== 'play' && onLine(l, here)) {
-    resuming = JSON.stringify(l.of);
+    resuming = sessionKey(l.of);
     return sessionMode(l.of);
   }
   if (here.kind === 'repertoire' && l?.of.kind !== 'play') return { name: 'train', sid: here.sid, cid: here.cid, at: [...here.at], pick: true };

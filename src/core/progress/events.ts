@@ -49,9 +49,15 @@ export interface UnpinEvent extends Base {
   k: 'unpin';
   card: string;
 }
-/** A drill answer on a pinned card: `ok` when right first time. */
+/** An answer in "Drill" or a drill of the pins: `ok` when right first time. Counted by a pin (§5.8) and by a mistake's retries (§5.341). */
 export interface DrillEvent extends Base {
   k: 'drill';
+  card: string;
+  ok: boolean;
+}
+/** An answer in "Retry" (§5.341): `ok` when right first time. A kind of its own, since a pin's steps don't count it. */
+export interface RetryEvent extends Base {
+  k: 'retry';
   card: string;
   ok: boolean;
 }
@@ -357,6 +363,7 @@ export type KnownEvent =
   | PinEvent
   | UnpinEvent
   | DrillEvent
+  | RetryEvent
   | AltEvent
   | StormEvent
   | SnapshotEvent
@@ -382,7 +389,7 @@ export type KnownEvent =
   | AnswerEvent
   | LessonEvent
   | TestEvent;
-export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'order', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer', 'lesson', 'test'] as const;
+export const KNOWN_KINDS = ['review', 'suspend', 'unsuspend', 'forget', 'taught', 'pin', 'unpin', 'drill', 'retry', 'alt', 'storm', 'snapshot', 'drop', 'relapse', 'plan', 'idea', 'dismiss', 'saved', 'played', 'practice', 'line', 'note', 'checklist', 'pick', 'order', 'rank', 'cscore', 'cdrill', 'cgoal', 'grade', 'failed', 'answer', 'lesson', 'test'] as const;
 
 /** A line as read. `event` is set for the kinds this code knows; `raw` is always the line itself. */
 export interface LogLine {
@@ -469,10 +476,11 @@ function knownEvent(o: Record<string, unknown>): KnownEvent | string {
       return { ...base, k: 'pin' };
     case 'unpin':
       return { ...base, k: 'unpin' };
-    case 'drill': {
+    case 'drill':
+    case 'retry': {
       const ok = o['ok'];
       if (typeof ok !== 'boolean') return 'ok must be true or false';
-      return { ...base, k: 'drill', ok };
+      return { ...base, k: o['k'], ok };
     }
     case 'alt': {
       const on = o['on'];
@@ -775,7 +783,7 @@ export function formatEvent(event: KnownEvent): string {
     if (event.w !== undefined) o['w'] = event.w;
     if (event.h !== undefined) o['h'] = event.h;
   }
-  if (event.k === 'drill') o['ok'] = event.ok;
+  if (event.k === 'drill' || event.k === 'retry') o['ok'] = event.ok;
   if (event.k === 'alt') o['on'] = event.on;
   if (event.k === 'snapshot') {
     Object.assign(o, { st: event.st, stab: event.stab, diff: event.diff, reps: event.reps, lapses: event.lapses, sched: event.sched, last: event.last });

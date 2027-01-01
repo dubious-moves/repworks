@@ -417,8 +417,9 @@ test('mistakes: fail a move, pin it, see it, retry and drill it with nothing gra
   await page.goto(`${site.url}#/mistakes`);
   await expect(page.getByRole('region', { name: 'Pinned' }).locator('li')).toContainText('1 of 3 clean');
   await page.locator('.chip').click();
-  await expect.poll(() => pushed(git).map((e) => e['k'])).toEqual(['review', 'pin', 'drill']);
-  expect(pushed(git)[2]).toMatchObject({ card: C5, ok: true });
+  await expect.poll(() => pushed(git).map((e) => e['k'])).toEqual(['review', 'pin', 'retry', 'drill']);
+  // The retry counts for the mistake (§5.341), not for the pin.
+  expect(pushed(git)[3]).toMatchObject({ card: C5, ok: true });
 });
 
 test('mistakes: a mistake not pinned can be pinned while it is retried (§5.110)', async ({ page }) => {
@@ -436,7 +437,7 @@ test('mistakes: a mistake not pinned can be pinned while it is retried (§5.110)
   await play(page, 'c7', 'c5');
   await expect(page.getByRole('region', { name: 'Session done' })).toContainText('1 move, 1 right first time');
   await page.locator('.chip').click();
-  await expect.poll(() => pushed(git).map((e) => e['k'])).toEqual(['review', 'pin']);
+  await expect.poll(() => pushed(git).map((e) => e['k'])).toEqual(['review', 'pin', 'retry']);
   expect(pushed(git)[1]).toMatchObject({ card: C5 });
 });
 

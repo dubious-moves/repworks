@@ -64,11 +64,13 @@ export interface CardRow {
 /** Every card's state: every device's progress files, plus this device's events not yet sent. */
 export async function cardStates(store: IdbStore): Promise<CardRow[]> {
   const device = await store.device();
+  // Before the files: a sync that ends between the two reads moves them there (§5.341).
+  const unsent = await store.unsentEvents();
   const files = await store.read((p) => p.startsWith('progress/'));
   const { events } = readProgress(files);
   const replay = new Replay();
   replay.add(events);
-  if (device) replay.add(toDeviceEvents(device.id, parseLog((await store.unsentEvents()).map((e) => e.raw).join('\n')).lines));
+  if (device) replay.add(toDeviceEvents(device.id, parseLog(unsent.map((e) => e.raw).join('\n')).lines));
   return [...replay.states]
     .map(([card, s]) => ({ card, reviews: s.reviews, due: s.card.due, stability: s.card.stability, difficulty: s.card.difficulty, suspended: s.suspended }))
     .sort((a, b) => (a.card < b.card ? -1 : 1));

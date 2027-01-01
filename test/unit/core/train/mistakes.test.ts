@@ -11,7 +11,7 @@ import { formatEvent, parseLog, type KnownEvent } from '../../../../src/core/pro
 import { Replay, type DeviceEvent } from '../../../../src/core/progress/replay.ts';
 import { parseChapterFile } from '../../../../src/core/pgn/parse.ts';
 import { indexStudies } from '../../../../src/core/repertoire/index.ts';
-import { drillLines, retryLines, todaysMistakes } from '../../../../src/core/train/mistakes.ts';
+import { drillLines, retryLines, settled, todaysMistakes } from '../../../../src/core/train/mistakes.ts';
 import { pinOf, pinsOf, PIN_STEPS_MS } from '../../../../src/core/train/pins.ts';
 import type { Day } from '../../../../src/core/train/queue.ts';
 import { Trainer, type TrainerEffect } from '../../../../src/core/train/trainer.ts';
@@ -136,6 +136,42 @@ test('the day’s mistakes: Again reviews of the day, one per card, with the mov
       ['Bc4', ['d2d4'], false, 'e4 e5 Nf3 Nc6 Bc4 Bc5', 4],
     ],
   );
+});
+
+test('a mistake’s streak: retries and drills right in a row since it was made, from every device; a miss starts it again (§5.341)', () => {
+  const c = card('e4 e5 Nf3');
+  const streakOf = (...events: DeviceEvent[]) => {
+    const replay = new Replay();
+    replay.add(events);
+    return todaysMistakes(ix, (k) => replay.eventsOf(k), day).map((m) => [m.streak, settled(m)]);
+  };
+  const miss = ev(start + HOUR, { k: 'review', card: c, g: 1 });
+  const retry = (min: number, ok: boolean, k: 'retry' | 'drill' = 'retry', device?: string) => ev(start + HOUR + min * MIN, { k, card: c, ok }, device);
+  assert.deepEqual(streakOf(miss), [[0, false]]);
+  assert.deepEqual(streakOf(miss, retry(1, true)), [[1, false]]);
+  assert.deepEqual(streakOf(retry(2, true, 'drill', 'Phone001'), miss, retry(1, true)), [[2, true]]);
+  assert.deepEqual(streakOf(miss, retry(1, true), retry(2, false), retry(3, true)), [[1, false]]);
+  // Before the mistake, or before it was made again in training: not counted.
+  assert.deepEqual(streakOf(retry(-2, true), retry(-1, true), miss), [[0, false]]);
+  assert.deepEqual(streakOf(miss, retry(1, true), retry(2, true), ev(start + 2 * HOUR, { k: 'review', card: c, g: 1 })), [[0, false]]);
+  // Retries alone are no mistake.
+  assert.deepEqual(streakOf(retry(1, false)), []);
+});
+
+test('a retry event round-trips, is refused when malformed, and counts for no pin and no schedule (§5.341)', () => {
+  const event: KnownEvent = { v: 1, n: 1, t: '2026-10-05T10:31:00.000Z', k: 'retry', card: 'r|x|e2e4', ok: true };
+  assert.equal(formatEvent(event), '{"v":1,"n":1,"t":"2026-10-05T10:31:00.000Z","k":"retry","card":"r|x|e2e4","ok":true}');
+  assert.deepEqual(parseLog(formatEvent(event)).lines.map((l) => l.event), [event]);
+  assert.equal(parseLog(formatEvent(event).replace('true', '1')).problems.length, 1);
+  const c = card('e4');
+  const pin = ev(start, { k: 'pin', card: c });
+  assert.deepEqual(pinOf([pin, ev(start + HOUR, { k: 'retry', card: c, ok: true }), ev(start + 2 * HOUR, { k: 'retry', card: c, ok: false })]), pinOf([pin]));
+  const review = ev(start, { k: 'review', card: c, g: 1 });
+  const a = new Replay();
+  a.add([review]);
+  const b = new Replay();
+  b.add([review, ev(start + HOUR, { k: 'retry', card: c, ok: true })]);
+  assert.deepEqual(b.states.get(c), a.states.get(c));
 });
 
 function run(t: Trainer, moves: (n: number) => string) {

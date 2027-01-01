@@ -1616,6 +1616,8 @@ desktop after a sync.
   the pin due 30 minutes later on Playwright's clock, drilled, and the events `review`, `pin`,
   `drill` in the fake repo, then "1 of 3 clean").
 
+*Since §5.341 (2027-01-01): every Retry and Drill answer is kept (`retry` and `drill` events), and those right twice in a row can be left out.*
+
 #### 5.9 Show and grade
 
 A mode of the trainer (`core/train/showGrade.ts`) after lichessable's design
@@ -20087,3 +20089,23 @@ phone; they are 5,600 and 6,200 now, and the list opens in half the time.
 **Where**: `Line`, `LineOptions`, `LineBoard`, `Moves`, `selected` in `src/ui/Checklist.tsx`; `.checklist-item` in `app.css`; `currentLessonLines` is gone from `src/app/homeLessons.ts`.
 Tests: `lessonLists.spec.ts` (one line's options, the place kept, the reload; opened at a line), `checklist.spec.ts` (the boards), `storm.spec.ts` (a gather with its line closed), and
 `selectLine` in `test/e2e/board.ts` for every spec that opens a line's options. Looked at in headless Chromium on a copy of his data. Live: TESTING.md.
+
+#### 5.341 The missed ones once more, and mistakes right twice in a row (the owner, 2027-01-01, built)
+
+His words: "After retrying mistakes and completing all - add the option to retry the failed retries once more. Also, in the mistakes page - keep track of the
+mistakes that have been successfully retried twice in a row. Add the option to exclude these in retry/drill."
+
+- **"Retry the N missed moves"** at a session's end, the first button there: the moves not right first time, alone, as often as some are left. In Retry, Drill,
+  the pins and "Missed in the test" (my call: they are the same drill). Inside a session a missed move still comes back until it is right (§5.77). The round is in no
+  address: the study or the analysis board and back keeps it, a reload starts the whole session again. Retry and Drill end with a "Mistakes" button too.
+- **The streak**: each of the day's mistakes says "right once" or "✓ right twice in a row". It counts first answers, in Retry and in Drill (and the pins' drill), from every
+  device, since the mistake was made. A miss or a hint starts it again, and so does missing the move again in training; the second try after a miss doesn't count.
+- **"Leave out those right twice in a row (N)"**, a switch on the page, off at first, kept on the device (`skipSettled` in `trainPrefs`). Retry and Drill then say how many
+  they ask; with none left the page says so.
+- **The events**: Drill's answers are `drill` events for every mistake (only the pinned ones' before), Retry's a new kind, `retry` (`{"k":"retry","card":…,"ok":true}`), since a pin's
+  steps don't count a retry (§5.8). Neither touches a schedule.
+- **A reading during a sync** (found by the test): the training data read the files, then the events not sent yet, so a sync that ended between the two had its
+  events in neither, and a session started just then was planned without them. They are read the other way round now, on the debug page too.
+
+**Where**: `src/core/train/mistakes.ts` (`streak`, `settled`), `src/core/progress/events.ts` (`RetryEvent`), `src/app/train.ts` (`Only`, `sessionKey`, `failed`, `mistakesToRetry`, `loadTraining`),
+`src/app/overview.ts`, `src/ui/Mistakes.tsx`, `src/ui/Train.tsx` (`Done`). Tests: `mistakes.test.ts`, `timeTravel.test.ts`, `readDuringSync.test.ts`, `mistakesAgain.spec.ts`. Live: TESTING.md.

@@ -90,7 +90,7 @@ test('the pace: defaults, the old preset kept, each field checked, the custom sp
 test('the per-device settings: defaults, each field checked', () => {
   assert.deepEqual(parsePrefs(null), DEFAULT_PREFS);
   assert.deepEqual(parsePrefs('not json'), DEFAULT_PREFS);
-  const stored = { newMoves: 'sequence', sequenceLength: 8, lineEnd: 'go', startQueue: 'start', startLearn: 'first', autoPlayQueue: 'session', autoPlayLearn: 'off', repetitions: 3, mistakeRetries: 0, comments: 'important', commentsAt: 'line', plyLimit: 14, reviewOrder: 'priority' };
+  const stored = { newMoves: 'sequence', sequenceLength: 8, lineEnd: 'go', startQueue: 'start', startLearn: 'first', autoPlayQueue: 'session', autoPlayLearn: 'off', repetitions: 3, mistakeRetries: 0, comments: 'important', commentsAt: 'line', plyLimit: 14, reviewOrder: 'priority', skipSettled: true };
   assert.deepEqual(parsePrefs(JSON.stringify(stored)), stored);
   assert.deepEqual(parsePrefs(JSON.stringify({ autoPlayQueue: 'always', autoPlayLearn: 1, startQueue: 3, sequenceLength: 0, repetitions: 0, mistakeRetries: 1.5, comments: 'some' })), DEFAULT_PREFS);
   // Where a line branches from the last: the queue's only (§5.121).
@@ -107,6 +107,9 @@ test('the per-device settings: defaults, each field checked', () => {
   assert.equal(DEFAULT_PREFS.reviewOrder, 'recall');
   assert.equal(parsePrefs(JSON.stringify({ reviewOrder: 'random' })).reviewOrder, 'recall');
   assert.equal(parsePrefs(JSON.stringify({ reviewOrder: 'priority' })).reviewOrder, 'priority');
+  // Every mistake retried unless he leaves out those right twice in a row (§5.341).
+  assert.equal(DEFAULT_PREFS.skipSettled, false);
+  assert.equal(parsePrefs(JSON.stringify({ skipSettled: 'yes' })).skipSettled, false);
 });
 
 test('the settings stored before §5.113: one auto-play for both; from the start played, or asked (auto-play off there)', () => {

@@ -710,6 +710,16 @@ led to the one asked about. The first model ignores them, so nothing changes the
 
 ## 3. Training
 
+### The missed ones once more, and mistakes right twice in a row (PLAN.md §5.341, 2027-01-01)
+
+- Retry the day's mistakes and miss one or two: the end offers "Retry the 2 missed moves", and again while you miss some. Is it in reach on the phone, where it is
+  below the board?
+- On the mistakes page each mistake says "right once" or "✓ right twice in a row"; switch on "Leave out those right twice in a row" and Retry and Drill ask the
+  rest. The switch is kept per device, the counts come along with a sync.
+- Two retries right after one another count as twice in a row. Is that right, or should some time pass between them?
+
+**Checked:** the unit tests, and `mistakesAgain.spec.ts` on a desktop and an emulated phone.
+
 ### Why a wrong move is wrong (PLAN.md §5.322, 2026-12-23)
 
 - Play a wrong move in a review: under the board it should say how much weaker it is and why, and the opponent's answer is played on the board

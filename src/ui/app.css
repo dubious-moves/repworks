@@ -3222,6 +3222,10 @@ button.comment-offer-chip.important {
   align-items: center;
 }
 
+.mistake-settled {
+  color: var(--win);
+}
+
 /* Show and grade (PLAN.md §5.9): two big keys, reachable with a thumb. */
 
 .press {

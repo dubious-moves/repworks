@@ -2,7 +2,9 @@
 // are the same on every device and survive a reload. Each is shown with the move asked, the
 // moves tried, and a line it is met on. Retry walks that line from its start, playing everything
 // up to the failed move, and asks it; drill starts at the position before the opponent's last
-// move (lichessable's lead-in). Neither grades the card again: it was graded Again today.
+// move (lichessable's lead-in). Neither grades the card again: it was graded Again today. Each
+// answer is kept (`retry`, `drill` events), so a mistake knows how often it was right in a row since
+// it was made (§5.341).
 import type { CardId } from '../progress/cards.ts';
 import type { DeviceEvent } from '../progress/replay.ts';
 import type { Line, Occurrence, RepertoireIndex } from '../repertoire/index.ts';
@@ -16,11 +18,17 @@ export interface Mistake {
   /** Wrong moves tried, in UCI. */
   wrong: string[];
   hint: boolean;
+  /** Retries and drills right first time in a row since (§5.341): a miss in one, or in training again, starts over. */
+  streak: number;
   /** Where the move is played, and a line through it with the move's index in its path. */
   at: Occurrence;
   line: Line;
   ply: number;
 }
+
+/** A mistake retried or drilled right this many times in a row can be left out of both (the owner's request, 2027-01-01). */
+export const SETTLED_STREAK = 2;
+export const settled = (m: Pick<Mistake, 'streak'>): boolean => m.streak >= SETTLED_STREAK;
 
 /** A line through an occurrence: the first in the index's order whose path passes its move. */
 export function lineThrough(index: RepertoireIndex, at: Occurrence): { line: Line; ply: number } | undefined {
@@ -42,10 +50,12 @@ export function todaysMistakes(index: RepertoireIndex, eventsOf: (card: string) 
   for (const card of index.cards.keys()) {
     let last: Mistake | undefined;
     for (const { event, t } of eventsOf(card)) {
-      if (event?.k !== 'review' || event.g !== 1 || t < day.start || t >= day.end) continue;
+      if (t < day.start || t >= day.end) continue;
+      if (last && (event?.k === 'retry' || event?.k === 'drill')) last.streak = event.ok ? last.streak + 1 : 0;
+      if (event?.k !== 'review' || event.g !== 1) continue;
       const where = cardLine(index, card);
       if (!where) continue;
-      last = { card, t, wrong: event.w ?? [], hint: event.h === 1, ...where };
+      last = { card, t, wrong: event.w ?? [], hint: event.h === 1, streak: 0, ...where };
     }
     if (last) out.push(last);
   }

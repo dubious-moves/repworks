@@ -33,6 +33,8 @@ export interface TrainPrefs {
   plyLimit: number;
   /** The day's reviews: by recall (§5.115, the default), or by a study's priority where it has a review order (§5.251). */
   reviewOrder: ReviewOrder;
+  /** Retry and Drill leave out the day's mistakes right twice in a row (§5.341); the switch is on the mistakes page. */
+  skipSettled: boolean;
 }
 
 export const REVIEW_ORDERS = ['recall', 'priority'] as const;
@@ -42,7 +44,7 @@ export type ReviewOrder = (typeof REVIEW_ORDERS)[number];
 export type LearnStart = Exclude<LineStart, 'branch'>;
 const LEARN_STARTS: readonly LearnStart[] = ['first', 'start'];
 
-export const DEFAULT_PREFS: TrainPrefs = { newMoves: 'show', sequenceLength: 5, lineEnd: 'wait', startQueue: 'first', startLearn: 'start', autoPlayQueue: 'due', autoPlayLearn: 'off', repetitions: 2, mistakeRetries: 2, comments: 'all', commentsAt: 'end', plyLimit: 0, reviewOrder: 'recall' };
+export const DEFAULT_PREFS: TrainPrefs = { newMoves: 'show', sequenceLength: 5, lineEnd: 'wait', startQueue: 'first', startLearn: 'start', autoPlayQueue: 'due', autoPlayLearn: 'off', repetitions: 2, mistakeRetries: 2, comments: 'all', commentsAt: 'end', plyLimit: 0, reviewOrder: 'recall', skipSettled: false };
 
 const KEY = 'repworks.trainPrefs';
 
@@ -86,6 +88,7 @@ export function parsePrefs(raw: string | null): TrainPrefs {
     commentsAt: pick(v.commentsAt, COMMENTS_AT, DEFAULT_PREFS.commentsAt),
     plyLimit: whole(v.plyLimit, 0, MAX_PLY_LIMIT, DEFAULT_PREFS.plyLimit),
     reviewOrder: pick(v.reviewOrder, REVIEW_ORDERS, DEFAULT_PREFS.reviewOrder),
+    skipSettled: v.skipSettled === true,
   };
 }
 

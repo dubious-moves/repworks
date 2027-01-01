@@ -17,7 +17,7 @@ import { beginTraining } from '../app/state.ts';
 import { dataVersion } from '../app/sync.ts';
 import { decidingNow, timeOffset } from '../app/time.ts';
 import { goOnMs, moveMs, PACE_NAMES, paceSettings } from '../app/pace.ts';
-import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, pinMissed, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setAutoNext, setSelfGrade, setSpeech, speech, trainData, twinMarkAt, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
+import { analyseSession, command, configureSession, leaveSession, linesMode, quizzedLater, resumeSession, seekSequence, isGraded, leaveForStudy, mistakesOf, pinMissed, press, queueOf, quizComments, readLine, readingAt, session, sessionProblem, studyAt, setPace, setAutoNext, setSelfGrade, setSpeech, speech, trainData, twinMarkAt, undoSuspend, type SessionKind, type SessionView, type TrainData } from '../app/train.ts';
 import { endTwin, hintTwin, playTwin, twinAsk } from '../app/twinAsk.ts';
 import { browsedComment, browseStep, canBrowse, endBrowse, playTrainMove, pressKey } from '../app/trainLines.ts';
 import { plyLimitMove, saveTrainPrefs, trainPrefs } from '../app/trainPrefs.ts';
@@ -247,9 +247,7 @@ export function TrainScreen(props: { of: SessionKind }) {
         ? `Checklist lines${of.all ? ' (all)' : ''} · ${s.data.studyNames.get(of.sid) ?? of.sid}`
       : of.kind === 'play'
         ? `Play · ${s.chapter ? (header(s.chapter, 'ChapterName') ?? of.cid) : of.cid}`
-        : of.kind === 'pinned' && of.all
-          ? 'Drill all pins'
-          : TITLES[of.kind];
+        : (of.kind === 'pinned' && of.all ? 'Drill all pins' : TITLES[of.kind]) + ('only' in of && of.only ? ' · the missed ones' : '');
   // Opened from a link: the Interactive view goes up to its chapter, at the move on the board.
   // A checklist line's lines go back to the checklist, its study unfolded (§5.267).
   const parent: Mode = of.kind === 'play' ? { name: 'chapter', sid: of.sid, cid: of.cid, at: s.path.length ? s.path : of.at } : of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed' ? checklistOf(of) : { name: 'list' };
@@ -350,6 +348,11 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
   // "Again" (§5.199): the last line once more, nothing graded; the session started afresh is then
   // "Train again".
   const lineAgain = !practice && props.s.canReplay && plan.lines.length > 0;
+  // A drill's misses once more (§5.341), as often as some are left.
+  const drill = of.kind === 'retry' || of.kind === 'drill' || of.kind === 'pinned' || of.kind === 'missed' ? of : undefined;
+  const failed = drill ? props.s.failed : [];
+  const ofToday = of.kind === 'retry' || of.kind === 'drill';
+  const settledToday = ofToday && plan.lines.length === 0 ? mistakesOf(props.s.data, Date.now()).length : 0;
   return (
     <section class={cls} aria-label="Session done">
       <h2>{plan.lines.length === 0 ? 'Nothing to practise now' : of.kind === 'line' ? 'Line done' : 'Session done'}</h2>
@@ -358,6 +361,7 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
           {props.s.answers} move{props.s.answers === 1 ? '' : 's'}, {props.s.right} right first time. Nothing graded: these moves keep their schedule.
         </p>
       )}
+      {settledToday > 0 && <p>Every mistake of today is right twice in a row, and those are left out. The switch is on the mistakes page.</p>}
       {of.kind === 'difficult' && plan.lines.length > 0 && (
         <p>
           {done.lines} line{done.lines === 1 ? '' : 's'} · {props.s.answers} move{props.s.answers === 1 ? '' : 's'} asked, {props.s.right} right first time · {done.reviews} due graded, the rest practice
@@ -381,7 +385,12 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
         {after && !props.nextNear && <NextLineButton line={after.line} />}
         {(of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed') && <BackToChecklist of={of} />}
         {lineAgain && <AgainButton />}
-        <button type="button" class={after || lineAgain || of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed' ? 'secondary' : undefined} onClick={() => void beginTraining(of)}>
+        {drill && failed.length > 0 && (
+          <button type="button" onClick={() => void beginTraining({ ...drill, only: failed })} title="Only the moves that weren’t right first time">
+            {failed.length === 1 ? 'Retry the missed move' : `Retry the ${failed.length} missed moves`}
+          </button>
+        )}
+        <button type="button" class={after || lineAgain || failed.length > 0 || of.kind === 'branch' || of.kind === 'twins' || of.kind === 'missed' ? 'secondary' : undefined} onClick={() => void beginTraining(of)}>
           {!lineAgain && (practice || of.kind === 'line' || of.kind === 'difficult') ? 'Again' : 'Train again'}
         </button>
         {props.inline && props.s.line && (
@@ -404,7 +413,7 @@ function Done(props: { s: SessionView; inline?: boolean; nextNear?: boolean }) {
             Today's queue
           </button>
         )}
-        {!practice && (
+        {(!practice || ofToday) && (
           <button type="button" class="secondary" onClick={() => open({ name: 'mistakes' })}>
             Mistakes
           </button>

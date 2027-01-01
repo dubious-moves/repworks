@@ -3718,3 +3718,8 @@ The technical calls, each with its reason:
   branch, so another study's line, even a paused one, brought it back; and a route pool was never held. The owner's "alternative lines are NOT part of any review queue".
 - **Difficult lines and look-alikes leave alternatives out too** (my call from his "any"), and a checklist line's "n due" counts only what its session asks
   (it takes back §5.292's "its due count taking in a learned alternative's due moves", which could not be cleared).
+
+## Revision of 2027-01-01 (retries are kept: PLAN.md §5.341)
+- **Every first answer in Retry and Drill is a progress event**: `drill` for Drill (only for a pinned card before), and a new kind `retry` for Retry. Why: the owner wants the
+  mistakes retried right twice in a row tracked, and left out if he chooses; from the log it is the same on every device. My call over one kind for both: a pin's steps
+  count a drill and not a retry (2026-10-06), and a device on an older version skips a kind it doesn't know where it would have counted the retry for the pin.
