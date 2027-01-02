@@ -6,6 +6,7 @@ import { makeSan, parseSan } from 'chessops/san';
 import { isNormal } from 'chessops/types';
 import { readStudy, worktree } from '../data-repo.ts';
 import { lineOf, sideOf, visits, type Colour } from '../audit/study.ts';
+export { play, sansIn } from '../../src/core/explain/claims.ts';
 import { positionKeyOf, type PositionKey } from '../../src/core/chess/positionKey.ts';
 import { standardUci } from '../../src/core/chess/uci.ts';
 import { combineIndex, indexChapter, type RepertoireIndex } from '../../src/core/repertoire/index.ts';
@@ -82,20 +83,3 @@ export const readWhyStudy = (dir: string, sid: string): WhyStudy => {
 };
 
 export const positionOf = (fen: string): Position => Chess.fromSetup(parseFen(fen.split(' ').length > 4 ? fen : `${fen} 0 1`).unwrap()).unwrap();
-
-export const sansIn = (text: string): string[] =>
-  text
-    .replace(/\d+\.(\.\.)?/g, ' ')
-    .split(/[\s,]+/)
-    .filter(Boolean);
-
-/** The position after SANs from the start; throws at an illegal one. */
-export function play(text: string, from: Position = Chess.default()): Position {
-  const pos = from.clone();
-  for (const san of sansIn(text)) {
-    const move = parseSan(pos, san);
-    if (!move) throw new Error(`${san} is not legal in "${text}"`);
-    pos.play(move);
-  }
-  return pos;
-}

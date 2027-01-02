@@ -3723,3 +3723,10 @@ The technical calls, each with its reason:
 - **Every first answer in Retry and Drill is a progress event**: `drill` for Drill (only for a pinned card before), and a new kind `retry` for Retry. Why: the owner wants the
   mistakes retried right twice in a row tracked, and left out if he chooses; from the log it is the same on every device. My call over one kind for both: a pin's steps
   count a drill and not a retry (2026-10-06), and a device on an older version skips a kind it doesn't know where it would have counted the retry for the pin.
+
+## Revision of 2027-01-02 (Claude in the app, by a helper on the PC: PLAN.md §5.342)
+- **The app may ask Claude, through a helper on the owner's PC that runs Claude Code under his own plan; never through a paid API key.** Why: the owner, 2027-01-02, "I only have PRO subscription now - if it isn't
+  covered by the subscription I'm not interested". The helper stops a run that uses a key, and asks nothing once the plan's limit is as good as used. D2 (no backend) stands: without the helper everything else works as before.
+- **What Claude writes live is shown only after each sentence passed the claims' test, and is called unreviewed.** In training the sentences sessions wrote (§5.322) stay the ones shown.
+- **A trial on two screens** (the analysis board, the game cards' mistakes): whether it goes further waits for the owner's judgement of its explanations.
+- **Sonnet at low effort is the default** (my call): as good as medium on the eight positions tried, and lighter on a plan shared with his sessions. The model is a choice in the settings.

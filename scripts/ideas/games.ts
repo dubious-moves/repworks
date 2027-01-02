@@ -28,7 +28,7 @@ import { emptyNodeData, header, type Chapter, type MoveNode } from '../../src/co
 import { startPosition } from '../../src/core/study/tree.ts';
 import type { MaiaMove } from '../../src/core/maia/encode.ts';
 import { moveGroup, names, numbered } from './tree.ts';
-import { material, pawnFacts } from './vision.ts';
+import { material, pawnFacts } from '../../src/core/chess/vision.ts';
 
 /** A mate in Lc0's comments, as centipawns. */
 export const MATE = 30000;

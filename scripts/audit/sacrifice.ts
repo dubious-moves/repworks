@@ -4,7 +4,7 @@ import type { Position } from 'chessops/chess';
 import { parseSan } from 'chessops/san';
 import { isNormal, type NormalMove } from 'chessops/types';
 import { squareFile } from 'chessops/util';
-import { captureGain, VALUE } from '../ideas/vision.ts';
+import { captureGain, VALUE } from '../../src/core/chess/vision.ts';
 
 /** Points given up from which a move of ours is a sacrifice: a piece for a pawn, the exchange. A pawn alone is none (a gambit pawn is what half the repertoire plays). */
 export const SACRIFICE_POINTS = 2;

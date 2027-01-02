@@ -1,4 +1,4 @@
-// Seeing a position, for the opening-ideas skill (PLAN.md §5.128): what a strong player takes in at
+// Seeing a position, for the opening-ideas skill (PLAN.md §5.128) and Explain (§5.342): what a strong player takes in at
 // a glance, worked out exactly so that the skill never rests on picturing the board: material,
 // pawns and files, development, the kings' cover, what attacks and defends what (with the
 // exchange's value), pins, checks, captures and double attacks, outposts, pawn breaks and pawn
@@ -12,8 +12,8 @@ import { makeSan } from 'chessops/san';
 import { SquareSet } from 'chessops/squareSet';
 import type { Color, NormalMove, Role, Square } from 'chessops/types';
 import { makeSquare, opposite, squareFile, squareRank } from 'chessops/util';
-import { legalMoves } from '../../src/core/maia/encode.ts';
-import { parseUciMove } from '../../src/core/chess/uci.ts';
+import { legalMoves } from '../maia/encode.ts';
+import { parseUciMove } from './uci.ts';
 
 export const VALUE: Record<Role, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 100 };
 const LETTER: Record<Role, string> = { pawn: 'P', knight: 'N', bishop: 'B', rook: 'R', queen: 'Q', king: 'K' };

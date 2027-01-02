@@ -49,7 +49,7 @@ export function writingLine(): boolean {
   if (!doc.value) return false;
   if (draft.value) return true;
   const p = previewOf('chapter');
-  return !!p && p.source !== 'engine';
+  return !!p && p.source !== 'engine' && p.source !== 'explain';
 }
 
 interface Where {

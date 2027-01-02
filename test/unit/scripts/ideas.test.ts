@@ -17,7 +17,7 @@ import { Engine, positionOf } from '../../../scripts/ideas/engine.ts';
 import { maia } from '../../../scripts/ideas/maia.ts';
 import { parsePlayer } from '../../../scripts/ideas/playout.ts';
 import { development, moveText, numbered, profile, readRepertoire, setupOf, trunkOf } from '../../../scripts/ideas/tree.ts';
-import { breaks, captureGain, forcing, kingSafety, look, lookText, outposts, passTurn, pawnFacts, pins, see } from '../../../scripts/ideas/vision.ts';
+import { breaks, captureGain, forcing, kingSafety, look, lookText, outposts, passTurn, pawnFacts, pins, see } from '../../../src/core/chess/vision.ts';
 import { parseUciMove } from '../../../src/core/chess/uci.ts';
 import { legalMoves } from '../../../src/core/maia/encode.ts';
 

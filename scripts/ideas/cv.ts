@@ -39,7 +39,7 @@ import { maia, MAIA_FLOOR, maiaPolicy } from './maia.ts';
 import { parsePlayer, playouts } from './playout.ts';
 import { asRepertoirePgn, filterGames, gamesText, gameText, mistakes, readModelGames, replyFound, surprise } from './games.ts';
 import { development, moveText, numbered, profile, readRepertoire, trunkOf, type DevMove, type Repertoire } from './tree.ts';
-import { look, lookText, passTurn } from './vision.ts';
+import { look, lookText, passTurn } from '../../src/core/chess/vision.ts';
 
 const BOOLEAN = new Set(['no-floor', 'full', 'no-engine', 'no-maia', 'verbose', 'ours', 'leaves', 'games']);
 

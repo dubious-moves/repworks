@@ -47,6 +47,7 @@ import { Known } from './Known.tsx';
 import { LessonsPanel } from './Lessons.tsx';
 import { Explorer, type Look } from './Explorer.tsx';
 import { EnginePanel, EvalBar, useEngineArrows } from './Engine.tsx';
+import { AnalysisExplain, explainArrows } from './Explain.tsx';
 import { analysePosition, setThreat, threat } from '../app/engine.ts';
 import { lc0Position } from '../app/lc0.ts';
 import { Back, Stuck } from './Back.tsx';
@@ -322,7 +323,7 @@ export function ChapterView() {
                 brush={brush}
                 onMove={onMove}
                 onShapes={(shapes) => edit((ch) => setShapes(ch, at.peek(), shapes))}
-                autoShapes={(shownLine && !followed) || drawMode ? [] : arrows}
+                autoShapes={(shownLine && !followed) || drawMode ? [] : scratch && !shownLine ? [...arrows, ...explainArrows(board.pos)] : arrows}
                 promotion={promotion && { dest: promotion.dest, onPick: (role) => (role ? promote_(role) : setPromotion(undefined)) }}
               />
               <EvalBar orientation={side.value} />
@@ -340,6 +341,7 @@ export function ChapterView() {
               {!scratch && <PositionTabs />}
               {!wide && <EnginePanel board={analysed} tablebase={scratch} />}
               <Notation chapter={c} />
+              {scratch && <AnalysisExplain />}
               {!scratch && (
                 <div class="cv-tools">
                   {doc.value && <Conflicts />}

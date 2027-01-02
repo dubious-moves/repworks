@@ -7,7 +7,7 @@ import { makeFen } from 'chessops/fen';
 import type { Position } from 'chessops/chess';
 import { parseUci } from 'chessops/util';
 import type { Key } from '@lichess-org/chessground/types';
-import { endPreview, previewOf, previewPosition, sequenceAsked, showLine, stepPreview, type PreviewOwner } from '../app/preview.ts';
+import { endPreview, previewOf, previewPosition, sequenceAsked, showLine, stepPreview, type Preview, type PreviewOwner } from '../app/preview.ts';
 import { analyseFrom } from '../app/mode.ts';
 import { playLine } from '../app/editor.ts';
 import { cursorAt, foldedTo, lineAsSequence, parseCommentLines, playedLines, sansFromStart, type PlayedLine } from '../core/repertoire/lines.ts';
@@ -102,6 +102,8 @@ export function CommentText(props: {
    * "Line to moves" (§5.235). Without it the press goes to what holds the comment.
    */
   onMenu?: (line: number, move: number, e: MouseEvent) => void;
+  /** What its lines are, when they are no comment's (Explain's, §5.342). */
+  source?: Preview['source'];
 }) {
   // Played once per comment, so a line that fits neither position is text and the moves past
   // the legal ones are struck through (q_extension's rules). Only for a comment with a group.
@@ -147,7 +149,7 @@ export function CommentText(props: {
     if (!cursor) return;
     if (props.fold) unfold(line);
     props.onOpen?.();
-    showLine(props.owner, props.id, lines, cursor);
+    showLine(props.owner, props.id, lines, cursor, props.source);
   };
   const piece = (p: Piece, i: number) => {
     if (!('line' in p)) return <span key={i}>{p.text}</span>;
@@ -251,9 +253,9 @@ export function PreviewBar(props: { owner: PreviewOwner; side?: 'white' | 'black
   const shown = sansFromStart(line).slice(0, lead + p.cursor.ply);
   const seq = !engine && props.side ? lineAsSequence(line, props.side) : undefined;
   return (
-    <div class="preview-bar" role="group" aria-label={engine ? 'Line from the engine' : 'Line from the comment'}>
+    <div class="preview-bar" role="group" aria-label={engine ? 'Line from the engine' : p.source === 'explain' ? 'Line from the explanation' : 'Line from the comment'}>
       <span class="preview-moves">
-        {engine ? 'Engine' : p.source === 'refutation' ? 'Refuted in the comment' : 'From the comment'}: <strong>{shown.join(' ')}</strong>
+        {engine ? 'Engine' : p.source === 'refutation' ? 'Refuted in the comment' : p.source === 'explain' ? 'Explained' : 'From the comment'}: <strong>{shown.join(' ')}</strong>
       </span>
       <span class="preview-buttons">
         <button type="button" aria-label="Previous move in the line" onClick={() => stepPreview(-1)}>

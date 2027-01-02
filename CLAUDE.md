@@ -124,6 +124,10 @@ for a robotic board (the Chessnut Move), built only when the owner asks.
   after a change of the repertoire, and correct the sentences. Every claim is tested, and a second reader who did not write them reads each batch.
   Notes on his saved mistakes: `scripts/why/saved.ts check|write` from `notes/<sid>/why/saved/*.txt` (never over a note of his).
 
+- Explain (PLAN.md §5.342): the analysis board's and the game cards' Explain buttons ask Claude through `node scripts/explain/helper.ts` on the owner's PC (Claude Code under his own plan, never a paid key: his word of
+  2027-01-02). The rules, the facts and the test of every sentence are `src/core/explain/`. After a change of the prompt or the test: `node scripts/explain/try.ts --line "<moves>" --played <move>` (or `--cases FILE`) runs it without
+  the app on real Stockfish, Maia and Claude; each explanation uses his plan, so a few cases, not dozens.
+
 - A testing data repo, only for Claude sessions' live checks, is named in the environment
   variable `REPWORKS_TESTING_DATA` (owner/repo) with a fine-grained token in
   `REPWORKS_TESTING_PAT` (never in this repo). The Claude GitHub App has access to it (since

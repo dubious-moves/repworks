@@ -20,8 +20,9 @@ export interface Preview {
    * An engine's line (§5.31) rather than a comment's: the chapter view can add it. A refutation
    * (§5.295): a comment's line shown in training after the wrong move it starts with. A miss (§5.322):
    * what the opponent answers a wrong move with, played and taken back by itself, with no bar of its own.
+   * Explain (§5.342): a line of Claude's explanation, which no comment holds.
    */
-  source?: 'engine' | 'refutation' | 'miss';
+  source?: 'engine' | 'refutation' | 'miss' | 'explain';
 }
 
 /** A comment's identity: its node's path key and its text. */

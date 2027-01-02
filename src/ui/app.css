@@ -8553,3 +8553,27 @@ button.course-group.on {
 .home-line-lessons {
   margin: 6px 0;
 }
+
+/* Explain (§5.342): its buttons, and the explanation under them. */
+.explain {
+  margin: 8px 0;
+}
+
+.explain:has([aria-live]) {
+  background: var(--surface);
+  border-radius: var(--radius-card);
+  padding: 8px 12px;
+}
+
+.explain p {
+  margin: 6px 0;
+}
+
+.explain-text {
+  line-height: 1.5;
+}
+
+.explain-foot,
+.explain-refused {
+  font-size: 0.85rem;
+}

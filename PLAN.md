@@ -6886,7 +6886,7 @@ skill and its tools, then idea cards in the app.
 - **The tools** (`scripts/ideas/`, run as `node scripts/ideas/cv.ts <command>`). They use
   core's parser, Maia encoding, UCI reading and the storm's grading scale, so a deck reads and
   grades as the site would.
-  - `vision.ts` (pure) is the position's facts:
+  - `vision.ts` (pure; in `src/core/chess/` since §5.342) is the position's facts:
     - material, pawns (islands, chains, isolated, doubled, backward, passed), files, centre
     - development and king cover
     - each piece's attackers and defenders, and a static exchange with x-rays (a capture by a
@@ -20109,3 +20109,42 @@ mistakes that have been successfully retried twice in a row. Add the option to e
 
 **Where**: `src/core/train/mistakes.ts` (`streak`, `settled`), `src/core/progress/events.ts` (`RetryEvent`), `src/app/train.ts` (`Only`, `sessionKey`, `failed`, `mistakesToRetry`, `loadTraining`),
 `src/app/overview.ts`, `src/ui/Mistakes.tsx`, `src/ui/Train.tsx` (`Done`). Tests: `mistakes.test.ts`, `timeTravel.test.ts`, `readDuringSync.test.ts`, `mistakesAgain.spec.ts`. Live: TESTING.md.
+
+#### 5.342 Explain: why a move is weak, or best, in Claude's words, by a helper on his PC (the owner, 2027-01-02, built as a trial)
+
+His words: "an "Explain this mistake" or "Why is this move best" feature where Claude examines the refutations or possible continuations with stockfish,
+maybe some Maia likelihood", "(local is fine)"; and of the cost: "I only have PRO subscription now - if it isn't covered by the subscription I'm not interested".
+
+**The way to Claude.** The Claude API would work straight from the page, but Pro holds no API credit, so each explanation would be paid for. So a helper runs on his PC,
+`node scripts/explain/helper.ts` (localhost:9338), and asks Claude Code there, signed in with his plan (`claude -p`). Anthropic's pages (read 2027-01-02): that use draws on the plan's own limits.
+
+- **Nothing beside the plan** (`scripts/explain/claude-code.ts`, `src/core/explain/limits.ts`): the variables that name a paid key or a cloud provider are taken out, his settings files are
+  not read, and a run that says it uses a key is stopped. Claude Code says after each answer how full the plan's windows are and whether the request went past them: from 97% nothing is asked, and after one
+  past the plan nothing until the window starts again. Only the request that crosses the line can be billed, and only if he has paid extra usage turned on.
+- **Who it answers**: the site's own pages (the `Origin` is checked, and a request without one refused), on this computer alone, one question at a time. Claude has no tools there. Cancel, or leaving the page, stops it.
+- **Its rules and the form of the answer come from the app**, so a change of them needs no new helper on the PC.
+- **To watch**: Anthropic says `claude -p` will change its default to a mode that doesn't use a plan's login (`--bare`). The helper then needs a flag.
+
+**An explanation** (`src/core/explain/run.ts`, pure: Stockfish, Maia and Claude are passed in):
+1. Stockfish (the device's, depth 18) finds the good move and what the move asked about loses. The good move is the repertoire's where the study has one (it is right: 2026-10-20), a move within 2 points of win chances of it is as good,
+   and a good move is set beside the one that tempts: the likeliest of Maia's first three that loses 5 points or more.
+2. Claude gets a page of facts (`prompt.ts`), so that nothing rests on picturing a board: the position before, after the weak move and after the good one, each as `vision.ts` reads it (what hits and guards what, pins, threats), with
+   Stockfish's lines, the material along them, and Maia's likelihoods. It may have four more positions looked up, once.
+3. It writes two to four sentences, each with its claims and a line to play through. **Each is tested** (`answer.ts`, `claims.ts`): the claims as §5.322's are; every square named is in a claim; a piece named with its square stands there; "pinned",
+   "unguarded", "mate", "wins a pawn" and "forced" each need the claim that proves them; no move of its line is over 7 points worse than the best, unless it is shown as a mistake. `nets` is a new claim: material once the captures are over.
+4. What fails goes back once with what the test found; what fails again is left out, and can be read under "left out: not proven".
+
+What the test can't see is whether a true fact is the reason: of §5.322's sentences whose claims were all true, a second reader found 13 of 162 wrong. So the panel says that the facts are checked and the reasoning is not.
+
+**In the app** (`src/app/explain.ts`, `src/ui/Explain.tsx`), where it is switched on (engine settings, "Explain, by Claude": the address, the model, Test), a choice of each device:
+- **The analysis board**: "Explain 14. g4" for the move shown, and "Explain the best move here". The players are White and Black.
+- **A game card's mistake, once answered**: the move tried last, the game's own, and "Why" the best one. He is "you". "Keep as a note" makes it the card's note (§5.91; one of his stays, this under it), so it is on the phone too.
+- Its lines are clickable as a comment's, and its arrows come at a press. An explanation stays at hand until the app is closed, each model's apart.
+
+**Measured** here on eight positions (traps, a quiet one, a pawn ending, his own 6. g4 against 6. O-O-O), Sonnet, both efforts, read through by a session: no error found in the 16 explanations. Low effort 9 to 28 s, medium 18 to 36; so low is the
+helper's default (`--effort medium` for the other). About a third of the first drafts' sentences failed the test and were put right. The first eight took the five-hour window from 14% to 15%; some twenty, with this session's own work beside them, to 21%.
+`scripts/explain/try.ts` runs the same without the app, over `--cases` too.
+
+**Moved**: the claims of a position from `scripts/why/claims.ts` to `src/core/explain/claims.ts` (those about a study stay), and `vision.ts` from `scripts/ideas/` to `src/core/chess/`.
+Tests: `explain.test.ts`, `explainHelper.test.ts` (Claude Code stood in for), `explain.spec.ts`. Live: the built app in headless Chromium with Stockfish, the helper and Claude itself, desktop and phone size, without Maia.
+Not checked: his PC (Windows, Brave, his sign-in), and Maia's part in the app. TESTING.md.

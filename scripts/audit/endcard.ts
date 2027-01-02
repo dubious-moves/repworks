@@ -13,7 +13,7 @@ import { isNormal, type NormalMove } from 'chessops/types';
 import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { chapterRef } from '../../src/core/repertoire/lines.ts';
 import type { Chapter } from '../../src/core/study/model.ts';
-import { captureGain, passTurn } from '../ideas/vision.ts';
+import { captureGain, passTurn } from '../../src/core/chess/vision.ts';
 import { THIN_GAMES } from './compare.ts';
 import type { Cost } from './cost.ts';
 import { eloText, type EloRead } from './equalelo.ts';

@@ -19,7 +19,7 @@ import { canTryAgain, closeLine, continueSession, dropCard, dropLine, endGameSes
 import { modeHash, type Mode } from '../core/app/fsm.ts';
 import { lineFen, moveAt, type EngineLine } from '../core/games/engineLine.ts';
 import { plansInDeck, setPlanCard } from '../app/plans.ts';
-import { cpFor, type GameItem } from '../core/games/extract.ts';
+import { cpFor, type GameItem, type MistakeItem } from '../core/games/extract.ts';
 import { dropsOf, withoutTimeTrouble } from '../core/games/deck.ts';
 import { CLASSIFICATION, goodEnough } from '../core/games/grade.ts';
 import { replay } from '../core/games/positions.ts';
@@ -38,6 +38,8 @@ import { useWakeLock } from './wakeLock.ts';
 import { commentId, endPreview, preview, stepPreview } from '../app/preview.ts';
 import { CommentText, endPreviewOnBoard, PreviewBar, previewBoard } from './CommentText.tsx';
 import { NoteButton, NoteText, noteArrows } from './CardNote.tsx';
+import { explainArrows, explainArrowsOn, ExplainPanel, type Explainable } from './Explain.tsx';
+import { numberedLine } from '../core/explain/prompt.ts';
 import { CardRankSelect, RankButtons } from './Rank.tsx';
 import { isoDay } from './day.ts';
 import { graphLabel, graphY, whiteEdge } from './evalGraph.ts';
@@ -751,7 +753,9 @@ function Card(props: { s: GameSession; r: CardRun }) {
   const graded = s.results.get(r.card.card);
   const answered = s.phase === 'right' || r.revealed || s.phase === 'unjudged';
   const arrowsOfNote = answered ? noteArrows(r.card.card) : [];
-  const atStart = noteBoard && arrowsOfNote.length > 0;
+  // Explain's arrows (§5.342) are on the card's position too, and come before the note's.
+  const explained = explainArrowsOn();
+  const atStart = explained || (noteBoard && arrowsOfNote.length > 0);
   // The best move found: said so, and celebrated on the board (a new burst for each try).
   const top = s.phase === 'right' && item.kind === 'mistake' && (j?.exactBest || j?.classification === 'best');
   const burst = top ? `${r.card.card}|${r.tries}` : undefined;
@@ -759,7 +763,7 @@ function Card(props: { s: GameSession; r: CardRun }) {
   const prompt = item.kind === 'tactic' ? 'Find the tactic' : item.kind === 'mistake' ? (item.san ? `Find a better move than ${item.san}` : 'Find the best move') : '';
   return (
     <div class="train-grid game-card" data-phase={s.phase} data-card={r.card.card} data-kind={item.kind} data-step={r.tactic?.played.length ?? (r.lastUci ? 1 : 0)}>
-      <PlayBoard run={r} asking={asking} arrows={atStart ? arrowsOfNote : arrows} atStart={atStart} burst={burst} />
+      <PlayBoard run={r} asking={asking} arrows={explained ? explainArrows(positionOf(r.fen)) : atStart ? arrowsOfNote : arrows} atStart={atStart} burst={burst} />
       <div class="train-panel">
         <p class="train-counters">
           {s.index + 1} of {s.cards.length} · {KIND_WORD[item.kind]}
@@ -817,11 +821,12 @@ function Card(props: { s: GameSession; r: CardRun }) {
         {answered && <NoteText card={r.card.card} fen={r.fen} />}
         {arrowsOfNote.length > 0 && (
           <div class="actions">
-            <button type="button" class="secondary" aria-pressed={atStart} data-testid="note-arrows" onClick={() => (endPreview(), setNoteBoard(!noteBoard))}>
-              {atStart ? 'Back to the board' : 'The note’s arrows'}
+            <button type="button" class="secondary" aria-pressed={noteBoard} data-testid="note-arrows" onClick={() => (endPreview(), setNoteBoard(!noteBoard))}>
+              {noteBoard ? 'Back to the board' : 'The note’s arrows'}
             </button>
           </div>
         )}
+        {item.kind === 'mistake' && (answered || r.found) && <ExplainPanel owner="games" card={r.card.card} asks={mistakeAsks(r, item)} />}
         {r.line && !atStart && <LinePanel line={r.line} busy={!!r.lineBusy} wrong={s.phase === 'wrong'} />}
         {graded && <p class="muted">Recorded: {GRADE_WORD[graded]}</p>}
         <RankButtons card={r.card.card} />
@@ -887,6 +892,20 @@ function Card(props: { s: GameSession; r: CardRun }) {
       </div>
     </div>
   );
+}
+
+/** What can be explained at a mistake once it is answered: the wrong move tried last, the one of the game, and why the best is best. */
+function mistakeAsks(r: CardRun, item: MistakeItem): Explainable[] {
+  const pos = positionOf(item.fenBefore);
+  if (!pos) return [];
+  const tried = r.played && r.judged && !goodEnough(r.judged.wpDrop, r.judged.exactBest) ? uciToSan(pos, r.played.uci) : '';
+  const game = item.uci ? uciToSan(pos, item.uci) : '';
+  const name = (san: string) => numberedLine(pos, [san]);
+  const what = (played: string) => ({ positions: [pos], played, you: true });
+  return [
+    ...[...new Set([tried, game])].filter(Boolean).map((san) => ({ label: `Explain ${name(san)}`, what: what(san) })),
+    ...(r.bestSan ? [{ label: `Why ${name(r.bestSan)}`, what: what(r.bestSan) }] : []),
+  ];
 }
 
 /** The game card's engine line: Hide the line (none after a wrong move: stepping back is Try again). */

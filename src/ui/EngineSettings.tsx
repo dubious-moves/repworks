@@ -7,6 +7,7 @@ import { isolated, wantIsolation } from '../platform/isolation.ts';
 import { STOCKFISH_VERSIONS, stockfishFiles, stockfishName } from '../platform/stockfish.ts';
 import { mode } from '../app/mode.ts';
 import { EngineFiles } from './Engines.tsx';
+import { ExplainChoice } from './Explain.tsx';
 import { maiaEloFor } from '../core/maia/encode.ts';
 import { maiaFilesOf, maiaModelName, maiaPrefs, setMaiaModel, setMaiaPrefs } from '../app/maia.ts';
 import { MAIA_MODELS } from '../core/maia/protocol.ts';
@@ -160,6 +161,7 @@ function Dialog() {
             : 'The Maia platform’s model: the position alone. The 23M model predicts human moves better where the line is known.'}
         </p>
         <GpuChoice />
+        <ExplainChoice />
         <EngineFiles />
         <div class="dialog-buttons">
           <button type="button" class="secondary" onClick={() => setDraft({ ...DEFAULT_ENGINE_PREFS, on: draft.on })}>

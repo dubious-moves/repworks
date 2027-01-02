@@ -21,7 +21,7 @@ import { positionKeyOf } from '../../src/core/chess/positionKey.ts';
 import { parseGames } from '../../src/core/pgn/parse.ts';
 import { header, type Chapter, type MoveNode, type Shape } from '../../src/core/study/model.ts';
 import { startPosition } from '../../src/core/study/tree.ts';
-import { material, pawnFacts } from './vision.ts';
+import { material, pawnFacts } from '../../src/core/chess/vision.ts';
 
 export interface TreePos {
   key: string;

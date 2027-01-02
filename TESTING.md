@@ -117,6 +117,18 @@ later change replaced are folded into the later item; items already reported wor
 
 ## 2. Studies and the study page
 
+### Explain, by Claude: the helper on your PC (PLAN.md §5.342, 2027-01-02)
+
+- **Once**: `claude --version` in a terminal. If there is none, install Claude Code (https://code.claude.com/docs), run `claude`, and sign in with your Claude plan (not an API key). If Claude's settings have paid "extra
+  usage" on, turn it off, so that nothing can ever be billed.
+- **Each time**: in the repworks folder, after `git pull`, `node scripts/explain/helper.ts`, and leave the window open. It should say "signed in with the pro plan".
+- In the app on that PC: the analysis board, ⚙ beside the engine, "Explain, by Claude": switch it on and press Test. Brave may ask for leave to reach this computer, as for the local explorer.
+- Play a move you once got wrong, press "Explain …", then "Explain the best move here". Is the reason the real one? Is it short and plain enough? Is half a minute too long?
+- Review game cards: a mistake, once answered, has "Explain …" and "Why …". "Keep as a note" should show on the phone after a sync.
+- The last line says how full your plan's limits are: how much do ten explanations take? Try Opus on one where Sonnet was weak.
+- Say which explanations were wrong or beside the point, with the position: the test can be made stricter by them.
+- **Checked**: the built app with the helper, Stockfish and Claude in headless Chromium on Linux, desktop and phone size; the helper's refusals by tests. Not Windows, not Brave, not with Maia on.
+
 ### Priority levels in a review list: high, medium, low (PLAN.md §5.265, 2026-12-08)
 
 - After the app updates, open the 1. Nc3 study's Review panel on the desktop and on the phone. `moves-g6` is a list made
